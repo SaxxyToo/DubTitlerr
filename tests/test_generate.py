@@ -1158,8 +1158,10 @@ def test_media_duration_is_none_on_unparseable_output(monkeypatch):
 
 def _displaced_pair_model():
     """A runt followed by a surplus card: the second card's DISPLAY start is stolen
-    forward, its spoken onset is not."""
-    words = [_FakeWord(" Oh.", 0.0, 0.10, 0.9), _FakeWord(" A much longer line here.", 0.15, 3.0, 0.9)]
+    forward, its spoken onset is not. The line-word's span stays INSIDE
+    word_span.MAX_SPAN on purpose: the guard clamps anything longer before reflow
+    sees it, and this fixture is about the steal, not the span."""
+    words = [_FakeWord(" Oh.", 0.0, 0.10, 0.9), _FakeWord(" A much longer line here.", 0.15, 2.6, 0.9)]
     return _FakeModel([_FakeSegment(0.0, 3.0, 0.05, words)])
 
 
@@ -1176,7 +1178,7 @@ def test_conf_json_carries_source_and_display_timing(monkeypatch, tmp_path):
     conf = store_seed.load(str(tmp_path / "ep.dubtitles.conf.json"), "conf")
     assert len(conf) == 2
     assert (conf[0]["source_start"], conf[0]["source_end"]) == (0.0, 0.1)
-    assert (conf[1]["source_start"], conf[1]["source_end"]) == (0.15, 3.0)
+    assert (conf[1]["source_start"], conf[1]["source_end"]) == (0.15, 2.6)
     assert conf[1]["start"] > conf[1]["source_start"]  # display displaced by the steal
     assert all(round(c[k], 3) == c[k] for c in conf for k in ("source_start", "source_end"))
 
