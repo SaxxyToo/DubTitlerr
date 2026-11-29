@@ -45,6 +45,16 @@ GAP_MAX = 0.5  # hard span break: never glue words across a pause this long
 # alignment artifact, not silence — close it (== GAP_MAX so the only real splits left
 # are at segment boundaries, where genuine pauses land). Prevents leading-word orphans.
 DEJITTER_GAP = GAP_MAX
+# (C) MEASURED silence outranks the segment's claim of continuity. When the caller
+# passes silence regions (reflow(..., silences=...), from the episode's dub audio),
+# a gap that is at least SPLIT_PAUSE_MIN long and overlaps a MEASURED region of at
+# least GAP_SILENCE_MIN is a real pause: it is never closed by _dejitter, split_spans
+# cuts there, and merge_runts never merges across it. The SPLIT_PAUSE_MIN floor is
+# not decoration: a gap below it is word-timing slack around a nearby silence edge,
+# and splitting there makes time_cards' MIN_DUR forward-steal push the later cards
+# across the very silence being respected. With no silences (or none qualifying) the
+# behavior is exactly the pre-feature one.
+GAP_SILENCE_MIN = 0.30  # a measured region must be this long to make a gap a pause
 SENT_END = ".!?…"
 CLAUSE = ",;:"
 SPLIT_PAUSE_MIN = 0.2  # seconds: the absolute floor for "that was a pause, not
@@ -65,6 +75,22 @@ PROB_FLOOR = 1e-4  # clamp before ln() so prob==0 doesn't give -inf
 EPS = 1e-6  # float slack for every threshold comparison. conf.json stores
 # 3-decimal values, so a duration re-derived from them lands a
 # hair either side of the constant it was set to.
+
+
+def gap_is_measured_pause(a: float, b: float, silences) -> bool:
+    """True when the open gap ``(a, b)`` between two words is a REAL pause: at least
+    SPLIT_PAUSE_MIN long, and overlapping -- by more than a point -- a MEASURED
+    silence region of at least GAP_SILENCE_MIN (see the (C) note at the constants).
+    ``silences`` is the region list reflow() received (``{"start", "end"}`` dicts);
+    None or [] answers False, which is the pre-feature behavior. Pure and
+    deterministic; the caller's gap words are never inspected further."""
+    if not silences or b - a < SPLIT_PAUSE_MIN - EPS:
+        return False
+    for s in silences:
+        rs, rend = float(s["start"]), float(s["end"])
+        if rend - rs >= GAP_SILENCE_MIN - EPS and min(b, rend) - max(a, rs) > 0:
+            return True
+    return False
 
 
 def is_short(dur: float) -> bool:
@@ -104,13 +130,15 @@ def card_cps(text: str, dur: float) -> float:
     return len(text.replace("\n", " ")) / max(dur, EPS)
 
 
-def split_spans(words: list[dict]) -> list[list[dict]]:
+def split_spans(words: list[dict], silences=None) -> list[list[dict]]:
     """Split the ordered word list into spans, breaking wherever the gap between
-    one word's end and the next word's start exceeds :data:`GAP_MAX`."""
+    one word's end and the next word's start exceeds :data:`GAP_MAX` -- or is a
+    measured pause (:func:`gap_is_measured_pause`): measured silence inside a
+    whisper segment outranks the segment's claim of continuity (spec C)."""
     spans: list[list[dict]] = []
     cur: list[dict] = []
     for w in words:
-        if cur and w["start"] - cur[-1]["end"] > GAP_MAX:
+        if cur and (w["start"] - cur[-1]["end"] > GAP_MAX or gap_is_measured_pause(cur[-1]["end"], w["start"], silences)):
             spans.append(cur)
             cur = []
         cur.append(w)
@@ -568,21 +596,32 @@ def _clamp_to_segments(words: list[dict], segments: list[dict]) -> list[dict]:
     return out
 
 
-def _dejitter(words: list[dict]) -> list[dict]:
+def _dejitter(words: list[dict], silences=None) -> list[dict]:
     """Close implausibly large gaps WITHIN a whisper segment. Whisper sometimes pins a
     segment's leading word(s) to the segment's (too-early) start while the real speech
     is seconds later; the gap between is an alignment artifact, not silence. For each
     such gap (> DEJITTER_GAP) the earlier words are shifted forward to meet the body,
-    so they aren't stranded as an early card. Observed leading-orphan pattern only."""
+    so they aren't stranded as an early card. Observed leading-orphan pattern only.
+
+    A gap that is a MEASURED pause (gap_is_measured_pause) is never closed: the
+    silence is real, the words stay where they were spoken, and split_spans cuts at
+    the gap. The cluster a closeable gap shifts therefore starts at the last respected
+    pause, not at the segment run's first word -- shifting a pre-pause cluster would
+    drag it across the pause this rule exists to preserve. With no qualifying
+    silences the cluster start is the run start and the behavior is unchanged."""
     i = 0
     while i < len(words):
         j = i
         while j < len(words) and words[j]["seg"] == words[i]["seg"]:
             j += 1
+        cs = i  # start of the contiguous cluster a closeable gap may shift
         for k in range(i, j - 1):
             gap = words[k + 1]["start"] - words[k]["end"]
+            if gap_is_measured_pause(words[k]["end"], words[k + 1]["start"], silences):
+                cs = k + 1  # respect the split: a new cluster starts after the pause
+                continue
             if gap > DEJITTER_GAP:
-                for m in range(i, k + 1):  # shift the early cluster forward to close it
+                for m in range(cs, k + 1):  # shift the early cluster forward to close it
                     words[m]["start"] += gap
                     words[m]["end"] += gap
         i = j
@@ -625,15 +664,18 @@ def is_orphan_group(group: list[dict], nxt: list[dict] | None, prev: list[dict] 
     )  # ...or a pause splits them
 
 
-def _merge_fits(p: list[dict], g: list[dict]) -> bool:
+def _merge_fits(p: list[dict], g: list[dict], silences=None) -> bool:
     """True when ``g`` is a runt that ``p`` may absorb: the merged card must satisfy the
-    whole profile (gap, chars, duration, reading speed) on its MERGED form."""
+    whole profile (gap, chars, duration, reading speed) on its MERGED form -- and the
+    two must not be separated by a measured pause (spec C: a split the gap policy
+    respected is not re-glued by the runt merger)."""
     if not is_short(_dur(g)):
         return False
     merged_text = _text(p) + " " + _text(g)
     span = g[-1]["end"] - p[0]["start"]
     return (
-        g[0]["start"] - p[-1]["end"] <= GAP_MAX + EPS
+        not gap_is_measured_pause(p[-1]["end"], g[0]["start"], silences)
+        and g[0]["start"] - p[-1]["end"] <= GAP_MAX + EPS
         and len(merged_text) <= MAX_CHARS
         and _wrappable(merged_text)  # a merge must not produce an unshippable card
         and span <= MAX_DUR + EPS
@@ -641,7 +683,7 @@ def _merge_fits(p: list[dict], g: list[dict]) -> bool:
     )
 
 
-def merge_runts(groups: list[list[dict]]) -> tuple[list[list[dict]], list[dict]]:
+def merge_runts(groups: list[list[dict]], silences=None) -> tuple[list[list[dict]], list[dict]]:
     """Absorb a too-short group into its predecessor when the merged card would satisfy
     the whole profile. Runs at GROUP level, before time_cards(), so timings are
     re-derived rather than hand-patched. Left-to-right, single pass, fixed point: a
@@ -666,7 +708,7 @@ def merge_runts(groups: list[list[dict]]) -> tuple[list[list[dict]], list[dict]]
     merges: list[dict] = []
     for i, g in enumerate(groups):
         nxt = groups[i + 1] if i + 1 < len(groups) else None
-        if out and _merge_fits(out[-1], g) and not is_orphan_group(g, nxt, out[-1]):
+        if out and _merge_fits(out[-1], g, silences) and not is_orphan_group(g, nxt, out[-1]):
             merges.append(
                 {
                     "reason": "runt_backward_merge",
@@ -681,7 +723,7 @@ def merge_runts(groups: list[list[dict]]) -> tuple[list[list[dict]], list[dict]]
             # the left-to-right pass already declined and would never revisit. Settle it
             # here, or a second merge_runts() would merge again and the fixed point the
             # docstring promises would be a lie.
-            while len(out) > 1 and _merge_fits(out[-2], out[-1]) and not is_orphan_group(out[-1], nxt, out[-2]):
+            while len(out) > 1 and _merge_fits(out[-2], out[-1], silences) and not is_orphan_group(out[-1], nxt, out[-2]):
                 absorbed = out.pop()
                 merges.append(
                     {
@@ -704,6 +746,7 @@ def reflow(
     audio_duration: float | None = None,
     cascade_log: list[dict] | None = None,
     cuts: list[float] | None = None,
+    silences: list[dict] | None = None,
 ) -> list[dict]:
     """Turn whisper word/segment data into finished Cards (see module docstring).
     ``merge_log`` and ``cascade_log``, if given, are extended with merge_runts()'s
@@ -711,16 +754,22 @@ def reflow(
     like generate.py can count them for the QC sidecar without reflow() itself growing a
     wider return type). ``audio_duration`` (None == unbounded) is handed to
     :func:`time_cards`, which raises :class:`CascadeInfeasible` when a forward steal
-    would run past the end of the media."""
+    would run past the end of the media.
+
+    ``silences`` (spec C) is the episode's measured silence regions
+    (``{"start", "end"}`` dicts, as the ``silence`` artifact stores them). When given,
+    gaps that are measured pauses are never closed, split or merged across -- see
+    :func:`gap_is_measured_pause`. None (the default) is exactly the pre-feature
+    behavior, so callers without measurement data are unaffected."""
     groups: list[list[dict]] = []
     words = _collapse_repeats(words)
-    for span in split_spans(_dejitter(_clamp_to_segments(_normalize(words), segments))):
+    for span in split_spans(_dejitter(_clamp_to_segments(_normalize(words), segments), silences), silences):
         for g in segment_span(span):
             if _text(g).strip():  # drop blank cards
                 groups.append(g)
     if not groups:
         return []
-    groups, merges = merge_runts(groups)
+    groups, merges = merge_runts(groups, silences)
     if merge_log is not None:
         merge_log.extend(merges)
     cards = []

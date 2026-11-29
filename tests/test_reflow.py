@@ -1024,3 +1024,89 @@ def test_no_cuts_leaves_timing_untouched():
     st, en = [1.0, 4.0], [3.0, 6.0]
     reflow._snap_to_cuts(st, en, [])
     assert (st, en) == ([1.0, 4.0], [3.0, 6.0])
+
+
+# --- spec (C): the gap policy obeys MEASURED silence --------------------------
+#
+# reflow(..., silences=...) receives the episode's measured silence regions; a gap
+# that is a real pause by measurement is never closed, split or merged across. With
+# silences absent (the default) every case below keeps the pre-feature behavior.
+
+
+def test_gap_is_measured_pause_requires_a_real_gap_and_a_real_region():
+    region = [{"start": 1.0, "end": 2.0}]
+    assert reflow.gap_is_measured_pause(0.9, 2.1, region) is True
+    # a gap shorter than SPLIT_PAUSE_MIN is word-timing slack, not a pause
+    assert reflow.gap_is_measured_pause(1.2, 1.3, region) is False
+    # a region shorter than GAP_SILENCE_MIN is not a pause either
+    assert reflow.gap_is_measured_pause(0.9, 2.1, [{"start": 1.0, "end": 1.25}]) is False
+    # no overlap at all (the gap ends where the region starts) is not an overlap
+    assert reflow.gap_is_measured_pause(0.2, 1.0, region) is False
+    assert reflow.gap_is_measured_pause(0.9, 2.1, None) is False
+
+
+def test_split_spans_breaks_at_a_measured_pause_below_gap_max():
+    words = [mkword("Hello", 0.0, 0.3), mkword("there", 0.7, 1.0)]  # 0.4s gap
+    silences = [{"start": 0.25, "end": 0.75}]
+    assert len(reflow.split_spans(words, silences)) == 2
+    assert len(reflow.split_spans(words)) == 1  # old behavior: one span
+
+
+def test_split_spans_ignores_a_short_region_and_a_sub_pause_gap():
+    words = [mkword("a", 0.0, 0.3), mkword("b", 0.7, 1.0)]  # 0.4s gap
+    assert len(reflow.split_spans(words, [{"start": 0.35, "end": 0.6}])) == 1  # 0.25s region
+    tight = [mkword("a", 0.0, 0.3), mkword("b", 0.4, 0.7)]  # 0.1s gap
+    assert len(reflow.split_spans(tight, [{"start": 0.05, "end": 0.9}])) == 1
+
+
+def test_measured_pause_keeps_the_cards_split():
+    """Spec (b): two words 0.4s apart with a measured silence overlapping the gap keep
+    their split -- including through the runt merger, which must not re-glue them."""
+    words = [mkword("Hello", 0.0, 0.3), mkword("there", 0.7, 1.0)]
+    segs = [{"start": 0.0, "end": 1.0, "no_speech_prob": 0.0}]
+    silences = [{"start": 0.25, "end": 0.75}]
+    cards = reflow.reflow([dict(w) for w in words], segs, silences=silences)
+    assert [c["text"] for c in cards] == ["Hello", "there"]
+    assert [(c["source_start"], c["source_end"]) for c in cards] == [(0.0, 0.3), (0.7, 1.0)]
+
+
+def test_without_silence_data_the_same_gap_is_glued():
+    """Spec (b), the control: the same words with no silence data produce the old
+    single card (the gap is below GAP_MAX and was never a split candidate)."""
+    words = [mkword("Hello", 0.0, 0.3), mkword("there", 0.7, 1.0)]
+    segs = [{"start": 0.0, "end": 1.0, "no_speech_prob": 0.0}]
+    cards = reflow.reflow(words, segs)
+    assert [c["text"] for c in cards] == ["Hello there"]
+
+
+def test_dejitter_does_not_close_a_gap_over_measured_silence():
+    """The mega-segment pathology: a same-segment gap that crosses measured silence is
+    NOT dejittered away; the words stay where they were spoken and the span splits."""
+    silences = [{"start": 5.0, "end": 8.0}]
+    segs = [{"start": 0.0, "end": 10.0, "no_speech_prob": 0.0}]
+    words = [mkword("Hi", 1.0, 1.5), mkword("there", 9.0, 9.5)]  # 7.5s same-segment gap
+    glued = reflow.reflow([dict(w) for w in words], segs)
+    assert [c["text"] for c in glued] == ["Hi there"]  # old behavior: shifted together
+    assert glued[0]["source_start"] == 8.5  # ...which moved the early word 7.5s forward
+    split = reflow.reflow([dict(w) for w in words], segs, silences=silences)
+    assert [c["text"] for c in split] == ["Hi", "there"]
+    assert split[0]["source_start"] == 1.0  # measured silence wins: the word keeps its time
+
+
+def test_merge_runts_never_merges_across_a_measured_pause():
+    """A runt is normally absorbed into its predecessor, but a measured pause between
+    the two blocks the re-glue -- even when the merged card would fit every profile
+    limit and the gap is within GAP_MAX."""
+    groups = [[mkword("Done.", 0.0, 0.4)], [mkword("Next.", 0.9, 1.3)]]
+    merged, merges = reflow.merge_runts([list(g) for g in groups])
+    assert len(merged) == 1 and len(merges) == 1  # old behavior
+    kept, merges = reflow.merge_runts([list(g) for g in groups], [{"start": 0.45, "end": 0.85}])
+    assert len(kept) == 2 and merges == []
+
+
+def test_silence_argument_defaults_to_the_pre_feature_behavior():
+    """The whole existing suite runs without silences; this pins that None and [] are
+    the same (old) code path, byte for byte."""
+    words = sentence(["a", "b", "c"], gap=0.4)
+    segs = [{"start": 0.0, "end": 5.0, "no_speech_prob": 0.0}]
+    assert reflow.reflow([dict(w) for w in words], segs) == reflow.reflow([dict(w) for w in words], segs, silences=[])
