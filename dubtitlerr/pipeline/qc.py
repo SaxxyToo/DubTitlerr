@@ -13,7 +13,10 @@ import json
 import os
 import tempfile
 
-SCHEMA_VERSION = 7  # v7: dropped_boilerplate / boilerplate_midfile added (arm #5, the
+SCHEMA_VERSION = 8  # v8: dropped_ghost_span / clamped_ghost_span added (the word-span
+# sanity guard, word_span.sanitise -- suspect >2.5s word spans clamped or dropped before
+# any card timing is derived; zero in a v7 sidecar means "not counted", not "none seen").
+# v7: dropped_boilerplate / boilerplate_midfile added (arm #5, the
 # boilerplate/credit cue filter; zero in a v6 sidecar means "not counted", not "none seen").
 # v6: token_runs_reduced added (arm #4, intra-token reduction; zero in a v5
 # sidecar means "not counted", not "no run was reduced"). v5: duration_flags added (null when detector did not run).
@@ -63,6 +66,11 @@ COUNTERS = (
     "token_runs_reduced",  # arm #4: intra-token repetitions reduced before writing
     "dropped_boilerplate",  # arm #5: leading/trailing boilerplate/credit cues removed
     "boilerplate_midfile",  # arm #5: matches seen mid-file and deliberately KEPT
+    # word-span sanity guard (word_span.sanitise): suspect >2.5s word spans handled
+    # BEFORE cards exist -- a low-prob decode-window stretch is noise and is dropped,
+    # every other stretched word keeps its text with a clamped start
+    "dropped_ghost_span",
+    "clamped_ghost_span",
     "flagged",
     "low_conf",
     # punctuation restoration (runs on the words, before reflow -- see punctuation.py)

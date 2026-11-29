@@ -269,8 +269,15 @@ TRACK_NAME = "Dubtitles"
 # stamp written before this) is STALE, not "unknown so assume fine": that population IS the
 # gap being fixed. Budget it as a one-off redo of episodes transcribed by a previous model,
 # in watch-gated order.
+# v16 (2026-11-28): the word-span sanity guard (word_span.sanitise, text tier). Whisper
+# emits occasional words with impossible spans (" it's" 1.62->12.0 s at p 0.068; 32,386
+# words over 2.5 s across 965 episodes, many pinned at the 30 s decode window), and
+# reflow pins a card's start to its first word's onset -- so the ghost's start became the
+# card's start and captions displayed many seconds before the audio said them. The guard
+# clamps/drops those spans on the STORED word list at card-build time. Text tier only:
+# re-derives from words.json where one exists, no GPU, no ASR.
 TRANSCRIBE_VERSION = 4
-TEXT_VERSION = 15
+TEXT_VERSION = 16
 # GRANDFATHER_VERSION: fixed constant, never changes. The version assumed for a stamp
 # written before versioning existed (no "version" key). At introduction it equalled
 # the pipeline version, so that rollout regenerated nothing.
