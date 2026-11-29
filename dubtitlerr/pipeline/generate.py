@@ -74,7 +74,7 @@ from dubtitlerr.core.common import (
     ts_srt,
 )
 from dubtitlerr.glossary import glossary
-from dubtitlerr.pipeline import boilerplate, hallucination, ordering, punctuation, qc, reflow, word_span
+from dubtitlerr.pipeline import boilerplate, hallucination, ordering, punctuation, qc, reflow, silence, word_span
 
 EXTRA_DIRS = load_extras()  # data/extras.txt is the source (see common.load_extras)
 # V2 C1: where per-show run summaries (<show>.lastrun.json) live -- same GLOSSARY_DIR
@@ -379,6 +379,20 @@ def audio_start_time(video, idx):
         return None
 
 
+def _applied_audio_offset(offset):
+    """The timeline shift _apply_audio_start_offset gives whisper's wav-relative
+    timestamps: positive offsets only, and only above AUDIO_START_THRESHOLD (a
+    negative container start is refused there, as is codec pre-skip noise).
+
+    The measured silence regions land on the wav timeline too (silencedetect reports
+    stream-relative, zero-based times), so they must move by EXACTLY this to sit on
+    the words' timeline. The two policies are pinned together by
+    test_applied_audio_offset_matches_the_words_shift."""
+    if offset is None or offset < 0 or abs(offset) <= AUDIO_START_THRESHOLD:
+        return 0.0
+    return float(offset)
+
+
 def _apply_audio_start_offset(words, segments, audio_duration, offset):
     """Move Whisper's audio-relative timestamps onto the video timeline.
 
@@ -540,9 +554,11 @@ def write_words(stem, words, segments, audio_duration, initial_prompt=""):
     fail its own reuse check -- see _words_decoder_identity's docstring.
 
     The words are stored as generate holds them -- pre-reflow-transform. reflow's
-    _normalize/_clamp_to_segments/_dejitter are pure and cost microseconds, and
-    _card_word_probs() joins against this same untransformed list, so storing the
-    post-transform words would make the replay diverge from the original run for no gain.
+    _normalize/_clamp_to_segments/_dejitter are pure and cost microseconds, the
+    silence normalization is deterministic from these words plus the cached silence
+    regions, and _card_word_probs() joins against that same pre-reflow list, so
+    storing the post-transform words would make the replay diverge from the original
+    run for no gain.
 
     P39: the document is a store row (kind ``words``) in the config-volume SQLite store, not
     a file beside the video. ``common.read_words`` reads the same row. A store failure
@@ -928,8 +944,23 @@ def text_stages(stem, words, segments, audio_duration, rec):
         # from cached transcripts with no ASR. Later layers consume THIS cleaned list.
         words = word_span.sanitise(words, rec=rec)
         cut_list = scene_cuts(_video_for(stem)) if _snap_enabled() else []
+        # Silence-anchored decomposition (spec A-D): measured dub-audio silence is the
+        # authority on where pauses are. One hook, two inputs: the regions go to
+        # reflow's gap policy (C) and through the pre-reflow normalization ((B)
+        # over-long-segment decomposition + (D) onset snap). Both run on the words as
+        # stored -- after the word-span sanitize step when that lands first in this
+        # call path -- and never touch the words.json artifact itself, so a text-tier
+        # replay re-derives exactly these cards without the GPU.
+        regions = silence_regions(stem)
+        words, segments = silence.normalize(words, segments, regions)
         cards = reflow.reflow(
-            words, segments, merge_log=merge_log, audio_duration=audio_duration, cascade_log=cascade_log, cuts=cut_list
+            words,
+            segments,
+            merge_log=merge_log,
+            audio_duration=audio_duration,
+            cascade_log=cascade_log,
+            cuts=cut_list,
+            silences=regions,
         )
     except reflow.CascadeInfeasible as e:
         return _cascade_infeasible(stem, e)
@@ -1526,6 +1557,28 @@ def scene_cuts(video):
     except Exception:  # noqa: BLE001 - the cache is an optimisation only: the cuts are already in hand, so a failed write does not change this run
         pass
     return cuts
+
+
+def silence_regions(stem):
+    """Measured silence regions for this episode's dub stream, on the words' timeline
+    (silence-anchored decomposition). Mirrors scene_cuts(): measured once per source
+    file and cached in the store (``silence`` artifact, fingerprint-keyed); any probe,
+    decode or missing-file failure degrades to [] -- no measured silence is exactly
+    the pre-feature gap behavior, never a failed episode.
+
+    The stream is chosen by the SAME eng_audio_index() pick the transcription wav was
+    extracted with (never a hardcoded index), and the regions move onto the words'
+    timeline by the same audio start offset _apply_audio_start_offset applied to
+    them. Lazily computed only here: the words and the episode file are both in hand
+    by text_stages time, on the fresh path and on the text-tier replay alike."""
+    video = _video_for(stem)
+    if not video:
+        return []
+    idx = eng_audio_index(video)
+    if idx is None:
+        return []
+    shift = _applied_audio_offset(audio_start_time(video, idx))
+    return silence.load_regions(stem, video, idx, timeout=FFMPEG_TIMEOUT, shift=shift)
 
 
 def _wav_duration(path):
