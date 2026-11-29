@@ -74,7 +74,7 @@ from dubtitlerr.core.common import (
     ts_srt,
 )
 from dubtitlerr.glossary import glossary
-from dubtitlerr.pipeline import boilerplate, hallucination, ordering, punctuation, qc, reflow
+from dubtitlerr.pipeline import boilerplate, hallucination, ordering, punctuation, qc, reflow, word_span
 
 EXTRA_DIRS = load_extras()  # data/extras.txt is the source (see common.load_extras)
 # V2 C1: where per-show run summaries (<show>.lastrun.json) live -- same GLOSSARY_DIR
@@ -921,6 +921,12 @@ def text_stages(stem, words, segments, audio_duration, rec):
     # B1: drop near-certain hallucinations, flag the suspect, collapse runaway repeat runs.
     merge_log, cascade_log = [], []
     try:
+        # LAYER 1 (word_span): clamp/drop the ghost word spans BEFORE anything derives
+        # timing or segmentation from the words -- a card's start is its first word's
+        # onset, so an unchecked >2.5s span shows the card seconds before the audio says
+        # it. Runs here, on the STORED list, so a text-tier replay re-derives sidecars
+        # from cached transcripts with no ASR. Later layers consume THIS cleaned list.
+        words = word_span.sanitise(words, rec=rec)
         cut_list = scene_cuts(_video_for(stem)) if _snap_enabled() else []
         cards = reflow.reflow(
             words, segments, merge_log=merge_log, audio_duration=audio_duration, cascade_log=cascade_log, cuts=cut_list
@@ -1039,6 +1045,8 @@ def text_stages(stem, words, segments, audio_duration, rec):
     log(
         f"  cards={len(rows)} name-fixes={fixes} dropped-hallucination={dropped} "
         f"dropped-boilerplate={len(boiler_drops)} "
+        f"dropped-ghost-spans={rec.counters['dropped_ghost_span']} "
+        f"clamped-ghost-spans={rec.counters['clamped_ghost_span']} "
         f"collapsed={collapsed_n} token-runs={len(token_runs)} flagged={flagged} low-conf={low} "
         f"max_dur={max_dur:.1f}s over_cps={over_cps} violations={bad} "
         f"meanlp={sum(c['avg_logprob'] for c in conf) / max(1, len(conf)):.2f}"

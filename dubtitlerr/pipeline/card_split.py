@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import re
 
-from dubtitlerr.pipeline import reflow
+from dubtitlerr.pipeline import reflow, word_span
 
 # Ranked candidate cut points: a sentence end is the strongest signal that the two
 # halves are independently readable, a clause end (comma/semicolon/colon) the next
@@ -50,7 +50,12 @@ def card_words(words_doc, start, end):
     this window -- `repair.process` and `review_apply.apply_episode`. When review_apply
     filtered independently it compared a `None` timestamp against a float and raised
     before the proportional fallback could be reached; two writers of one window is the
-    same drift `fits_card` is imported to prevent."""
+    same drift `fits_card` is imported to prevent.
+
+    The windowed words go through `word_span.sanitise` before returning: a split's cut
+    point is derived from word spans (`_duration_split` divides by the window's span),
+    so a cue must not inherit a start time from an unchecked >2.5s word either. A
+    window whose words are ALL noise drops to the same `None` as an empty one."""
     if not words_doc:
         return None
 
@@ -59,7 +64,7 @@ def card_words(words_doc, start, end):
         return s is not None and e is not None and s >= start - reflow.EPS and e <= end + reflow.EPS
 
     words = [w for w in words_doc.get("words", []) if _in_window(w)]
-    return words or None
+    return word_span.sanitise(words) or None
 
 
 def _candidates(text: str) -> list[int]:
