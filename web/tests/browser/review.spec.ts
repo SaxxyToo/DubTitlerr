@@ -149,9 +149,23 @@ test('human review workspace keeps real workflow semantics', async ({ page, requ
   await page.getByRole('button', { name: /Keep repair/ }).click();
   await page.getByRole('button', { name: /Save 1 choice/ }).click();
   await expect(page.getByRole('status')).toContainText('1 choice saved');
-  await nav(/Review inbox/);
-  // The last remaining episode question was settled in Shared lines; the inbox must re-fetch it.
+  // The pair was the only shared line, so its own surface must now be empty. Asserted HERE,
+  // on the page that can actually become clear: the pair is a `repair_applied` verdict, so it
+  // never counted in the inbox's settle view (the 2026-11-27 default-view decision) and
+  // settling it cannot empty the workspace while Paper Moon's questions are open.
   await expect(page.getByRole('heading', { name: 'This queue is clear.' })).toBeVisible();
+  await nav(/Review inbox/);
+  // The inbox re-fetches on navigation: the settled pair is gone from the shared list, and the
+  // work it never settled is still listed rather than silently dropped.
+  await expect(page.getByRole('heading', { name: 'Review inbox', level: 1 })).toBeVisible();
+  await expect
+    .poll(async () => {
+      const shared = await page.request.get('/api/shared', {
+        headers: { 'X-Api-Key': 'browser-fixture-token' },
+      });
+      return ((await shared.json()) as { pairs: unknown[] }).pairs.length;
+    })
+    .toBe(0);
   await page.getByLabel('Search episodes').fill('Paper Moon');
   await page.getByRole('button', { name: /Paper Moon.*S02E03/ }).click();
   await page.getByLabel('Search review lines').fill('script');
