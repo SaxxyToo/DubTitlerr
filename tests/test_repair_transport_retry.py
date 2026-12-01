@@ -10,7 +10,7 @@ import pytest
 import repair_ref_stub
 
 from dubtitlerr.core import artifact_store
-from dubtitlerr.pipeline import repair
+from dubtitlerr.pipeline import repair, repair_runtime
 
 OK = {"choices": [{"message": {"content": "fixed line"}}]}
 
@@ -24,7 +24,7 @@ def env(monkeypatch):
     monkeypatch.delenv("REPAIR_OPENAI_RETRIES", raising=False)
     monkeypatch.delenv("REPAIR_TRANSPORT_RETRIES", raising=False)
     sleeps = []
-    monkeypatch.setattr(repair, "_sleep", sleeps.append)
+    monkeypatch.setattr(repair_runtime, "sleep", sleeps.append)
     return sleeps
 
 
@@ -201,19 +201,19 @@ def test_a_failure_after_the_request_was_sent_is_never_retried(env, monkeypatch,
 
 def test_retries_stop_at_the_episode_deadline(env, monkeypatch):
     monkeypatch.setenv("REPAIR_TRANSPORT_RETRIES", "2")
-    monkeypatch.setattr(repair, "_deadline_passed", lambda: True)
+    monkeypatch.setattr(repair_runtime, "deadline_passed", lambda: True)
     calls = script(monkeypatch, ConnectionRefusedError("no"), OK)
     assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE and len(calls) == 1
 
 
 def test_the_backoff_is_spent_from_the_episode_retry_sleep_budget(env, monkeypatch):
     monkeypatch.setenv("REPAIR_TRANSPORT_RETRIES", "2")
-    monkeypatch.setattr(repair, "_retry_budget_left", 1.2)
-    monkeypatch.setattr(repair, "_retry_slept", 0.0)
+    monkeypatch.setattr(repair_runtime, "retry_budget_left", 1.2)
+    monkeypatch.setattr(repair_runtime, "retry_slept", 0.0)
     calls = script(monkeypatch, ConnectionRefusedError("no"))
     assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE
     # 0.5 s fits (0.7 left), the 1.0 s second wait does not
-    assert len(calls) == 2 and env == [0.5] and repair._retry_budget_left == pytest.approx(0.7)
+    assert len(calls) == 2 and env == [0.5] and repair_runtime.retry_budget_left == pytest.approx(0.7)
 
 
 def test_transport_retries_draw_from_the_same_attempt_budget_as_status_retries(env, monkeypatch):

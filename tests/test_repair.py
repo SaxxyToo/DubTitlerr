@@ -16,7 +16,7 @@ import store_seed
 
 from dubtitlerr.core import artifact_store, common, decisions, unanchored, unresolved
 from dubtitlerr.glossary import glossary
-from dubtitlerr.pipeline import reflow, repair, repair_targets
+from dubtitlerr.pipeline import reflow, repair, repair_runtime, repair_targets
 
 
 def _repair_summary(stem):
@@ -3573,7 +3573,7 @@ def _throttled_episode(tmp_path, monkeypatch, n, sleeps):
     """n targets whose openai backend answers 503 forever, through the real llm_openai."""
     _openai_env(monkeypatch)
     monkeypatch.delenv("REPAIR_OPENAI_RETRIES", raising=False)
-    monkeypatch.setattr(repair, "_sleep", sleeps.append)
+    monkeypatch.setattr(repair_runtime, "sleep", sleeps.append)
     posts = []
 
     def fake_post(url, body, headers=None):
@@ -3644,7 +3644,7 @@ def _scripted_openai(monkeypatch, script, sleeps):
     """Serve `script` (a list of (status, headers) or an ok marker) through the real _post_json."""
     _openai_env(monkeypatch)
     monkeypatch.delenv("REPAIR_OPENAI_RETRIES", raising=False)
-    monkeypatch.setattr(repair, "_sleep", sleeps.append)
+    monkeypatch.setattr(repair_runtime, "sleep", sleeps.append)
     calls = []
 
     class ScriptConn(_FakeConn):
@@ -3781,8 +3781,8 @@ def test_retry_sleeps_do_not_inflate_the_reported_latency(tmp_path, monkeypatch)
     import types
 
     clock = [0.0]
-    monkeypatch.setattr(repair, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
-    monkeypatch.setattr(repair, "_sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    monkeypatch.setattr(repair_runtime, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(repair_runtime, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
     _openai_env(monkeypatch)
     monkeypatch.delenv("REPAIR_OPENAI_RETRIES", raising=False)
     calls = []
@@ -4030,7 +4030,7 @@ def _clocked_episode(tmp_path, monkeypatch, n, step, calls):
     import types
 
     clock = [1000.0]
-    monkeypatch.setattr(repair, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(repair_runtime, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
 
     def llm_fn(prompt, model=None):
         calls.append(1)
@@ -4067,10 +4067,10 @@ def test_an_episode_deadline_of_zero_disables_it_and_garbage_falls_back(tmp_path
 def test_the_episode_deadline_also_stops_a_retry_sleep(monkeypatch):
     import types
 
-    monkeypatch.setattr(repair, "time", types.SimpleNamespace(monotonic=lambda: 100.0))
+    monkeypatch.setattr(repair_runtime, "time", types.SimpleNamespace(monotonic=lambda: 100.0))
     sleeps = []
     calls = _scripted_openai(monkeypatch, [(503, {})], sleeps)
-    monkeypatch.setattr(repair, "_episode_deadline_at", 50.0)  # already past
+    monkeypatch.setattr(repair_runtime, "episode_deadline_at", 50.0)  # already past
     assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE
     assert sleeps == [] and len(calls) == 1
 
@@ -4090,7 +4090,7 @@ def test_a_stop_flag_set_during_the_backoff_sleep_sends_no_second_request(monkey
     monkeypatch.setenv("STOP_FLAG", str(flag))
     slept = []
     calls = _scripted_openai(monkeypatch, [(503, {})], slept)
-    monkeypatch.setattr(repair, "_sleep", lambda s: slept.append(s) or flag.write_text(""))
+    monkeypatch.setattr(repair_runtime, "sleep", lambda s: slept.append(s) or flag.write_text(""))
     assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE
     assert slept == [2.0] and len(calls) == 1
 
@@ -4181,7 +4181,7 @@ def test_the_secondary_model_is_not_called_once_the_episode_deadline_has_passed(
     import types
 
     clock = [1000.0]
-    monkeypatch.setattr(repair, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(repair_runtime, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
     models = []
 
     def fake_llm(prompt, model=None):
