@@ -94,7 +94,9 @@ def test_with_the_flag_set_to_0_the_check_ships_what_it_did_before(monkeypatch):
 def test_the_check_is_exactly_the_helper(keep, monkeypatch):
     """Mutation guard: if the helper stops firing, the accept path accepts the bare->full rewrite again."""
     assert repair.changes_name_parts("Momonosuke is here", "Kouzuki Momonosuke is here", gl())
-    monkeypatch.setattr(repair, "changes_name_parts", lambda *a: False)
+    from dubtitlerr.pipeline.guards import chain as guard_chain
+
+    monkeypatch.setattr(guard_chain, "changes_name_parts", lambda *a: False)
     assert accept("Momonosuke is going to Wano.", "Kouzuki Momonosuke is going to Wano.")  # the mutated check lets it through
 
 
