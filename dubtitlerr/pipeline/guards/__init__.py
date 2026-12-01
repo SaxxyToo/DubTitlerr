@@ -23,19 +23,41 @@ from dubtitlerr.pipeline.guards.content import (
     kept_content_words,
     replaced_line,
 )
+from dubtitlerr.pipeline.guards.names import (
+    DUB_VOUCHED_DEFAULT,
+    KEEP_NAME_PARTS_DEFAULT,
+    PHONETIC_MIN,
+    SALVAGE_PAIR_SIMILARITY,
+    changes_name_parts,
+    dub_name_exemption,
+    dub_vouches,
+    invents_name,
+    salvage_name_fixes,
+    substitutes_a_vouched_name,
+)
 from dubtitlerr.pipeline.guards.tokens import MIN_CONTENT_DROP, fold_glyphs
 
 __all__ = [
+    "DUB_VOUCHED_DEFAULT",
+    "KEEP_NAME_PARTS_DEFAULT",
     "MIN_CONTENT_DROP",
+    "PHONETIC_MIN",
     "REPLACED_FRACTION",
     "REPLACED_MIN_DISTINCT",
     "REPLACED_MIN_LOST",
     "REPLACED_MIN_WORDS",
+    "SALVAGE_PAIR_SIMILARITY",
     "borrowed_from_ref",
     "borrowed_phrase_from_ref",
+    "changes_name_parts",
+    "dub_name_exemption",
+    "dub_vouches",
     "dropped_content_words",
     "fits_card",
     "fold_glyphs",
+    "invents_name",
     "kept_content_words",
     "replaced_line",
+    "salvage_name_fixes",
+    "substitutes_a_vouched_name",
 ]
