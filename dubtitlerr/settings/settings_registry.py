@@ -248,7 +248,7 @@ OUTPUT_ROOT^general^string^""^container^restart^bootstrap^Output root^Redirects 
 ANIME_ROOT^general^string^"/media/Anime Library"^container^restart^-^Anime library^Folder holding the shows.
 MUX_ROOTS^general^path_list^"/data/Media/Anime Library"^container^restart^-^Mux roots^Library folders the muxer may write in.
 MERGE_ROOTS^general^path_list^"/data/Media/Anime Library"^container^restart^-^Merge roots^Library folders the merge pass walks.
-HARDLINK_ROOTS^general^path_list^""^container^restart^bootstrap^Hardlink roots^Folders where hardlinks are followed.
+HARDLINK_ROOTS^general^path_list^""^container^restart^retired^Hardlink roots (retired)^Retired 2026-11-30: nothing read it. mux walks MUX_ROOTS; hardlinks are followed wherever those roots are.
 GLOSSARY_DIR^general^string^"/config/glossaries"^container^restart^bootstrap^Glossary folder^Where per-show glossaries live.
 MODEL_DIR^general^string^"/subgen/models"^container^restart^bootstrap^Model folder^Where speech models are stored.
 DUBTITLERR_TAG^general^string^"latest"^container^restart^bootstrap^Image tag^Compose image tag.

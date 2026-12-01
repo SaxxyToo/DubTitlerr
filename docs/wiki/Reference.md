@@ -714,7 +714,6 @@ Every variable in this section is editable from **Settings** under its category,
 | `DECISIONS_DIR`  | `/config/decisions`         | Per-show verdict stores                            |
 | `WIKI_CACHE_DIR` | `/config/wiki_cache`        | Cached Fandom wiki responses                       |
 | `MODEL_DIR`      | `/subgen/models`            | Whisper model directory                            |
-| `HARDLINK_ROOTS` | _(unset)_                   | Roots to search when preserving download hardlinks |
 
 > **`ANIME_ROOT` and `MERGE_ROOTS` have different defaults.** The generate loop defaults to
 > `/media/Anime Library` and the merge pass to `/data/Media/Anime Library`. Set both
