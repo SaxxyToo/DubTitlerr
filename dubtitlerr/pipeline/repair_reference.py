@@ -1,0 +1,79 @@
+"""Which embedded track is the reference, and what slice of it the prompt sees.
+
+A reference is release-native dialogue, ranked ``dub`` over ``translation``: the dub caption track
+was produced from the same audio this subtitle accompanies, so its wording is evidence, while a
+translation is a different script and can only be evidence of the scene. Sign, karaoke and
+positioned cues are excluded -- joining across them is how a prompt ends up quoting a song.
+"""
+
+import os
+
+from dubtitlerr.core import reftracks
+from dubtitlerr.pipeline.repair_common import log
+
+REF_WINDOW_CAP = 300  # chars of reference text the prompt sees and the queue records
+
+
+REF_ROLE_RANK = {reftracks.ROLE_DUB: 0, reftracks.ROLE_TRANSLATION: 1}
+
+
+def overlap_ref(ivals, a, b):
+    hits = [t for (s, e, t) in ivals if e > a and s < b]  # any time overlap
+    return " ".join(hits)[:300]
+
+
+def _ref_classic() -> bool:
+    """REPAIR_REF_CLASSIC=1: use the legacy merged-pool reference (rollback / A/B). Read per call."""
+    return os.environ.get("REPAIR_REF_CLASSIC", "") not in ("", "0")
+
+
+def reference_tracks(video, conf=None):
+    """The episode's classified repair-reference tracks (one classify() pass per episode).
+
+    ``conf`` is the episode's ASR card list; its (pre-repair) text is the dub transcript
+    that lets the classifier confirm or override a track's title-derived role. A
+    classifier failure is not an episode failure -- the episode is treated as unanchored,
+    which is exactly what a video with no readable English subtitles already does.
+    """
+    try:
+        sample = " ".join(str(c.get("text") or "") for c in (conf or ()))
+        return reftracks.references(video, sample_text=sample)
+    except Exception as e:  # noqa: BLE001 - observability must never fail the episode
+        log("  WARNING reference classification failed; treating this episode as unanchored:", e)
+        return []
+
+
+def select_reference(tracks, a, b):
+    """Pick ONE reference track for the card whose audio spans ``[a, b)``.
+
+    Candidates are reference tracks (native, not signs) with at least one dialogue cue
+    overlapping the window. Role wins first (dub > translation), then the track holding
+    the most overlapping characters, then the lowest stream index so the choice is
+    deterministic. Returns ``(Track, text)`` with that track's overlapping cues joined and
+    capped at REF_WINDOW_CAP, or ``None`` when nothing overlaps -- never a cross-track join.
+    """
+    best = None
+    for t in tracks or ():
+        if not t.is_reference or t.role not in REF_ROLE_RANK:
+            continue
+        hits = [ev.text for ev in t.events if ev.end > a and ev.start < b]
+        if not hits:
+            continue
+        key = (REF_ROLE_RANK[t.role], -sum(len(h) for h in hits), t.index)
+        if best is None or key < best[0]:
+            best = (key, t, " ".join(hits)[:REF_WINDOW_CAP])
+    return None if best is None else (best[1], best[2])
+
+
+def anchor_mode(roles_used):
+    """Summary-level ``anchor_mode`` from the roles actually used across this episode's cards.
+
+    ``native-dub`` / ``native-translation`` when every anchored card used that one role,
+    ``mixed`` when cards genuinely used both, ``none`` when no card had a reference.
+    """
+    used = {r for r in roles_used if r}
+    if not used:
+        return "none"
+    if len(used) > 1:
+        return "mixed"
+    return "native-dub" if reftracks.ROLE_DUB in used else "native-translation"
