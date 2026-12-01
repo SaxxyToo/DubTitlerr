@@ -132,10 +132,12 @@ def test_a_dropped_word_absent_from_the_reference_still_fires_with_a_reference_p
 
 
 def test_a_fragment_absorbed_into_a_word_is_not_a_drop():
-    assert repair._absorbed("shoun", ["shounen"])
-    assert repair._absorbed("en", ["shounen"])
-    assert repair._absorbed("thats", ["that's"])
-    assert not repair._absorbed("guarding", ["guard"])
+    from dubtitlerr.pipeline.guards.tokens import _absorbed
+
+    assert _absorbed("shoun", ["shounen"])
+    assert _absorbed("en", ["shounen"])
+    assert _absorbed("thats", ["that's"])
+    assert not _absorbed("guarding", ["guard"])
 
 
 def test_a_truncated_word_is_not_a_compensating_gain():
