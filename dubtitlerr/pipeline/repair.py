@@ -109,7 +109,7 @@ import threading
 import time
 import urllib.parse
 
-from dubtitlerr.core import artifact_store, decisions, reftracks, unanchored, unresolved
+from dubtitlerr.core import artifact_store, decisions, unresolved
 from dubtitlerr.core.common import (
     MEDIA_GID,
     MEDIA_UID,
@@ -167,8 +167,28 @@ from dubtitlerr.pipeline.guards.tokens import (
     _words,  # noqa: F401 - re-exported
     fold_glyphs,  # noqa: F401 - re-exported
 )
-
-_LOGGED_ONCE = set()
+from dubtitlerr.pipeline.repair_common import log
+from dubtitlerr.pipeline.repair_prompt import (
+    GLOSSARY_DIR,  # noqa: F401 - re-exported: tools/gate_replay.py reads repair.GLOSSARY_DIR
+    _glossary_terms,  # noqa: F401 - re-exported: tests call repair._glossary_terms
+    build_prompt,
+    glossary_for,
+)
+from dubtitlerr.pipeline.repair_reference import (
+    REF_WINDOW_CAP,
+    _ref_classic,
+    anchor_mode,
+    overlap_ref,
+    reference_tracks,
+    select_reference,
+)
+from dubtitlerr.pipeline.repair_targets import (
+    has_low_prob_word,  # noqa: F401 - re-exported
+    is_target,
+    nsp_is_alive,
+    record_unanchored,
+    skips_unanchored,
+)
 
 
 def env_int(name, default, lo=None, hi=None):
@@ -190,6 +210,9 @@ def env_int(name, default, lo=None, hi=None):
     if hi is not None:
         value = min(value, hi)
     return value
+
+
+_LOGGED_ONCE = set()
 
 
 OLLAMA = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434/api/generate")
@@ -224,22 +247,14 @@ OPENAI_KEY_ENV = os.environ.get("REPAIR_OPENAI_KEY_ENV", "")
 OPENAI_MAX_TOKENS = env_int("REPAIR_MAX_TOKENS", 1024, lo=1)
 TIMEOUT_CONNECT = float(os.environ.get("REPAIR_TIMEOUT_CONNECT", "10"))
 TIMEOUT_READ = float(os.environ.get("REPAIR_TIMEOUT_READ", "120"))
-LOGPROB_MIN = float(os.environ.get("LOGPROB_MIN", "-0.4"))  # mid-confidence-and-lower (C1)
-NSP_MAX = float(os.environ.get("NSP_MAX", "0.5"))
-# Below this, no_speech_prob carries no signal at all. turbo collapses it toward zero on
-# BOTH backends; see nsp_is_alive for the measurements.
-NSP_ALIVE_FLOOR = 1e-6
-GLOSSARY_DIR = os.environ.get("GLOSSARY_DIR", "/config/glossaries")
 ROOTS = os.environ.get("MERGE_ROOTS", "/data/Media/Anime Library").split(":")
 CONF_SUFFIX = ".dubtitles.conf.json"
 SRT_SUFFIX = ".eng.dubtitles.srt"
 
 
-def log(*a):
-    print(*a, flush=True)
-
-
 _sleep = time.sleep  # indirection so tests can run the retry loop without sleeping
+
+
 
 
 def _openai_retries():
@@ -336,247 +351,6 @@ def _parse_extra_body(raw):
     return extra
 
 
-def glossary_for(path, gloss_dir=GLOSSARY_DIR):
-    """Resolve the show glossary for an episode by walking up to the first ancestor
-    directory that has a matching <Show>.json in the glossary dir; else a no-op glossary.
-
-    The returned dict carries ``glossary_id``, the glossary file's stem. The review UI lists
-    shows by that name, so per-show state recorded here lands on the row the operator sees
-    even when the file's ``show`` field is a display title ("Frieren: Beyond Journey's End"
-    for the folder "Frieren Beyond Journey's End (2023) {tvdb-424536}").
-    """
-    d = os.path.dirname(os.path.abspath(path))
-    while d and d != os.path.dirname(d):
-        gp = os.path.join(gloss_dir, os.path.basename(d) + ".json")
-        if os.path.exists(gp):
-            cfg = glossary.load(gp)
-            cfg["glossary_id"] = os.path.splitext(os.path.basename(gp))[0]
-            return cfg
-        d = os.path.dirname(d)
-    return glossary.load("")
-
-
-LOW_WORD_PROB = 0.25  # V2 A7: a single word this unconfident marks the whole card a target
-
-
-def has_low_prob_word(c):
-    """True if any per-word linear probability in ``word_probs`` (V2 A6, generate.py) is
-    below LOW_WORD_PROB -- catches a single wildly-mis-heard word hiding inside a card
-    whose avg_logprob still looks fine overall. Missing/empty ``word_probs`` (older
-    conf.json files predating A6, or a card generate.py couldn't join any words to) ->
-    False, backward-compatible."""
-    return any(p < LOW_WORD_PROB for p in c.get("word_probs", []))
-
-
-def nsp_is_alive(conf) -> bool:
-    """Whether these cards carry a usable ``no_speech_prob`` at all.
-
-    Measured 2026-11-18 from the repo's own stored bakeoff artifacts, on two physical cards:
-    ``large-v3-turbo`` int8 reports nsp 0.0 for EVERY segment (nsp_alive_frac 0.0), while
-    ``large-v3`` int8 reports a 0.54 median (frac 1.0). whisper.cpp's turbo collapses the
-    same way (2.2e-10 .. 1.5e-08). So this is a **turbo** property, not a backend one, and it
-    applies to the local path too -- turbo has been the default model since the 1050ti swap.
-
-    Why it needs saying out loud: ``is_target``'s music guard is a ``no_speech_prob > NSP_MAX``
-    test. On a collapsed series that passes EVERY card -- so the guard is inert rather than
-    protective, and a music card that should be excluded is sent to the repair LLM. An inert
-    guard nobody notices is how a misheard lyric gets "repaired" into invented dialogue.
-
-    This deliberately does NOT change targeting. Which way to fail (skip every repair on a
-    collapsed signal, or keep repairing and accept that music is not screened out) is an
-    admission-policy decision, and it is coupled to the model question: large-v3 restores the
-    signal AND measured better WER than turbo in the wiki's table. Detection first, decision
-    after evidence."""
-    return any(float(c.get("no_speech_prob") or 0.0) > NSP_ALIVE_FLOOR for c in conf)
-
-
-def is_target(c, gloss):
-    """A conf row to send to the LLM: it must be speech (low no_speech_prob) AND either
-    mid-confidence-or-lower, name-suspect, OR containing a very-low-confidence word."""
-    if c.get("no_speech_prob", 1.0) > NSP_MAX:
-        return False
-    return c.get("avg_logprob", 0.0) < LOGPROB_MIN or has_low_prob_word(c) or glossary.name_suspect(c.get("text", ""), gloss)
-
-
-def _glossary_terms(gloss, arc=None, episode=None):
-    """The reference-spelling list for the prompt, current episode first, then arc.
-
-    S-13: the cap below is not cosmetic -- measured 2026-08-26 on the live One Pace
-    glossary, 1000 chars holds 110 of 140 terms and silently drops 30, `Nico Robin` and
-    `Rob Lucci` among them. Whatever sorts last is simply never shown to the model, so the
-    order decides which names it can verify against.
-
-    Weighting REORDERS; it never filters. Dropping an out-of-arc name would make things
-    worse, not better: a name absent from the list reads to the model as unrecognised, and
-    the documented failure (`Oimo` -> `Zoro`) is exactly a valid name being "corrected"
-    into a listed one. Every term still fitting the cap is still offered -- the arc's names
-    just get first claim on the budget.
-
-    A term in several arcs is prioritised in all of them, so a recurring character is never
-    demoted in an arc he genuinely appears in. With no arc, or a glossary carrying no tags
-    -- which is every glossary in the library today -- the order is exactly as before.
-
-    [S-9/S-10]: `episode` adds a THIRD, higher tier ahead of the arc tier, populated from
-    `episode_tags`. Deliberately asymmetric versus the arc tier: an episode-UNTAGGED term
-    is NOT defaulted into the episode-first tier the way an arc-untagged term defaults into
-    the arc tier -- it simply falls through to the (unchanged) arc-tier logic below, which
-    still applies its own untagged-defaults-IN rule. This is what keeps `episode=None`
-    byte-identical to today's 2-tier behaviour: with no episode tier ever populated, the
-    rest of the function runs exactly as it did before this parameter existed."""
-    terms = list(gloss["names"]) + list(gloss["phrases"])
-    terms += list(gloss["token_fixes"].values()) + list(gloss["phrase_fixes"].values())
-    seen, out = set(), []
-    for t in terms:  # de-dup, preserve order
-        if t not in seen:
-            seen.add(t)
-            out.append(t)
-    episode_tags = gloss.get("episode_tags") or {}
-    episode_first = []
-    if episode and episode_tags:
-        episode_first = [t for t in out if episode in (episode_tags.get(t.lower()) or ())]
-    episode_first_set = set(episode_first)
-    remaining = [t for t in out if t not in episode_first_set]
-    tags = gloss.get("arc_tags") or {}
-    if arc and tags:
-        # stable partition: in-arc terms keep their relative order, then the rest
-        # An UNTAGGED name defaults IN. The 92 names already in the library predate
-        # tagging; reading "no tags" as "not this arc" would demote the whole existing
-        # glossary behind a handful of newly tagged ones, making the first weighted run a
-        # strict subset of what the model already had. Only a name KNOWN to belong to other
-        # arcs is demoted.
-        in_arc = [t for t in remaining if arc in (tags.get(t.lower()) or (arc,))]
-        arc_first = in_arc
-    else:
-        arc_first = []
-    arc_first_set = set(arc_first)
-    out = episode_first + arc_first + [t for t in remaining if t not in arc_first_set]
-    # C12: cap the prompt size on WHOLE-TERM boundaries -- a raw [:1000] slice can cut a
-    # name in half mid-word, which would feed the model a garbled "canonical spelling".
-    result = ""
-    for t in out:
-        candidate = t if not result else f"{result}, {t}"
-        if len(candidate) > 1000:
-            break
-        result = candidate
-    return result
-
-
-def skips_unanchored(ref, gloss=None):
-    """Whether a card with reference ``ref`` is refused before the LLM is ever called.
-
-    S-12. Historically this was unconditional: no fansub anchor meant no repair, because
-    "the bake-off showed glossary-only repair hallucinates names (Oimo->Zoro) even on
-    qwen3:8b" and the deterministic layer was the safe ceiling. That ceiling leaves real
-    damage on screen -- measured on One Pace S31E01, 161 targets were refused here and 0
-    repaired, and the season carries 6,492 such cards. Among them was `Dothamingo`, which
-    `glossary.correct()` cannot reach (difflib 0.800 against a 0.84 cutoff; metaphone T0MNK
-    vs TFLMNK) and which therefore nothing in the pipeline could fix.
-
-    Re-running those 161 with the gate open produced 21 repairs, 18 acceptable, including
-    `Dothamingo` -> `Doflamingo`. But that is ONE episode of ONE show on ONE model against a
-    decision taken on a measured sweep, so the gate stays CONDITIONAL and defaults CLOSED.
-    Turning it on is a deliberate act, and `substitutes_a_vouched_name` guards the path it
-    opens.
-
-    A2. The gate is now declared PER SHOW, in the glossary, rather than by a global that no
-    committed artifact records. The live One Pace library was produced with the env flag
-    hand-set; nothing in the repo said so, so a merge pass run from the committed scripts
-    skipped every card and rebuilt the srt as raw ASR OVER the shipped repairs (reproduced
-    on S31E24: targets=144 repaired=0 skipped_no_ref=144). A show declares
-    `unanchored_repair` when the user's copies carry no English subtitles for the Japanese
-    audio -- a mainstream configuration for dub-only libraries, not a One Pace quirk.
-
-    The global default stays CLOSED and everything above stays the authority on why: a
-    show that declares nothing behaves exactly as it did before."""
-    return not ref and not (REPAIR_UNANCHORED or (gloss or {}).get("unanchored_repair"))
-
-
-def record_unanchored(gloss, stem, targets):
-    """Append this episode to the show's no-reference record for the review UI.
-
-    Best-effort by design: the episode already completed, and a read-only or full config
-    volume must not turn an observability write into a stage failure.
-    """
-    show = (gloss or {}).get("glossary_id") or (gloss or {}).get("show") or os.environ.get("SHOW_NAME", "")
-    try:
-        unanchored.record(show, os.path.basename(stem), targets)
-    except Exception as e:  # noqa: BLE001 - observability must never fail the episode
-        log("  WARNING could not record unanchored repair state:", e)
-
-
-def build_prompt(asr, sub, gloss, prev_text="", next_text="", arc=None, episode=None):
-    """Build the repair prompt. Every element here is the result of a measured sweep over
-    real conf.json targets (3 shows x 40 targets, temperature 0), not authorship taste.
-
-    Two failure modes had to be balanced against each other:
-      * qwen3.5:9b, told only what NOT to do, rewrote 42% of lines and pasted glossary
-        names over correct text ("Border Control" -> "Cipher Pol", "Neptune" ->
-        "Nefertari Vivi", "Uchihime" -> "Uchiha" -- a name from another franchise).
-      * nanbeige4.2-3b, given the same prohibitions, went inert: 0 safe fixes across 120
-        targets, returning the input verbatim, losing the real repairs it used to make.
-
-    What resolved both at once:
-      * the name list framed as VERIFICATION ONLY, never as material to apply;
-      * an explicit POSITIVE DUTY -- rules phrased only as prohibitions produce a model
-        that does nothing, which is not a repair stage;
-      * NO worked example of leaving a name alone. Counter-intuitive, but it over-anchored
-        inaction: removing it was the single biggest gain in the sweep (nanbeige 12 -> 16
-        safe fixes, qwen 6 -> 23) *and* name edits went down for both;
-      * nothing after the ASR line. An earlier version put a trailing "Remember:" reminder
-        there and the model echoed that rule text into the subtitle output.
-
-    Measured on 120 targets: qwen 6 -> 23 safe fixes (17 -> 14 name edits), nanbeige
-    0 -> 16 safe fixes (1 -> 2 name edits), zero prompt leaks or length blowups for either.
-
-    prev_text/next_text are extra context only -- never part of what gets corrected."""
-    names = _glossary_terms(gloss, arc, episode)
-    head = "You fix speech-recognition errors in one English-dub subtitle line.\n"
-    name_line = (f"Reference spellings (VERIFICATION ONLY - this is NOT a list of names to insert): {names}.\n") if names else ""
-    # Only with reference spellings to refer to AND the name-part check on (REPAIR_KEEP_NAME_PARTS, default on): the rule and the
-    # check switch on together, so REPAIR_KEEP_NAME_PARTS=0 costs no prompt change (and no stale human verdicts).
-    parts_rule = (
-        "- Write each name exactly as the line says it: a given name or surname said alone stays alone, and a full "
-        "name stays full. The reference spellings list long forms only for spelling - never add or remove a name part "
-        "because of them.\n"
-        if names and _keep_name_parts()
-        else ""
-    )
-    ref_intro = (
-        (
-            "A DIFFERENT translation of this moment is quoted below; use it only to "
-            "resolve garbled words and confirm names, never to copy its wording.\n"
-        )
-        if sub
-        else ""
-    )
-    rules = (
-        "Rules:\n"
-        "- You MUST fix: run-together sentences with missing punctuation, missing "
-        "capitalisation at a sentence start, and obviously garbled ordinary words.\n"
-        "- You MUST NOT change any proper noun unless it is an obvious phonetic "
-        "misspelling of a reference spelling above.\n"
-        "- Never insert a name that is not already in the line.\n"
-        f"{parts_rule}"
-        "- Do NOT turn ordinary words into names. Keep the wording and length almost identical.\n\n"
-        "Example -> ASR line: it worked Now we run\n"
-        "Corrected line: It worked. Now we run.\n"
-        "(Two sentences were run together with no punctuation. That IS damage - fix it.)\n\n"
-        "Return ONLY the corrected line - no quotes, no notes, no rule text.\n\n"
-    )
-    # C9: the fansub reference is untrusted third-party text -- keep it wrapped in an XML
-    # tag so it reads as quoted DATA, not instructions (prompt-injection guard). Context
-    # and reference come BEFORE the ASR line: anything trailing it gets echoed into output.
-    prev_line = f'Previous line (for context): "{prev_text}"\n' if prev_text else ""
-    next_line = f'Next line (for context): "{next_text}"\n' if next_text else ""
-    ref_line = f"<official_subtitle_reference>{sub}</official_subtitle_reference>\n" if sub else ""
-    return f"{head}{name_line}{ref_intro}{rules}{prev_line}{next_line}{ref_line}ASR line: {asr}\nCorrected line:"
-
-
-def overlap_ref(ivals, a, b):
-    hits = [t for (s, e, t) in ivals if e > a and s < b]  # any time overlap
-    return " ".join(hits)[:300]
-
-
 # --- R2: one classified reference track per card ------------------------------
 #
 # Pre-R2 the reference was ``overlap_ref`` over EVERY English subtitle stream merged
@@ -590,66 +364,6 @@ def overlap_ref(ivals, a, b):
 # per card: dub captions first (they carry the dub's own wording), translation second,
 # and only that track's overlapping cues. ``REPAIR_REF_CLASSIC=1`` restores the merged
 # pool exactly, for rollback and for A/B replay.
-
-REF_WINDOW_CAP = 300  # chars of reference text the prompt sees and the queue records
-REF_ROLE_RANK = {reftracks.ROLE_DUB: 0, reftracks.ROLE_TRANSLATION: 1}
-
-
-def _ref_classic() -> bool:
-    """REPAIR_REF_CLASSIC=1: use the legacy merged-pool reference (rollback / A/B). Read per call."""
-    return os.environ.get("REPAIR_REF_CLASSIC", "") not in ("", "0")
-
-
-def reference_tracks(video, conf=None):
-    """The episode's classified repair-reference tracks (one classify() pass per episode).
-
-    ``conf`` is the episode's ASR card list; its (pre-repair) text is the dub transcript
-    that lets the classifier confirm or override a track's title-derived role. A
-    classifier failure is not an episode failure -- the episode is treated as unanchored,
-    which is exactly what a video with no readable English subtitles already does.
-    """
-    try:
-        sample = " ".join(str(c.get("text") or "") for c in (conf or ()))
-        return reftracks.references(video, sample_text=sample)
-    except Exception as e:  # noqa: BLE001 - observability must never fail the episode
-        log("  WARNING reference classification failed; treating this episode as unanchored:", e)
-        return []
-
-
-def select_reference(tracks, a, b):
-    """Pick ONE reference track for the card whose audio spans ``[a, b)``.
-
-    Candidates are reference tracks (native, not signs) with at least one dialogue cue
-    overlapping the window. Role wins first (dub > translation), then the track holding
-    the most overlapping characters, then the lowest stream index so the choice is
-    deterministic. Returns ``(Track, text)`` with that track's overlapping cues joined and
-    capped at REF_WINDOW_CAP, or ``None`` when nothing overlaps -- never a cross-track join.
-    """
-    best = None
-    for t in tracks or ():
-        if not t.is_reference or t.role not in REF_ROLE_RANK:
-            continue
-        hits = [ev.text for ev in t.events if ev.end > a and ev.start < b]
-        if not hits:
-            continue
-        key = (REF_ROLE_RANK[t.role], -sum(len(h) for h in hits), t.index)
-        if best is None or key < best[0]:
-            best = (key, t, " ".join(hits)[:REF_WINDOW_CAP])
-    return None if best is None else (best[1], best[2])
-
-
-def anchor_mode(roles_used):
-    """Summary-level ``anchor_mode`` from the roles actually used across this episode's cards.
-
-    ``native-dub`` / ``native-translation`` when every anchored card used that one role,
-    ``mixed`` when cards genuinely used both, ``none`` when no card had a reference.
-    """
-    used = {r for r in roles_used if r}
-    if not used:
-        return "none"
-    if len(used) > 1:
-        return "mixed"
-    return "native-dub" if reftracks.ROLE_DUB in used else "native-translation"
 
 
 def _request_deadline():
@@ -722,7 +436,6 @@ def _post_json(url, body, headers=None):
         conn.close()
 
 
-REPAIR_UNANCHORED = os.environ.get("REPAIR_UNANCHORED", "") not in ("", "0")
 # [S-4] Apply stored human verdicts. Default ON: the store is empty on every install that
 # has never reviewed anything, and an empty store is a no-op, so the default costs nothing.
 # "0" drops the whole path to suggestion-only -- the review still records verdicts, repair
