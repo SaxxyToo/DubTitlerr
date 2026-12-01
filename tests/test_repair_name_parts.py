@@ -134,7 +134,9 @@ def test_the_summary_counts_the_name_part_rejection_under_its_own_key(tmp_path, 
 
 def test_without_the_flag_the_summary_key_is_zero(tmp_path, monkeypatch):
     monkeypatch.delenv("REPAIR_KEEP_NAME_PARTS", raising=False)
-    monkeypatch.setattr(repair, "KEEP_NAME_PARTS_DEFAULT", "0")
+    from dubtitlerr.pipeline.guards import names as name_guards
+
+    monkeypatch.setattr(name_guards, "KEEP_NAME_PARTS_DEFAULT", "0")
     stem = str(tmp_path / "ep_off")
     conf_path = stem + repair.CONF_SUFFIX
     _write_conf(
