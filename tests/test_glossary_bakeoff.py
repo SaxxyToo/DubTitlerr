@@ -1220,7 +1220,7 @@ def test_a_commandcode_quota_429_trips_the_same_breaker_without_leaking_the_key(
 def test_a_url_override_cannot_send_one_providers_key_to_the_others_host(tmp_path, items_file, monkeypatch):
     monkeypatch.setenv("GLOSSARY_BAKEOFF_JEV_URL", "https://openrouter.ai/api/alpha/decisions")
     sent = []
-    monkeypatch.setattr(dc.repair, "_post_json", lambda *a, **k: sent.append(a) or {})
+    monkeypatch.setattr(dc.repair_http, "_post_json", lambda *a, **k: sent.append(a) or {})
     _, rows, _ = _run(tmp_path, items_file, "jev", "--stage", "verify", "--only", "gold")
     assert not sent and rows[0]["error"] and "host" in rows[0]["error"] and rows[0]["parsed"] is None
 

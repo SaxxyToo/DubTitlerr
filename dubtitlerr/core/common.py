@@ -1116,7 +1116,7 @@ def _llm_chat_openai(prompt, *, url, key_env, extra_body, model, max_tokens, fir
     NAME at call time; only the name, an HTTP status or an exception class is ever logged -- a provider may echo the key in
     an error body and http.client quotes a bad header value. Transport is repair's hardened helper (connect/read timeouts and
     a wall-clock request deadline); 429 and 5xx get OPENAI_RETRIES retries, Retry-After honoured and capped."""
-    from dubtitlerr.pipeline import repair  # at call time: repair imports this module
+    from dubtitlerr.pipeline import repair_http  # at call time: repair_http imports this module
 
     key_name = key_env or "VERIFY_OPENAI_KEY_ENV"
     raw_key = os.environ.get(key_env, "") if key_env else ""
@@ -1127,12 +1127,12 @@ def _llm_chat_openai(prompt, *, url, key_env, extra_body, model, max_tokens, fir
     if problem:
         log(f"  llm fail: the openai endpoint is refused: {problem}")
         return ""
-    key = repair.clean_api_key(raw_key)
+    key = repair_http.clean_api_key(raw_key)
     if key is None:
         log(f"  llm fail: the key in env var {key_name} contains spaces or control characters (CRLF .env?)")
         return ""
     try:
-        extra = repair._parse_extra_body(extra_body or "")
+        extra = repair_http._parse_extra_body(extra_body or "")
     except ValueError:
         log("  llm fail: VERIFY_OPENAI_EXTRA_BODY is not a valid JSON object")  # the name only, never the content
         return ""
@@ -1146,12 +1146,12 @@ def _llm_chat_openai(prompt, *, url, key_env, extra_body, model, max_tokens, fir
     headers = {"Authorization": f"Bearer {key}", "User-Agent": "DubTitlerr/glossary"}
     for attempt in range(OPENAI_RETRIES + 1):
         try:
-            choice = repair._post_json(url, body, headers=headers)["choices"][0]
+            choice = repair_http._post_json(url, body, headers=headers)["choices"][0]
             out = (choice["message"].get("content") or "").strip()
-        except repair._HttpError as e:
+        except repair_http._HttpError as e:
             if (e.status == 429 or e.status >= 500) and attempt < OPENAI_RETRIES and not stop_requested():
                 log(f"  llm retry {attempt + 1}/{OPENAI_RETRIES} after HTTP {e.status}")
-                time.sleep(repair._retry_wait(e.retry_after, attempt))
+                time.sleep(repair_http._retry_wait(e.retry_after, attempt))
                 continue
             log(f"  llm fail: HTTP {e.status}")
             return ""
