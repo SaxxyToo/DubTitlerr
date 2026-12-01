@@ -14,7 +14,7 @@ Rules this client keeps, because the callers are experiments that must never tur
   * only 429 and 5xx are retried (at most 2 retries, Retry-After honoured and capped, with a total sleep
     budget); every other failure is raised at once.
   * the model id must be in ALLOWED_MODELS, checked before any request.
-  * the transport is ``repair._post_json``, which already carries the per-request wall-clock deadline.
+  * the transport is ``repair_http._post_json``, which already carries the per-request wall-clock deadline.
 
 Two providers share this request/answer shape: OpenRouter (default, DECISIONS_URL, its model ids in ALLOWED_MODELS) and
 CommandCode's Provider API (provider="commandcode", COMMANDCODE_URL, model typesafe/jev). Each id is valid only for its
@@ -32,7 +32,7 @@ import time
 import urllib.parse
 from dataclasses import dataclass, field
 
-from dubtitlerr.pipeline import repair
+from dubtitlerr.pipeline import repair_http
 
 DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions"
 USER_AGENT = "DubTitlerr-glossary-bakeoff/1.0"  # an honest UA; OpenRouter accepts it
@@ -237,10 +237,10 @@ def decide(
     raw_key = os.environ.get(key_env, "")
     if not raw_key.strip():
         raise DecisionError(f"env var {key_env} is not set")
-    key = repair.clean_api_key(raw_key)
+    key = repair_http.clean_api_key(raw_key)
     if key is None:
         raise DecisionError(f"the key in env var {key_env} contains spaces or control characters")
-    post = post or repair._post_json
+    post = post or repair_http._post_json
     sleep = sleep or time.sleep
     body = {"model": model, "state": state, "questions": questions}
     headers = {"Authorization": f"Bearer {key}", "User-Agent": USER_AGENT}
@@ -252,7 +252,7 @@ def decide(
         resp = None
         try:
             resp = post(url, body, headers=headers)
-        except repair._HttpError as e:
+        except repair_http._HttpError as e:
             failure = ("http", (e.status, getattr(e, "retry_after", None)))
         except Exception as e:  # noqa: BLE001 -- anything else is a transport/parse failure; only its class is kept
             failure = ("other", type(e).__name__)
@@ -263,7 +263,7 @@ def decide(
             raise DecisionError(f"request failed: {failure[1]}")
         status, retry_after = failure[1]
         if (status == 429 or status >= 500) and attempt < retries:
-            wait = repair._retry_wait(retry_after, attempt)
+            wait = repair_http._retry_wait(retry_after, attempt)
             if slept + wait <= sleep_budget:
                 sleep(wait)
                 slept += wait
