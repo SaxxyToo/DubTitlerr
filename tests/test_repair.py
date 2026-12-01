@@ -964,11 +964,13 @@ def test_borrow_limit_is_configurable(monkeypatch):
     """Thresholds are env-tunable so they can be tightened without rebuilding the image.
 
     Same-length swap, so this exercises the borrow limit alone and not the length band."""
+    from dubtitlerr.pipeline.guards import chain as guard_chain
+
     orig, new, ref = "the small cat sat down", "the small cat sat here", "it sat here"
     assert len(new) == len(orig)  # the length gate cannot be what fires
-    monkeypatch.setattr(repair, "MAX_REF_BORROW", 1)
+    monkeypatch.setattr(guard_chain, "MAX_REF_BORROW", 1)
     assert not repair.accept_repair(orig, new, ref, dur=6.0, gloss=gl())
-    monkeypatch.setattr(repair, "MAX_REF_BORROW", 99)
+    monkeypatch.setattr(guard_chain, "MAX_REF_BORROW", 99)
     assert repair.accept_repair(orig, new, ref, dur=6.0, gloss=gl())
 
 

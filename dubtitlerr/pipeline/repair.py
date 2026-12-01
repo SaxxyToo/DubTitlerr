@@ -126,27 +126,46 @@ from dubtitlerr.core.common import (
 )
 from dubtitlerr.glossary import glossary
 from dubtitlerr.pipeline import card_split, hallucination, ordering, qc, reflow
+from dubtitlerr.pipeline.guards.chain import (
+    DUB_VOUCHED_MAX_RATIO,  # noqa: F401 - re-exported: tests read repair.DUB_VOUCHED_MAX_RATIO
+    LEN_RATIO_MAX,  # noqa: F401 - re-exported
+    LEN_RATIO_MIN,  # noqa: F401 - re-exported
+    MAX_REF_BORROW,  # noqa: F401 - re-exported
+    accept_repair,
+    rejecting_guard,
+)
 from dubtitlerr.pipeline.guards.content import (
-    borrowed_from_ref,
-    borrowed_phrase_from_ref,
-    dropped_content_words,
+    borrowed_from_ref,  # noqa: F401 - re-exported
+    borrowed_phrase_from_ref,  # noqa: F401 - re-exported
+    dropped_content_words,  # noqa: F401 - re-exported
     fits_card,
     kept_content_words,  # noqa: F401 - re-exported: tests call repair.kept_content_words
-    replaced_line,
+    replaced_line,  # noqa: F401 - re-exported
 )
 from dubtitlerr.pipeline.guards.names import (
     KEEP_NAME_PARTS_DEFAULT,  # noqa: F401 - re-exported: tests call repair.KEEP_NAME_PARTS_DEFAULT
     _keep_name_parts,
     changes_name_parts,
     dub_name_exemption,
-    dub_vouches,
+    dub_vouches,  # noqa: F401 - re-exported
     invents_name,
     salvage_name_fixes,
-    substitutes_a_vouched_name,
+    substitutes_a_vouched_name,  # noqa: F401 - re-exported
+)
+from dubtitlerr.pipeline.guards.style import (
+    STYLE_CONTINUATION_BREAK,
+    STYLE_CONTINUATION_CAP,
+    STYLE_TONE_FLATTENED,
+    _accept_punct_case_only,
+    _guard_cue_style,
+    _guard_terminal_punct,
+    flips_negation,  # noqa: F401 - re-exported: tests call repair.flips_negation
+    is_punct_case_only,
+    terminal_punct_changed,  # noqa: F401 - re-exported
 )
 from dubtitlerr.pipeline.guards.tokens import (
-    _words,
-    fold_glyphs,
+    _words,  # noqa: F401 - re-exported
+    fold_glyphs,  # noqa: F401 - re-exported
 )
 
 _LOGGED_ONCE = set()
@@ -721,442 +740,9 @@ DECISIONS_APPLY = os.environ.get("DECISIONS_APPLY", "1") not in ("", "0")
 # `ref` moves when a video is re-muxed. Re-judging an accepted line means a later glossary
 # edit can silently revert a human decision AND re-queue it as a fresh guard rejection.
 APPLYING = ("accept", "correct", "force")
-MAX_REF_BORROW = int(os.environ.get("MAX_REF_BORROW", "3"))
-LEN_RATIO_MIN = float(os.environ.get("LEN_RATIO_MIN", "0.6"))
-LEN_RATIO_MAX = float(os.environ.get("LEN_RATIO_MAX", "1.5"))
-
-DUB_VOUCHED_MAX_RATIO = float(os.environ.get("REPAIR_GATE_DUB_VOUCHED_MAX_RATIO", "3.0"))
 
 
-def accept_repair(orig, new, ref, dur, gloss, prev_text=None, ref_role=None, next_text=None):
-    """Whether to write ``new`` over ``orig`` on a card lasting ``dur`` seconds.
-
-    A dubtitle must carry what the DUB AUDIO says. The reference is a different translation
-    of the same scene, so lifting its phrasing produces a subtitle that reads well and is
-    wrong against the sound — the worst kind of error here, because it looks correct.
-
-    The standard is REFERENT AND SENSE, not word-for-word fidelity (owner's bar,
-    2026-08-26). A deviation carrying the same meaning is acceptable -- `Hawkeye Dracule
-    Mihawk` shortened to `Mihawk` was ruled acceptable explicitly, being the same character
-    and the same information. A deviation changing the meaning is not: `factory` -> `needle`
-    destroys it, `VIVRA card` -> `Vivi card` swaps an item for a character.
-
-    NOTHING BELOW ENFORCES THAT. The checks here are mechanical -- length ratio, card fit,
-    reference borrowing, invented names -- and none can tell "same meaning" from "meaning
-    destroyed"; both examples above pass this function today, verified 2026-08-26. The bar
-    is enforced by human review of the repaired lines, which is why the spec makes that
-    review a required step of accepting a measured episode rather than an optional one.
-
-    Measured over every repair the library had accumulated before this guard: qwen3:8b
-    imported reference words in 84.1% of its repairs (29.2% imported three or more),
-    nanbeige in 52.5% (17.1%). Lines like "That's enough of that, idiots!" became "Hold
-    it, you brats!" — the reference, verbatim. The old gate was a 0.4–2.5 length band,
-    which a same-length rewrite sails straight through.
-
-    C2: the length ratio cannot see readability. LEN_RATIO_MAX is 1.5, so 40 chars on a
-    3.0s card (13 cps) may become 58 (19.3 cps) with nothing re-checking it. The card's
-    timing is immutable here (C1) -- a repair that does not fit the card it is repairing
-    is rejected, never accommodated by moving the card -- so ``dur`` is required, not
-    optional: a caller that does not know the card cannot be allowed to skip the check.
-
-    Kept deliberately permissive for the case the reference exists to serve: a single
-    misheard proper noun corrected from it.
-
-    ``gloss`` is required for the same reason ``dur`` is: the phonetic-name-guard
-    (``invents_name``, below) needs to know what the show's names ARE to tell a real
-    correction from a fabricated one, so a caller that cannot say what those names are
-    must not be allowed to silently skip the check by omitting the argument.
-
-    ``ref_role`` (R2's recorded role for the chosen reference track) selects the gate
-    semantics: ``dub`` means the reference is a transcript of the audio, so added words it
-    attests are evidence (``dub_vouches``). None -- an unclassified or legacy reference --
-    and ``translation`` keep the classic gates exactly.
-    """
-    return rejecting_guard(orig, new, ref, dur, gloss, prev_text=prev_text, ref_role=ref_role, next_text=next_text) is None
-
-
-def _accept_punct_case_only() -> bool:
-    """REPAIR_ACCEPT_PUNCT_CASE_ONLY=1 (default off): see rejecting_guard. Read per call."""
-    return os.environ.get("REPAIR_ACCEPT_PUNCT_CASE_ONLY") == "1"
-
-
-_SENTENCE_END = re.compile(r"[.!?]")
-_ELLIPSIS = re.compile(r"\.{2,}|\u2026")
-_CLOSERS = "\"')]}\u201d\u2019"
-
-
-def _ends_sentence(text):
-    """Whether ``text`` (the end of a card, or the gap between two words) finishes a sentence: it holds a '.', '!' or '?' that is
-    not part of an ellipsis ('...', '\u2026'). Closing quotes and brackets after the mark do not matter."""
-    return bool(_SENTENCE_END.search(_ELLIPSIS.sub("", (text or "").rstrip(_CLOSERS + " \n"))))
-
-
-def _card_starts_sentence(prev_text):
-    """The card's first word starts a sentence only when the previous card finished one (or there is no previous card, ``""``).
-    ``None`` is 'no information': a lower-case start usually CONTINUES the previous card, so there is no card-initial leniency."""
-    if prev_text is None:
-        return False
-    end = prev_text.rstrip(_CLOSERS + " \n")
-    if not end:
-        return True
-    return end[-1] in ".!?" and not end.endswith(("..", "\u2026"))
-
-
-def _gap_signature(gap):
-    return (sorted(len(m) for m in re.findall(r"\.{2,}", gap)), gap.count("\u2026"))
-
-
-def _punct_only_added(old_gap, new_gap):
-    """``new_gap`` (the non-word, non-space characters between two words) is ``old_gap`` plus added '.' and ',' only: the old
-    characters survive in order, every extra is '.' or ',', and no ellipsis appears or grows."""
-    if old_gap == new_gap:
-        return True
-    i = 0
-    for ch in new_gap:
-        if i < len(old_gap) and ch == old_gap[i]:
-            i += 1
-        elif ch not in ".,":
-            return False
-    return i == len(old_gap) and _gap_signature(old_gap) == _gap_signature(new_gap)
-
-
-def _lenient_case_change(old, new, sentence_start, single_names, entry_covered):
-    """Whether turning the word ``old`` into ``new`` (equal ignoring case) is a case edit that cannot change meaning: the first
-    letter of a sentence, the pronoun i -> I, ok -> OK, a single-word glossary entry that is not an ordinary word (luffy -> Luffy,
-    not law -> Law), or a word that completes a whole multi-word glossary entry in sequence (devil fruit -> Devil Fruit, not a
-    lone line -> Line). Anything else (us -> US, march -> March, turkey -> Turkey) can turn a common word into a name or a
-    country, so it counts as a word change."""
-    if old == new:
-        return True
-    if sentence_start and old[:1].islower() and new == old[:1].upper() + old[1:]:
-        return True
-    if old == "i" and new == "I":
-        return True
-    if old.lower() == "ok" and new == "OK":
-        return True
-    if entry_covered:
-        return True
-    # Fails closed without a word list: the bundled fallback is 228 words, so 'rain' would look like a name.
-    return new in single_names and glossary.wordlist_status() != "missing" and not glossary.is_ordinary_word(new)
-
-
-def _guard_terminal_punct() -> bool:
-    """REPAIR_GUARD_TERMINAL_PUNCT=1 (default off): see terminal_punct_changed. Read per call."""
-    return os.environ.get("REPAIR_GUARD_TERMINAL_PUNCT") == "1"
-
-
-def _terminal_run(text):
-    """The run of '.', '!', '?' and the ellipsis character that ends ``text`` (closing quotes, brackets and spaces ignored)."""
-    t = (text or "").rstrip(_CLOSERS + " \n\t")
-    end = len(t)
-    while end and t[end - 1] in ".!?\u2026":
-        end -= 1
-    return t[end:]
-
-
-def terminal_punct_changed(orig, new) -> bool:
-    """True when ``new`` changes the KIND of a line's terminal punctuation in a way that changes tone or meaning: it
-    adds or removes a terminal '?' (question <-> statement, '!' <-> '?' included), or turns a trailing ellipsis ('...',
-    '\u2026') into '.' or '!' or the reverse ('Damn...' -> 'Damn!'). Comma <-> period, '.' <-> '!' and '?!' -> '?' are
-    style and pass. Only the END of the line counts. Measured on real accepted repairs this class is about 5 of the 7
-    harmful punctuation changes in a hand-judged 40."""
-    a, b = _terminal_run(orig), _terminal_run(new)
-    if ("?" in a) != ("?" in b):
-        return True
-    ell = lambda r: ".." in r or "\u2026" in r  # noqa: E731
-    return ell(a) != ell(b) and bool(a) and bool(b)
-
-
-# ---- cue-flow style guards -------------------------------------------------------------
-# The delivered house style runs a sentence across cues with NO trailing period and a
-# lowercase continuation. A proposal can be well-formed and still break that: a period
-# appended where the next cue continues the sentence, a capital added to a continuation, or
-# the ASR's '?'/'!' flattened into a period. None of that needs semantic judgement -- the
-# neighbouring cues are known at proposal time -- and each refusal carries its own label so
-# the run report shows the class. Guards never fire on a genuine sentence end: the next cue
-# starting a sentence is exactly the negative case.
-STYLE_CONTINUATION_BREAK = "style:continuation-break"
-STYLE_TONE_FLATTENED = "style:tone-flattened"
-STYLE_CONTINUATION_CAP = "style:continuation-cap"
 STYLE_GUARDS = frozenset({STYLE_CONTINUATION_BREAK, STYLE_TONE_FLATTENED, STYLE_CONTINUATION_CAP})
-
-
-def _guard_cue_style() -> bool:
-    """REPAIR_GUARD_CUE_STYLE (default on): the three cue-flow style guards. ``0`` turns all of them off. Read per call."""
-    return os.environ.get("REPAIR_GUARD_CUE_STYLE", "1") != "0"
-
-
-def _first_letter(text):
-    """The first LETTER of ``text``, skipping quotes, brackets, dashes and digits; ``""`` when it holds none."""
-    for ch in text or "":
-        if ch.isalpha():
-            return ch
-    return ""
-
-
-def _continues_sentence(next_text):
-    """The NEXT cue begins mid-sentence: its first letter is lowercase. An empty or missing next cue says nothing
-    (``False``), so no refusal rests on a neighbour nobody supplied; a cue opening on a sentence mark is its own
-    sentence whatever follows."""
-    lead = (next_text or "").lstrip()
-    if not lead or lead[:1] in ".!?":
-        return False
-    return _first_letter(lead).islower()
-
-
-def _plain_period_added(orig, new):
-    """``new`` finishes the card on a plain period where ``orig`` did not finish a sentence. An added '?', '!',
-    ellipsis or comma is a different question (and never this guard's)."""
-    return not _ends_sentence(orig) and _ends_sentence(new) and _terminal_run(new) == "."
-
-
-def _continuation_break(orig, new, next_text):
-    """A sentence-ending period added where the next cue continues the same sentence (lowercase first letter)."""
-    return _plain_period_added(orig, new) and _continues_sentence(next_text)
-
-
-def _tone_flattened(orig, new):
-    """The ASR's own tone mark -- '!' or '?' -- replaced by a plain period. That mark is evidence about how the
-    line was said, so a proposal that turns it into a statement drops something the audio carried."""
-    return ("!" in _terminal_run(orig) or "?" in _terminal_run(orig)) and _terminal_run(new) == "."
-
-
-def _continuation_cap(orig, new, prev_text, gloss):
-    """A Title-case capital added to the card's FIRST word where the previous cue does not finish a sentence -- the
-    'hawks' -> 'Hawks' continuation cap. Only the card-initial word: mid-card capitals are ordinary English
-    capitalisation ('American', 'I', 'OK') and cannot be told from a style cap without judgement.
-
-    A listed glossary name is the fix, not a cap (``glossary.correct`` would snap it anyway), and an all-caps
-    token ('OK', 'TV') is not this case. The word-list test fails OPEN: if the list cannot be read the guard does
-    not fire, because without it no word can be told from a name."""
-    if prev_text is None or _card_starts_sentence(prev_text):
-        return False  # unknown, or a genuine sentence start: a capital there is correct
-    old_words, new_words = (orig or "").split(), (new or "").split()
-    if not old_words or not new_words:
-        return False
-    m_old, m_new = unresolved._WORD.search(old_words[0]), unresolved._WORD.search(new_words[0])
-    if not m_old or not m_new:
-        return False
-    word_old, word_new = m_old.group(), m_new.group()
-    title_case = word_new[:1].isupper() and word_new[1:].islower() and word_new.lower() == word_old.lower()
-    if not (word_old[:1].islower() and title_case):
-        return False  # the first word was rewritten, or the capital is not a re-casing of it
-    core = word_new.lower()
-    known = {str(n).lower() for n in (gloss.get("names") or [])}
-    known |= {str(v).lower() for v in (gloss.get("token_fixes") or {}).values()}
-    if core in known:
-        return False
-    return glossary.wordlist_status() != "missing" and glossary.is_ordinary_word(word_new)
-
-
-def is_punct_case_only(orig, new, gloss=None, prev_text=None) -> bool:
-    """``new`` differs from ``orig`` (exactly) but changes no word and only ADDS punctuation: the words are the same SEQUENCE
-    (a reorder is a change), the punctuation between them differs only by added '.' and ',' (nothing removed, replaced or
-    reordered: hyphens, apostrophes outside a word, brackets, quotes, '?', '!', musical notes and ellipses all count; an added
-    ellipsis is not allowed), and each case change is on the lenient list (see _lenient_case_change; ``gloss`` supplies the
-    glossary entries, ``prev_text`` the previous card for the card-initial capital). Anything else is not punctuation-only and
-    meets the ordinary guards. unresolved.word_changes stays a multiset count for the dismissal rule."""
-    if not new or new == (orig or ""):
-        return False
-    fold = lambda t: (t or "").replace("\u2019", "'")  # noqa: E731
-    old_text, new_text = fold(orig), fold(new)
-    old_words = list(unresolved._WORD.finditer(old_text))
-    new_words = list(unresolved._WORD.finditer(new_text))
-    if len(old_words) != len(new_words) or [m.group().lower() for m in old_words] != [m.group().lower() for m in new_words]:
-        return False
-
-    def gaps(text, words):
-        edges = [0, *[x for m in words for x in (m.start(), m.end())], len(text)]
-        return ["".join(text[edges[k] : edges[k + 1]].split()) for k in range(0, len(edges), 2)]
-
-    if not all(_punct_only_added(o, n) for o, n in zip(gaps(old_text, old_words), gaps(new_text, new_words))):
-        return False
-    entries = [str(e) for e in list((gloss or {}).get("names") or []) + list((gloss or {}).get("phrases") or [])]
-    single_names = {t[0] for e in entries if len(t := unresolved._WORD.findall(fold(e))) == 1}
-    tokens = [m.group() for m in new_words]
-    covered = set()
-    for e in entries:
-        parts = unresolved._WORD.findall(fold(e))
-        for at in range(len(tokens) - len(parts) + 1):
-            if len(parts) > 1 and tokens[at : at + len(parts)] == parts:
-                covered.update(range(at, at + len(parts)))
-    prev_end = None
-    for k, (old, m) in enumerate(zip(old_words, new_words)):
-        start = _card_starts_sentence(prev_text) if prev_end is None else _ends_sentence(new_text[prev_end : m.start()])
-        if not _lenient_case_change(old.group(), m.group(), start, single_names, k in covered):
-            return False
-        prev_end = m.end()
-    return True
-
-
-LAYOUT_SLACK_CHARS = 2  # what an edit that only adds punctuation may add to a card that already breaks the profile
-
-
-def _no_new_layout_fault(new, dur, orig):
-    """``new`` can be shown wherever it breaks no profile rule, or, on a card ``orig`` already broke, breaks no kind of rule that
-    ``orig`` did not and grows no dimension (lines, longest line, characters, cps) by more than LAYOUT_SLACK_CHARS characters (and
-    the matching cps). fits_card's per-dimension comparison with a small allowance for added punctuation, so an already-bad card
-    cannot get much worse."""
-    wrapped = reflow.wrap_balance((new or "").replace("\n", " "))
-    after_faults = set(reflow.layout_faults(wrapped, dur))
-    if not after_faults:
-        return True
-    original = reflow.wrap_balance((orig or "").replace("\n", " "))
-    if not after_faults <= set(reflow.layout_faults(original, dur)):
-        return False
-    before, after = reflow.layout_metrics(original, dur), reflow.layout_metrics(wrapped, dur)
-    slack = (0, LAYOUT_SLACK_CHARS, LAYOUT_SLACK_CHARS, LAYOUT_SLACK_CHARS / max(dur, reflow.EPS))
-    return all(a <= b + s + reflow.EPS for a, b, s in zip(after, before, slack))
-
-
-# ---- negation-polarity guard ---------------------------------------------------------
-# A repair that adds or drops negation reverses the line's truth conditions, and no other
-# guard can see it: 'It's futile.' -> 'It's not futile.' passed every check, measured over
-# the saved 2026-11-27 CSM rounds (4 corruptions of this shape shipped across 14 model
-# runs; every candidate refusal was hand-classified). The refusal is symmetric because the
-# gate cannot tell an ASR drop being restored from a hallucinated 'not', and a refusal keeps
-# the safe line: the original stands until a human or a later run settles it. Contraction
-# expansions ("ain't" -> "not", "isn't" -> "is not") keep the polarity and pass, as does
-# joining a spaced contraction ("don 't" -> "don't").
-_NEGATION_WORDS = frozenset({"not", "no", "never", "nothing", "none", "nobody", "nowhere", "neither", "nor", "cannot"})
-
-# ASR sometimes splits a clitic off its host ("don 't", "you 're"). The polarity check must
-# read those as the joined word, or a plain re-spacing would look like a gain or drop of
-# negation. Only clitic tails common in contractions are joined -- never general quotes.
-_CLITIC_SPLIT_BEFORE = re.compile(r"(\w)\s+'(t|s|re|ve|ll|d|m)\b", re.IGNORECASE)
-_CLITIC_SPLIT_AFTER = re.compile(r"(\w)'\s+(t|s|re|ve|ll|d|m)\b", re.IGNORECASE)
-
-
-def _guard_negation() -> bool:
-    """REPAIR_GUARD_NEGATION (default on): the negation-polarity guard. ``0`` turns it off. Read per call."""
-    return os.environ.get("REPAIR_GUARD_NEGATION", "1") != "0"
-
-
-def flips_negation(orig, new) -> bool:
-    """True when ``new`` carries negation where ``orig`` does not, or vice versa (see rejecting_guard).
-
-    A word carries negation by its "n't" tail (isn't, can't, ain't, won't...), by being one of
-    ``_NEGATION_WORDS``, or by an ASR-split clitic that joins onto its host ("don 't" -> don't).
-    """
-
-    def has_negation(text):
-        t = _CLITIC_SPLIT_BEFORE.sub(r"\1'\2", fold_glyphs(text or ""))
-        t = _CLITIC_SPLIT_AFTER.sub(r"\1'\2", t)
-        return any(w in _NEGATION_WORDS or w.endswith("n't") for w in _words(t))
-
-    return has_negation(orig) != has_negation(new)
-
-
-def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=None, ref_role=None, next_text=None):
-    """The name of the FIRST guard that refuses ``new`` for ``orig``, or None when accept_repair admits it. accept_repair is
-    exactly ``rejecting_guard(...) is None``; the name is what the review queue records (key 'guard') so a human, and later
-    measurements, can tell why a proposal was refused:
-
-        empty, unchanged, style:continuation-cap, terminal_punct, style:continuation-break,
-        style:tone-flattened, negation_flip, invents_name, name_part, vouched_name, length_ratio,
-        fits_card, content_drop, replaced, ref_borrow
-
-    ``unchanged`` ignores typographic glyph swaps: a proposal equal to the source after
-    folding curly/straight quotes and apostrophes is not an edit (see ``fold_glyphs``).
-
-    The three ``style:`` labels are the cue-flow style guards (``REPAIR_GUARD_CUE_STYLE``,
-    default on; ``0`` turns them off). They refuse a proposal that looks well-formed but breaks
-    the delivered house style, which runs a sentence across cues with no trailing period and a
-    lowercase continuation:
-
-    - ``style:continuation-cap``: a Title-case capital added to the card's first word while
-      ``prev_text`` does not finish a sentence ('hawks' -> 'Hawks' at a continuation). A listed
-      glossary name and an all-caps token are not caps; without a readable word list it does
-      not fire.
-    - ``style:continuation-break``: a plain period added at the card's end while the NEXT cue
-      (``next_text``) continues the same sentence, i.e. starts lowercase.
-    - ``style:tone-flattened``: the ASR's terminal '!' or '?' replaced by a plain period.
-
-    A genuine sentence end is the negative case and passes: ``prev_text`` ending a sentence
-    makes the capital correct, and ``next_text`` starting a sentence (upper case) makes the
-    period correct. An empty/absent neighbour is no information and never causes a refusal.
-
-    ``negation_flip`` refuses a proposal that gains or loses negation -- the line's truth
-    conditions reversed, which no other mechanical check can see ('It's futile.' -> 'It's not
-    futile.'). Symmetric on purpose: the gate cannot tell an ASR drop being restored from a
-    hallucinated 'not', and a refusal keeps the safe line. It fires whatever ``ref_role`` says,
-    like ``terminal_punct``: a polarity change is not something a reference attests.
-    Contraction expansions and spaced contractions keep the polarity and pass (see
-    ``flips_negation``); ``REPAIR_GUARD_NEGATION`` (default on; ``0`` turns it off).
-
-    ``content_drop`` refuses a proposal that deletes a content word the reference does not
-    carry (see ``dropped_content_words``); it is not applied when ``ref_role='dub'``, where
-    the reference is the audio's own transcript and a word absent from it is likelier ASR
-    noise. ``replaced`` refuses a proposal that discards nearly all of the line's content
-    words whether or not it gains as many of its own -- the prompt-fragment/boilerplate case
-    that ``content_drop``'s drop-versus-gain count lets through (see ``replaced_line``).
-    ``ref_borrow`` also fires on a short contiguous phrase lifted from the reference
-    (see ``borrowed_phrase_from_ref``), which used to slip under MAX_REF_BORROW.
-
-    ``punct_case_ok`` (default: REPAIR_ACCEPT_PUNCT_CASE_ONLY=1) gives a proposal that changes only case and punctuation two
-    allowances: it is not "unchanged" when the case differs (only for case changes that cannot change meaning: a sentence start,
-    i -> I, ok -> OK, a glossary spelling), and fits_card is replaced by "no NEW kind of layout fault and at most +2 characters".
-    The relaxed path is for punctuation ADDITIONS only ('.' and ',' added, see is_punct_case_only). NOTE the ordinary gate never
-    judges punctuation for MEANING: 'Let's eat, Grandma' -> 'Let's eat Grandma', a moved comma or '?' -> '.'
-    all pass, with the flag off as well as on; that is why the flag stays off unless a human audits a sample. Measured
-    on a real queue, 7 of 100 rejected proposals changed no word, and fits_card refuses an edit that makes an already over-cps
-    card worse in ANY dimension, so one added period on a dense card was refused. Every other guard still applies.
-
-    ``ref_role='dub'`` (R3) switches the reference from "a different translation" to "a transcript of this audio". A proposal
-    whose every ADDED word appears in that card's dub-caption window is all-vouched: ref_borrow stops counting against it (the
-    same words are now attestation) and the upper length band is replaced by DUB_VOUCHED_MAX_RATIO. Every other guard --
-    including fits_card, terminal_punct, name_part and vouched_name -- still applies, and a gained proper-noun core present in
-    the dub window is exempt from invents_name. Any added word the window does NOT carry falls back to the classic gates
-    unchanged. ``translation`` and None keep the classic gates exactly; REPAIR_GATE_DUB_VOUCHED=0 restores them everywhere.
-    """
-    if not new:
-        return "empty"
-    if fold_glyphs(new) == fold_glyphs(orig):
-        return "unchanged"  # a curly<->straight quote swap is not an edit: the rendered text is identical
-    if punct_case_ok is None:
-        punct_case_ok = _accept_punct_case_only()
-    special = punct_case_ok and is_punct_case_only(orig, new, gloss, prev_text)
-    if _guard_cue_style() and _continuation_cap(orig, new, prev_text, gloss):
-        return STYLE_CONTINUATION_CAP  # a capital at a continuation: a case-only edit, so this runs before "unchanged"
-    if new.lower() == (orig or "").lower() and not special:
-        return "unchanged"  # nothing changed
-    if _guard_terminal_punct() and terminal_punct_changed(orig, new):
-        return "terminal_punct"  # a question became a statement (or the reverse), or an ellipsis became '.'/'!'
-    if _guard_cue_style():
-        if _continuation_break(orig, new, next_text):
-            return STYLE_CONTINUATION_BREAK  # a period added before a lowercase continuation
-        if _tone_flattened(orig, new):
-            return STYLE_TONE_FLATTENED  # the ASR's '!'/'?' replaced by a period
-    vouched = dub_vouches(orig, new, ref, ref_role)
-    if invents_name(orig, new, gloss, dub_name_exemption(ref, ref_role)):
-        return "invents_name"  # phonetic-name-guard: fabricated proper noun, not a real correction
-    if _keep_name_parts() and changes_name_parts(orig, new, gloss):
-        return "name_part"  # a name said alone stays alone, a full name stays full
-    if not ref and substitutes_a_vouched_name(orig, new, gloss):
-        return "vouched_name"  # S-14: no reference, so no standing to overrule a vouched name
-    ratio = len(new) / max(1, len(orig))
-    # All-vouched keeps the lower bound (a vouched repair still cannot collapse the line) and
-    # swaps only the upper band for the generous dub cap -- 3x by default, admitting the
-    # 8 -> 21 char 'For your information,' case. fits_card below still decides displayability.
-    if not (LEN_RATIO_MIN <= ratio <= (DUB_VOUCHED_MAX_RATIO if vouched else LEN_RATIO_MAX)):
-        return "length_ratio"  # added or dropped a clause
-    if not (_no_new_layout_fault(new, dur, orig) if special else fits_card(new, dur, orig)):
-        return "fits_card"  # unreadable/undisplayable on THIS card
-    # A deleted clause changes the meaning of the line and neither the length band nor the card
-    # fit can see it. Under role=dub the reference IS the audio's transcript, so a word it lacks
-    # is likelier ASR noise than a deletion, and the drop is left to the other guards.
-    if ref_role != reftracks.ROLE_DUB and dropped_content_words(orig, new, ref):
-        return "content_drop"
-    if not vouched and replaced_line(orig, new):
-        return "replaced"  # the line was discarded, not repaired: an instruction fragment or boilerplate
-    if not vouched and (len(borrowed_from_ref(orig, new, ref)) >= MAX_REF_BORROW or borrowed_phrase_from_ref(orig, new, ref)):
-        return "ref_borrow"
-    # The safety net runs LAST: every refusal above is a more concrete diagnosis, and a
-    # proposal they already refuse keeps its recorded label (the 'replaced' churn cases
-    # included) -- this guard only speaks when nothing else did.
-    if _guard_negation() and flips_negation(orig, new):
-        return "negation_flip"  # the line's truth conditions were reversed
-    return None
 
 
 def llm_ollama(prompt, model=None):

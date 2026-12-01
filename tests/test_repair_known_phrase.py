@@ -44,7 +44,9 @@ def test_the_respacing_is_not_hidden_when_it_is_refused_for_another_reason(tmp_p
     import test_repair_dismiss as d
 
     gloss = gl()
-    monkeypatch.setattr(repair, "invents_name", lambda *a: True)  # force a refusal; the dismissal is what is under test
+    from dubtitlerr.pipeline.guards import chain as guard_chain
+
+    monkeypatch.setattr(guard_chain, "invents_name", lambda *a: True)  # force a refusal; the dismissal is what is under test
     stem, _summary = d._episode(tmp_path, monkeypatch, ORIG, NEW, gloss)
     (entry,) = unresolved.items(stem)
     assert entry["reason"] in ("rejected_name_invented", "rejected_guard") and "dismissed" not in entry
