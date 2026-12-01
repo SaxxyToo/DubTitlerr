@@ -149,7 +149,7 @@ def test_the_baked_model_and_generates_fallback_cannot_drift():
     re-downloads the missing model into /models on every container start (Dockerfile.builder
     says so in its own comment). Nothing else in the suite compares these two files."""
     baked = _dockerfile_arg_default("WHISPER_MODEL")
-    fallback = _module_env_default(_entry_path("dubtitlerr.pipeline.generate"), "MODEL", "WHISPER_MODEL")
+    fallback = _module_env_default(_entry_path("dubtitlerr.pipeline.generate_config"), "MODEL", "WHISPER_MODEL")
     assert baked, "Dockerfile.builder has no ARG WHISPER_MODEL=<default>"
     assert fallback, "generate.py does not default MODEL from WHISPER_MODEL"
     assert baked == fallback, f"baked model {baked!r} != generate.py fallback {fallback!r}"
