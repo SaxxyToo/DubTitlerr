@@ -106,7 +106,6 @@ import re
 import socket
 import sys
 import threading
-import time
 import urllib.parse
 
 from dubtitlerr.core import artifact_store, decisions, unresolved
@@ -126,6 +125,7 @@ from dubtitlerr.core.common import (
 )
 from dubtitlerr.glossary import glossary
 from dubtitlerr.pipeline import card_split, hallucination, ordering, qc, reflow
+from dubtitlerr.pipeline import repair_runtime as rt
 from dubtitlerr.pipeline.guards.chain import (
     DUB_VOUCHED_MAX_RATIO,  # noqa: F401 - re-exported: tests read repair.DUB_VOUCHED_MAX_RATIO
     LEN_RATIO_MAX,  # noqa: F401 - re-exported
@@ -252,11 +252,6 @@ CONF_SUFFIX = ".dubtitles.conf.json"
 SRT_SUFFIX = ".eng.dubtitles.srt"
 
 
-_sleep = time.sleep  # indirection so tests can run the retry loop without sleeping
-
-
-
-
 def _openai_retries():
     """REPAIR_OPENAI_RETRIES (default 2, clamped to 0..5; garbage -> 2 with one warning), read per call."""
     return env_int("REPAIR_OPENAI_RETRIES", 2, lo=0, hi=5)
@@ -267,10 +262,6 @@ def _openai_retries():
 # (401/403 bad key, 408, 429, 5xx, transport) is outage-like: it must never silently ship zero repairs.
 _REJECTED_STATUSES = frozenset({400, 404, 409, 413, 422})
 _last_reject = None  # status of the last request-scoped rejection from llm_openai; read via _take_reject()
-
-
-def _deadline_passed():
-    return _episode_deadline_at is not None and time.monotonic() >= _episode_deadline_at
 
 
 def _client_rejection(e):
@@ -288,21 +279,6 @@ def _take_reject():
     global _last_reject
     status, _last_reject = _last_reject, None
     return status
-
-
-_episode_started_at = None
-_episode_limit_s = 0
-_episode_deadline_at = None  # time.monotonic() value after which this episode is out of time; None = no limit
-_retry_budget_left = None  # seconds of retry sleep this episode may still spend; None = unlimited (no episode)
-_retry_slept = 0.0  # total seconds spent in retry sleeps; lets callers time the attempts alone
-
-
-def _retry_sleep(seconds):
-    global _retry_slept, _retry_budget_left
-    _sleep(seconds)
-    _retry_slept += seconds
-    if _retry_budget_left is not None:
-        _retry_budget_left -= seconds
 
 
 def _retry_wait(retry_after, attempt):
@@ -566,12 +542,12 @@ def _post_with_transport_retries(url, body, headers, posts_left=None):
                 k < tries
                 and _is_transport_error(e)
                 and not stop_requested()
-                and not _deadline_passed()
-                and (_retry_budget_left is None or wait <= _retry_budget_left)
+                and not rt.deadline_passed()
+                and (rt.retry_budget_left is None or wait <= rt.retry_budget_left)
             ):
                 _TRANSPORT_RETRIES_TOTAL += 1
                 log(f"  llm retry {k + 1}/{tries} after {type(e).__name__} (request not sent)")
-                _retry_sleep(wait)
+                rt.retry_sleep(wait)
                 continue
             raise
 
@@ -635,13 +611,13 @@ def llm_openai(prompt, model):
                 return ""
             # Rate limits and server errors are worth another try; other 4xx (bad key, bad model) are not.
             if (e.status == 429 or e.status >= 500) and attempt < retries and posts < retries + 1:
-                if stop_requested() or _deadline_passed():
+                if stop_requested() or rt.deadline_passed():
                     log(f"  llm fail: HTTP {e.status} (retry skipped: soft stop or episode deadline)")
                     return LLM_UNREACHABLE
                 wait = _retry_wait(e.retry_after, attempt)
-                if _retry_budget_left is None or wait <= _retry_budget_left:
+                if rt.retry_budget_left is None or wait <= rt.retry_budget_left:
                     log(f"  llm retry {attempt + 1}/{retries} after HTTP {e.status}")
-                    _retry_sleep(wait)
+                    rt.retry_sleep(wait)
                     continue
                 # The episode's retry-sleep budget is spent: this target keeps its first attempt only.
                 _log_once("retry-budget", "  llm: retry sleep budget spent for this episode (REPAIR_RETRY_SLEEP_BUDGET)")
@@ -751,16 +727,15 @@ def process(target):
     Wraps the work so the per-episode retry-sleep budget (REPAIR_RETRY_SLEEP_BUDGET
     seconds, default 600) starts full for this episode and is lifted again afterwards.
     """
-    global _retry_budget_left, _episode_deadline_at, _episode_started_at, _episode_limit_s
-    _retry_budget_left = float(env_int("REPAIR_RETRY_SLEEP_BUDGET", 600, lo=0))
+    rt.retry_budget_left = float(env_int("REPAIR_RETRY_SLEEP_BUDGET", 600, lo=0))
     limit = env_int("REPAIR_EPISODE_DEADLINE", 3600, lo=0)  # 0 disables
-    _episode_started_at, _episode_limit_s = time.monotonic(), limit
-    _episode_deadline_at = _episode_started_at + limit if limit else None
+    rt.episode_started_at, rt.episode_limit_s = rt.time.monotonic(), limit
+    rt.episode_deadline_at = rt.episode_started_at + limit if limit else None
     try:
         return _process_episode(target)
     finally:
-        _retry_budget_left = None
-        _episode_deadline_at = None
+        rt.retry_budget_left = None
+        rt.episode_deadline_at = None
 
 
 SUPERSEDED_NOTE = "superseded by a newer proposal"
@@ -920,10 +895,10 @@ def _process_episode(target):
     verdict_stale = 0  # the human approved OTHER wording for this line; the model moved on
     repaired_lines = []  # A10: per-line detail for the summary
     for pos, (i, c) in enumerate(targets):
-        if _deadline_passed():
+        if rt.deadline_passed():
             deadline_hit = True
             deadline_note = (
-                f"{time.monotonic() - _episode_started_at:.0f}s elapsed (limit {_episode_limit_s}s)"
+                f"{rt.time.monotonic() - rt.episode_started_at:.0f}s elapsed (limit {rt.episode_limit_s}s)"
                 f" after {pos} of {len(targets)} targets; raise REPAIR_EPISODE_DEADLINE if the backend is healthy but slow"
             )
             break
@@ -994,12 +969,12 @@ def _process_episode(target):
         prev_text = conf[i - 1]["text"] if i > 0 else ""
         next_text = conf[i + 1]["text"] if i + 1 < len(conf) else ""
         prompt = build_prompt(c["text"], ref, gloss, prev_text, next_text, arc, episode)
-        t0, slept0 = time.monotonic(), _retry_slept  # V2 A2: per-call latency
+        t0, slept0 = rt.time.monotonic(), rt.retry_slept  # V2 A2: per-call latency
         llm_calls += 1
         _take_reject()
         new = llm(prompt)
         was_rejected = _take_reject() is not None
-        latency_ms = round((time.monotonic() - t0 - (_retry_slept - slept0)) * 1000)  # backoff is not model time
+        latency_ms = round((rt.time.monotonic() - t0 - (rt.retry_slept - slept0)) * 1000)  # backoff is not model time
         if new:
             new = glossary.correct(new, gloss)[0]  # enforce canonical spelling on output
         # C2: the card's DISPLAY duration -- how long the viewer actually has to read it.
@@ -1212,14 +1187,14 @@ def _process_episode(target):
             # suppression below would write no queue entry, because the line counts as
             # settled. The substitution would reach the viewer with nothing recording it.
             # (not once the episode deadline has passed: that bounds the overrun to one request)
-            wants_second = MODEL_SECONDARY != MODEL and not _deadline_passed()
+            wants_second = MODEL_SECONDARY != MODEL and not rt.deadline_passed()
             # A salvaged cut-down is not a divergent proposal: it is the one-token name fix the
             # gate has already judged, so it needs no re-verification (and the secondary would
             # be shown the same prompt that produced the refused full reply).
             if not ruling and not salvaged_from_refusal and wants_second and _needs_secondary_check(c["text"], new, gloss):
-                t1, slept1 = time.monotonic(), _retry_slept
+                t1, slept1 = rt.time.monotonic(), rt.retry_slept
                 new2 = llm(prompt, model=MODEL_SECONDARY)
-                latency_ms += round((time.monotonic() - t1 - (_retry_slept - slept1)) * 1000)
+                latency_ms += round((rt.time.monotonic() - t1 - (rt.retry_slept - slept1)) * 1000)
                 if new2 == LLM_UNREACHABLE:
                     # The marker is truthy text, not an answer: never gate it. The first-pass
                     # repair stands, as for any second pass that does not verify.
