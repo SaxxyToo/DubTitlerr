@@ -72,6 +72,7 @@ from dubtitlerr.pipeline import (
     reflow,  # noqa: E402
     repair,  # noqa: E402
 )
+from dubtitlerr.pipeline.guards.tokens import _proper_cores  # noqa: E402
 
 CONF_SUFFIX = ".dubtitles.conf.json"
 
@@ -597,7 +598,7 @@ def changed_a_name(orig, new):
     ``Zorro`` both score here. Paired with the admitted rate (which refuses the fabricated
     one via ``invents_name``) that separates "edits names well" from "edits names at all"
     -- the pair of numbers the candidate doc asks to be judged on."""
-    orig_cores, new_cores = repair._proper_cores(orig), repair._proper_cores(new)
+    orig_cores, new_cores = _proper_cores(orig), _proper_cores(new)
     orig_all, new_all = _all_cores(orig), _all_cores(new)
     gained = any(c.lower() not in orig_all for c in new_cores)
     lost = any(c.lower() not in new_all for c in orig_cores)
