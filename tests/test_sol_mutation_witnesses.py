@@ -10,7 +10,7 @@ import pytest
 
 from dubtitlerr.core import artifact_store, common, unresolved
 from dubtitlerr.glossary import glossary_acquire as ga
-from dubtitlerr.pipeline import mux, repair
+from dubtitlerr.pipeline import mux, repair, repair_http
 
 # ---- 1. REPAIR_OPENAI_URL keeps its query string (providers that need ?api-version=) -----------------------------------------
 
@@ -49,7 +49,7 @@ def _recording_conn(paths):
 
 def test_post_json_keeps_the_query_string_of_the_url(monkeypatch):
     paths = []
-    monkeypatch.setattr(repair.http.client, "HTTPConnection", _recording_conn(paths))
+    monkeypatch.setattr(repair_http.http.client, "HTTPConnection", _recording_conn(paths))
     repair._post_json("http://127.0.0.1:1/v1?api-version=2026-01-01", {})
     repair._post_json("http://127.0.0.1:1/v1", {})
     assert paths == ["/v1?api-version=2026-01-01", "/v1"]
@@ -60,11 +60,11 @@ def test_a_configured_openai_url_with_a_query_reaches_the_request_and_is_accepte
     paths = []
     url = "https://api.example.test/openai/deployments/d/chat/completions?api-version=2026-01-01"
     assert common.openai_endpoint_problem(url) in ("", None)
-    monkeypatch.setattr(repair, "OPENAI_URL", url)
-    monkeypatch.setattr(repair, "OPENAI_KEY_ENV", "TEST_REPAIR_KEY")
+    monkeypatch.setattr(repair_http, "OPENAI_URL", url)
+    monkeypatch.setattr(repair_http, "OPENAI_KEY_ENV", "TEST_REPAIR_KEY")
     monkeypatch.setenv("TEST_REPAIR_KEY", "sk-test-0123456789")  # gitleaks:allow -- test fixture, not a real credential
     monkeypatch.setenv("REPAIR_EXTRA_BODY", "")
-    monkeypatch.setattr(repair.http.client, "HTTPSConnection", _recording_conn(paths))
+    monkeypatch.setattr(repair_http.http.client, "HTTPSConnection", _recording_conn(paths))
     assert repair.llm_openai("P", None) == "fixed line"
     assert paths == ["/openai/deployments/d/chat/completions?api-version=2026-01-01"]
 

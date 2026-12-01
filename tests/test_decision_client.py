@@ -5,7 +5,7 @@ import json
 import pytest
 
 from dubtitlerr.core import decision_client as dc
-from dubtitlerr.pipeline import repair
+from dubtitlerr.pipeline import repair, repair_http
 
 KEY = "sk-SENTINEL-KEY-12345"  # gitleaks:allow -- test fixture, not a real credential
 MODEL = "typesafe/jev-1.13"
@@ -218,7 +218,7 @@ def test_span_01_lite_needs_its_own_state_and_noul_questions():
 
 def test_the_default_transport_is_repairs_post_json(monkeypatch):
     seen = []
-    monkeypatch.setattr(repair, "_post_json", lambda url, body, headers=None: seen.append(url) or _ok())
+    monkeypatch.setattr(repair_http, "_post_json", lambda url, body, headers=None: seen.append(url) or _ok())
     dc.decide(MODEL, {}, CHOICE_Q, "TEST_DECISION_KEY")
     assert seen == [dc.DECISIONS_URL]
 

@@ -16,7 +16,7 @@ import store_seed
 
 from dubtitlerr.core import artifact_store, common, decisions, unanchored, unresolved
 from dubtitlerr.glossary import glossary
-from dubtitlerr.pipeline import reflow, repair, repair_runtime, repair_targets
+from dubtitlerr.pipeline import reflow, repair, repair_common, repair_http, repair_runtime, repair_targets
 
 
 def _repair_summary(stem):
@@ -196,27 +196,27 @@ def test_glossary_for_missing_is_noop(tmp_path):
 def test_llm_dispatch_uses_ollama_when_that_backend_is_selected(monkeypatch):
     # REPAIR_BACKEND is read from the environment at import, and the container sets it to
     # llamacpp -- so asserting the module global here tested the dev shell, not dispatch.
-    monkeypatch.setattr(repair, "REPAIR_BACKEND", "ollama")
+    monkeypatch.setattr(repair_http, "REPAIR_BACKEND", "ollama")
     calls = []
-    monkeypatch.setattr(repair, "llm_ollama", lambda prompt, model=None: calls.append(("ollama", prompt, model)) or "ok")
-    monkeypatch.setattr(repair, "llm_llamacpp", lambda prompt, model: calls.append(("llamacpp", prompt, model)) or "bad")
+    monkeypatch.setattr(repair_http, "llm_ollama", lambda prompt, model=None: calls.append(("ollama", prompt, model)) or "ok")
+    monkeypatch.setattr(repair_http, "llm_llamacpp", lambda prompt, model: calls.append(("llamacpp", prompt, model)) or "bad")
     assert repair.llm("hi") == "ok"
     assert calls == [("ollama", "hi", None)]
 
 
 def test_llm_dispatch_routes_to_llamacpp_when_configured(monkeypatch):
     calls = []
-    monkeypatch.setattr(repair, "REPAIR_BACKEND", "llamacpp")
-    monkeypatch.setattr(repair, "llm_ollama", lambda prompt, model=None: calls.append(("ollama", prompt, model)) or "bad")
-    monkeypatch.setattr(repair, "llm_llamacpp", lambda prompt, model: calls.append(("llamacpp", prompt, model)) or "ok")
+    monkeypatch.setattr(repair_http, "REPAIR_BACKEND", "llamacpp")
+    monkeypatch.setattr(repair_http, "llm_ollama", lambda prompt, model=None: calls.append(("ollama", prompt, model)) or "bad")
+    monkeypatch.setattr(repair_http, "llm_llamacpp", lambda prompt, model: calls.append(("llamacpp", prompt, model)) or "ok")
     assert repair.llm("hi") == "ok"
     assert calls == [("llamacpp", "hi", repair.MODEL)]  # model=None -> defaults to REPAIR_MODEL
 
 
 def test_llm_dispatch_passes_explicit_model_through(monkeypatch):
     calls = []
-    monkeypatch.setattr(repair, "REPAIR_BACKEND", "llamacpp")
-    monkeypatch.setattr(repair, "llm_llamacpp", lambda prompt, model: calls.append(model) or "ok")
+    monkeypatch.setattr(repair_http, "REPAIR_BACKEND", "llamacpp")
+    monkeypatch.setattr(repair_http, "llm_llamacpp", lambda prompt, model: calls.append(model) or "ok")
     repair.llm("hi", model="secondary-model")
     assert calls == ["secondary-model"]
 
@@ -230,7 +230,7 @@ def test_llm_ollama_request_shape_and_response_parsing(monkeypatch):
         captured["body"] = body
         return {"response": '  "fixed line"  \nignored second line'}
 
-    monkeypatch.setattr(repair, "_post_json", fake_post)
+    monkeypatch.setattr(repair_http, "_post_json", fake_post)
     out = repair.llm_ollama("the prompt")
     assert captured["url"] == repair.OLLAMA
     assert captured["body"] == {
@@ -245,7 +245,7 @@ def test_llm_ollama_request_shape_and_response_parsing(monkeypatch):
 
 def test_llm_ollama_explicit_model_overrides_default(monkeypatch):
     captured = {}
-    monkeypatch.setattr(repair, "_post_json", lambda url, body: captured.update(body) or {"response": "x"})
+    monkeypatch.setattr(repair_http, "_post_json", lambda url, body: captured.update(body) or {"response": "x"})
     repair.llm_ollama("p", model="other-model")
     assert captured["model"] == "other-model"
 
@@ -258,7 +258,7 @@ def test_llm_ollama_signals_a_transport_failure_rather_than_swallowing_it(monkey
     def boom(url, body):
         raise OSError("connection refused")
 
-    monkeypatch.setattr(repair, "_post_json", boom)
+    monkeypatch.setattr(repair_http, "_post_json", boom)
     assert repair.llm_ollama("p") == repair.LLM_UNREACHABLE
 
 
@@ -275,7 +275,7 @@ def test_llm_llamacpp_request_shape_and_response_parsing(monkeypatch):
         captured["body"] = body
         return {"choices": [{"message": {"content": '"quoted fix"\nsecond line'}}]}
 
-    monkeypatch.setattr(repair, "_post_json", fake_post)
+    monkeypatch.setattr(repair_http, "_post_json", fake_post)
     out = repair.llm_llamacpp("the prompt", "some-model")
     assert captured["url"] == repair.LLAMACPP_URL
     assert captured["body"]["messages"] == [{"role": "user", "content": "the prompt"}]
@@ -284,7 +284,7 @@ def test_llm_llamacpp_request_shape_and_response_parsing(monkeypatch):
 
 
 def test_llm_llamacpp_signals_a_transport_failure_rather_than_swallowing_it(monkeypatch):
-    monkeypatch.setattr(repair, "_post_json", lambda url, body: (_ for _ in ()).throw(OSError("down")))
+    monkeypatch.setattr(repair_http, "_post_json", lambda url, body: (_ for _ in ()).throw(OSError("down")))
     assert repair.llm_llamacpp("p", "m") == repair.LLM_UNREACHABLE
 
 
@@ -302,7 +302,7 @@ def test_llm_llamacpp_sends_the_model_so_a_multimodel_proxy_can_route(monkeypatc
 
     srv = FakeServer(reply)
     try:
-        monkeypatch.setattr(repair, "LLAMACPP_URL", srv.url)
+        monkeypatch.setattr(repair_http, "LLAMACPP_URL", srv.url)
         assert repair.llm_llamacpp("PROMPT", "qwen3.5:4b") == "Fixed line."
         assert srv.requests[0]["body"]["model"] == "qwen3.5:4b"
         # model=None falls back to REPAIR_MODEL, which is the value the deployment has
@@ -361,9 +361,9 @@ class _FakeConn:
 
 def test_post_json_uses_explicit_connect_and_read_timeouts(monkeypatch):
     _FakeConn.instances.clear()
-    monkeypatch.setattr(repair.http.client, "HTTPConnection", _FakeConn)
-    monkeypatch.setattr(repair, "TIMEOUT_CONNECT", 3.0)
-    monkeypatch.setattr(repair, "TIMEOUT_READ", 42.0)
+    monkeypatch.setattr(repair_http.http.client, "HTTPConnection", _FakeConn)
+    monkeypatch.setattr(repair_http, "TIMEOUT_CONNECT", 3.0)
+    monkeypatch.setattr(repair_http, "TIMEOUT_READ", 42.0)
     out = repair._post_json("http://example.local:1234/x", {"a": 1})
     assert out == {"response": "ok"}
     conn = _FakeConn.instances[0]
@@ -379,7 +379,7 @@ def test_post_json_raises_on_http_error_status(monkeypatch):
         def getresponse(self):
             return _FakeResponse({"error": "boom"}, status=500)
 
-    monkeypatch.setattr(repair.http.client, "HTTPConnection", ErrConn)
+    monkeypatch.setattr(repair_http.http.client, "HTTPConnection", ErrConn)
     try:
         repair._post_json("http://example.local/x", {})
         raise AssertionError("expected RuntimeError")
@@ -803,8 +803,8 @@ def test_llm_llamacpp_uses_chat_endpoint_with_thinking_disabled(monkeypatch):
         seen["url"], seen["body"] = url, body
         return {"choices": [{"message": {"content": ' "Zoro drew his blade."\nnoise'}}]}
 
-    monkeypatch.setattr(repair, "_post_json", fake_post)
-    monkeypatch.setattr(repair, "LLAMACPP_URL", "http://host:8090/v1/chat/completions")
+    monkeypatch.setattr(repair_http, "_post_json", fake_post)
+    monkeypatch.setattr(repair_http, "LLAMACPP_URL", "http://host:8090/v1/chat/completions")
     out = repair.llm_llamacpp("PROMPT", None)
     assert seen["body"]["messages"] == [{"role": "user", "content": "PROMPT"}]
     assert seen["body"]["chat_template_kwargs"] == {"enable_thinking": False}
@@ -821,7 +821,7 @@ def test_llm_llamacpp_returns_the_unreachable_sentinel_on_failure(monkeypatch):
     def boom(url, body, timeout=180):
         raise OSError("connection refused")
 
-    monkeypatch.setattr(repair, "_post_json", boom)
+    monkeypatch.setattr(repair_http, "_post_json", boom)
     assert repair.llm_llamacpp("PROMPT", None) == repair.LLM_UNREACHABLE
     assert repair.LLM_UNREACHABLE != "", "the sentinel must not be falsy-equal to an empty reply"
 
@@ -831,7 +831,9 @@ def test_llm_llamacpp_treats_an_empty_reply_as_no_repair(monkeypatch):
     Returning "" (no repair) is correct; returning the reasoning text would write the
     model's monologue into the subtitle."""
     monkeypatch.setattr(
-        repair, "_post_json", lambda u, b, timeout=180: {"choices": [{"message": {"content": "", "reasoning_content": "hmm..."}}]}
+        repair_http,
+        "_post_json",
+        lambda u, b, timeout=180: {"choices": [{"message": {"content": "", "reasoning_content": "hmm..."}}]},
     )
     assert repair.llm_llamacpp("PROMPT", None) == ""
 
@@ -3161,11 +3163,11 @@ _SECRET = "sk-test-SECRET-VALUE-123"
 
 
 def _openai_env(monkeypatch, **over):
-    monkeypatch.setattr(repair, "OPENAI_URL", over.get("url", "https://api.example.test/v1/chat/completions"))
-    monkeypatch.setattr(repair, "OPENAI_KEY_ENV", over.get("key_env", "TEST_REPAIR_KEY"))
-    monkeypatch.setattr(repair, "OPENAI_MAX_TOKENS", over.get("max_tokens", 1024))
+    monkeypatch.setattr(repair_http, "OPENAI_URL", over.get("url", "https://api.example.test/v1/chat/completions"))
+    monkeypatch.setattr(repair_http, "OPENAI_KEY_ENV", over.get("key_env", "TEST_REPAIR_KEY"))
+    monkeypatch.setattr(repair_http, "OPENAI_MAX_TOKENS", over.get("max_tokens", 1024))
     monkeypatch.setenv("REPAIR_EXTRA_BODY", json.dumps(over["extra"]) if "extra" in over else "")
-    monkeypatch.setattr(repair, "MODEL", "default-model")
+    monkeypatch.setattr(repair_http, "MODEL", "default-model")
     if over.get("key", _SECRET) is not None:
         monkeypatch.setenv("TEST_REPAIR_KEY", over.get("key", _SECRET))
     else:
@@ -3180,7 +3182,7 @@ def test_llm_openai_request_shape(monkeypatch):
         seen.update(url=url, body=body, headers=headers)
         return {"choices": [{"message": {"content": ' "Zoro drew his blade."\nnoise'}}]}
 
-    monkeypatch.setattr(repair, "_post_json", fake_post)
+    monkeypatch.setattr(repair_http, "_post_json", fake_post)
     out = repair.llm_openai("PROMPT", "vendor/model-x")
     assert out == "Zoro drew his blade."
     assert seen["url"] == "https://api.example.test/v1/chat/completions"
@@ -3198,7 +3200,7 @@ def test_llm_openai_extra_body_cannot_replace_model_or_messages(monkeypatch):
     _openai_env(monkeypatch, extra={"model": "evil", "messages": [], "max_tokens": 7})
     seen = {}
     monkeypatch.setattr(
-        repair,
+        repair_http,
         "_post_json",
         lambda u, b, timeout=180, headers=None: seen.update(b) or {"choices": [{"message": {"content": "x"}}]},
     )
@@ -3210,14 +3212,14 @@ def test_llm_openai_extra_body_cannot_replace_model_or_messages(monkeypatch):
 def test_llm_openai_ignores_reasoning_content(monkeypatch):
     _openai_env(monkeypatch)
     msg = {"content": "The answer.", "reasoning_content": "let me think about it"}
-    monkeypatch.setattr(repair, "_post_json", lambda u, b, timeout=180, headers=None: {"choices": [{"message": msg}]})
+    monkeypatch.setattr(repair_http, "_post_json", lambda u, b, timeout=180, headers=None: {"choices": [{"message": msg}]})
     assert repair.llm_openai("P", None) == "The answer."
 
 
 def test_llm_openai_empty_content_is_no_repair_not_reasoning(monkeypatch):
     _openai_env(monkeypatch)
     msg = {"content": None, "reasoning_content": "monologue"}
-    monkeypatch.setattr(repair, "_post_json", lambda u, b, timeout=180, headers=None: {"choices": [{"message": msg}]})
+    monkeypatch.setattr(repair_http, "_post_json", lambda u, b, timeout=180, headers=None: {"choices": [{"message": msg}]})
     assert repair.llm_openai("P", None) == ""
 
 
@@ -3225,7 +3227,7 @@ def test_llm_openai_uses_default_model_when_none(monkeypatch):
     _openai_env(monkeypatch)
     seen = {}
     monkeypatch.setattr(
-        repair,
+        repair_http,
         "_post_json",
         lambda u, b, timeout=180, headers=None: seen.update(b) or {"choices": [{"message": {"content": "x"}}]},
     )
@@ -3239,14 +3241,14 @@ def test_llm_openai_transport_failure_is_unreachable(monkeypatch):
     def boom(url, body, timeout=180, headers=None):
         raise RuntimeError("HTTP 403: boom")
 
-    monkeypatch.setattr(repair, "_post_json", boom)
+    monkeypatch.setattr(repair_http, "_post_json", boom)
     assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE
 
 
 def test_llm_openai_missing_key_is_unreachable_and_logs_only_the_name(monkeypatch, capsys):
     _openai_env(monkeypatch, key=None)
     called = []
-    monkeypatch.setattr(repair, "_post_json", lambda *a, **k: called.append(1))
+    monkeypatch.setattr(repair_http, "_post_json", lambda *a, **k: called.append(1))
     assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE
     assert not called  # no request goes out without a key
     assert "TEST_REPAIR_KEY" in capsys.readouterr().out
@@ -3254,7 +3256,7 @@ def test_llm_openai_missing_key_is_unreachable_and_logs_only_the_name(monkeypatc
 
 def test_llm_openai_empty_key_is_unreachable(monkeypatch):
     _openai_env(monkeypatch, key="")
-    monkeypatch.setattr(repair, "_post_json", lambda *a, **k: pytest.fail("must not post"))
+    monkeypatch.setattr(repair_http, "_post_json", lambda *a, **k: pytest.fail("must not post"))
     assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE
 
 
@@ -3264,7 +3266,7 @@ def test_llm_openai_never_logs_the_key_value(monkeypatch, capsys):
     def boom(url, body, timeout=180, headers=None):
         raise RuntimeError("HTTP 401: bad key")
 
-    monkeypatch.setattr(repair, "_post_json", boom)
+    monkeypatch.setattr(repair_http, "_post_json", boom)
     repair.llm_openai("P", None)
     out = capsys.readouterr()
     assert _SECRET not in out.out and _SECRET not in out.err
@@ -3272,8 +3274,8 @@ def test_llm_openai_never_logs_the_key_value(monkeypatch, capsys):
 
 def test_llm_dispatch_routes_to_openai_and_passes_the_secondary_model(monkeypatch):
     calls = []
-    monkeypatch.setattr(repair, "REPAIR_BACKEND", "openai")
-    monkeypatch.setattr(repair, "llm_openai", lambda prompt, model: calls.append(model) or "ok")
+    monkeypatch.setattr(repair_http, "REPAIR_BACKEND", "openai")
+    monkeypatch.setattr(repair_http, "llm_openai", lambda prompt, model: calls.append(model) or "ok")
     repair.llm("p")
     repair.llm("p", model="second/model")
     assert calls == [None, "second/model"]
@@ -3289,7 +3291,7 @@ def test_parse_extra_body():
 
 def test_post_json_extra_headers_are_added_and_default_is_unchanged(monkeypatch):
     _FakeConn.instances.clear()
-    monkeypatch.setattr(repair.http.client, "HTTPConnection", _FakeConn)
+    monkeypatch.setattr(repair_http.http.client, "HTTPConnection", _FakeConn)
     repair._post_json("http://example.local/x", {})
     assert _FakeConn.instances[0].requested[3] == {"Content-Type": "application/json"}
     repair._post_json("http://example.local/x", {}, headers={"Authorization": "Bearer t", "User-Agent": "u"})
@@ -3309,7 +3311,7 @@ def test_llm_openai_redacts_a_key_echoed_in_the_http_error_body(monkeypatch, cap
         def getresponse(self):
             return _FakeResponse({"error": f"Incorrect API key provided: {_SECRET}"}, status=401)
 
-    monkeypatch.setattr(repair.http.client, "HTTPSConnection", EchoConn)
+    monkeypatch.setattr(repair_http.http.client, "HTTPSConnection", EchoConn)
     assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE
     out = capsys.readouterr()
     assert _SECRET not in out.out and _SECRET not in out.err
@@ -3335,7 +3337,7 @@ def test_a_bad_repair_extra_body_does_not_crash_import(monkeypatch):
 def test_llm_openai_with_a_bad_extra_body_is_unreachable_and_logs_only_the_name(monkeypatch, capsys):
     _openai_env(monkeypatch)
     monkeypatch.setenv("REPAIR_EXTRA_BODY", '{"leak": nope')
-    monkeypatch.setattr(repair, "_post_json", lambda *a, **k: pytest.fail("must not post"))
+    monkeypatch.setattr(repair_http, "_post_json", lambda *a, **k: pytest.fail("must not post"))
     assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE
     out = capsys.readouterr().out
     assert "REPAIR_EXTRA_BODY" in out
@@ -3346,7 +3348,7 @@ def test_llm_openai_reads_the_extra_body_on_each_call(monkeypatch):
     _openai_env(monkeypatch, extra={"a": 1})
     seen = []
     monkeypatch.setattr(
-        repair,
+        repair_http,
         "_post_json",
         lambda u, b, timeout=180, headers=None: seen.append(b) or {"choices": [{"message": {"content": "x"}}]},
     )
@@ -3373,7 +3375,7 @@ def test_a_key_with_a_trailing_cr_is_stripped_before_it_reaches_the_header(monke
         def getresponse(self):
             return _FakeResponse({"choices": [{"message": {"content": "fixed"}}]})
 
-    monkeypatch.setattr(repair.http.client, "HTTPSConnection", OkConn)
+    monkeypatch.setattr(repair_http.http.client, "HTTPSConnection", OkConn)
     assert repair.llm_openai("P", None) == "fixed"
     assert _FakeConn.instances[-1].requested[3]["Authorization"] == f"Bearer {_SECRET}"
 
@@ -3381,7 +3383,7 @@ def test_a_key_with_a_trailing_cr_is_stripped_before_it_reaches_the_header(monke
 @pytest.mark.parametrize("bad", ["sk-abc def\nxyz", "sk-abc\x07def", "sk-abc def"])
 def test_a_key_with_spaces_or_control_characters_is_a_config_error(monkeypatch, capsys, bad):
     _openai_env(monkeypatch, key=bad)
-    monkeypatch.setattr(repair, "_post_json", lambda *a, **k: pytest.fail("must not post"))
+    monkeypatch.setattr(repair_http, "_post_json", lambda *a, **k: pytest.fail("must not post"))
     assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE
     text = _all_text(capsys)
     assert "TEST_REPAIR_KEY" in text
@@ -3397,7 +3399,7 @@ def test_no_log_line_is_built_from_an_exception_raised_while_the_key_is_in_scope
         def request(self, method, path, body=None, headers=None):
             raise ValueError(f"Invalid header value {headers['Authorization'].encode()!r}")
 
-    monkeypatch.setattr(repair.http.client, "HTTPSConnection", StrictConn)
+    monkeypatch.setattr(repair_http.http.client, "HTTPSConnection", StrictConn)
     assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE
     text = _all_text(capsys)
     assert _SECRET not in text and "sk-test" not in text
@@ -3411,7 +3413,7 @@ def test_a_401_body_that_echoes_a_fragment_of_the_key_is_not_logged(monkeypatch,
         def getresponse(self):
             return _FakeResponse({"error": f"bad key {_SECRET[:12]}..."}, status=401)
 
-    monkeypatch.setattr(repair.http.client, "HTTPSConnection", EchoConn)
+    monkeypatch.setattr(repair_http.http.client, "HTTPSConnection", EchoConn)
     assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE
     text = _all_text(capsys)
     assert _SECRET[:12] not in text and "401" in text
@@ -3421,7 +3423,7 @@ def test_empty_content_with_finish_reason_length_is_unreachable_not_no_repair(mo
     """A reasoning model that spent all of max_tokens thinking: "" would silently ship raw ASR."""
     _openai_env(monkeypatch)
     resp = {"choices": [{"message": {"content": "", "reasoning_content": "hmm"}, "finish_reason": "length"}]}
-    monkeypatch.setattr(repair, "_post_json", lambda u, b, timeout=180, headers=None: resp)
+    monkeypatch.setattr(repair_http, "_post_json", lambda u, b, timeout=180, headers=None: resp)
     assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE
     assert "truncated (finish_reason=length)" in _all_text(capsys)
 
@@ -3430,13 +3432,13 @@ def test_empty_content_with_finish_reason_stop_is_still_no_repair(monkeypatch):
     """GUARD: passes on the old code too; the truncation rule must not widen to every empty reply."""
     _openai_env(monkeypatch)
     resp = {"choices": [{"message": {"content": ""}, "finish_reason": "stop"}]}
-    monkeypatch.setattr(repair, "_post_json", lambda u, b, timeout=180, headers=None: resp)
+    monkeypatch.setattr(repair_http, "_post_json", lambda u, b, timeout=180, headers=None: resp)
     assert repair.llm_openai("P", None) == ""
 
 
 def test_the_bad_extra_body_line_is_logged_once_per_process(monkeypatch, capsys):
     _openai_env(monkeypatch)
-    monkeypatch.setattr(repair, "_LOGGED_ONCE", set())
+    monkeypatch.setattr(repair_common, "_LOGGED_ONCE", set())
     monkeypatch.setenv("REPAIR_EXTRA_BODY", "{bad")
     for _ in range(3):
         assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE
@@ -3580,7 +3582,7 @@ def _throttled_episode(tmp_path, monkeypatch, n, sleeps):
         posts.append(body["messages"][0]["content"])
         raise repair._HttpError(503, "HTTP 503: x")
 
-    monkeypatch.setattr(repair, "_post_json", fake_post)
+    monkeypatch.setattr(repair_http, "_post_json", fake_post)
     monkeypatch.setenv("REPAIR_MAX_CONSECUTIVE_UNREACHABLE", "1000")
     monkeypatch.setenv("REPAIR_UNREACHABLE_REFUSE_PCT", "100")  # keep the early stop out of the budget tests
     stem, conf_path = _many_target_episode(tmp_path, monkeypatch, n, n, lambda p, model=None: None)
@@ -3654,7 +3656,7 @@ def _scripted_openai(monkeypatch, script, sleeps):
             payload = {"choices": [{"message": {"content": "fixed"}}]} if status == 200 else {"error": "x"}
             return _HdrResponse(payload, status, headers)
 
-    monkeypatch.setattr(repair.http.client, "HTTPSConnection", ScriptConn)
+    monkeypatch.setattr(repair_http.http.client, "HTTPSConnection", ScriptConn)
     return calls
 
 
@@ -3721,7 +3723,7 @@ def test_post_json_error_carries_status_and_retry_after_without_changing_its_tex
         def getresponse(self):
             return _HdrResponse({"error": "slow down"}, 429, {"Retry-After": "9"})
 
-    monkeypatch.setattr(repair.http.client, "HTTPConnection", ErrConn)
+    monkeypatch.setattr(repair_http.http.client, "HTTPConnection", ErrConn)
     with pytest.raises(RuntimeError) as e:
         repair._post_json("http://example.local/x", {})
     assert e.value.status == 429 and e.value.retry_after == "9"
@@ -3735,21 +3737,26 @@ def test_a_bad_repair_max_tokens_does_not_crash_import_and_falls_back(monkeypatc
     import importlib
 
     names = ("REPAIR_BACKEND", "MODEL", "OPENAI_MAX_TOKENS")
-    before = {n: getattr(repair, n) for n in names}
+    before = {n: getattr(repair_http, n) for n in names}
     monkeypatch.setenv("REPAIR_MAX_TOKENS", "1k")
+    # The knob is read at repair_http's import now, and the once-warning set lives in
+    # repair_common: clear it so the warning this test counts is this test's own.
+    monkeypatch.setattr(repair_common, "_LOGGED_ONCE", set())
     try:
-        importlib.reload(repair)  # used to raise ValueError for EVERY backend
+        importlib.reload(repair_http)  # used to raise ValueError for EVERY backend
+        importlib.reload(repair)
         assert repair.OPENAI_MAX_TOKENS == 1024
         text = _all_text(capsys)
         assert text.count("REPAIR_MAX_TOKENS") == 1 and "1k" not in text
     finally:
         monkeypatch.undo()
+        importlib.reload(repair_http)
         importlib.reload(repair)
-    assert {n: getattr(repair, n) for n in names} == before
+    assert {n: getattr(repair_http, n) for n in names} == before
 
 
 def test_env_int_clamps_and_falls_back(monkeypatch, capsys):
-    monkeypatch.setattr(repair, "_LOGGED_ONCE", set())
+    monkeypatch.setattr(repair_common, "_LOGGED_ONCE", set())
     monkeypatch.setenv("T_INT", "500")
     assert repair.env_int("T_INT", 10, lo=1, hi=100) == 100
     monkeypatch.setenv("T_INT", "0")
@@ -3762,7 +3769,7 @@ def test_env_int_clamps_and_falls_back(monkeypatch, capsys):
 
 
 def test_a_garbage_repair_openai_retries_is_named_once(monkeypatch, capsys):
-    monkeypatch.setattr(repair, "_LOGGED_ONCE", set())
+    monkeypatch.setattr(repair_common, "_LOGGED_ONCE", set())
     monkeypatch.setenv("REPAIR_OPENAI_RETRIES", "lots")
     assert repair._openai_retries() == 2 and repair._openai_retries() == 2
     assert _all_text(capsys).count("REPAIR_OPENAI_RETRIES") == 1
@@ -3794,7 +3801,7 @@ def test_retry_sleeps_do_not_inflate_the_reported_latency(tmp_path, monkeypatch)
             raise repair._HttpError(503, "HTTP 503: x")
         return {"choices": [{"message": {"content": "a garbled line here"}}]}
 
-    monkeypatch.setattr(repair, "_post_json", fake_post)
+    monkeypatch.setattr(repair_http, "_post_json", fake_post)
     stem = str(tmp_path / "ep_lat")
     conf_path = _repair_env(tmp_path, monkeypatch, stem, [_conf_row(0.0, 2.0, "garbled line here")], lambda p, model=None: None)
     monkeypatch.setattr(repair, "llm", lambda p, model=None: repair.llm_openai(p, model))
@@ -3811,7 +3818,7 @@ def test_a_refused_redirect_is_a_clean_http_status_not_a_parse_error(monkeypatch
         def getresponse(self):
             return _FakeResponse("<html>moved</html>", status=302)
 
-    monkeypatch.setattr(repair.http.client, "HTTPSConnection", RedirConn)
+    monkeypatch.setattr(repair_http.http.client, "HTTPSConnection", RedirConn)
     assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE
     text = _all_text(capsys)
     assert "HTTP 302" in text and "KeyError" not in text and "JSONDecode" not in text
@@ -3916,7 +3923,7 @@ def _rejecting_episode(tmp_path, monkeypatch, n, rejected, status=400):
             raise repair._HttpError(status, f"HTTP {status}: x")
         return {"choices": [{"message": {"content": f"a garbled line {k}"}}]}
 
-    monkeypatch.setattr(repair, "_post_json", fake_post)
+    monkeypatch.setattr(repair_http, "_post_json", fake_post)
     stem, conf_path = _many_target_episode(tmp_path, monkeypatch, n, n, lambda p, model=None: None)
     monkeypatch.setattr(repair, "llm", lambda p, model=None: repair.llm_openai(p, model))
     return stem, conf_path
@@ -3998,7 +4005,7 @@ def test_a_trickling_server_is_cut_off_by_the_total_request_deadline(monkeypatch
 
     srv = http.server.HTTPServer(("127.0.0.1", 0), Trickle)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    monkeypatch.setattr(repair, "_request_deadline", lambda: 2)
+    monkeypatch.setattr(repair_http, "_request_deadline", lambda: 2)
     t0 = real_time.monotonic()
     try:
         with pytest.raises(OSError, match="deadline"):
@@ -4010,7 +4017,7 @@ def test_a_trickling_server_is_cut_off_by_the_total_request_deadline(monkeypatch
 
 @pytest.mark.parametrize("raw,want", [(None, 300), ("abc", 300), ("3", 10), ("900", 900)])
 def test_request_deadline_env_is_safe_and_has_a_floor_of_ten(monkeypatch, raw, want):
-    monkeypatch.setattr(repair, "_LOGGED_ONCE", set())
+    monkeypatch.setattr(repair_common, "_LOGGED_ONCE", set())
     if raw is None:
         monkeypatch.delenv("REPAIR_REQUEST_DEADLINE", raising=False)
     else:
@@ -4021,7 +4028,7 @@ def test_request_deadline_env_is_safe_and_has_a_floor_of_ten(monkeypatch, raw, w
 def test_a_normal_fast_response_is_unchanged_by_the_deadline_machinery(monkeypatch):
     """GUARD: passes on the old code."""
     _FakeConn.instances.clear()
-    monkeypatch.setattr(repair.http.client, "HTTPConnection", _FakeConn)
+    monkeypatch.setattr(repair_http.http.client, "HTTPConnection", _FakeConn)
     assert repair._post_json("http://example.local:1234/x", {"a": 1}) == {"response": "ok"}
 
 
@@ -4108,7 +4115,7 @@ def _default_backend_episode(tmp_path, monkeypatch, n, rejected, call, reply, st
             raise repair._HttpError(status, f"HTTP {status}: context size exceeded")
         return reply(k)
 
-    monkeypatch.setattr(repair, "_post_json", fake_post)
+    monkeypatch.setattr(repair_http, "_post_json", fake_post)
     stem, conf_path = _many_target_episode(tmp_path, monkeypatch, n, n, lambda p, model=None: None)
     monkeypatch.setattr(repair, "llm", lambda p, model=None: call(p, model))
     return stem, conf_path
@@ -4146,7 +4153,7 @@ def test_default_backends_map_request_scoped_statuses_to_no_repair(monkeypatch, 
     def boom(url, body, headers=None):
         raise repair._HttpError(status, f"HTTP {status}: x")
 
-    monkeypatch.setattr(repair, "_post_json", boom)
+    monkeypatch.setattr(repair_http, "_post_json", boom)
     assert call("P", None) == "" and repair._take_reject() == status
 
 
@@ -4158,13 +4165,13 @@ def test_default_backends_keep_outage_like_statuses_unreachable(monkeypatch, cal
     def boom(url, body, headers=None):
         raise repair._HttpError(status, f"HTTP {status}: x")
 
-    monkeypatch.setattr(repair, "_post_json", boom)
+    monkeypatch.setattr(repair_http, "_post_json", boom)
     assert call("P", None) == repair.LLM_UNREACHABLE and repair._take_reject() is None
 
 
 def test_default_backends_keep_transport_errors_unreachable(monkeypatch):
     """GUARD: passes on the old code."""
-    monkeypatch.setattr(repair, "_post_json", lambda *a, **k: (_ for _ in ()).throw(OSError("down")))
+    monkeypatch.setattr(repair_http, "_post_json", lambda *a, **k: (_ for _ in ()).throw(OSError("down")))
     assert repair.llm_llamacpp("P", None) == repair.LLM_UNREACHABLE
     assert repair.llm_ollama("P", None) == repair.LLM_UNREACHABLE
 

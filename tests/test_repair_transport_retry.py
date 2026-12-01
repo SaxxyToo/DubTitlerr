@@ -10,15 +10,15 @@ import pytest
 import repair_ref_stub
 
 from dubtitlerr.core import artifact_store
-from dubtitlerr.pipeline import repair, repair_runtime
+from dubtitlerr.pipeline import repair, repair_http, repair_runtime
 
 OK = {"choices": [{"message": {"content": "fixed line"}}]}
 
 
 @pytest.fixture
 def env(monkeypatch):
-    monkeypatch.setattr(repair, "OPENAI_URL", "https://api.example.test/v1/chat/completions")
-    monkeypatch.setattr(repair, "OPENAI_KEY_ENV", "TEST_REPAIR_KEY")
+    monkeypatch.setattr(repair_http, "OPENAI_URL", "https://api.example.test/v1/chat/completions")
+    monkeypatch.setattr(repair_http, "OPENAI_KEY_ENV", "TEST_REPAIR_KEY")
     monkeypatch.setenv("TEST_REPAIR_KEY", "sk-test-0123456789")  # gitleaks:allow -- test fixture, not a real credential
     monkeypatch.setenv("REPAIR_EXTRA_BODY", "")
     monkeypatch.delenv("REPAIR_OPENAI_RETRIES", raising=False)
@@ -47,7 +47,7 @@ def script(monkeypatch, *outcomes):
             raise out
         return out
 
-    monkeypatch.setattr(repair, "_post_json", fake)
+    monkeypatch.setattr(repair_http, "_post_json", fake)
     return calls
 
 
@@ -129,7 +129,7 @@ def test_a_parsed_but_unusable_answer_is_not_retried(env, monkeypatch):
 
 def test_a_soft_stop_ends_the_retries(env, monkeypatch):
     monkeypatch.setenv("REPAIR_TRANSPORT_RETRIES", "2")
-    monkeypatch.setattr(repair, "stop_requested", lambda: True)
+    monkeypatch.setattr(repair_http, "stop_requested", lambda: True)
     calls = script(monkeypatch, OSError("down"), OK)
     assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE and len(calls) == 1
 
@@ -143,8 +143,8 @@ def test_the_budget_is_clamped(env, monkeypatch):
 def test_only_the_openai_backend_retries(env, monkeypatch):
     monkeypatch.setenv("REPAIR_TRANSPORT_RETRIES", "2")
     calls = []
-    monkeypatch.setattr(repair, "_post_json", lambda *a, **k: calls.append(1) or (_ for _ in ()).throw(OSError("down")))
-    monkeypatch.setattr(repair, "LLAMACPP_URL", "http://127.0.0.1:1/v1")
+    monkeypatch.setattr(repair_http, "_post_json", lambda *a, **k: calls.append(1) or (_ for _ in ()).throw(OSError("down")))
+    monkeypatch.setattr(repair_http, "LLAMACPP_URL", "http://127.0.0.1:1/v1")
     repair.llm_llamacpp("P", "m")
     assert len(calls) == 1
 
@@ -173,7 +173,7 @@ def test_the_summary_reports_transport_retries_only_when_the_budget_is_set(tmp_p
         monkeypatch.setattr(repair, "find_video", lambda s: str(sub / "ep.mkv"))
         monkeypatch.setattr(repair, "glossary_for", lambda video: glossary.load_dict({}))
         monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, 80.0, "the official sub")]))
-        monkeypatch.setattr(repair, "REPAIR_BACKEND", "openai")
+        monkeypatch.setattr(repair_http, "REPAIR_BACKEND", "openai")
         script(monkeypatch, ConnectionResetError("reset"), OK)
         repair.process(conf)
         return artifact_store.get_json(stem, "repair-summary")
@@ -287,13 +287,13 @@ class CountingServer:
 @pytest.fixture
 def live(env, monkeypatch):
     monkeypatch.setenv("REPAIR_TRANSPORT_RETRIES", "2")
-    monkeypatch.setattr(repair, "TIMEOUT_READ", 0.3)
+    monkeypatch.setattr(repair_http, "TIMEOUT_READ", 0.3)
     made = []
 
     def make(mode):
         srv = CountingServer(mode)
         made.append(srv)
-        monkeypatch.setattr(repair, "OPENAI_URL", f"http://127.0.0.1:{srv.port}/v1/chat/completions")
+        monkeypatch.setattr(repair_http, "OPENAI_URL", f"http://127.0.0.1:{srv.port}/v1/chat/completions")
         return srv
 
     yield make
@@ -313,7 +313,7 @@ def test_a_refused_connection_is_retried_to_the_budget(live, env, monkeypatch):
     probe.bind(("127.0.0.1", 0))
     port = probe.getsockname()[1]
     probe.close()  # nothing listens on that port now
-    monkeypatch.setattr(repair, "OPENAI_URL", f"http://127.0.0.1:{port}/v1/chat/completions")
+    monkeypatch.setattr(repair_http, "OPENAI_URL", f"http://127.0.0.1:{port}/v1/chat/completions")
     before = repair.transport_retries_total()
     assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE
     assert repair.transport_retries_total() == before + 2 and env == [0.5, 1.0]
@@ -367,9 +367,9 @@ def test_a_send_failure_after_the_body_reached_the_server_is_not_resent(env, mon
                 raise OSError("injected send failure after the bytes reached the peer")
 
     try:
-        monkeypatch.setattr(repair, "OPENAI_URL", f"http://127.0.0.1:{server.server_port}/v1/chat/completions")
+        monkeypatch.setattr(repair_http, "OPENAI_URL", f"http://127.0.0.1:{server.server_port}/v1/chat/completions")
         monkeypatch.setenv("REPAIR_TRANSPORT_RETRIES", "2")
-        monkeypatch.setattr(repair.http.client, "HTTPConnection", AmbiguousSend)
+        monkeypatch.setattr(repair_http.http.client, "HTTPConnection", AmbiguousSend)
         result = repair.llm_openai("exact duplicated prompt", None)
     finally:
         server.shutdown()
@@ -391,8 +391,8 @@ def test_a_refused_connection_is_still_retried(env, monkeypatch):
             raise OSError("second attempt also fails, after the first was retried")
 
     monkeypatch.setenv("REPAIR_TRANSPORT_RETRIES", "2")
-    monkeypatch.setattr(repair.http.client, "HTTPConnection", Refuses)
-    monkeypatch.setattr(repair, "OPENAI_URL", "http://127.0.0.1:9/v1/chat/completions")
+    monkeypatch.setattr(repair_http.http.client, "HTTPConnection", Refuses)
+    monkeypatch.setattr(repair_http, "OPENAI_URL", "http://127.0.0.1:9/v1/chat/completions")
     assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE
     assert len(attempts) == 3  # one attempt plus the two retries: connect failures are retried
 
@@ -402,10 +402,10 @@ def test_the_summary_key_appears_only_when_the_openai_backend_ran(env, tmp_path,
     import test_repair_dismiss as d
 
     monkeypatch.setenv("REPAIR_TRANSPORT_RETRIES", "2")
-    monkeypatch.setattr(repair, "REPAIR_BACKEND", "llamacpp")
+    monkeypatch.setattr(repair_http, "REPAIR_BACKEND", "llamacpp")
     _, summary = d._episode(tmp_path, monkeypatch, "the old line", "the old line is here now")
     assert "transport_retries" not in summary
-    monkeypatch.setattr(repair, "REPAIR_BACKEND", "openai")
+    monkeypatch.setattr(repair_http, "REPAIR_BACKEND", "openai")
     again = tmp_path / "again"
     again.mkdir()
     _, summary = d._episode(again, monkeypatch, "the old line", "the old line is here now")
