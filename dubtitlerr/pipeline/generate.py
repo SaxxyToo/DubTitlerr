@@ -497,11 +497,9 @@ STALE_SUFFIX = ".stale"  # parked DELIVERABLE copies, not deleted -- see park_st
 # Parking any of them is artifact_store.park(); nothing is renamed beside the media.
 STORE_SIDECAR_KINDS = ("conf", "qc", "words")
 # What still lives beside the media and is parked with a .stale rename: the deliverables.
+# A words.json left behind by a superseded pipeline WOULD otherwise be read by the cached
+# text-tier path, which is why it is parked with the rest -- in the store now.
 FILE_SIDECAR_SUFFIXES = (".eng.dubtitles.ass", ".eng.dubtitles.srt")
-# Kept as the name the file-parking code and its tests use. A words.json left behind by a
-# superseded pipeline WOULD otherwise be read by the cached text-tier path, which is why it
-# is parked with the rest -- in the store now.
-SIDECAR_SUFFIXES = FILE_SIDECAR_SUFFIXES
 
 
 def _words_decoder_identity(initial_prompt: str) -> dict:

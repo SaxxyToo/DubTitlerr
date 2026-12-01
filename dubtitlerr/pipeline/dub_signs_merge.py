@@ -226,7 +226,6 @@ SUB_LANGS = set(os.environ.get("SUB_LANGS", "eng,en,und,").split(","))
 
 DRAWING_TAG = re.compile(r"\\p[1-9]")
 CLIP_TAG = re.compile(r"\\i?clip\(")
-HAS_DRAWING = DRAWING_TAG
 ANIMATED = re.compile(r"\\t\(|\\fade?\(|\\move\(")
 # KARAOKE and POSITIONED are common's: is_dialogue_event() applies the same two tests when it
 # picks repair references, and two copies of one regex had already drifted into carrying the

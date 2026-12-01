@@ -942,6 +942,26 @@ def test_delete_broken_hardlinks_is_not_a_silent_noop():
     assert not hasattr(mux, "partners"), "partners() reintroduced; it had no caller -- wire it or leave it out"
 
 
+# --- 2026-11-30: dead documented knob, removed -----------------------------------------
+
+
+def test_hardlink_roots_is_not_a_silent_noop():
+    """HARDLINK_ROOTS was parsed into mux.HL_ROOTS at import and never read: mux walks
+    MUX_ROOTS (``ROOTS``) and nothing consults the hardlink list. It was worse than
+    DELETE_BROKEN_HARDLINKS because it was *documented* (Reference.md) and *exposed in the
+    settings registry*, so an operator could set it in Settings > General, restart, and get
+    silence -- believing hardlink roots were being honoured. Removed 2026-11-30.
+
+    This pins the removal. If hardlink-root scoping is wanted, it must be wired into the code
+    path that follows hardlinks and proved by a test that changes the filesystem result."""
+    assert not hasattr(mux, "HL_ROOTS"), "HL_ROOTS reintroduced without being read by anything"
+    from dubtitlerr.settings import settings_registry as reg
+
+    assert reg.REGISTRY["HARDLINK_ROOTS"]["managed_by"] == "retired", (
+        "HARDLINK_ROOTS editable in Settings again but nothing reads it"
+    )
+
+
 # --- stage-execution record (2026-08-22) ----------------------------------------------
 
 
@@ -1182,7 +1202,7 @@ def _conf(stem, texts):
 
 
 def test_an_entry_orphaned_by_a_version_bump_does_not_hold_the_episode(tmp_path, monkeypatch):
-    """The queue is NOT in generate.SIDECAR_SUFFIXES, so park_stale_sidecars leaves it in
+    """The queue is NOT in generate.FILE_SIDECAR_SUFFIXES, so park_stale_sidecars leaves it in
     place across a TRANSCRIBE_VERSION/TEXT_VERSION bump. After a re-transcription its
     entries can describe text that no longer appears anywhere in the episode. Nothing will
     ever re-queue those lines, so nothing will ever resolve them, and with the gate on they
