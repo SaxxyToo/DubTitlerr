@@ -12,6 +12,7 @@ import wave
 
 import pytest
 
+from dubtitlerr.pipeline import generate_config
 from tools import asr_bakeoff as ab
 
 # ------------------------------------------------------------------ WER arithmetic
@@ -565,9 +566,9 @@ def test_run_endpoint_transcribes_through_the_real_http_path(tmp_path, monkeypat
             return True
 
         monkeypatch.setattr(generate, "_mp3_for_upload", _fake_mp3)
-        monkeypatch.setattr(generate, "ASR_KEY_ENV", "")
-        monkeypatch.setattr(generate, "ASR_URL", "http://127.0.0.1:1/never-used")
-        monkeypatch.setattr(generate, "ASR_MODEL", "never-used")
+        monkeypatch.setattr(generate_config, "ASR_KEY_ENV", "")
+        monkeypatch.setattr(generate_config, "ASR_URL", "http://127.0.0.1:1/never-used")
+        monkeypatch.setattr(generate_config, "ASR_MODEL", "never-used")
 
         run = ab.run_endpoint(server.base + "/v1/audio/transcriptions", "fake-whispercpp", ["ep.mkv"])
 
@@ -595,9 +596,9 @@ def test_run_endpoint_restores_the_endpoint_globals_even_on_failure(tmp_path, mo
     from dubtitlerr.pipeline import generate
 
     monkeypatch.setattr(ab, "_extract_dub_wav", lambda video, td: None)  # -> per-episode error
-    monkeypatch.setattr(generate, "ASR_KEY_ENV", "")
-    monkeypatch.setattr(generate, "ASR_URL", "http://127.0.0.1:1/original")
-    monkeypatch.setattr(generate, "ASR_MODEL", "original-model")
+    monkeypatch.setattr(generate_config, "ASR_KEY_ENV", "")
+    monkeypatch.setattr(generate_config, "ASR_URL", "http://127.0.0.1:1/original")
+    monkeypatch.setattr(generate_config, "ASR_MODEL", "original-model")
 
     run = ab.run_endpoint("http://127.0.0.1:9/bakeoff", "bakeoff", ["ep.mkv"])
 
@@ -608,7 +609,6 @@ def test_run_endpoint_restores_the_endpoint_globals_even_on_failure(tmp_path, mo
 
 def test_run_endpoint_records_an_episode_error_instead_of_aborting(tmp_path, monkeypatch):
     """One unreadable mkv must not throw away the other episodes' work."""
-    from dubtitlerr.pipeline import generate
 
     calls = {"n": 0}
 
@@ -619,7 +619,7 @@ def test_run_endpoint_records_an_episode_error_instead_of_aborting(tmp_path, mon
         return None
 
     monkeypatch.setattr(ab, "_extract_dub_wav", fake_extract)
-    monkeypatch.setattr(generate, "ASR_KEY_ENV", "")
+    monkeypatch.setattr(generate_config, "ASR_KEY_ENV", "")
     run = ab.run_endpoint("http://127.0.0.1:9/x", "l", ["a.mkv", "b.mkv"])
     assert len(run.episodes) == 2
     assert run.episodes[0]["error"].startswith("RuntimeError")
