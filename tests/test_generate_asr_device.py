@@ -37,4 +37,14 @@ def test_the_whisper_model_is_loaded_on_that_device_not_a_literal():
     for node in ast.walk(TREE):
         if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "WhisperModel":
             devices += [kw.value for kw in node.keywords if kw.arg == "device"]
-    assert devices and all(isinstance(d, ast.Name) and d.id == "ASR_DEVICE" for d in devices)
+
+    # ASR_DEVICE is read through generate_config as `gc.ASR_DEVICE`; what must not appear is a
+    # device literal, because a hard-coded "cuda" cannot be overridden by the environment.
+    def _is_asr_device(d):
+        if isinstance(d, ast.Name):
+            return d.id == "ASR_DEVICE"
+        if isinstance(d, ast.Attribute):
+            return d.attr == "ASR_DEVICE" and getattr(d.value, "id", "") == "gc"
+        return False
+
+    assert devices and all(_is_asr_device(d) for d in devices), [ast.unparse(d) for d in devices]

@@ -70,7 +70,10 @@ from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from dubtitlerr.pipeline import hallucination  # noqa: E402
+from dubtitlerr.pipeline import (
+    generate_config,
+    hallucination,  # noqa: E402
+)
 
 # generate is imported LAZILY inside the functions that transcribe: it pulls in
 # faster_whisper at module scope, and the report-shaping half of this tool must stay
@@ -838,8 +841,8 @@ def run_endpoint(url: str, label: str, videos: list[str]) -> WhisperRun:
     run = WhisperRun(label)
     run.family = "whisper.cpp-endpoint"
     saved = (generate.ASR_URL, generate.ASR_MODEL)
-    generate.ASR_URL = url
-    generate.ASR_MODEL = label
+    generate_config.ASR_URL = url
+    generate_config.ASR_MODEL = label
     try:
         for v in videos:
             ep: dict = {"episode": os.path.basename(v)}
@@ -863,7 +866,7 @@ def run_endpoint(url: str, label: str, videos: list[str]) -> WhisperRun:
             status = f"ERROR: {ep['error'][:80]}" if "error" in ep else "ok"
             print(f"  {label}: {ep['episode'][:50]} {ep['wall_s']}s [{status}]", flush=True)
     finally:
-        generate.ASR_URL, generate.ASR_MODEL = saved
+        generate_config.ASR_URL, generate_config.ASR_MODEL = saved
     return run
 
 
