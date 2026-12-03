@@ -32,7 +32,10 @@ def _stub_faster_whisper():
 
 _stub_faster_whisper()
 from dubtitlerr.core import artifact_store, common  # noqa: E402
-from dubtitlerr.pipeline import generate  # noqa: E402
+from dubtitlerr.pipeline import (  # noqa: E402
+    generate,  # noqa: E402
+    generate_config,
+)
 from dubtitlerr.review import review_requests as rr  # noqa: E402
 
 
@@ -72,10 +75,10 @@ def _run(tmp_path, monkeypatch, *, force, process=None, since=None, force_env=No
     monkeypatch.setenv("REQUEST_SINCE", str(since if since is not None else time.time() - 1))
     monkeypatch.setenv("FORCE_REDO", force_env if force_env is not None else ("1" if force else ""))
     monkeypatch.setenv("ASR_BACKEND", "endpoint")
-    monkeypatch.setattr(generate, "ASR_BACKEND", "endpoint")
+    monkeypatch.setattr(generate_config, "ASR_BACKEND", "endpoint")
     monkeypatch.setattr(generate, "endpoint_key_problem", lambda: "")
     monkeypatch.setattr(generate, "load_glossary", lambda: None)
-    monkeypatch.setattr(generate, "GLOSS_DIR", str(tmp_path / "gloss"))
+    monkeypatch.setattr(generate_config, "GLOSS_DIR", str(tmp_path / "gloss"))
     calls = []
 
     def fake_process(v):
@@ -113,7 +116,7 @@ def test_force_rebuilds_episodes_that_are_already_delivered(tmp_path, monkeypatc
 
 def _give_words(tmp_path, n, monkeypatch):
     """A usable words.json for episodes 1..n -- the transcript the text tier replays."""
-    monkeypatch.setattr(generate, "ASR_BACKEND", "endpoint")  # same identity read_words checks
+    monkeypatch.setattr(generate_config, "ASR_BACKEND", "endpoint")  # same identity read_words checks
     words = [{"start": 0.0, "end": 1.5, "word": "hi", "prob": 0.9, "text": "Hi."}]
     for i in range(1, n + 1):
         generate.write_words(str(tmp_path / f"Show - S01E{i:02d}"), words, [], 2.0, initial_prompt=generate.INITIAL_PROMPT)

@@ -29,7 +29,10 @@ def _stub_faster_whisper():
 
 
 _stub_faster_whisper()
-from dubtitlerr.pipeline import generate  # noqa: E402
+from dubtitlerr.pipeline import (  # noqa: E402
+    generate,  # noqa: E402
+    generate_config,
+)
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.path.join(REPO, "shell", "lib.sh")
@@ -127,7 +130,7 @@ def test_common_stop_requested(tmp_path, monkeypatch):
 def test_generate_main_stops_between_episodes_and_returns_normally(tmp_path, monkeypatch):
     flag = tmp_path / "stop"
     monkeypatch.setenv("STOP_FLAG", str(flag))
-    monkeypatch.setattr(generate, "GLOSS_DIR", str(tmp_path / "gloss"))
+    monkeypatch.setattr(generate_config, "GLOSS_DIR", str(tmp_path / "gloss"))
     monkeypatch.setenv("SHOW_NAME", "Stopper")
     vids = []
     for n in ("ep1.mkv", "ep2.mkv"):
@@ -161,7 +164,7 @@ def test_generate_main_does_not_load_the_model_when_stop_already_requested(tmp_p
     flag = tmp_path / "stop"
     flag.write_text("")
     monkeypatch.setenv("STOP_FLAG", str(flag))
-    monkeypatch.setattr(generate, "GLOSS_DIR", str(tmp_path / "gloss"))
+    monkeypatch.setattr(generate_config, "GLOSS_DIR", str(tmp_path / "gloss"))
     monkeypatch.setenv("SHOW_NAME", "Stopper")
     v = tmp_path / "ep1.mkv"
     v.write_bytes(b"x" * 1000)

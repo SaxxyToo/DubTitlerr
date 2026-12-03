@@ -56,7 +56,10 @@ def _stub_faster_whisper():
 
 
 _stub_faster_whisper()
-from dubtitlerr.pipeline import generate  # noqa: E402  (must follow the faster_whisper stub above)
+from dubtitlerr.pipeline import (  # noqa: E402
+    generate,  # noqa: E402  (must follow the faster_whisper stub above)
+    generate_config,  # noqa: E402
+)
 
 
 def _real_needs_work():
@@ -449,7 +452,7 @@ def test_extract_wav_no_filter_when_empty(monkeypatch, tmp_path):
     """Empty WHISPER_AUDIO_FILTER ("" -- the pre-A8 opt-out) must NOT add -af at all,
     reproducing the exact pre-A8 ffmpeg command."""
     calls = []
-    monkeypatch.setattr(generate, "AUDIO_FILTER", "")
+    monkeypatch.setattr(generate_config, "AUDIO_FILTER", "")
     monkeypatch.setattr(
         generate.subprocess,
         "run",
@@ -476,7 +479,7 @@ def test_lastrun_json_written_after_show(monkeypatch, tmp_path):
     monkeypatch.setattr(generate, "extract_wav", lambda video, idx, wav: True)
     monkeypatch.setenv("SKIP_IF_SRT", "0")
     monkeypatch.setenv("SHOW_NAME", "Test Show")
-    monkeypatch.setattr(generate, "GLOSS_DIR", str(tmp_path))
+    monkeypatch.setattr(generate_config, "GLOSS_DIR", str(tmp_path))
 
     words = [_FakeWord(" Hello", 0.0, 0.3, 0.95), _FakeWord(" there.", 0.3, 0.9, 0.10)]
     seg = _FakeSegment(0.0, 0.9, 0.05, words)
@@ -506,7 +509,7 @@ def test_lastrun_json_show_falls_back_when_unset(monkeypatch, tmp_path):
     monkeypatch.setattr(generate, "extract_wav", lambda video, idx, wav: True)
     monkeypatch.setenv("SKIP_IF_SRT", "0")
     monkeypatch.delenv("SHOW_NAME", raising=False)
-    monkeypatch.setattr(generate, "GLOSS_DIR", str(tmp_path))
+    monkeypatch.setattr(generate_config, "GLOSS_DIR", str(tmp_path))
 
     words = [_FakeWord(" Hello", 0.0, 0.3, 0.95)]
     seg = _FakeSegment(0.0, 0.3, 0.05, words)
@@ -535,7 +538,7 @@ def _no_gloss_run(monkeypatch, tmp_path, glossary=None):
     monkeypatch.setattr(generate, "extract_wav", lambda video, idx, wav: True)
     monkeypatch.setenv("SKIP_IF_SRT", "0")
     monkeypatch.setenv("SHOW_NAME", "Test Show")
-    monkeypatch.setattr(generate, "GLOSS_DIR", str(tmp_path))
+    monkeypatch.setattr(generate_config, "GLOSS_DIR", str(tmp_path))
     monkeypatch.delenv("GLOSSARY_FILE", raising=False)
     if glossary is not None:
         gpath = tmp_path / "Test Show.json"
@@ -611,7 +614,7 @@ def test_non_runtimeerror_mentioning_cuda_does_not_poison(monkeypatch, tmp_path)
     v = tmp_path / "ep.mkv"
     v.write_bytes(b"x" * 1000)
     monkeypatch.setattr(generate, "WhisperModel", lambda *a, **kw: object())
-    monkeypatch.setattr(generate, "GLOSS_DIR", str(tmp_path))  # let main() finish (C1 write)
+    monkeypatch.setattr(generate_config, "GLOSS_DIR", str(tmp_path))  # let main() finish (C1 write)
 
     def _boom(video):
         artifact_store.put(_fail_marker(video), "fail", "")
@@ -670,7 +673,7 @@ def test_endpoint_error_does_not_poison_the_episode(monkeypatch, tmp_path):
     v = tmp_path / "ep.mkv"
     v.write_bytes(b"x" * 1000)
     monkeypatch.setattr(generate, "WhisperModel", lambda *a, **kw: object())
-    monkeypatch.setattr(generate, "GLOSS_DIR", str(tmp_path))
+    monkeypatch.setattr(generate_config, "GLOSS_DIR", str(tmp_path))
 
     def _boom(video):
         artifact_store.put(_fail_marker(video), "fail", "")
@@ -692,9 +695,9 @@ def test_endpoint_error_gives_up_after_three_attempts(monkeypatch, tmp_path):
     v = tmp_path / "ep.mkv"
     v.write_bytes(b"x" * 1000)
     monkeypatch.setattr(generate, "WhisperModel", lambda *a, **kw: object())
-    monkeypatch.setattr(generate, "GLOSS_DIR", str(tmp_path))
+    monkeypatch.setattr(generate_config, "GLOSS_DIR", str(tmp_path))
     monkeypatch.setattr(common, "OUTPUT_ROOT", "")
-    monkeypatch.setattr(generate, "ENDPOINT_MAX_ATTEMPTS", 3)
+    monkeypatch.setattr(generate_config, "ENDPOINT_MAX_ATTEMPTS", 3)
     artifact_store.put_json(str(tmp_path / "ep"), "crash", {"attempts": 2})
 
     def _boom(video):
@@ -1409,7 +1412,7 @@ def test_the_text_validated_is_the_text_written(monkeypatch, tmp_path):
     monkeypatch.setattr(generate, "eng_audio_index", lambda video: 1)
     monkeypatch.setattr(generate, "extract_wav", lambda video, idx, wav: True)
     monkeypatch.setenv("SKIP_IF_SRT", "0")
-    monkeypatch.setattr(generate, "GLOSS", glossary.load_dict({"hard_fixes": {"quick": "quickquick"}}))
+    monkeypatch.setattr(generate_config, "GLOSS", glossary.load_dict({"hard_fixes": {"quick": "quickquick"}}))
     toks = "the quick brown fox jumps over lazy dogs and zzz runs away fast today".split()
     monkeypatch.setattr(generate, "WMODEL", _one_card_model(toks))
 
@@ -1636,11 +1639,23 @@ def test_punctuation_is_restored_before_reflow_splits_the_words():
     """The load-bearing ordering of the punctuation pass (spec 2026-08-20). Restoring
     after reflow() -- repair.py's natural home for it -- would leave every boundary
     exactly as wrong as before, so the call site, not just the code, is the feature."""
-    src = open(
+    gen = open(
         os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dubtitlerr", "pipeline", "generate.py")
     ).read()
-    assert "punctuation.restore(words, segments" in src
-    assert src.index("punctuation.restore(") < src.index("reflow.reflow(")
+    art = open(
+        os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "dubtitlerr",
+            "pipeline",
+            "generate_artifacts.py",
+        )
+    ).read()
+    assert "punctuation.restore(words, segments" in gen
+    # The call site, not just the code, is the feature: restore mutates word["text"] and the
+    # writer persists those restored words. Compare the two CALLS -- the old assertion matched
+    # a docstring in write_words, which moved to generate_artifacts with the writer.
+    assert gen.index("punctuation.restore(words, segments") < gen.index("write_words(stem, words, segments")
+    assert "AFTER punctuation.restore()" in art
 
 
 # --- words.json sidecar (spec v5-two-tier-idempotency, S-2) --------------------
@@ -1913,7 +1928,7 @@ def test_a_text_stale_episode_with_words_goes_to_the_text_queue(tmp_path, monkey
     entire saving, and without this split a sweep re-transcribes all of them."""
     words, segments = _clamped_fixture()
     v = _stamped(tmp_path, "ep.mkv", transcribe_version=common.TRANSCRIBE_VERSION, version=4)
-    monkeypatch.setattr(generate, "INITIAL_PROMPT", "p")
+    monkeypatch.setattr(generate_config, "INITIAL_PROMPT", "p")
     generate.write_words(os.path.splitext(v)[0], words, segments, 7.0, initial_prompt="p")
 
     transcribe_todo, text_todo = generate.partition_todo([v])
@@ -1938,7 +1953,7 @@ def test_a_transcribe_stale_episode_is_never_sent_to_the_text_queue(tmp_path, mo
     older decoder's output."""
     words, segments = _clamped_fixture()
     v = _stamped(tmp_path, "ep.mkv", version=2)
-    monkeypatch.setattr(generate, "INITIAL_PROMPT", "p")
+    monkeypatch.setattr(generate_config, "INITIAL_PROMPT", "p")
     generate.write_words(os.path.splitext(v)[0], words, segments, 7.0, initial_prompt="p")
 
     transcribe_todo, text_todo = generate.partition_todo([v])
@@ -2036,7 +2051,7 @@ def test_the_replay_writes_output_without_touching_a_model(tmp_path, monkeypatch
     words, segments = _clamped_fixture()
     v = _stamped(tmp_path, "ep.mkv", transcribe_version=common.TRANSCRIBE_VERSION, version=4)
     stem = os.path.splitext(v)[0]
-    monkeypatch.setattr(generate, "INITIAL_PROMPT", "p")
+    monkeypatch.setattr(generate_config, "INITIAL_PROMPT", "p")
     generate.write_words(stem, words, segments, 7.0, initial_prompt="p")
 
     def _boom(*a, **k):
@@ -2077,7 +2092,7 @@ def _run_recording_kwargs(monkeypatch, stdout="{}"):
 def test_extract_wav_timeout_comes_from_ffmpeg_timeout(monkeypatch, tmp_path):
     """Breaks if extract_wav's ffmpeg call goes back to a hard-coded timeout."""
     calls = _run_recording_kwargs(monkeypatch)
-    monkeypatch.setattr(generate, "FFMPEG_TIMEOUT", 1234)
+    monkeypatch.setattr(generate_config, "FFMPEG_TIMEOUT", 1234)
     wav = tmp_path / "a.wav"
     wav.write_bytes(b"x" * 2000)  # success check is stat-only; run() is faked
     generate.extract_wav("ep.mkv", 1, str(wav))
@@ -2088,7 +2103,7 @@ def test_eng_audio_index_timeout_comes_from_ffprobe_timeout(monkeypatch):
     """Breaks if the ffprobe that reads the video's audio streams goes back to a literal.
     This probe touches the same NFS file the decode does, and with a far smaller budget."""
     calls = _run_recording_kwargs(monkeypatch, stdout='{"streams": []}')
-    monkeypatch.setattr(generate, "FFPROBE_TIMEOUT", 99)
+    monkeypatch.setattr(generate_config, "FFPROBE_TIMEOUT", 99)
     generate.eng_audio_index("ep.mkv")
     assert calls[0]["timeout"] == 99
 
@@ -2096,7 +2111,7 @@ def test_eng_audio_index_timeout_comes_from_ffprobe_timeout(monkeypatch):
 def test_media_duration_timeout_comes_from_ffprobe_timeout(monkeypatch):
     """Breaks if the duration probe goes back to a literal."""
     calls = _run_recording_kwargs(monkeypatch, stdout='{"format": {"duration": "12.5"}}')
-    monkeypatch.setattr(generate, "FFPROBE_TIMEOUT", 99)
+    monkeypatch.setattr(generate_config, "FFPROBE_TIMEOUT", 99)
     assert generate.media_duration("a.wav") == 12.5
     assert calls[0]["timeout"] == 99
 
@@ -2249,7 +2264,7 @@ def test_a_negative_audio_start_is_reported_and_never_applied(capsys):
 
 
 def _write_words_matching_identity(tmp_path, monkeypatch, initial_prompt="Custom prompt A", beam_size=7):
-    monkeypatch.setattr(generate, "INITIAL_PROMPT", initial_prompt)
+    monkeypatch.setattr(generate_config, "INITIAL_PROMPT", initial_prompt)
     monkeypatch.setenv("WHISPER_BEAM_SIZE", str(beam_size))
     words, segments = _clamped_fixture()
     stem = str(tmp_path / "ep")
@@ -2330,11 +2345,13 @@ def test_read_words_counts_a_transcribe_version_ahead_of_current_as_a_mismatch(t
 
 
 def test_partition_todo_and_process_text_request_the_decoder_identity():
-    src = open(
-        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dubtitlerr", "pipeline", "generate.py")
-    ).read()
-    assert "read_words(stem, expect=decoder_identity())" in src
-    assert "read_words(stem, rec=rec, expect=decoder_identity())" in src
+    base = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dubtitlerr", "pipeline")
+    gen = open(os.path.join(base, "generate.py")).read()
+    scope = open(os.path.join(base, "generate_scope.py")).read()
+    # Both readers must pin the decoder identity: the text tier asks whether cached words
+    # came from this decoder, and the cache read in generate.py must ask the same question.
+    assert "read_words(stem, expect=decoder_identity())" in scope
+    assert "read_words(stem, rec=rec, expect=decoder_identity())" in gen
 
 
 def test_build_lastrun_reports_the_words_counters():
@@ -2380,10 +2397,10 @@ def test_lastrun_reports_the_active_decoder_not_the_local_default(monkeypatch):
 
 
 def _endpoint_decoder(monkeypatch, model="whisper-large-v3-subs", prompt="Endpoint prompt"):
-    monkeypatch.setattr(generate, "ASR_BACKEND", "endpoint")
-    monkeypatch.setattr(generate, "ASR_MODEL", model)
-    monkeypatch.setattr(generate, "ASR_URL", "https://asr.example.test/v1/audio/transcriptions")
-    monkeypatch.setattr(generate, "INITIAL_PROMPT", prompt)
+    monkeypatch.setattr(generate_config, "ASR_BACKEND", "endpoint")
+    monkeypatch.setattr(generate_config, "ASR_MODEL", model)
+    monkeypatch.setattr(generate_config, "ASR_URL", "https://asr.example.test/v1/audio/transcriptions")
+    monkeypatch.setattr(generate_config, "INITIAL_PROMPT", prompt)
 
 
 def test_an_endpoint_sidecar_round_trips_against_the_endpoint_identity(tmp_path, monkeypatch):
@@ -2447,18 +2464,18 @@ def test_a_backend_switch_invalidates_the_sidecar_written_by_the_other_backend(t
     words, segments = _clamped_fixture()
     stem = str(tmp_path / "ep")
     generate.write_words(stem, words, segments, 7.0, initial_prompt=generate.INITIAL_PROMPT)
-    monkeypatch.setattr(generate, "ASR_BACKEND", "local")
+    monkeypatch.setattr(generate_config, "ASR_BACKEND", "local")
     rec = qc.Recorder()
     assert common.read_words(stem, rec=rec, expect=generate.decoder_identity()) is None
     assert rec.counters["words_config_mismatch"] == 1
 
     # local -> endpoint, on a model name that happens to collide with the endpoint's
-    monkeypatch.setattr(generate, "ASR_BACKEND", "local")
-    monkeypatch.setattr(generate, "INITIAL_PROMPT", "same prompt")
+    monkeypatch.setattr(generate_config, "ASR_BACKEND", "local")
+    monkeypatch.setattr(generate_config, "INITIAL_PROMPT", "same prompt")
     stem2 = str(tmp_path / "ep2")
     generate.write_words(stem2, words, segments, 7.0, initial_prompt="same prompt")
     _endpoint_decoder(monkeypatch, prompt="same prompt")
-    monkeypatch.setattr(generate, "ASR_MODEL", generate.MODEL)
+    monkeypatch.setattr(generate_config, "ASR_MODEL", generate.MODEL)
     rec = qc.Recorder()
     assert common.read_words(stem2, rec=rec, expect=generate.decoder_identity()) is None
     assert rec.counters["words_config_mismatch"] == 1
@@ -2502,7 +2519,7 @@ def test_asr_key_reads_only_the_named_variable(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "or-key")
     monkeypatch.setenv("OPENAI_API_KEY", "oa-key")
     monkeypatch.setenv("ASR_API_KEY", "asr-key")
-    monkeypatch.setattr(generate, "ASR_KEY_ENV", "MY_ASR_KEY")
+    monkeypatch.setattr(generate_config, "ASR_KEY_ENV", "MY_ASR_KEY")
     monkeypatch.delenv("MY_ASR_KEY", raising=False)
     assert generate._asr_key() == ""
     monkeypatch.setenv("MY_ASR_KEY", " mine ")
@@ -2511,7 +2528,7 @@ def test_asr_key_reads_only_the_named_variable(monkeypatch):
 
 def test_an_empty_key_variable_name_sends_no_key(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "or-key")
-    monkeypatch.setattr(generate, "ASR_KEY_ENV", "")
+    monkeypatch.setattr(generate_config, "ASR_KEY_ENV", "")
     assert generate._asr_key() == ""
 
 
@@ -2526,7 +2543,7 @@ def test_an_empty_key_variable_name_sends_no_key(monkeypatch):
     ],
 )
 def test_endpoint_key_problem(monkeypatch, url, keyed, refused):
-    monkeypatch.setattr(generate, "ASR_URL", url)
+    monkeypatch.setattr(generate_config, "ASR_URL", url)
     monkeypatch.setattr(generate, "_asr_key", lambda: "k" if keyed else "")
     assert bool(generate.endpoint_key_problem()) is refused
 
@@ -2535,7 +2552,7 @@ def test_a_key_is_never_posted_to_a_plain_http_lan_endpoint(monkeypatch, tmp_pat
     wav = _stub_endpoint(monkeypatch, tmp_path, '{"segments": [{"start": 0, "end": 1, "text": "hi"}]}')
     posted = []
     monkeypatch.setattr(generate, "_post_multipart", lambda *a, **k: posted.append(a) or (200, "{}"))
-    monkeypatch.setattr(generate, "ASR_URL", "http://192.168.1.50:11434/v1/audio/transcriptions")
+    monkeypatch.setattr(generate_config, "ASR_URL", "http://192.168.1.50:11434/v1/audio/transcriptions")
     with pytest.raises(generate.EndpointConfigError):
         generate.endpoint_transcribe(wav)
     assert posted == []
@@ -3068,7 +3085,7 @@ def test_the_endpoint_request_asks_for_segments_as_well_as_words(tmp_path, monke
     monkeypatch.setattr(generate, "_mp3_for_upload", _fake_mp3)
     monkeypatch.setattr(generate, "_asr_key", lambda: "")
     monkeypatch.setattr(generate, "_post_multipart", _capture)
-    monkeypatch.setattr(generate, "ASR_URL", "https://example.invalid/v1/audio/transcriptions")
+    monkeypatch.setattr(generate_config, "ASR_URL", "https://example.invalid/v1/audio/transcriptions")
 
     wav = tmp_path / "a.wav"
     wav.write_bytes(b"RIFF")

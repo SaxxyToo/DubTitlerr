@@ -219,7 +219,7 @@ def test_the_generate_side_rows_are_pinned_to_the_module_that_reads_them():
         "RESTORE_MIN_RUN": "dubtitlerr.pipeline.punctuation",
         "RESTORE_MAX_TOKENS": "dubtitlerr.pipeline.punctuation",
         "REPAIR_AUTO_DISMISS_WORDS": "dubtitlerr.core.unresolved",
-        "SIDECAR_SUFFIX": "dubtitlerr.pipeline.generate",
+        "SIDECAR_SUFFIX": "dubtitlerr.pipeline.generate_artifacts",
     }.items():
         assert reader in modules, f"{key} is pinned to {reader}, which is no longer generate-side"
         assert key in _python_reads(modules[reader]), f"{key} is pinned to {reader}, which no longer reads it"

@@ -42,7 +42,6 @@ Built with help of Claude (Anthropic).
 """
 
 import bisect
-import hashlib
 import json
 import math
 import os
@@ -57,12 +56,11 @@ try:  # local ASR only: the lite (endpoint-backed) image ships no torch/ctransla
 except ImportError:  # pragma: no cover - endpoint-only deployments
     WhisperModel = None
 
+
 from dubtitlerr.core import artifact_store, common, media_select
 from dubtitlerr.core.common import (
     STAMP_SUFFIX,
-    TRANSCRIBE_VERSION,
     VIDEO_EXTS,
-    WORDS_SCHEMA_VERSION,
     atomic_write,
     load_extras,
     out_for,
@@ -75,44 +73,88 @@ from dubtitlerr.core.common import (
 )
 from dubtitlerr.glossary import glossary
 from dubtitlerr.pipeline import boilerplate, hallucination, ordering, punctuation, qc, reflow, silence, word_span
-from dubtitlerr.pipeline.generate_config import (
-    _SPECIAL_TOKEN,
-    ASR_BACKEND,
-    ASR_DEVICE,
-    ASR_KEY_ENV,
-    ASR_MODEL,
-    ASR_REFERER,
-    ASR_TIMEOUT,
-    ASR_URL,
-    AUDIO_FILTER,
-    AUDIO_START_THRESHOLD,
-    CHUNK_MIN,
-    CHUNK_SLACK,
-    CHUNK_TARGET,
-    COMPUTE,
-    CRASH_KIND,
-    CUTS_VERSION,
-    ENDPOINT_MAX_ATTEMPTS,
-    ENDPOINT_RETRIES,
-    FAIL_KIND,
-    FFMPEG_TIMEOUT,
-    FFPROBE_TIMEOUT,
-    FILE_SIDECAR_SUFFIXES,
-    GID,
-    GLOSS_DIR,
-    INITIAL_PROMPT,
-    MAX_CASCADE_EVENTS,
-    MODEL,
-    MODEL_DIR,
-    NO_SPEECH_KIND,
-    QC_SUFFIX,  # noqa: F401 - re-exported: tests read generate.QC_SUFFIX
-    SCENE_THRESHOLD,
-    SKIP_FILE_RE,
-    STALE_SUFFIX,
-    STORE_SIDECAR_KINDS,
-    SUFFIX,
-    UID,
+from dubtitlerr.pipeline import generate_config as gc
+from dubtitlerr.pipeline.generate_artifacts import (
+    _clear_failure_markers,
+    _glossary_version,
+    _model_version,
+    _note_words_stats,
+    _write_qc,
+    decoder_identity,
+    drop_parked_sidecars,
+    force_park_sidecars,
+    park_stale_sidecars,
+    parked_sidecars,
+    write_words,
 )
+from dubtitlerr.pipeline.generate_common import log
+from dubtitlerr.pipeline.generate_scope import (
+    _force_redo,
+    _forced_partition,
+    _log_scope,
+    _rebuilt_since,
+    _request_since,
+    _write_run_report,
+    partition_todo,
+    scope_report,
+)
+
+_CONFIG_NAMES = frozenset(
+    {
+        "ASR_BACKEND",
+        "ASR_DEVICE",
+        "ASR_KEY_ENV",
+        "ASR_MODEL",
+        "ASR_REFERER",
+        "ASR_TIMEOUT",
+        "ASR_URL",
+        "AUDIO_FILTER",
+        "AUDIO_START_THRESHOLD",
+        "CHUNK_MIN",
+        "CHUNK_SLACK",
+        "CHUNK_TARGET",
+        "COMPUTE",
+        "CONF_SUFFIX",
+        "CRASH_KIND",
+        "CUTS_VERSION",
+        "ENDPOINT_MAX_ATTEMPTS",
+        "ENDPOINT_RETRIES",
+        "FAIL_KIND",
+        "FFMPEG_TIMEOUT",
+        "FFPROBE_TIMEOUT",
+        "FILE_SIDECAR_SUFFIXES",
+        "GID",
+        "GLOSS",
+        "GLOSS_DIR",
+        "INITIAL_PROMPT",
+        "MAX_CASCADE_EVENTS",
+        "MODEL",
+        "MODEL_DIR",
+        "NO_SPEECH_KIND",
+        "QC_SUFFIX",
+        "SCENE_THRESHOLD",
+        "SKIP_FILE_RE",
+        "STALE_SUFFIX",
+        "STORE_SIDECAR_KINDS",
+        "SUFFIX",
+        "UID",
+        "_SPECIAL_TOKEN",
+    }
+)
+
+
+def __getattr__(name):
+    """Settings live in generate_config; this keeps `generate.<setting>` readable.
+
+    A module-level `__getattr__` (PEP 562) rather than 37 re-exports on purpose: a re-export
+    is a COPY captured at import, so `monkeypatch.setattr(generate_config, "ASR_URL", ...)`
+    would change the transport while `generate.ASR_URL` kept the old value -- two answers to
+    one setting, which is the defect this split exists to remove.
+    """
+    if name in _CONFIG_NAMES:
+        return getattr(gc, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 EXTRA_DIRS = load_extras()  # data/extras.txt is the source (see common.load_extras)
 
@@ -145,19 +187,19 @@ class EndpointAsrError(Exception):
 
 WMODEL = None  # the WhisperModel, lazily loaded in main() once there's work to do
 
+
 # --- Per-show glossary (optional) ---------------------------------------------------
 # Name correction is OPT-IN per show (GLOSSARY_FILE), so One Piece's spellings can never
 # leak onto another show. The tiered correction itself lives in glossary.py (C1). With no
 # file, GLOSS is empty (correct() is a no-op) and the prompt is a neutral one from SHOW_NAME.
-GLOSS = glossary.load("")
-
-
 def load_glossary():
-    global GLOSS, INITIAL_PROMPT
+    # Both names live in generate_config so every module reads ONE glossary: the loaded dict
+    # and the prompt derived from it are per-run state, but a second copy is how a run
+    # transcribes with one glossary and stamps its sidecars with another.
     show = os.environ.get("SHOW_NAME", "")
     gloss_file = os.environ.get("GLOSSARY_FILE", "")
-    GLOSS = glossary.load(gloss_file)
-    show = show or GLOSS.get("show", "")
+    gc.GLOSS = glossary.load(gloss_file)
+    show = show or gc.GLOSS.get("show", "")
     if not show and gloss_file:
         # Glossaries are named <Show>.json, so the file name is the show's own name. A run
         # that reaches here without SHOW_NAME (a hand-invoked generate.py, a request that
@@ -168,39 +210,13 @@ def load_glossary():
     # ONE derivation, in glossary.prompt_for: the text tier compares a stored prompt
     # against it to decide whether a glossary edit needs the GPU. A second copy here
     # would drift, and the drift would read as "the prompt changed" on every episode.
-    INITIAL_PROMPT = glossary.prompt_for(GLOSS, show)
+    gc.INITIAL_PROMPT = glossary.prompt_for(gc.GLOSS, show)
     print(
-        f"glossary: show={show!r} names={len(GLOSS['names'])} "
-        f"fixes={len(GLOSS['token_fixes']) + len(GLOSS['phrase_fixes'])} "
-        f"prompt={'custom' if GLOSS['initial_prompt'] else 'neutral'}",
+        f"glossary: show={show!r} names={len(gc.GLOSS['names'])} "
+        f"fixes={len(gc.GLOSS['token_fixes']) + len(gc.GLOSS['phrase_fixes'])} "
+        f"prompt={'custom' if gc.GLOSS['initial_prompt'] else 'neutral'}",
         flush=True,
     )
-
-
-def decoder_identity() -> dict:
-    """What today's process would use to transcribe."""
-    if ASR_BACKEND == "endpoint":
-        # backend + model only: the URL is transport, not identity -- repointing ASR_URL
-        # (same model, different address) must not invalidate sidecars (owner decision,
-        # 2026-11-20: keep the semantic name, drop the address).
-        return {
-            "backend": "endpoint",
-            "model": ASR_MODEL,
-            "initial_prompt": INITIAL_PROMPT,
-        }
-    # Deliberately unchanged from before the endpoint backend existed: this dict is the
-    # words.json identity, so adding a key here invalidates every existing transcript and
-    # forces a full re-transcription of the library.
-    return {
-        "model": MODEL,
-        "initial_prompt": INITIAL_PROMPT,
-        "compute_type": COMPUTE,
-        "beam_size": int(os.environ.get("WHISPER_BEAM_SIZE", "7")),
-    }
-
-
-def log(*a):
-    print(*a, flush=True)
 
 
 # V2 C1: per-show run summary. process() updates this in place on its "ok" (success)
@@ -209,42 +225,13 @@ def log(*a):
 # process()'s return type) keeps every existing "process() returns a status string"
 # call site/test unchanged -- see WMODEL above for the same lazy-module-global pattern.
 _LAST_STATS: dict = {}
+
+
 # Sibling accumulator for the three words_* qc.Recorder counters (words_missing,
 # words_version_mismatch, words_reused). Populated on EVERY episode process()/
 # process_text() touches, not only the "ok" ones _LAST_STATS covers, because a
 # words.json write failure or a config mismatch matters to the operator even when
 # the episode itself completes.
-_LAST_WORDS_STATS: dict = {}
-
-
-def _note_words_stats(rec):
-    """Snapshot this episode's words_* counters so main() can add them into
-    lastrun.json regardless of the episode's overall status."""
-    _LAST_WORDS_STATS.clear()
-    _LAST_WORDS_STATS.update({k: rec.counters.get(k, 0) for k in ("words_missing", "words_version_mismatch", "words_reused")})
-
-
-def _model_version() -> str:
-    """faster_whisper's package version, for the lastrun.json audit trail. Reads the
-    already-imported module from sys.modules (real or the tests' stub) rather than
-    importing it again, so this stays a no-op in the CPU-only dev/test environment."""
-    fw = sys.modules.get("faster_whisper")
-    return getattr(fw, "__version__", "unknown") if fw is not None else "unknown"
-
-
-def _glossary_version() -> str:
-    """Short content hash of the active GLOSSARY_FILE (so lastrun.json records exactly
-    which glossary revision produced a run) -- 'none' if no glossary file is configured."""
-    path = os.environ.get("GLOSSARY_FILE", "")
-    if not path or not os.path.exists(path):
-        return "none"
-    try:
-        with open(path, "rb") as f:
-            return hashlib.sha256(f.read()).hexdigest()[:12]
-    except OSError:
-        return "none"
-
-
 def _no_glossary_warning(show, episode) -> int:
     """One line per episode generated with no glossary; 1 when it fired, else 0.
 
@@ -271,7 +258,7 @@ def _no_glossary_warning(show, episode) -> int:
 # "English Dub", 422ing an episode the pipeline had just produced.
 def eng_audio_index(video):
     try:
-        streams = media_select.probe_audio_streams(video, timeout=FFPROBE_TIMEOUT)
+        streams = media_select.probe_audio_streams(video, timeout=gc.FFPROBE_TIMEOUT)
     except media_select.MediaProbeError as e:
         log("ffprobe failed", video, e)
         return None
@@ -301,7 +288,7 @@ def media_duration(path):
             ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", path],
             capture_output=True,
             text=True,
-            timeout=FFPROBE_TIMEOUT,
+            timeout=gc.FFPROBE_TIMEOUT,
             stdin=subprocess.DEVNULL,
         )
         dur = float(json.loads(r.stdout)["format"]["duration"])
@@ -334,7 +321,7 @@ def audio_start_time(video, idx):
             ],
             capture_output=True,
             text=True,
-            timeout=FFPROBE_TIMEOUT,
+            timeout=gc.FFPROBE_TIMEOUT,
             stdin=subprocess.DEVNULL,
         )
         streams = json.loads(r.stdout).get("streams", [])
@@ -356,7 +343,7 @@ def _applied_audio_offset(offset):
     stream-relative, zero-based times), so they must move by EXACTLY this to sit on
     the words' timeline. The two policies are pinned together by
     test_applied_audio_offset_matches_the_words_shift."""
-    if offset is None or offset < 0 or abs(offset) <= AUDIO_START_THRESHOLD:
+    if offset is None or offset < 0 or abs(offset) <= gc.AUDIO_START_THRESHOLD:
         return 0.0
     return float(offset)
 
@@ -371,7 +358,7 @@ def _apply_audio_start_offset(words, segments, audio_duration, offset):
     cannot be rendered however it is written. The measured population already contains
     negative starts (SAO S01E02-E24 at -7ms); those sit below the threshold and never reach
     this branch, but nothing guarantees the next release will."""
-    if offset is None or abs(offset) <= AUDIO_START_THRESHOLD:
+    if offset is None or abs(offset) <= gc.AUDIO_START_THRESHOLD:
         return audio_duration
     if offset < 0:
         log(f"audio start offset: branch=refused-negative offset={offset:+.3f}s (would shift cues before video zero)")
@@ -406,10 +393,10 @@ def extract_wav(video, idx, wav):
         "-c:a",
         "pcm_s16le",
     ]
-    if AUDIO_FILTER:  # V2 A8: empty WHISPER_AUDIO_FILTER = no filter (pre-A8 behavior)
-        cmd += ["-af", AUDIO_FILTER]
+    if gc.AUDIO_FILTER:  # V2 A8: empty WHISPER_AUDIO_FILTER = no filter (pre-A8 behavior)
+        cmd += ["-af", gc.AUDIO_FILTER]
     cmd.append(wav)
-    r = subprocess.run(cmd, capture_output=True, timeout=FFMPEG_TIMEOUT, stdin=subprocess.DEVNULL)
+    r = subprocess.run(cmd, capture_output=True, timeout=gc.FFMPEG_TIMEOUT, stdin=subprocess.DEVNULL)
     if r.returncode != 0:
         # A failing ffmpeg can leave a wav well past the size check below, cut off partway:
         # transcribing it would ship a subtitle for only part of the audio.
@@ -453,158 +440,6 @@ def _card_word_probs(card, words, rec=None):
     a = card.get("source_start", card["start"])
     b = card.get("source_end", card["end"])
     return [round(w["prob"], 3) for w in words if w["end"] > a and w["start"] < b]
-
-
-def _words_decoder_identity(initial_prompt: str) -> dict:
-    """The decoder fields a words.json RECORDS, from the same definition read_words compares.
-
-    Sourcing them from decoder_identity() is what makes a sidecar reusable by the process
-    that wrote it. Recording MODEL directly stored WHISPER_MODEL on EVERY backend, while an
-    endpoint install compares ASR_MODEL: every endpoint sidecar therefore failed its own
-    reuse check (words_config_mismatch), the text tier never replayed, and each TEXT_VERSION
-    bump cost GPU on exactly the installs the tier split exists to keep off it.
-
-    ``initial_prompt`` comes from the argument, not the identity: it is the prompt actually
-    handed to the decoder for this run, which is the value a replay must reproduce.
-
-    ``backend`` is recorded on BOTH backends even though the local identity dict carries
-    only model/initial_prompt/compute_type/beam_size. The local dict itself stays frozen --
-    adding a key there would count every one of the library's existing sidecars as
-    words_config_unknown -- but a sidecar that says which backend wrote it lets a later
-    endpoint-configured process reject a local transcript instead of reusing it because the
-    two model names happen to collide. It is not compared under the local identity, so no
-    existing sidecar changes status.
-    """
-    ident = dict(decoder_identity())
-    ident.setdefault("backend", ASR_BACKEND)
-    ident["initial_prompt"] = initial_prompt
-    return ident
-
-
-def write_words(stem, words, segments, audio_duration, initial_prompt=""):
-    """Persist the word list so a TEXT-tier change can re-run without the GPU.
-
-    Written at exactly one point: AFTER punctuation.restore() has mutated word["text"]
-    in place, and BEFORE reflow splits anything. That is what makes a replay free of the
-    punctuation LLM call while still reproducing the same cards.
-
-    ``segments`` is persisted alongside, and is NOT redundant: card_confidence() reads
-    each card's no_speech_prob from the SEGMENT list (reflow.py), and that value exists
-    nowhere on a word. A sidecar without it would replay every card at nsp 0.0, silently
-    disabling the music drop rule and the maybe_silence flag on the cheap path.
-    ``audio_duration`` likewise -- time_cards() clamps the tail against it and raises
-    CascadeInfeasible from it; it is measured from the wav, which is long gone by replay.
-
-    ``initial_prompt`` is stored as the STRING, not as a hash of the glossary file: the
-    prompt is the only glossary-derived input the decoder ever sees, so comparing it is
-    what distinguishes a glossary edit that needs the GPU from one that does not.
-
-    The decoder fields (model, plus the backend marker on the endpoint backend) come from
-    _words_decoder_identity(), i.e. from the SAME decoder_identity() read_words compares.
-    They used to be written from MODEL unconditionally, which made every endpoint sidecar
-    fail its own reuse check -- see _words_decoder_identity's docstring.
-
-    The words are stored as generate holds them -- pre-reflow-transform. reflow's
-    _normalize/_clamp_to_segments/_dejitter are pure and cost microseconds, the
-    silence normalization is deterministic from these words plus the cached silence
-    regions, and _card_word_probs() joins against that same pre-reflow list, so
-    storing the post-transform words would make the replay diverge from the original
-    run for no gain.
-
-    P39: the document is a store row (kind ``words``) in the config-volume SQLite store, not
-    a file beside the video. ``common.read_words`` reads the same row. A store failure
-    propagates, exactly as the atomic file write did: a run that lost the words must not
-    report ok (see the caller's "episode stays GPU-only" log line)."""
-    doc = {
-        "schema_version": WORDS_SCHEMA_VERSION,
-        "transcribe_version": TRANSCRIBE_VERSION,
-        **_words_decoder_identity(initial_prompt),
-        "audio_duration": audio_duration,
-        "segments": segments,
-        "words": words,
-    }
-    artifact_store.put_json(stem, "words", doc)
-
-
-def park_stale_sidecars(stem):
-    """Move the sidecars LEFT BEHIND by a superseded pipeline version (see
-    common.stale_version_stamp) out of the way. They are last version's output, not
-    pending work: left in place they'd make the skips in process() return
-    "already-ass"/"already-srt" forever while mux re-embedded that same old subtitle and
-    stamped it as current -- and a leftover qc.json would aggregate as this version's
-    measurement.
-
-    They are RENAMED to <name>.stale, not deleted. This ran before the already-srt guard
-    and before transcription, so on a version bump under the DEFAULT SKIP_IF_SRT=1 the
-    previous srt and conf were destroyed and only THEN could reflow raise
-    CascadeInfeasible -- leaving no srt, no conf and a permanent .fail marker that
-    retires the episode until an operator clears it by hand. Deleting output before
-    knowing a replacement exists is the destructive half of a swap done in the wrong
-    order. Parked files are invisible to every consumer (mux, the assemble pass and the
-    stall detector all match on exact suffixes), so nothing muxes last version's content
-    while they sit there, and a failed replacement is one rename from being undone.
-    drop_parked_sidecars() clears them once this run has written its own.
-
-    A sidecar counts as a leftover only if it PREDATES the stamp. The run that wrote the
-    stamp wrote its sidecars first and deleted them just after stamping, so anything older
-    than the stamp belongs to that finished run. Anything NEWER is this regeneration's own
-    fresh work: the stamp only advances when mux succeeds, so a re-transcribed sidecar sits
-    beside a still-stale stamp for at least one MERGE_INTERVAL — and indefinitely if the
-    mux keeps failing (skip-no-room, verify-*). Deleting that would re-run Whisper on every
-    resume pass, and since gen_loop.sh's stall detector counts .srt files, the deletions
-    would read as "no progress" and abandon the show mid-regeneration.
-
-    The store rows use ``artifact_store.mtime`` (the row's updated_at, refreshed on every
-    write) as the same kind of evidence; the file deliverables keep their filesystem mtime.
-    """
-    try:
-        stamp_mtime = artifact_store.mtime(stem, "done")
-    except Exception:  # noqa: BLE001 - an unreadable store must not abort the sweep
-        stamp_mtime = None
-    if stamp_mtime is None:
-        return  # no stamp -> nothing is attributable to it
-    for kind in STORE_SIDECAR_KINDS:
-        try:
-            written = artifact_store.mtime(stem, kind)
-            if written is None or written > stamp_mtime:
-                continue  # absent, or newer than the stamp -> this run's work
-            if artifact_store.park(stem, kind):
-                log("  parked stale-version artifact", kind)
-        except Exception:  # noqa: BLE001 - parking is opportunistic; a store hiccup must not abort the sweep
-            pass
-    for suff in FILE_SIDECAR_SUFFIXES:
-        p = stem + suff
-        try:
-            if os.path.getmtime(p) > stamp_mtime:
-                continue  # newer than the stamp -> this run's work
-            os.replace(p, p + STALE_SUFFIX)
-            log("  parked stale-version sidecar", os.path.basename(p))
-        except OSError:
-            # Parking is opportunistic: a sidecar that cannot be renamed is left where it is and the run continues.
-            pass
-
-
-def parked_sidecars(stem):
-    """Names of this episode's parked previous output, sorted. Empty when there is none."""
-    names = [os.path.basename(stem + s + STALE_SUFFIX) for s in FILE_SIDECAR_SUFFIXES if os.path.exists(stem + s + STALE_SUFFIX)]
-    names += [f"{kind} (store)" for kind in STORE_SIDECAR_KINDS if artifact_store.has_parked(stem, kind)]
-    return sorted(names)
-
-
-def drop_parked_sidecars(stem):
-    """Called once this run has written its own srt, conf, qc and words: the parked copies
-    were insurance against a failed replacement, and the replacement landed."""
-    for kind in STORE_SIDECAR_KINDS:
-        try:
-            artifact_store.delete(stem, artifact_store.parked_kind(kind))
-        except Exception:  # noqa: BLE001 - an unreachable parked copy is harmless; cleanup must never fail the run
-            pass
-    for suff in FILE_SIDECAR_SUFFIXES:
-        try:
-            os.remove(stem + suff + STALE_SUFFIX)
-        except OSError:
-            # Best effort: an unreachable parked copy is harmless, and cleanup must never fail the run.
-            pass
 
 
 def _card_faults(text, dur):
@@ -763,21 +598,6 @@ def _revalidate_after_correction(rec, cards):
 _atomic_write = atomic_write
 
 
-def _write_qc(rec, stem):
-    """Build and write the qc artifact. Observability only: a write failure is logged, never
-    fatal (see qc.write's docstring), so this is safe on the failure path too.
-
-    P39: the document is a store row (kind ``qc``), the same shape qc.write emitted."""
-    show = os.environ.get("SHOW_NAME", "") or GLOSS.get("show", "") or "unknown_show"
-    doc = rec.build(
-        show=show, episode=os.path.basename(stem), stem=stem, glossary_sha=_glossary_version(), pipeline_version=_model_version()
-    )
-    try:
-        artifact_store.put_json(stem, "qc", doc)
-    except Exception as e:  # noqa: BLE001 - a store failure must not fail an episode that generated correctly
-        log(f"  qc artifact write failed for {os.path.basename(stem)}: {e}")
-
-
 def _record_cascades(rec, cards, cascades):
     """Fold time_cards()'s per-cascade records into the recorder. The records are
     positional over the PRE-filter card list -- reflow() emits exactly one card per group
@@ -815,7 +635,7 @@ def _record_cascades(rec, cards, cascades):
     # exist in no counter at all. The quantiles above already carry the whole
     # distribution; the events only have to name the offenders. Not priority=True either:
     # that tier is reserved for correction-introduced layout exceptions.
-    for i in sorted(moved, key=lambda i: (-disp[i], i))[:MAX_CASCADE_EVENTS]:
+    for i in sorted(moved, key=lambda i: (-disp[i], i))[: gc.MAX_CASCADE_EVENTS]:
         c, d0 = cards[i], dur_before.get(i)
         rec.event(
             reason="cascade_shift",
@@ -843,7 +663,7 @@ def _cascade_infeasible(stem, exc):
     non-RuntimeError branch REMOVES the marker and schedules exactly that retry loop.
     The QC sidecar is still written: a failed episode is when the evidence matters most."""
     try:
-        artifact_store.put(stem, FAIL_KIND, "")
+        artifact_store.put(stem, gc.FAIL_KIND, "")
     except Exception:  # noqa: BLE001 - best effort: an unwritable marker only means the episode re-runs
         # If the marker cannot be written the episode simply re-runs; the caller's exception must still propagate.
         pass
@@ -913,7 +733,7 @@ def text_stages(stem, words, segments, audio_duration, rec):
     except reflow.CascadeInfeasible as e:
         return _cascade_infeasible(stem, e)
     kept, fixes, dropped = [], 0, 0
-    known = [*GLOSS["names"], *GLOSS.get("phrases", [])]
+    known = [*gc.GLOSS["names"], *gc.GLOSS.get("phrases", [])]
     # a word looped across many short cards is invisible to the per-card rules; glossary names and phrases are exempt
     loops, trims = hallucination.repeat_loops(cards, known=known)
     # a real sentence that ends in the loop word keeps its real words
@@ -947,7 +767,7 @@ def text_stages(stem, words, segments, audio_duration, rec):
             continue
         lines, n = [], 0
         for ln in c["text"].split("\n"):  # correct per line so the wrap is preserved
-            fixed, k = glossary.correct(ln, GLOSS)
+            fixed, k = glossary.correct(ln, gc.GLOSS)
             lines.append(fixed)
             n += k
         fixes += n
@@ -982,7 +802,7 @@ def text_stages(stem, words, segments, audio_duration, rec):
         if c.get("word_probs"):
             row["word_probs"] = c["word_probs"]  # optional/backward-compat (V2 A6/A7)
         conf.append(row)
-    srt = out_for(stem + SUFFIX)
+    srt = out_for(stem + gc.SUFFIX)
 
     def _render_srt(f):
         for i, (a, b, t) in enumerate(rows, 1):
@@ -993,7 +813,7 @@ def text_stages(stem, words, segments, audio_duration, rec):
     # the crash-atomicity the old temp-file write provided comes from sqlite itself.
     artifact_store.put_json(stem, "conf", conf)  # already gone by here (see helper)
     try:
-        os.chown(srt, UID, GID)
+        os.chown(srt, gc.UID, gc.GID)
     except OSError as e:
         log(f"chown failed for {srt}: {e}")
     # QC sidecar: observability only -- a write failure is logged, never fatal, since the
@@ -1044,42 +864,6 @@ def text_stages(stem, words, segments, audio_duration, rec):
     return "ok"
 
 
-def _tier_for_file(v):
-    stem = os.path.splitext(v)[0]
-    if artifact_store.exists(stem, FAIL_KIND):
-        return None  # poison marker wins, exactly as in needs_work()
-    stale = stale_tiers(read_stamp(stem + STAMP_SUFFIX), v)
-    if not stale:
-        return None
-    if "transcribe" in stale:
-        return "transcribe"
-    if read_words(stem, expect=decoder_identity()) is not None:
-        return "text"
-    return "transcribe"
-
-
-def partition_todo(files):
-    """Split outstanding work by TIER: ``(transcribe_todo, text_todo)``.
-
-    An episode whose transcript is current and whose words.json is usable needs only the
-    text stages, which cost CPU minutes. Without this split a TEXT_VERSION bump sends
-    every one of those episodes back through the decoder -- for the live library that is
-    576 episodes and roughly two GPU-days, which is precisely the cost the tier split
-    exists to remove.
-
-    An episode that is text-stale but has NO usable words.json goes to the transcribe
-    queue: it transcribes once and gains a sidecar. That is a migration, not a bump, and
-    it is far better than being skipped forever for want of a cache."""
-    transcribe_todo, text_todo = [], []
-    for v in files:
-        tier = _tier_for_file(v)
-        if tier == "transcribe":
-            transcribe_todo.append(v)
-        elif tier == "text":
-            text_todo.append(v)
-    return transcribe_todo, text_todo
-
-
 def process_text(video):
     """Re-run the TEXT tier from the persisted word list -- no GPU, no punctuation LLM.
 
@@ -1108,7 +892,7 @@ def _asr_key():
     No fallback names. A fallback made ASR_KEY_ENV="" ("this endpoint is keyless") pick up
     whatever OPENROUTER_API_KEY / OPENAI_API_KEY the environment happened to hold and send it
     to ASR_URL -- possibly a plain-http box on the LAN."""
-    return os.environ.get(ASR_KEY_ENV, "").strip() if ASR_KEY_ENV else ""
+    return os.environ.get(gc.ASR_KEY_ENV, "").strip() if gc.ASR_KEY_ENV else ""
 
 
 def endpoint_key_problem():
@@ -1118,8 +902,8 @@ def endpoint_key_problem():
     or plain http to loopback only, and no credentials in the URL."""
     if not _asr_key():
         return ""
-    problem = common.openai_endpoint_problem(ASR_URL)
-    return f"{problem} (ASR_URL={ASR_URL!r}; set ASR_KEY_ENV= for a keyless endpoint)" if problem else ""
+    problem = common.openai_endpoint_problem(gc.ASR_URL)
+    return f"{problem} (ASR_URL={gc.ASR_URL!r}; set ASR_KEY_ENV= for a keyless endpoint)" if problem else ""
 
 
 def _mp3_for_upload(wav, path):
@@ -1144,7 +928,7 @@ def _mp3_for_upload(wav, path):
             path,
         ],
         capture_output=True,
-        timeout=FFMPEG_TIMEOUT,
+        timeout=gc.FFMPEG_TIMEOUT,
         stdin=subprocess.DEVNULL,
     )
     if r.returncode != 0:
@@ -1177,270 +961,6 @@ def _post_multipart(url, fields, filename, payload, content_type, headers, timeo
         return resp.status, resp.read().decode("utf-8", "replace")
 
 
-def _force_redo():
-    return os.environ.get("FORCE_REDO", "").strip().lower() not in ("", "0", "false", "no", "off")
-
-
-def _request_since():
-    """REQUEST_SINCE: epoch seconds when the request being served started (gen_loop sets it
-    once per request, so it is the same across the resume passes after a crash). None when
-    generate runs outside a request."""
-    raw = os.environ.get("REQUEST_SINCE", "").strip()
-    try:
-        return float(raw) if raw else None
-    except ValueError:
-        return None
-
-
-def _rebuilt_since(stem, since):
-    """True when this episode's transcript record was written at or after ``since``.
-
-    Both tiers write the ``conf`` store row on success and nothing else does, so the row's
-    ``updated_at`` (``artifact_store.mtime``) is the evidence that THIS request rebuilt the
-    episode -- across resume passes, and whatever the in-process counters of any one pass say.
-    """
-    if since is None:
-        return False
-    try:
-        written = artifact_store.mtime(stem, "conf")
-    except Exception:  # noqa: BLE001 - an unreadable store reads as "not rebuilt by this request"
-        return False
-    return written is not None and written >= since
-
-
-def _repair_model_drift(stem):
-    """``(recorded, current)`` model labels when an episode's last repair is not today's -- else None.
-
-    None when the recorded identity IS today's, and also when the summary records no ``model`` at
-    all: that is UNKNOWN, not stale, because the population that predates the field must not read
-    as "the model changed" on every request.
-
-    Labels rather than a boolean, because the run report has to name which model ran and which one
-    is configured now -- "12 repair stale" without the two names is the same puzzle in a new place.
-
-    WHY THE REPORT NEEDS IT. No tier version can see a repair-model change (see
-    ``common.repair_stamp_identity``), the delivered stamp does not carry one, and repair is the
-    only text stage that calls a model -- so a request issued to exercise a newly selected
-    Connection reports a full text-tier rebuild while the stage under test has not run. Measured
-    2026-11-24 on Chainsaw Man S01: five forced requests green with ``rebuilt=12``, twelve
-    summaries still naming the previous model. Counting them here is what lets the run report and
-    the request verdict say so instead of reading as a successful experiment.
-    """
-    try:
-        doc = artifact_store.get_json(stem, "repair-summary")
-    except Exception:  # noqa: BLE001 - an unreadable summary is "unknown", never an exception
-        return None
-    if not isinstance(doc, dict):
-        return None
-    recorded = doc.get("model")
-    if not isinstance(recorded, str) or not recorded.strip():
-        return None
-    recorded = recorded.strip()
-    raw_secondary = doc.get("model_secondary")
-    recorded_secondary = raw_secondary.strip() if isinstance(raw_secondary, str) else ""
-    current = common.repair_stamp_identity()
-    # The settings catalog scopes REPAIR_MODEL_SECONDARY to the merge process, so this one may not
-    # carry it at all. Compare the retry model ONLY when the value was actually supplied here: the
-    # `or model` fallback would otherwise make every configured second model read as drift on
-    # every request, on every episode, forever.
-    configured_secondary = (os.environ.get("REPAIR_MODEL_SECONDARY") or "").strip()
-    if recorded == current["model"] and (not configured_secondary or recorded_secondary == configured_secondary):
-        return None
-    if recorded != current["model"]:
-        return recorded, current["model"]
-    # Same primary, different retry model -- name both sides so the line is not "X -> X".
-    return (
-        f"{recorded} (2nd: {recorded_secondary or 'none'})",
-        f"{current['model']} (2nd: {configured_secondary})",
-    )
-
-
-def scope_report(files, since, statuses):
-    """What a request's scope looks like on disk after this pass.
-
-    Every in-scope episode lands in exactly one bucket: rebuilt by this request, delivered
-    (a current stamp, untouched), awaiting the merge pass (a transcript from an earlier run
-    that the merge loop has not published yet), or not done -- counted by reason. The
-    request's done/failed decision is made from this (review_requests.verdict), never from
-    generate's exit code alone: measured 2026-11-18, a forced request finished "done" in nine
-    minutes having produced nothing.
-
-    ``repair_stale`` rides alongside those buckets instead of inside them: it is not a work
-    bucket but the reason a green request can still be a no-op for the stage the operator meant
-    to exercise (see _repair_model_drift)."""
-    rep = {
-        "scope": len(files),
-        "forced": _force_redo(),
-        "since": since,
-        "rebuilt": 0,
-        "delivered": 0,
-        "awaiting_merge": 0,
-        # Episodes whose repair-summary names another model than today's -- the stage has not
-        # run under the current Connection. 0 for an absent summary (unknown, not stale).
-        "repair_stale": 0,
-        # The episodes a .dubtitles.fail marker blocked, in full: review_requests.verdict
-        # turns this into the failed request's remedy ("clear-crash <episode>"), and the
-        # listing here is the only place that names them for that message.
-        "crash_marked": [],
-    }
-    not_done = {}
-    stale_models, current_models = set(), set()
-    for v in files:
-        stem = os.path.splitext(v)[0]
-        drift = _repair_model_drift(stem)
-        if drift is not None:
-            rep["repair_stale"] += 1
-            stale_models.add(drift[0])
-            current_models.add(drift[1])
-        if _rebuilt_since(stem, since):
-            rep["rebuilt"] += 1
-            continue
-        if stamp_valid(read_stamp(stem + STAMP_SUFFIX), v):
-            key = "delivered"
-        elif os.path.exists(stem + ".eng.dubtitles.ass") or os.path.exists(stem + ".eng.dubtitles.srt"):
-            key = "awaiting_merge"
-        else:
-            key = None
-        if key and not (rep["forced"] and key == "delivered"):
-            rep[key] += 1
-            continue
-        if key == "delivered":
-            reason = "still delivered from an earlier run"
-        elif artifact_store.exists(stem, FAIL_KIND):
-            reason = "prior crash (fail marker)"
-            rep["crash_marked"].append(v)
-        elif artifact_store.exists(stem, NO_SPEECH_KIND):
-            reason = "endpoint gave up (no-speech marker)"
-        else:
-            reason = statuses.get(v) or "not attempted"
-        not_done[reason] = not_done.get(reason, 0) + 1
-    rep["not_done"] = not_done
-    if rep["repair_stale"]:
-        rep["repair_models"] = {
-            "recorded": ", ".join(sorted(stale_models)),
-            "current": ", ".join(sorted(current_models)),
-        }
-    return rep
-
-
-def _write_run_report(rep):
-    """RUN_REPORT: where gen_loop wants the scope report for the request it is serving."""
-    path = os.environ.get("RUN_REPORT", "").strip()
-    if not path:
-        return
-    try:
-        _atomic_write(path, lambda f: json.dump(rep, f, indent=2))
-    except OSError as e:
-        log("  run report write failed:", e)
-
-
-def _log_scope(rep):
-    """One log line carrying the evidence the run report holds: what force asked for and
-    what the disk shows. `forced=1 rebuilt=N` is how an operator tells a real rebuild from
-    the 2026-11-22 no-op, which looked like a clean run in the old summary.
-
-    `repair_stale=N` answers the second half of that question -- whether the work included the
-    repair stage, or only the tier below it (see _repair_model_drift). It names both models and
-    says which way the run goes, so "rebuilt=12" cannot read as "the new model's repairs shipped"."""
-    not_done = sum((rep.get("not_done") or {}).values())
-    line = (
-        f"scope: forced={int(bool(rep.get('forced')))} rebuilt={rep.get('rebuilt', 0)} "
-        f"delivered={rep.get('delivered', 0)} awaiting_merge={rep.get('awaiting_merge', 0)}"
-    )
-    if rep.get("repair_stale"):
-        models = rep.get("repair_models") or {}
-        outcome = "re-runs at the next merge pass" if rep.get("forced") else "force=true re-runs it"
-        line += (
-            f" repair_stale={rep['repair_stale']}"
-            f" (repair model {models.get('recorded', '?')} -> {models.get('current', '?')}; {outcome})"
-        )
-    if not_done:
-        line += f" not_done={not_done}"
-    log(line)
-
-
-def _forced_partition(todo):
-    """Split a forced rebuild by what the disk can serve: ``(transcribe_todo, text_todo)``.
-
-    force means "start over", not "re-transcribe". The stored word list IS the decoder's
-    output, and every stage a rebuild exists to re-run (reflow, glossary correction, the
-    hallucination gates, layout re-validation, the srt/conf write) sits below it. So an
-    episode with a usable words.json replays through the text tier and costs CPU minutes;
-    only one without usable words goes back through the decoder. That is the same saving
-    partition_todo makes for a version bump, and a forced request has no reason to pay
-    GPU-days for audio it has already decoded.
-    """
-    transcribe_todo, text_todo = [], []
-    for v in todo:
-        stem = os.path.splitext(v)[0]
-        if read_words(stem, expect=decoder_identity()) is not None:
-            text_todo.append(v)
-        else:
-            transcribe_todo.append(v)
-    return transcribe_todo, text_todo
-
-
-def force_park_sidecars(stem, keep_words=False):
-    """FORCE_REDO: park an episode's delivered and intermediate sidecars so this run
-    rebuilds them.
-
-    The same parking park_stale_sidecars uses, for the same reason: a failed rebuild is one
-    unpark away from being undone, and drop_parked_sidecars() clears the parked copy once the
-    replacement is written. This is the scoped alternative to bumping TEXT_VERSION --
-    regenerate one show from a request instead of re-running the library, and without an
-    operator moving files aside by hand.
-
-    Store rows (conf/qc/words) park into the store; the .ass/.srt deliverables rename to
-    ``.stale`` beside the media because that is where a deliverable must be to be delivered.
-    """
-    prefix = os.environ.get("SIDECAR_SUFFIX", ".dub.en")
-    # keep_words: a text-tier replay READS the words row, so parking it would turn a cheap
-    # replay into a re-transcription -- the opposite of what force means (see
-    # _forced_partition).
-    for kind in STORE_SIDECAR_KINDS:
-        if keep_words and kind == "words":
-            continue
-        artifact_store.park(stem, kind)
-    paths = [stem + s for s in FILE_SIDECAR_SUFFIXES]
-    paths += [stem + prefix + ext for ext in (".ass", ".srt")]
-    # The delivery MARKERS matter more than the artefacts: process() decides "already-muxed"
-    # from the stored `done` artifact and the merge pass decides from the stage record, so
-    # parking only the files leaves the episode delivered and the run reports success with
-    # nothing to do -- measured 2026-11-18: a forced season request finished "done" in nine
-    # minutes having produced zero subtitles.
-    #
-    # The two markers are store rows, not files: they are DELETED here rather than parked.
-    # The old rename-to-`.stale` gave failed replacements a one-rename undo; a stamp has
-    # nothing to undo -- it is derived from the video's size+mtime and the tier versions,
-    # and the next successful mux rewrites it. Parking it would only add a stale row.
-    artifact_store.delete(stem, "done")
-    artifact_store.delete(stem, "stages")
-    for path in paths:
-        if not os.path.exists(path):
-            continue
-        try:
-            os.replace(path, path + STALE_SUFFIX)
-        except OSError:
-            # Best effort: a stamp that cannot be parked is replaced in place by this run's own.
-            pass
-
-
-def _clear_failure_markers(stem):
-    """A successful episode supersedes its failure markers.
-
-    Without this, a crash.json from an earlier attempt (or a no-speech marker from
-    before the endpoint key was fixed) survives the episode that fixed it: the retry
-    counter never resets, and anyone triaging sees a failure on an episode that
-    delivered.
-    """
-    for kind in (CRASH_KIND, NO_SPEECH_KIND):
-        try:
-            artifact_store.delete(stem, kind)
-        except Exception:  # noqa: BLE001
-            # Both markers are advisory; one that cannot be removed is retried next pass rather than failing a run that delivered.
-            pass
-
-
 def _video_for(stem):
     for ext in ("mkv", "mp4", "m4v"):
         if os.path.exists(f"{stem}.{ext}"):
@@ -1463,7 +983,7 @@ def scene_cuts(video):
         return []
     stem = os.path.splitext(video)[0]
     doc = artifact_store.get_json(stem, "cuts")
-    if isinstance(doc, dict) and doc.get("version") == CUTS_VERSION and float(doc.get("threshold", -1)) == SCENE_THRESHOLD:
+    if isinstance(doc, dict) and doc.get("version") == gc.CUTS_VERSION and float(doc.get("threshold", -1)) == gc.SCENE_THRESHOLD:
         return [float(x) for x in doc.get("cuts") or []]
     try:
         r = subprocess.run(
@@ -1475,7 +995,7 @@ def scene_cuts(video):
                 "-i",
                 video,
                 "-filter:v",
-                f"select='gt(scene,{SCENE_THRESHOLD})',showinfo",
+                f"select='gt(scene,{gc.SCENE_THRESHOLD})',showinfo",
                 "-f",
                 "null",
                 "-",
@@ -1484,7 +1004,7 @@ def scene_cuts(video):
             # On a timeout the episode is simply not snapped, and nothing is cached.
             capture_output=True,
             text=True,
-            timeout=FFMPEG_TIMEOUT,
+            timeout=gc.FFMPEG_TIMEOUT,
             stdin=subprocess.DEVNULL,
         )
         cuts = sorted({round(float(m), 3) for m in re.findall(r"pts_time:([0-9.]+)", getattr(r, "stderr", "") or "")})
@@ -1492,7 +1012,7 @@ def scene_cuts(video):
         log(f"warning: scene detection failed for {os.path.basename(video)}: {exc}")
         return []
     try:
-        artifact_store.put_json(stem, "cuts", {"version": CUTS_VERSION, "threshold": SCENE_THRESHOLD, "cuts": cuts})
+        artifact_store.put_json(stem, "cuts", {"version": gc.CUTS_VERSION, "threshold": gc.SCENE_THRESHOLD, "cuts": cuts})
     except Exception:  # noqa: BLE001 - the cache is an optimisation only: the cuts are already in hand, so a failed write does not change this run
         pass
     return cuts
@@ -1517,7 +1037,7 @@ def silence_regions(stem):
     if idx is None:
         return []
     shift = _applied_audio_offset(audio_start_time(video, idx))
-    return silence.load_regions(stem, video, idx, timeout=FFMPEG_TIMEOUT, shift=shift)
+    return silence.load_regions(stem, video, idx, timeout=gc.FFMPEG_TIMEOUT, shift=shift)
 
 
 def _wav_duration(path):
@@ -1542,7 +1062,7 @@ def _detect_silences(path):
             ["ffmpeg", "-nostdin", "-v", "info", "-i", path, "-af", "silencedetect=noise=-35dB:d=0.35", "-f", "null", "-"],
             capture_output=True,
             text=True,
-            timeout=FFMPEG_TIMEOUT,
+            timeout=gc.FFMPEG_TIMEOUT,
             stdin=subprocess.DEVNULL,
         )
         out = r.stderr
@@ -1553,7 +1073,7 @@ def _detect_silences(path):
     return [(s, e) for s, e in zip(starts, ends) if e > s]
 
 
-def plan_chunks(duration, silences, target=CHUNK_TARGET, slack=CHUNK_SLACK, minimum=CHUNK_MIN):
+def plan_chunks(duration, silences, target=gc.CHUNK_TARGET, slack=gc.CHUNK_SLACK, minimum=gc.CHUNK_MIN):
     """Where to cut a long file into request-sized pieces. Pure, so the policy is testable.
 
     Cuts land in real silence whenever one sits within ``slack`` of the target: cutting
@@ -1610,7 +1130,7 @@ def _cut_chunk(wav, start, end, out_path):
         ],
         capture_output=True,
         text=True,
-        timeout=FFMPEG_TIMEOUT,
+        timeout=gc.FFMPEG_TIMEOUT,
         stdin=subprocess.DEVNULL,
     )
     if r.returncode != 0:
@@ -1642,19 +1162,19 @@ def _post_with_retries(fields, filename, payload, headers):
     backend outage never counts toward retiring an episode as no-speech."""
     import urllib.error
 
-    for attempt in range(ENDPOINT_RETRIES + 1):
+    for attempt in range(gc.ENDPOINT_RETRIES + 1):
         try:
-            return _post_multipart(ASR_URL, fields, filename, payload, "audio/mpeg", headers, ASR_TIMEOUT)
+            return _post_multipart(gc.ASR_URL, fields, filename, payload, "audio/mpeg", headers, gc.ASR_TIMEOUT)
         except urllib.error.HTTPError as e:
-            if not (e.code == 429 or e.code >= 500) or attempt == ENDPOINT_RETRIES or common.stop_requested():
+            if not (e.code == 429 or e.code >= 500) or attempt == gc.ENDPOINT_RETRIES or common.stop_requested():
                 raise
             wait = _retry_wait((e.headers or {}).get("Retry-After"), attempt)
-            log(f"  asr retry {attempt + 1}/{ENDPOINT_RETRIES} after HTTP {e.code} (waiting {wait:.0f}s)")
+            log(f"  asr retry {attempt + 1}/{gc.ENDPOINT_RETRIES} after HTTP {e.code} (waiting {wait:.0f}s)")
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
-            if attempt == ENDPOINT_RETRIES or common.stop_requested():
+            if attempt == gc.ENDPOINT_RETRIES or common.stop_requested():
                 raise
             wait = _retry_wait(None, attempt)
-            log(f"  asr retry {attempt + 1}/{ENDPOINT_RETRIES} after {type(e).__name__} (waiting {wait:.0f}s)")
+            log(f"  asr retry {attempt + 1}/{gc.ENDPOINT_RETRIES} after {type(e).__name__} (waiting {wait:.0f}s)")
         _retry_sleep(wait)
     raise AssertionError("unreachable")  # the loop returns or raises
 
@@ -1702,9 +1222,9 @@ def endpoint_transcribe(wav):
     if not key:
         # Keyless endpoints exist (a llama-swap whisper on the LAN). Don't refuse here:
         # an endpoint that wants a key answers 401 and the error carries that.
-        log(f"warning: ASR_BACKEND=endpoint with no key in ${ASR_KEY_ENV} — sending none")
+        log(f"warning: ASR_BACKEND=endpoint with no key in ${gc.ASR_KEY_ENV} — sending none")
     fields = [
-        ("model", ASR_MODEL),
+        ("model", gc.ASR_MODEL),
         ("language", "en"),
         ("response_format", "verbose_json"),
         # BOTH granularities, deliberately. no_speech_prob lives only on segments, and
@@ -1718,15 +1238,15 @@ def endpoint_transcribe(wav):
         ("timestamp_granularities[]", "word"),
         ("timestamp_granularities[]", "segment"),
     ]
-    if INITIAL_PROMPT:
-        fields.append(("prompt", INITIAL_PROMPT))
+    if gc.INITIAL_PROMPT:
+        fields.append(("prompt", gc.INITIAL_PROMPT))
     headers = {"Authorization": "Bearer " + key} if key else {}
-    if key and "openrouter.ai" in ASR_URL:
-        headers["HTTP-Referer"] = ASR_REFERER
+    if key and "openrouter.ai" in gc.ASR_URL:
+        headers["HTTP-Referer"] = gc.ASR_REFERER
         headers["X-Title"] = "DubTitlerr"
 
     duration = _wav_duration(wav)
-    silences = _detect_silences(wav) if duration > CHUNK_TARGET + CHUNK_SLACK else []
+    silences = _detect_silences(wav) if duration > gc.CHUNK_TARGET + gc.CHUNK_SLACK else []
     pieces = plan_chunks(duration, silences)
     if not pieces:
         pieces = [(0.0, duration)]
@@ -1873,7 +1393,7 @@ def _map_endpoint_doc(segs, top_words):
         mine = []
         for w in nested[si]:
             text = str(w.get("word") or w.get("text") or "")
-            if not text or _SPECIAL_TOKEN.match(text):
+            if not text or gc._SPECIAL_TOKEN.match(text):
                 continue
             p = w.get("probability")
             prob = float(p) if isinstance(p, (int, float)) and p > 0 else fallback
@@ -1905,15 +1425,15 @@ def process(video):
     # poison-marked file: that one is never transcribed, so discarding its sidecars would
     # be pure destruction (mux would then have nothing to embed until the marker is
     # cleared by hand).
-    if stale_version_stamp(stamp, video) and not artifact_store.exists(stem, FAIL_KIND):
+    if stale_version_stamp(stamp, video) and not artifact_store.exists(stem, gc.FAIL_KIND):
         park_stale_sidecars(stem)
     if os.path.exists(stem + ".eng.dubtitles.ass"):  # assembled already -> skip (idempotent)
         return "already-ass"
     if os.environ.get("SKIP_IF_SRT", "1") == "1" and os.path.exists(stem + ".eng.dubtitles.srt"):
         return "already-srt"  # generated, awaiting (a retry of) assemble
-    if artifact_store.exists(stem, FAIL_KIND):  # a previous attempt hard-crashed on this
+    if artifact_store.exists(stem, gc.FAIL_KIND):  # a previous attempt hard-crashed on this
         return "skip-prior-crash"  # marker -> skip it (clear it in the store to retry)
-    if artifact_store.exists(stem, NO_SPEECH_KIND):  # gave up: the endpoint reported no speech
+    if artifact_store.exists(stem, gc.NO_SPEECH_KIND):  # gave up: the endpoint reported no speech
         return "no-speech"  # clear the marker to retry
     idx = eng_audio_index(video)
     if idx is None:
@@ -1925,10 +1445,10 @@ def process(video):
         audio_duration = media_duration(wav)  # measured while the wav still exists
 
         try:
-            artifact_store.put(stem, FAIL_KIND, "")  # mark in-flight (a segfault here leaves the
+            artifact_store.put(stem, gc.FAIL_KIND, "")  # mark in-flight (a segfault here leaves the
         except Exception:  # noqa: BLE001
             pass  # marker, so a resume skips this poison file)
-        if ASR_BACKEND == "endpoint":
+        if gc.ASR_BACKEND == "endpoint":
             segments, words = endpoint_transcribe(wav)
         else:
             if WMODEL is None:
@@ -1947,7 +1467,7 @@ def process(video):
                 condition_on_previous_text=False,
                 no_speech_threshold=0.9,
                 log_prob_threshold=-2.0,  # max coverage: VAD was removing
-                initial_prompt=INITIAL_PROMPT,
+                initial_prompt=gc.INITIAL_PROMPT,
             )  # music-masked dialogue (the 18-20min
             # Buster Call scene) before whisper saw it -> big gaps. VAD off + loose thresholds keep it;
             # B1 + the LLM repair clean the resulting silence/music hallucinations (tuning deferred).
@@ -1992,7 +1512,7 @@ def process(video):
                     )
         audio_duration = _apply_audio_start_offset(words, segments, audio_duration, audio_start_time(video, idx))
     try:
-        artifact_store.delete(stem, FAIL_KIND)  # transcription finished -> clear in-flight mark
+        artifact_store.delete(stem, gc.FAIL_KIND)  # transcription finished -> clear in-flight mark
     except Exception:  # noqa: BLE001
         # Best effort: a marker that cannot be cleared ages out via the stale-file sweep.
         pass
@@ -2011,7 +1531,7 @@ def process(video):
     # episode its cheap path, not its run. It is COUNTED, because an uncacheable episode
     # that says nothing looks identical to one that simply needed transcribing.
     try:
-        write_words(stem, words, segments, audio_duration, initial_prompt=INITIAL_PROMPT)
+        write_words(stem, words, segments, audio_duration, initial_prompt=gc.INITIAL_PROMPT)
     except Exception as e:
         rec.count("words_missing")
         log("words.json write failed (episode stays GPU-only):", stem, e)
@@ -2098,7 +1618,7 @@ def main():
         for dp, dns, fs in os.walk(args[1]):
             dns[:] = [d for d in dns if d.lower() not in EXTRA_DIRS]  # prune extras dirs
             for fn in fs:
-                if fn.lower().endswith(VIDEO_EXTS) and not SKIP_FILE_RE.search(fn):
+                if fn.lower().endswith(VIDEO_EXTS) and not gc.SKIP_FILE_RE.search(fn):
                     files.append(os.path.join(dp, fn))
         only_re = os.environ.get("GENERATE_ONLY_RE", "")
         if only_re:
@@ -2110,7 +1630,7 @@ def main():
         files = args
     load_glossary()
     # One derivation, used by the per-episode glossary warning and by lastrun.json.
-    show = os.environ.get("SHOW_NAME", "") or GLOSS.get("show", "") or "unknown_show"
+    show = os.environ.get("SHOW_NAME", "") or gc.GLOSS.get("show", "") or "unknown_show"
 
     # Cheap pre-filter (stat only, no ffprobe/model): drop files already done so a perpetual
     # re-scan doesn't pay the ~40s model load when there's nothing new to transcribe.
@@ -2125,11 +1645,11 @@ def main():
             # exactly what it overrides -- but only once: an episode this request already
             # rebuilt (in an earlier resume pass) is not parked and rebuilt again. A poison
             # marker still wins; it is reported, not silently skipped.
-            return not artifact_store.exists(stem, FAIL_KIND) and not _rebuilt_since(stem, _request_since())
+            return not artifact_store.exists(stem, gc.FAIL_KIND) and not _rebuilt_since(stem, _request_since())
         stamp = read_stamp(stem + STAMP_SUFFIX)
         if stamp_valid(stamp, v):
             return False  # muxed at the current version -> done
-        if artifact_store.exists(stem, FAIL_KIND):
+        if artifact_store.exists(stem, gc.FAIL_KIND):
             return False  # poison marker wins
         # Superseded output: its leftover sidecars are stale, so the checks below must not
         # read them as "done" -- process() discards them and re-transcribes.
@@ -2156,7 +1676,7 @@ def main():
     # only counts what is already queued.
     census = _staleness_census(files)
     log(
-        f"model={MODEL} compute={COMPUTE} require_eng={os.environ.get('REQUIRE_ENG', '1')} "
+        f"model={gc.MODEL} compute={gc.COMPUTE} require_eng={os.environ.get('REQUIRE_ENG', '1')} "
         f"files={len(files)} todo={len(todo)} "
         f"transcribe={len(transcribe_todo)} text={len(text_todo)} "
         f"transcribe_stale={census['transcribe_stale']} text_stale={census['text_stale']}"
@@ -2173,16 +1693,16 @@ def main():
     if transcribe_todo and common.stop_requested():
         # the loops below break on their first check; do not pay the load for nothing
         log("stop requested: not loading the model")
-    elif transcribe_todo and ASR_BACKEND == "endpoint":
+    elif transcribe_todo and gc.ASR_BACKEND == "endpoint":
         problem = endpoint_key_problem()
         if problem:
             # A configuration error, so refuse the whole run before any episode is touched
             # rather than failing each one in turn.
             log(f"FATAL: refusing to send the endpoint key: {problem}")
             sys.exit(2)
-        log(f"ASR backend=endpoint model={ASR_MODEL} url={ASR_URL} — no local model load")
+        log(f"ASR backend=endpoint model={gc.ASR_MODEL} url={gc.ASR_URL} — no local model load")
     elif transcribe_todo:
-        globals()["WMODEL"] = WhisperModel(MODEL, device=ASR_DEVICE, compute_type=COMPUTE, download_root=MODEL_DIR)
+        globals()["WMODEL"] = WhisperModel(gc.MODEL, device=gc.ASR_DEVICE, compute_type=gc.COMPUTE, download_root=gc.MODEL_DIR)
     else:
         log("text-tier work only — skipping the model load")
     t0 = time.monotonic()  # V2 C1: per-show run summary
@@ -2246,25 +1766,25 @@ def main():
             stem = os.path.splitext(v)[0]
             attempts = 1
             if isinstance(e, EndpointAsrError):
-                doc = artifact_store.get_json(stem, CRASH_KIND)
+                doc = artifact_store.get_json(stem, gc.CRASH_KIND)
                 if isinstance(doc, dict):
                     try:
                         attempts = int(doc.get("attempts", 0)) + 1
                     except (TypeError, ValueError):
                         attempts = 1
             try:
-                artifact_store.delete(stem, FAIL_KIND)
+                artifact_store.delete(stem, gc.FAIL_KIND)
             except Exception:  # noqa: BLE001
                 # Best effort: the marker is advisory -- the crash counter below is what gates the next attempt.
                 pass
-            if isinstance(e, EndpointAsrError) and attempts >= ENDPOINT_MAX_ATTEMPTS:
+            if isinstance(e, EndpointAsrError) and attempts >= gc.ENDPOINT_MAX_ATTEMPTS:
                 # Consecutive endpoint failures: stop retrying and record a terminal state
                 # for this episode. No empty sidecar is written -- the census keeps showing
                 # it as a gap, which is the truth.
                 try:
                     artifact_store.put_text(
                         stem,
-                        NO_SPEECH_KIND,
+                        gc.NO_SPEECH_KIND,
                         json.dumps(
                             {"path": v, "attempts": attempts, "exc_type": type(e).__name__, "msg": str(e), "time": time.time()}
                         ),
@@ -2277,7 +1797,7 @@ def main():
                 try:
                     artifact_store.put_text(
                         stem,
-                        CRASH_KIND,
+                        gc.CRASH_KIND,
                         json.dumps(
                             {"path": v, "exc_type": type(e).__name__, "msg": str(e), "time": time.time(), "attempts": attempts}
                         ),
@@ -2301,8 +1821,8 @@ def main():
     if isinstance(lastrun, dict):
         lastrun["scope"] = report  # "done" carries its evidence: what was asked for vs what exists
     try:
-        os.makedirs(GLOSS_DIR, exist_ok=True)
-        with open(os.path.join(GLOSS_DIR, show + ".lastrun.json"), "w") as f:
+        os.makedirs(gc.GLOSS_DIR, exist_ok=True)
+        with open(os.path.join(gc.GLOSS_DIR, show + ".lastrun.json"), "w") as f:
             json.dump(lastrun, f, indent=2)
     except OSError as e:
         log("  lastrun.json write failed:", e)

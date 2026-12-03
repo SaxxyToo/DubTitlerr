@@ -11,6 +11,8 @@ changes where the values are written down, not when or how they are read.
 import os
 import re
 
+from dubtitlerr.glossary import glossary
+
 # V2 C1: where per-show run summaries (<show>.lastrun.json) live -- same GLOSSARY_DIR
 # convention as mine_glossary.py/repair.py, not the per-run GLOSSARY_FILE.
 GLOSS_DIR = os.environ.get("GLOSSARY_DIR", "/config/glossaries")
@@ -171,3 +173,9 @@ SKIP_FILE_RE = re.compile(r"\bNCED\b|\bNCOP\b|\bNCBD\b|-\s*scene\b|creditless", 
 
 # whisper.cpp's control tokens, if a server is built to emit them ("[_BEG_]", "[_TT_150]").
 _SPECIAL_TOKEN = re.compile(r"^\s*(?:\[_[A-Z]+_?\d*\]|<\|[^|]*\|>)\s*$")
+
+
+# The glossary this run loaded, and NOT a constant: load_glossary() replaces it
+# (generate_config.GLOSS = ...) and every reader -- the prompt, the name correction, the
+# artifact writer's version stamp -- reads this one name.
+GLOSS = glossary.load("")
