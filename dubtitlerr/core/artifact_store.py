@@ -85,6 +85,7 @@ KIND_SUFFIXES = {
     "silence": ".dubtitles.silence.json",
     "qc": ".dubtitles.qc.json",
     "conf": ".dubtitles.conf.json",
+    "text-build": ".dubtitles.text-build",
     "repair.csv": ".dubtitles.repair.csv",
     "repair-summary": ".dubtitles.repair-summary.json",
     "unresolved": ".dubtitles.unresolved.jsonl",
