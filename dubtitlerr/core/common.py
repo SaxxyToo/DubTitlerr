@@ -390,8 +390,18 @@ def read_conf(stem):
 
 
 def write_conf(stem, rows):
-    """Store the conf card list. Raises on a store failure, like the atomic file write did."""
+    """Store the conf card list. Raises on a store failure, like the atomic file write did.
+
+    Also writes the ``text-build`` marker: the TEXT_VERSION in force at the moment these
+    cards were built. ``write_stamp`` records THAT version on delivery instead of the
+    current constant, so a delivery that publishes an older build keeps reading text-stale
+    and the bump's re-derive cannot be silently swallowed (issue #160: 206 episodes were
+    delivered from pre-bump builds while their done-stamps claimed the new version).
+    """
     artifact_store.put_json(stem, "conf", rows)
+    artifact_store.put_json(
+        stem, "text-build", {"text_version": TEXT_VERSION, "at": round(time.time(), 3)}
+    )
 
 
 def conf_rows(stem):
@@ -550,7 +560,22 @@ def write_stamp(path: str, video: str, stages: dict | None = None, mode: str | N
     ADDITIVE AND OPTIONAL, and stamp_valid ignores it. That is the whole constraint: if an
     older stamp stopped validating, every episode in the library would read as unprocessed
     and be fully re-transcribed -- roughly 12 GPU-hours to add a bookkeeping field. Omitted
-    entirely when the caller does not know, rather than guessed."""
+    entirely when the caller does not know, rather than guessed.
+
+    Issue #160: ``text_version`` records the version of the BUILD this delivery publishes,
+    never the code's current constant. The text stage writes a ``text-build`` marker with
+    the version in force when the cards were built (write_conf); reading it back here means
+    a delivery that republishes older cards keeps reading text-stale, so the version bump's
+    re-derive cannot be silently swallowed (206 episodes once read "current" this way while
+    their cards predated the fix). A missing marker -- every build before this marker
+    existed -- keeps the old behaviour."""
+    build_text_version = TEXT_VERSION
+    try:
+        _tb = _store.get_json(_stamp_stem(path), "text-build")
+        if isinstance(_tb, dict) and isinstance(_tb.get("text_version"), int):
+            build_text_version = _tb["text_version"]
+    except Exception:  # noqa: BLE001 - a missing/unreadable marker must never block a delivery
+        pass
     st = os.stat(video)
     doc = {
         "size": st.st_size,
@@ -561,9 +586,9 @@ def write_stamp(path: str, video: str, stages: dict | None = None, mode: str | N
         # reads to them as pre-versioning (GRANDFATHER_VERSION) and therefore stale,
         # which would re-transcribe the library. TEXT_VERSION is the right value: it is
         # the version of the OUTPUT, which is what those readers are asking about.
-        "version": TEXT_VERSION,
+        "version": build_text_version,
         "transcribe_version": TRANSCRIBE_VERSION,
-        "text_version": TEXT_VERSION,
+        "text_version": build_text_version,
         # Which decoder produced this output. Compared by stale_tiers, and additive for
         # every reader that predates it -- neither a version nor a stages-style hint.
         **decoder_stamp_identity(),
