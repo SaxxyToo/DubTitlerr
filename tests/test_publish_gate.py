@@ -329,3 +329,46 @@ def test_an_unrecognised_refusal_is_never_tolerated():
     """A message with no rule must not slip through the comparison: it counts as new."""
     assert g.regressions([], ["something the table has never seen"]) == ["something the table has never seen"]
     assert g.regressions(["something else entirely"], ["something the table has never seen"])
+
+
+def test_dense_mid_sentence_splits_pass_the_punctuation_floor():
+    """The AoT S04E19 / Berserk S01E14 shape: most cards are the first half of a split
+    sentence, so only sentence-final cards owe punctuation. They sat at 49% on an
+    all-cards base and parked forever; on the sentence-final base they are clean."""
+    cues = g.parse_srt(
+        srt(
+            [
+                (1, 3, "I am not the man"),
+                (4, 6, "who started this fight,"),
+                (7, 9, "but I will be the one"),
+                (10, 12, "who ends it."),
+                (13, 15, "Twenty years of walls"),
+                (16, 18, "and the same speech,"),
+                (19, 21, "every single time"),
+                (22, 24, "there is a breach."),
+                (25, 27, "Ready the anti-personnel"),
+                (28, 30, "squadron on the right."),
+            ]
+        )
+    )
+    # 4 of 10 cards carry a terminal mark; the rest are split continuations.
+    fails = g.evaluate(cues, duration=30)
+    assert not any("end with punctuation" in f for f in fails), fails
+    assert fails == []
+
+
+def test_genuinely_unpunctuated_sentence_endings_still_fail():
+    """The gate must keep catching real failures: sentence-final cards with no mark."""
+    cues = g.parse_srt(
+        srt(
+            [
+                (1, 3, "I am not the man"),
+                (4, 6, "Who started this fight"),
+                (7, 9, "But I will be the one"),
+                (10, 12, "Who ends it"),
+            ]
+        )
+    )
+    fails = g.evaluate(cues, duration=20)
+    assert any("end with punctuation" in f for f in fails), fails
+    assert any("sentence-final cards only" in f for f in fails), fails
