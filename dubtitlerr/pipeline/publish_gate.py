@@ -30,6 +30,10 @@ from dubtitlerr.core import song_spans
 MAX_CHARS = 88
 MAX_LINE = 46
 MAX_DUR = 7.5
+# Subtitle times quantize to centiseconds; `end - start` on the parsed floats can land a
+# few ulps over the budget for some start values (13.88 - 6.38 == 7.500000000000001).
+# The duration check compares against MAX_DUR + DUR_EPS so a card AT the budget passes.
+DUR_EPS = 0.0005
 MIN_COVER = 0.90
 MIN_CARDS_PER_MIN = 6.0
 # A sentence split across two cues leaves the first without a TERMINAL mark, but it is
@@ -202,12 +206,19 @@ def evaluate(cues, duration=None, mishears=(), max_chars=MAX_CHARS, max_line=MAX
     over = sum(1 for _, _, t in dialogue if len(t.replace("\n", " ")) > max_chars)
     if over:
         fails.append(f"{over} card(s) over {max_chars} chars")
-    longdur = [b - a for a, b, _ in dialogue if b - a > MAX_DUR]
+    longdur = [b - a for a, b, _ in dialogue if b - a > MAX_DUR + DUR_EPS]
     if longdur:
         fails.append(f"{len(longdur)} card(s) over {MAX_DUR:.1f}s (max {max(longdur):.1f}s)")
-    ended = sum(1 for _, _, t in dialogue if t.rstrip().endswith(PUNCT))
-    if ended / len(dialogue) < MIN_PUNCT_ENDED:
-        fails.append(f"{100 * ended / len(dialogue):.0f}% of cards end with punctuation")
+    # Only SENTENCE-FINAL cards owe a terminal mark. A card whose next card starts
+    # lowercase is a sentence split across two cues -- normal subtitling, and the same
+    # signal the lowercase-orphan check below reads -- so an unpunctuated split must not
+    # count against the share. Counting every card made dense-split episodes structurally
+    # fail: AoT S04E19 and Berserk S01E14 sat at 49% while 89-93% of their sentence-final
+    # cards were punctuated, and both parked forever as "needs the transcript or a model".
+    finals = [i for i in range(len(dialogue)) if i + 1 == len(dialogue) or not dialogue[i + 1][2][:1].islower()]
+    ended = sum(1 for i in finals if dialogue[i][2].rstrip().endswith(PUNCT))
+    if finals and ended / len(finals) < MIN_PUNCT_ENDED:
+        fails.append(f"{100 * ended / len(finals):.0f}% of cards end with punctuation (sentence-final cards only)")
     # Lowercase start AFTER a sentence ended = cold-start ASR cut. A lowercase start after an
     # unpunctuated card is a sentence split across two cues, which is normal subtitling.
     if dialogue[0][0] > 290:

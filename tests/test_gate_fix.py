@@ -1418,7 +1418,7 @@ def test_the_live_bebop_s01e20_hello_card_is_clamped_to_the_gate_budget(tmp_path
     assert [a["action"] for a in result["fixes"]] == ["clamp-duration"], result["fixes"]
     fix = result["fixes"][0]
     assert (round(fix["before"]["start"], 2), round(fix["before"]["dur"], 2)) == (1162.23, 19.07)
-    assert round(fix["after"][0]["end"], 2) == 1169.73, fix
+    assert round(fix["after"][0]["end"], 2) == 1169.72, fix  # one centisecond under the budget
     assert fix["after"][0]["dur"] <= publish_gate.MAX_DUR
     assert "no word boundary" in fix["reason"], fix
     assert gate_fails(stem) == []
@@ -1458,7 +1458,7 @@ def test_the_live_toradora_s01e24_ryu_card_is_clamped_to_the_gate_budget(tmp_pat
     assert [a["action"] for a in result["fixes"]] == ["clamp-duration"], result["fixes"]
     fix = result["fixes"][0]
     assert (round(fix["before"]["start"], 2), round(fix["before"]["dur"], 2)) == (0.57, 27.54)
-    assert round(fix["after"][0]["end"], 2) == 8.07, fix
+    assert round(fix["after"][0]["end"], 2) == 8.06, fix  # one centisecond under the budget
     assert gate_fails(stem) == []
     assert words_of(stem) == before_words
     assert "Ryu!" in [t for _, _, t in publish_gate.load_cues(stem)[1]]
@@ -1475,7 +1475,7 @@ def test_a_one_token_card_without_words_is_clamped_not_parked(tmp_path):
     assert [a["action"] for a in result["fixes"]] == ["clamp-duration"]
     fix = result["fixes"][0]
     assert fix["before"]["start"] == 100.0
-    assert round(fix["after"][0]["end"] - 100.0, 2) == 7.5
+    assert round(fix["after"][0]["end"] - 100.0, 2) == 7.49  # GATE_CAP: one centisecond under
     assert gate_fails(stem) == []
     # the text and the start did not move; only the end did
     assert (100.0, "Hello?") == (

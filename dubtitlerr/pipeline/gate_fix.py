@@ -175,7 +175,14 @@ MAX_AUDIT_ATTEMPTS = 20
 #     Any token holding a run of RUN_MIN_LEN identical characters now wraps, and a
 #     prefix+run token breaks inside its run (that card's 49-N run splits 27 / 25 chars),
 #     changing no character. DS S01E19 heals on its first pass under this epoch.
-GATE_FIX_EPOCH = 7
+#   8 (2026-12-04): the centisecond-safe display cap (issue #164). A clamp to
+#     GATE_MAX_DUR - reflow.EPS (1 us) is written to centiseconds as exactly GATE_MAX_DUR,
+#     and `end - start` in float can land epsilon over it for some start values
+#     (13.88 - 6.38 == 7.500000000000001): the re-gate refused the fixed file and the
+#     episode parked forever with "1 card(s) over 7.5s (max 7.5s)". Toradora S01E24 #0
+#     and Apothecary S03E05 heal on their first pass under this epoch. Every cap now
+#     holds one centisecond under the budget (GATE_CAP).
+GATE_FIX_EPOCH = 8
 
 # Outcomes that are PARKED: a deterministic give-up on this exact artifact. `cannot-evaluate`
 # is deliberately absent -- an unreadable artifact can be transient, so it keeps retrying.
@@ -186,6 +193,15 @@ PARKED_OUTCOMES = ("unfixable", "unsupported", "still-failing")
 GATE_MAX_CHARS = publish_gate.MAX_CHARS
 GATE_MAX_LINE = publish_gate.MAX_LINE
 GATE_MAX_DUR = publish_gate.MAX_DUR
+# Every display cap written into a rendered product must survive the product's time
+# format: the sidecar times are quantized to centiseconds, so a cap of
+# GATE_MAX_DUR - reflow.EPS (1 microsecond) writes back as GATE_MAX_DUR and the float
+# subtraction `end - start` can land EPSILON OVER it depending on the start value
+# (13.88 - 6.38 == 7.500000000000001 > 7.5). That epsilon parked Toradora S01E24 #0
+# ('Ryu!') and Apothecary S03E05 ('Oh,') forever with "1 card(s) over 7.5s (max 7.5s)".
+# One full centisecond of margin below the budget survives both the format and the
+# arithmetic.
+GATE_CAP = GATE_MAX_DUR - 0.01
 
 # A run is one repeated character; this many stray LETTERS are still a run. FMA:B
 # S01E41's scream ships as 'A' + 'H'*56 -- the normal English spelling of a scream, one
@@ -552,7 +568,7 @@ def _trim_to_speech(text, start, end, words, next_start):
             target = min(end, repeat_end + reflow.LINGER)
             if next_start is not None:
                 target = min(target, next_start - reflow.MIN_GAP)
-            target = min(target, start + GATE_MAX_DUR - reflow.EPS)
+            target = min(target, start + GATE_CAP)
             if target - start < reflow.MIN_DUR:
                 return None
     if end - target < 0.1:
@@ -582,7 +598,7 @@ def _clamp_one_token(text, start, end, next_start):
     flat = _flat(text)
     if " " in flat or _wrap_run(flat) is not None:
         return None
-    target = start + GATE_MAX_DUR - reflow.EPS
+    target = start + GATE_CAP
     if next_start is not None:
         target = min(target, next_start - reflow.MIN_GAP)
     if target - start < reflow.MIN_DUR or end - target < 0.1:
