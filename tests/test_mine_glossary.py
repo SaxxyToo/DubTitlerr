@@ -552,9 +552,7 @@ def test_dictionary_word_name_never_seen_lowercase_is_kept():
 
 def _gate(b, lo, p=0, min_count=1, word="Merry"):
     """admit() over hand-built counts, so each boundary is exact."""
-    return mine_glossary.admit(
-        {word: b}, {word: p} if p else {}, {word}, min_count, set(), set(), lower={word.lower(): lo}
-    )
+    return mine_glossary.admit({word: b}, {word: p} if p else {}, {word}, min_count, set(), set(), lower={word.lower(): lo})
 
 
 def test_evidence_guard_bites_when_share_is_over_threshold():
@@ -844,9 +842,7 @@ def test_episodes_with_nothing_to_mine_do_not_consume_the_bound(tmp_path, monkey
         return "" if name in silent else text
 
     monkeypatch.setattr(mine_glossary, "eng_sub_text", fake_text)
-    monkeypatch.setattr(
-        sys, "argv", ["mine_glossary.py", str(show), "--bootstrap", "--bootstrap-limit", "2"]
-    )
+    monkeypatch.setattr(sys, "argv", ["mine_glossary.py", str(show), "--bootstrap", "--bootstrap-limit", "2"])
 
     assert mine_glossary.main() == 0
     assert read == [f"Some Show - S01E{i:02d}.mkv" for i in (6, 5, 4, 3, 2, 1)], (
@@ -856,9 +852,7 @@ def test_episodes_with_nothing_to_mine_do_not_consume_the_bound(tmp_path, monkey
 
 def test_the_bootstrap_bound_is_overridable(tmp_path, monkeypatch):
     show, gpath, read = _bootstrap_tree(tmp_path, monkeypatch, episodes=5)
-    monkeypatch.setattr(
-        sys, "argv", ["mine_glossary.py", str(show), "--bootstrap", "--bootstrap-limit", "2"]
-    )
+    monkeypatch.setattr(sys, "argv", ["mine_glossary.py", str(show), "--bootstrap", "--bootstrap-limit", "2"])
 
     assert mine_glossary.main() == 0
     assert read == ["Some Show - S01E05.mkv", "Some Show - S01E04.mkv"]
@@ -883,3 +877,98 @@ def test_bootstrap_never_writes_into_the_show_directory(tmp_path, monkeypatch):
     assert mine_glossary.main() == 0
     assert {p.name for p in show.iterdir()} == before
     assert gpath.exists() and gpath.parent == tmp_path / "gloss"
+
+
+# --- issue #166: the initial_prompt name budget -------------------------------------
+
+
+def test_prompt_fits_the_full_name_list_not_the_old_top_30_cut():
+    """A 40-name glossary whose 31st+ names are the minor cast: the old builder cut the
+    list at 30, dropping late-alphabet characters entirely (Voll on Frieren reached
+    whisper as 'full'). The budget-fitted builder keeps every name that fits."""
+    names = [
+        "Frieren",
+        "Fern",
+        "Stark",
+        "Himmel",
+        "Heiter",
+        "Eisen",
+        "Flamme",
+        "Serie",
+        "Sein",
+        "Kraft",
+        "Aura",
+        "Lügner",
+        "Linie",
+        "Draht",
+        "Granat",
+        "Qual",
+        "Zoltraak",
+        "Äußerst",
+        "Übel",
+        "Land",
+        "Wirbel",
+        "Ehre",
+        "Denken",
+        "Richter",
+        "Laufen",
+        "Lawine",
+        "Kanne",
+        "Sense",
+        "Edel",
+        "Ewig",
+        "Voll",
+        "Vorig",
+        "Wirt",
+        "Solltrag",
+        "Spiegel",
+        "Tomb",
+    ]
+    p = mine_glossary.build_machine_prompt("Frieren Beyond Journeys End (2023) [tvdbid-424536]", names)
+    assert "Voll" in p, p
+    assert "Tomb" in p, p
+    assert len(p) <= mine_glossary.MAX_PROMPT_CHARS
+    listed = [n.strip() for n in p.split("Spell names correctly: ", 1)[1].rstrip(".").split(",")]
+    assert listed == names  # order preserved, nothing mangled
+
+
+def test_prompt_never_splits_a_name_to_fit_the_budget():
+    names = [f"Superlongcharactername{i:02d}" for i in range(40)]
+    p = mine_glossary.build_machine_prompt("Show (2001) [tvdbid-1]", names)
+    assert len(p) <= mine_glossary.MAX_PROMPT_CHARS
+    listed = [n.strip() for n in p.split("Spell names correctly: ", 1)[1].rstrip(".").split(",")]
+    assert listed, "at least one name must fit"
+    assert all(n in names for n in listed), listed
+    assert len(listed) < len(names)  # the long ones cannot all fit, and that is fine
+
+
+def test_rebuild_upgrades_an_old_machine_prompt_in_place():
+    cfg = {
+        "initial_prompt": (
+            "This is Frieren: Beyond Journeys End, a Japanese anime (English dub). "
+            "Spell names correctly: Frieren, Fern."
+        ),
+        "names": ["Frieren", "Fern", "Stark", "Voll"],
+    }
+    assert mine_glossary.rebuild_machine_prompt(cfg, "Frieren Beyond Journeys End (2023) [tvdbid-424536]") is True
+    assert "Voll" in cfg["initial_prompt"] and "Stark" in cfg["initial_prompt"]
+    assert cfg["prompt_rev"] == mine_glossary.PROMPT_REV
+    # idempotent: a second pass changes nothing
+    assert mine_glossary.rebuild_machine_prompt(cfg, "Frieren Beyond Journeys End (2023) [tvdbid-424536]") is False
+
+
+def test_rebuild_preserves_a_curated_prompt():
+    curated = "Hand-written: prefer the Netflix spellings for every character name."
+    cfg = {"initial_prompt": curated, "names": ["A", "B"]}
+    assert mine_glossary.rebuild_machine_prompt(cfg, "Show (2001) [tvdbid-1]") is False
+    assert cfg["initial_prompt"] == curated
+
+
+def test_rebuild_keeps_the_existing_orders_core_cast_first():
+    cfg = {
+        "initial_prompt": "This is X, a Japanese anime (English dub). Spell names correctly: Zed, Alpha.",
+        "names": ["Alpha", "Beta", "Zed"],
+    }
+    mine_glossary.rebuild_machine_prompt(cfg, "X (2001) [tvdbid-1]")
+    listed = cfg["initial_prompt"].split("Spell names correctly: ", 1)[1].rstrip(".").split(", ")
+    assert listed[:3] == ["Zed", "Alpha", "Beta"], listed

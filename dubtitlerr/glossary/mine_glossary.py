@@ -54,6 +54,78 @@ MIN_COUNT = int(os.environ.get("MINE_MIN_COUNT", "3"))
 # create a first glossary cheaply; walking a 400-episode show at ~37 s each is the sweep
 # this bound prevents. Overridable per run with --bootstrap-limit.
 DEFAULT_BOOTSTRAP_LIMIT = 12
+
+PROMPT_REV = 2  # machine-prompt revision 2: fit the FULL name list to a token-safe
+# budget, instead of the historical top-30-by-count cut. "Voll" ranked #31+ on Frieren
+# and never reached whisper, which then heard "full" for the name and shipped
+# "Old Man full" / "Man Voll" as subtitles (issue #166). A stored machine prompt with
+# no prompt_rev (or < PROMPT_REV) is rebuilt in place on the show's next mine sweep --
+# the prompt STRING is what stale_tier() compares, so the rebuild marks exactly those
+# episodes transcribe-stale, without a global TRANSCRIBE_VERSION bump.
+MAX_PROMPT_CHARS = 700  # whisper accepts ~224 prompt tokens; 700 ASCII chars of names
+# stays inside it. A name is never split to fit: the list is cut between names only.
+
+_MACHINE_PROMPT = re.compile(r"^This is .+, a Japanese anime \(English dub\)\.")
+
+
+def build_machine_prompt(show: str, names: list[str], keep_first=None) -> str:
+    """The show's machine ``initial_prompt``, fitted to MAX_PROMPT_CHARS.
+
+    ``keep_first`` preserves an existing prompt's own order -- its head names are
+    usually the count-ranked core cast -- and the remaining names follow in glossary
+    order. Whole names only: a name that would overflow the budget is excluded, never
+    cut mid-token (a half name biases whisper toward a wrong spelling).
+    """
+    title = re.sub(r"\s*\[tvdb-\d+\]|\s*\{tvdb-\d+\}|\s*\(\d{4}\)", "", show)
+    head = f"This is {title}, a Japanese anime (English dub). Spell names correctly: "
+    order: list[str] = []
+    seen: set[str] = set()
+    for n in list(keep_first or []) + list(names):
+        n = str(n).strip()
+        if n and n not in seen:
+            seen.add(n)
+            order.append(n)
+    chosen: list[str] = []
+    for n in order:
+        candidate = head + ", ".join(chosen + [n]) + "."
+        if chosen and len(candidate) > MAX_PROMPT_CHARS:
+            break
+        chosen.append(n)
+    if not chosen:
+        return f"This is {title}, a Japanese anime (English dub)."
+    return head + ", ".join(chosen) + "."
+
+
+def rebuild_machine_prompt(cfg: dict, show: str, counter=None) -> bool:
+    """Rebuild ``cfg["initial_prompt"]`` in place when it is a machine prompt older than
+    PROMPT_REV. Returns True when the file needs writing.
+
+    A curated (non-machine-shaped) prompt is preserved untouched -- the mining tool's
+    central promise. The rebuild keeps the existing prompt's own names first, so the
+    count-ranked core cast that was already biasing whisper stays at the head.
+    """
+    prompt = cfg.get("initial_prompt")
+    rev = int(cfg.get("prompt_rev") or 1)
+    if not prompt:
+        if not cfg.get("names"):
+            # A show with no glossary and nothing mined gets no file from a no-op sweep
+            # (the mining contract); the prompt is created at its first real mine.
+            return False
+        names = sorted(cfg.get("names") or [], key=lambda n: -counter.get(n, 0)) if counter else list(cfg.get("names") or [])
+        cfg["initial_prompt"] = build_machine_prompt(show, names)
+        cfg["prompt_rev"] = PROMPT_REV
+        return True
+    if not _MACHINE_PROMPT.match(str(prompt)) or rev >= PROMPT_REV:
+        return False
+    txt = str(prompt)
+    keep: list[str] = []
+    if "Spell names correctly: " in txt:
+        keep = [n.strip() for n in txt.split("Spell names correctly: ", 1)[1].rstrip(".").split(",") if n.strip()]
+    cfg["initial_prompt"] = build_machine_prompt(show, cfg.get("names") or [], keep_first=keep)
+    cfg["prompt_rev"] = PROMPT_REV
+    return True
+
+
 # Lowercase-share gate (see admit): ordinary words show up lowercase in the same text.
 # Measured over five shows: real names sit at 0.0, the highest real word-name is Merry at 0.10;
 # plain junk runs 0.62 (School) to 0.95 (Life). 0.6 does NOT clear every ordinary word: Triple .55,
@@ -318,9 +390,7 @@ def mine_text(text, bare, poss, midsentence, forms=None, lower=None):
                 midsentence.add(core)
 
 
-def admit(
-    bare, poss, midsentence, min_count=None, common=None, existing: Collection = frozenset(), lower=None, dropped=None
-):
+def admit(bare, poss, midsentence, min_count=None, common=None, existing: Collection = frozenset(), lower=None, dropped=None):
     """Two-lane admission -> (new_names, review_queue).
 
         bare >= min_count                              -> auto-append (unchanged behaviour)
@@ -556,15 +626,16 @@ def _mine(show_dir, show, gpath, bootstrap=False, bootstrap_limit=DEFAULT_BOOTST
             print(f"mine[{show}]: review policy skipped: {type(e).__name__}: {e}")
         still = cfg.get("flagged") or {}
         queued = [t for t in queued if any(str(k).lower() == t.lower() for k in still)]
-    if not new and not queued:
+    cfg["names"] = cfg.get("names", []) + new
+    prompt_rebuilt = rebuild_machine_prompt(cfg, show, counter)
+    if not new and not queued and not prompt_rebuilt:
         print(f"mine[{show}]: {mined_eps} new ep(s), no new terms (dict has {len(existing)})")
         return
-    cfg["names"] = cfg.get("names", []) + new
-    # build a prompt from the top names only if there is no curated one
-    if not cfg.get("initial_prompt"):
-        top = sorted(cfg["names"], key=lambda n: -counter.get(n, 0))[:30]
-        title = re.sub(r"\s*\{tvdb-\d+\}|\s*\(\d{4}\)", "", show)
-        cfg["initial_prompt"] = f"This is {title}, a Japanese anime (English dub). Spell names correctly: " + ", ".join(top) + "."
+    if prompt_rebuilt:
+        print(
+            f"mine[{show}]: initial_prompt rebuilt to rev {PROMPT_REV} "
+            f"({len(cfg.get('names') or [])} names, {len(cfg['initial_prompt'])} chars)"
+        )
     os.makedirs(GLOSS_DIR, exist_ok=True)
     with open(gpath, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2, ensure_ascii=False)
