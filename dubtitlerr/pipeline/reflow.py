@@ -77,6 +77,9 @@ EPS = 1e-6  # float slack for every threshold comparison. conf.json stores
 # hair either side of the constant it was set to.
 
 
+MAX_START_TRIM = 2.0  # seconds: the longest leading pause a card start may be trimmed
+
+
 def gap_is_measured_pause(a: float, b: float, silences) -> bool:
     """True when the open gap ``(a, b)`` between two words is a REAL pause: at least
     SPLIT_PAUSE_MIN long, and overlapping -- by more than a point -- a MEASURED
@@ -224,7 +227,7 @@ def _median(vals: list[float]) -> float:
     return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
 
 
-def _best_split_index(piece: list[dict]) -> int:
+def _best_split_index(piece: list[dict], silences=None) -> int:
     """Interior index (1..n-1) at which to cut an overflowing piece, honoring
     the tier order: largest pause -> clause delimiter -> char midpoint.
 
@@ -241,7 +244,16 @@ def _best_split_index(piece: list[dict]) -> int:
     pause = max(SPLIT_PAUSE_MIN, SPLIT_PAUSE_K * _median(gaps))
     gap, _, idx = max((g, -abs(i - mid), i) for i, g in enumerate(gaps, 1))
     if gap >= pause - EPS:
-        return idx
+        # A gap made only of word-timestamp slack is not a pause the audio has. A
+        # leading word's whisper span stretches into the silence before it is spoken,
+        # leaving a gap behind it that reads as the piece's largest pause -- the
+        # splitter then cuts after THAT word and ships it alone: Frieren S01E01 put
+        # 'Himmel' on its own card at 209.34 while the dub sounds it at 210.5, the
+        # rest of the sentence arriving only when the speaking actually starts. With
+        # measurement data a pause must be CONFIRMED by the audio; without it, the
+        # old rule stands.
+        if silences is None or gap_is_measured_pause(piece[idx - 1]["end"], piece[idx]["start"], silences):
+            return idx
     # tier 2: clause delimiter, nearest the midpoint
     clause = [i for i in range(1, n) if piece[i - 1]["text"].rstrip().endswith(tuple(CLAUSE))]
     if clause:
@@ -258,20 +270,20 @@ def _best_split_index(piece: list[dict]) -> int:
     return best_i
 
 
-def _split_overflow(piece: list[dict]) -> list[list[dict]]:
+def _split_overflow(piece: list[dict], silences=None) -> list[list[dict]]:
     if len(piece) == 1 or _fits(piece):
         return [piece]
-    i = _best_split_index(piece)
-    return _split_overflow(piece[:i]) + _split_overflow(piece[i:])
+    i = _best_split_index(piece, silences)
+    return _split_overflow(piece[:i], silences) + _split_overflow(piece[i:], silences)
 
 
-def segment_span(span: list[dict]) -> list[list[dict]]:
+def segment_span(span: list[dict], silences=None) -> list[list[dict]]:
     """Segment one span's words into card-sized word groups: sentence-final
     punctuation first; an overflowing piece (>MAX_CHARS or >MAX_DUR) is cut by
     largest internal pause -> clause delimiter near the midpoint -> word-wrap."""
     groups: list[list[dict]] = []
     for piece in _split_sentences(span):
-        for g in _split_overflow(piece):
+        for g in _split_overflow(piece, silences):
             groups.extend(_split_unwrappable_one(g, []))
     return groups
 
@@ -391,6 +403,40 @@ def _cascade(
     return displaced, shortened, durs
 
 
+def _trim_leading_silence(st: list[float], en: list[float], silences) -> None:
+    """Move a card start out of a measured silence onto the speech onset ending it.
+
+    Reflow pins a card's start to its first word's onset (v16), but that onset itself
+    can begin inside the pause BEFORE the word is spoken -- the leading-word class
+    behind "cards appear too soon": Frieren S01E01's 'Himmel' card at 209.34 while
+    the dub sounds the word at 210.5, so the card held the screen through a second of
+    silence the audio does not fill. With measurement data the start moves FORWARD to
+    the silence's end: never past MIN_DUR, never more than MAX_START_TRIM, and never
+    consuming more than half the card's display. Cards with no leading pause are
+    untouched, so the pre-feature behavior is preserved when there is nothing to trim.
+    """
+    if not silences:
+        return
+    for j in range(len(st)):
+        s = st[j]
+        best = None
+        for reg in silences:
+            a, b = reg.get("start"), reg.get("end")
+            if a is None or b is None or b <= s + EPS:
+                continue
+            trim = b - s
+            if trim > MAX_START_TRIM:
+                continue
+            if b > en[j] - MIN_DUR:
+                continue
+            if trim > (en[j] - s) / 2.0:
+                continue
+            if best is None or b > best:
+                best = b
+        if best is not None:
+            st[j] = best
+
+
 def _collapse_repeats(words: list[dict]) -> list[dict]:
     """Collapse a "word" that is one short unit repeated many times.
 
@@ -443,8 +489,7 @@ def _add_lead_and_linger(st: list[float], en: list[float], audio_duration: float
         st[j] -= lead
 
 
-def _snap_to_cuts(st: list[float], en: list[float], cuts: list[float],
-                  window: float = CUT_SNAP) -> None:
+def _snap_to_cuts(st: list[float], en: list[float], cuts: list[float], window: float = CUT_SNAP) -> None:
     """Put a card boundary on the nearest shot change when one is within ``window``.
 
     Text hanging over a new shot is the most visible amateur tell in a subtitle file:
@@ -764,7 +809,7 @@ def reflow(
     groups: list[list[dict]] = []
     words = _collapse_repeats(words)
     for span in split_spans(_dejitter(_clamp_to_segments(_normalize(words), segments), silences), silences):
-        for g in segment_span(span):
+        for g in segment_span(span, silences):
             if _text(g).strip():  # drop blank cards
                 groups.append(g)
     if not groups:
@@ -780,6 +825,11 @@ def reflow(
         st = [t[0] for t in times]
         en = [t[1] for t in times]
         _snap_to_cuts(st, en, cuts)
+        times = list(zip(st, en))
+    if silences and times:
+        st = [t[0] for t in times]
+        en = [t[1] for t in times]
+        _trim_leading_silence(st, en, silences)
         times = list(zip(st, en))
     if cascade_log is not None:
         cascade_log.extend(cascades)

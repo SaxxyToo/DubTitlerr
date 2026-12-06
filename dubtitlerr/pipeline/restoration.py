@@ -394,6 +394,26 @@ def capitalize_first(text: str) -> str:
     return "\n".join(out)
 
 
+_LOW_I = re.compile(r"(?<![A-Za-z])i(?![A-Za-z'\u2019]|\.[A-Za-z])")
+_LOW_I_CONTRACTION = re.compile(r"(?<![A-Za-z])i'(?=(?:m|ll|ve|d)(?![A-Za-z]))")
+
+
+def capitalize_pronouns(text: str) -> str:
+    """Uppercase the first-person pronoun and its contractions ("i", "i'm", "i'll",
+    "i've", "i'd"). The ASR drops the capital often enough to read as sloppy --
+    measured at 0.6-3.0% of cards library-wide, ~11 per Frieren episode. Case is not
+    part of the word sequence (word_tokens casefolds), so this is word-preserving and
+    the caller re-checks it like every other mechanical edit."""
+    out = []
+    for line in split_lines(text):
+        marked = line_marked(line)
+        body = markerless(line)
+        body = _LOW_I_CONTRACTION.sub("I'", body)
+        body = _LOW_I.sub("I", body)
+        out.append(("- " if marked else "") + body)
+    return "\n".join(out)
+
+
 def finish_sentence(text: str) -> str:
     """Put a full stop on a sentence-final card that has no mark at all.
 
@@ -517,6 +537,7 @@ def restore_cards(cards: list[dict], ask=None, stem: str | None = None) -> tuple
         "cards_restored_lm": 0,
         "cards_finished_caps": 0,
         "cards_finished_terminal": 0,
+        "cards_finished_pronouns": 0,
         "punct_added": 0,
         "caps_fixed": 0,
         "spacing_fixed": 0,
@@ -629,6 +650,12 @@ def restore_cards(cards: list[dict], ask=None, stem: str | None = None) -> tuple
                 new[i]["text"] = finished
                 report["cards_restored"] += 1
                 report["cards_finished_terminal"] += 1
+        pron = capitalize_pronouns(new[i]["text"])
+        if pron != new[i]["text"] and invariant_ok(new[i]["text"], pron) and _fits(pron):
+            _tally(report, new[i]["text"], pron)
+            new[i]["text"] = pron
+            report["cards_restored"] += 1
+            report["cards_finished_pronouns"] += 1
 
     # Belt to the per-card guard's braces: if ANY card's word sequence moved, the whole
     # pass is refused and the caller gets the original list. This must be impossible; a

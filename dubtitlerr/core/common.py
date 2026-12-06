@@ -276,8 +276,18 @@ TRACK_NAME = "Dubtitles"
 # card's start and captions displayed many seconds before the audio said them. The guard
 # clamps/drops those spans on the STORED word list at card-build time. Text tier only:
 # re-derives from words.json where one exists, no GPU, no ASR.
+# v17 (2026-12-06): the measured-pause split gate + leading-silence start trim (text
+# tier). Two live complaints shared one root: a word's whisper span stretches into the
+# silence BEFORE it is spoken, so (a) the splitter's largest-gap tier fired on a
+# timestamp artifact and shipped the leading word alone on its own card ("Himmel" at
+# 209.34 while the dub sounds it at 210.5), and (b) the card's start itself sat through
+# a second of silence the audio does not fill. Splits now require a VAD-confirmed pause
+# (when measurement data exists) and card starts are trimmed to measured speech onsets
+# (<=2s, >=MIN_DUR, <=half the display). Also: first-person pronoun capitalization
+# ("i'm" -> "I'm") where the ASR dropped the case (0.6-3.0% of cards library-wide).
+# Text tier only: re-derives from the stored words, no ASR re-run where words exist.
 TRANSCRIBE_VERSION = 4
-TEXT_VERSION = 16
+TEXT_VERSION = 17
 # GRANDFATHER_VERSION: fixed constant, never changes. The version assumed for a stamp
 # written before versioning existed (no "version" key). At introduction it equalled
 # the pipeline version, so that rollout regenerated nothing.
@@ -399,9 +409,7 @@ def write_conf(stem, rows):
     delivered from pre-bump builds while their done-stamps claimed the new version).
     """
     artifact_store.put_json(stem, "conf", rows)
-    artifact_store.put_json(
-        stem, "text-build", {"text_version": TEXT_VERSION, "at": round(time.time(), 3)}
-    )
+    artifact_store.put_json(stem, "text-build", {"text_version": TEXT_VERSION, "at": round(time.time(), 3)})
 
 
 def conf_rows(stem):
@@ -958,9 +966,7 @@ def _signs_plan(video, sub_langs):
     named = [idx for idx, title in in_scope if SIGNS_TITLE.search(title or "")]
     if named:
         return [named[0]], True
-    zxx_named = [
-        idx for idx, title, lang in tracks if lang == "zxx" and SIGNS_TITLE.search(title or "")
-    ]
+    zxx_named = [idx for idx, title, lang in tracks if lang == "zxx" and SIGNS_TITLE.search(title or "")]
     if zxx_named:
         return [zxx_named[0]], True
     return [idx for idx, _ in in_scope], False
