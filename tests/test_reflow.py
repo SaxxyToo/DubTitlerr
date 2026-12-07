@@ -220,6 +220,69 @@ def test_wrap_balance_single_overlong_word_returned_unwrapped():
     assert reflow.wrap_balance(word) == word  # nothing to split on, no crash
 
 
+# --- T4b: syntax-aware breaks ------------------------------------------------
+
+FORBIDDEN_LEFT = (
+    reflow.DETERMINERS
+    | reflow.AUXILIARIES
+    | reflow.SUBJECT_PRONOUNS
+    | reflow.PREPOSITIONS
+    | reflow.CONJUNCTIONS
+    | reflow.HONORIFICS
+)
+
+
+def test_wrap_balance_keeps_a_noun_and_its_of_complement_together():
+    text = "The destruction of the city was inevitable."
+    assert reflow.wrap_balance(text) == "The destruction of the city\nwas inevitable."
+
+
+def test_wrap_balance_breaks_after_a_clause_comma():
+    text = "If you keep going down this road, you are going to regret it."
+    first, second = reflow.wrap_balance(text).split("\n")
+    assert first.endswith("road,")
+    assert second.startswith("you ")
+
+
+def test_wrap_balance_never_ends_a_line_on_an_auxiliary():
+    text = "Tomorrow morning we will leave before the sun comes up."
+    lines = reflow.wrap_balance(text).split("\n")
+    assert lines == ["Tomorrow morning", "we will leave before the sun comes up."]
+
+
+def test_wrap_balance_prefers_a_legal_split_over_a_pretty_illegal_one():
+    text = "We are aiming to get a better television service."
+    lines = reflow.wrap_balance(text).split("\n")
+    assert lines == ["We are aiming to get", "a better television service."]
+
+
+def test_wrap_balance_does_not_start_a_line_with_closing_punctuation():
+    text = "He stopped, looked around, and then kept walking home."
+    lines = reflow.wrap_balance(text).split("\n")
+    assert not lines[1].startswith(",")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The destruction of the city was inevitable.",
+        "If you keep going down this road, you are going to regret it.",
+        "Tomorrow morning we will leave before the sun comes up.",
+        "We are aiming to get a better television service.",
+        "She told him that she would never speak to him again.",
+        "I always knew that you would eventually agree with me.",
+        "I don't think you understand what I am trying to tell you here.",
+        "He walked into the room and sat down without saying a single word.",
+    ],
+)
+def test_wrap_balance_never_ends_a_line_on_a_function_word(text):
+    lines = reflow.wrap_balance(text).split("\n")
+    assert len(lines) == 2
+    assert all(len(line) <= reflow.MAX_LINE for line in lines)
+    assert lines[0].replace(" ", "") + lines[1].replace(" ", "") == text.replace(" ", "")
+    assert reflow._edge_word(lines[0], True).lower() not in FORBIDDEN_LEFT
+
+
 # --- T5: time_cards ----------------------------------------------------------
 
 

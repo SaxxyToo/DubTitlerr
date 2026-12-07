@@ -57,6 +57,30 @@ DEJITTER_GAP = GAP_MAX
 GAP_SILENCE_MIN = 0.30  # a measured region must be this long to make a gap a pause
 SENT_END = ".!?…"
 CLAUSE = ",;:"
+# --- Syntax-aware line breaking (Netflix, BBC and DCMP line-treatment rules) --
+# A balanced break is not automatically a good break: it can separate an article
+# from its noun or an auxiliary from its verb. These classes let wrap_balance()
+# prefer a legal, syntactic split over a merely even one.
+DETERMINERS = frozenset(
+    "a an the this that these those my your his her its our their some any no "
+    "every each both all".split()
+)
+AUXILIARIES = frozenset(
+    "am is are was were be been being have has had do does did will would shall "
+    "should can could may might must".split()
+)
+SUBJECT_PRONOUNS = frozenset("i you he she it we they who".split())
+PREPOSITIONS = frozenset(
+    "about above across after against along among around at before behind below "
+    "beneath beside between beyond by during for from in inside into near of off "
+    "on onto out outside over past since through throughout to toward towards "
+    "under underneath until up upon with within without".split()
+)
+CONJUNCTIONS = frozenset(
+    "and but or nor so because if when while although though since unless until "
+    "whereas whether".split()
+)
+HONORIFICS = frozenset("mr mrs ms dr prof sir lady lord miss".split())
 SPLIT_PAUSE_MIN = 0.2  # seconds: the absolute floor for "that was a pause, not
 # alignment noise". In continuous speech EVERY inter-word gap is
 # a few hundredths of a second, and ~0.2 s is about where a
@@ -310,16 +334,85 @@ def _split_unwrappable_one(group: list[dict], log: list[dict]) -> list[list[dict
     return _split_unwrappable_one(group[:i], log) + _split_unwrappable_one(group[i:], log)
 
 
+_EDGE_PUNCT = ".,!?…;:\"'“”‘’()[]{}"
+_CLOSING = ",.;:!?)]}»”’"
+
+
+def _edge_word(text: str, last: bool) -> str:
+    """The first/last whitespace token of ``text``, stripped of edge punctuation."""
+    words = text.split()
+    if not words:
+        return ""
+    return (words[-1] if last else words[0]).strip(_EDGE_PUNCT)
+
+
+def _forbidden_break(left: str, right: str) -> bool:
+    """True when this split separates a pair every major guide says to keep together."""
+    lw = _edge_word(left, True).lower()
+    rw = right.split(maxsplit=1)[0] if right.split() else ""
+    if rw[:1] and rw[0] in _CLOSING:
+        return True  # never start a line with closing punctuation
+    return (
+        lw in DETERMINERS
+        or lw in AUXILIARIES
+        or lw in SUBJECT_PRONOUNS
+        or lw in PREPOSITIONS
+        or lw in CONJUNCTIONS
+        or lw in HONORIFICS
+    )
+
+
+COMPLEMENT_OF = frozenset({"of"})
+
+
+def _break_score(left: str, right: str) -> float:
+    """Rank a two-line split. Higher is better.
+
+    Tier order follows Netflix's line-treatment rules: after punctuation, before a
+    conjunction, before a preposition, then balance. A forbidden pair costs more than
+    any punctuation win, so a legal split always beats a prettier illegal one; a very
+    short first line is penalised so the rule does not produce orphan clumps.
+    """
+    score = 0.0
+    stripped = left.rstrip()
+    if stripped.endswith(tuple(SENT_END)):
+        score += 120.0
+    elif stripped.endswith(tuple(CLAUSE)):
+        score += 90.0
+    rw = _edge_word(right, False).lower()
+    if rw in CONJUNCTIONS:
+        score += 30.0
+    if rw in COMPLEMENT_OF:
+        score -= 80.0  # "the destruction / of the city" splits a noun from its complement
+    if _forbidden_break(left, right):
+        score -= 400.0
+    if len(left.split()) <= 1:
+        score -= 120.0
+    lw = _edge_word(left, True)
+    rww = _edge_word(right, False)
+    if lw[:1].isupper() and rww[:1].isupper() and not stripped.endswith(tuple(SENT_END)):
+        score -= 150.0  # probable proper name split
+    score -= abs(len(left) - len(right)) * 0.25
+    if len(left) > len(right):
+        score -= 5.0  # prefer the bottom-heavy pyramid
+    return score
+
+
 def wrap_balance(text: str) -> str:
-    """Wrap ``text`` to <=MAX_LINES lines of <=MAX_LINE chars, balanced. Returns
-    the text with at most one embedded newline."""
+    """Wrap ``text`` to <=MAX_LINES lines of <=MAX_LINE chars.
+
+    Picks the highest-scoring legal split (see :func:`_break_score`) rather than the
+    most balanced one. Falls back to the split that minimises the longest line when no
+    two-line split fits at all, and returns the text unwrapped when there is nothing to
+    split on.
+    """
     text = text.strip()
     if len(text) <= MAX_LINE:
         return text
     words = text.split()
-    best = None  # split where both lines fit, most balanced
-    best_max_len = None  # fallback: minimize the longer line (V2 C13: named,
-    fallback_text = None  # not embedded as a tuple's first element)
+    best = None  # (score, -index, text) for a split where both lines fit
+    best_max_len = None  # fallback: minimize the longer line
+    fallback_text = None
     for i in range(1, len(words)):
         l1, l2 = " ".join(words[:i]), " ".join(words[i:])
         cur_max_len = max(len(l1), len(l2))
@@ -327,11 +420,11 @@ def wrap_balance(text: str) -> str:
             best_max_len = cur_max_len
             fallback_text = l1 + "\n" + l2
         if len(l1) <= MAX_LINE and len(l2) <= MAX_LINE:
-            score = abs(len(l1) - len(l2))
-            if best is None or score < best[0]:
-                best = (score, l1 + "\n" + l2)
+            candidate = (_break_score(l1, l2), -i, l1 + "\n" + l2)
+            if best is None or candidate[:2] > best[:2]:
+                best = candidate
     if best:
-        return best[1]
+        return best[2]
     return fallback_text if fallback_text is not None else text
 
 
