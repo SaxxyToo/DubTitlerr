@@ -83,6 +83,22 @@ CONJUNCTIONS = frozenset(
     "whereas whether".split()
 )
 HONORIFICS = frozenset("mr mrs ms dr prof sir lady lord miss".split())
+# Adjective+noun is not detectable without a POS tagger; this closed list covers the
+# high-frequency cases that actually occur at a 42-character boundary. A false positive
+# only declines a split (the next-best candidate wins), so conservatism is safe.
+ADJECTIVES = frozenset(
+    "black white red blue green yellow old young new big small little long short tall "
+    "good bad best worst first last same other own whole real true false happy sad "
+    "angry pretty ugly beautiful dark light hot cold warm cool fast slow hard soft "
+    "easy difficult elderly".split()
+)
+REFLEXIVES = frozenset("myself yourself himself herself itself ourselves yourselves themselves".split())
+# Capitalized words that commonly START a sentence or line; they must not read as a
+# first-name/last-name split when the next word is also capitalized.
+SENTENCE_STARTERS = frozenset(
+    "i well oh hey yes no okay ok please thanks thank hello hi sorry right sure maybe "
+    "god come look wait stop what why how who where when".split()
+)
 SPLIT_PAUSE_MIN = 0.2  # seconds: the absolute floor for "that was a pause, not
 # alignment noise". In continuous speech EVERY inter-word gap is
 # a few hundredths of a second, and ~0.2 s is about where a
@@ -382,21 +398,33 @@ def _break_score(left: str, right: str) -> float:
     elif stripped.endswith(tuple(CLAUSE)):
         score += 90.0
     rw = _edge_word(right, False).lower()
+    lw = _edge_word(left, True).lower()
     if rw in CONJUNCTIONS:
         score += 30.0
+    if rw in PREPOSITIONS and rw not in ("to", "of"):
+        score += 20.0  # break before an adjunct PP, not inside it
     if rw in COMPLEMENT_OF:
         score -= 80.0  # "the destruction / of the city" splits a noun from its complement
     if _forbidden_break(left, right):
         score -= 400.0
+    if lw in ADJECTIVES and rw not in PREPOSITIONS:
+        score -= 300.0  # adjective + noun ("black / truck", "old / man")
+    if rw in REFLEXIVES:
+        score -= 300.0  # verb + reflexive ("washed / himself")
     if len(left.split()) <= 1:
         score -= 120.0
-    lw = _edge_word(left, True)
+    lw_raw = _edge_word(left, True)
     rww = _edge_word(right, False)
-    if lw[:1].isupper() and rww[:1].isupper() and not stripped.endswith(tuple(SENT_END)):
-        score -= 150.0  # probable proper name split
+    if (
+        lw_raw[:1].isupper()
+        and rww[:1].isupper()
+        and lw.lower() not in SENTENCE_STARTERS
+        and not stripped.endswith(tuple(SENT_END))
+    ):
+        score -= 300.0  # probable first-name / last-name split
     score -= abs(len(left) - len(right)) * 0.25
     if len(left) > len(right):
-        score -= 5.0  # prefer the bottom-heavy pyramid
+        score -= 10.0  # prefer the bottom-heavy pyramid
     return score
 
 

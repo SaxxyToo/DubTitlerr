@@ -135,7 +135,7 @@ CLAUSE = ",;:"
 _TRAILING_QUOTES = "\"'”’)]}*"
 _TURN_LINE = re.compile(r"^\s*-\s+")
 
-PRESENTATION_EPOCH = 4  # 4 = syntax-aware re-wrap + continuation punctuation policy
+PRESENTATION_EPOCH = 5  # 5 = full line-break rule set (preposition/adjective/name/reflexive)
 STAMP_KIND = "presentation"
 
 

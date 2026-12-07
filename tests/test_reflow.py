@@ -247,7 +247,35 @@ def test_wrap_balance_breaks_after_a_clause_comma():
 def test_wrap_balance_never_ends_a_line_on_an_auxiliary():
     text = "Tomorrow morning we will leave before the sun comes up."
     lines = reflow.wrap_balance(text).split("\n")
-    assert lines == ["Tomorrow morning", "we will leave before the sun comes up."]
+    assert lines == ["Tomorrow morning we will leave", "before the sun comes up."]
+
+
+def test_wrap_balance_keeps_an_adjective_with_its_noun():
+    text = "He drove his big black truck all the way to the old house on the hill."
+    lines = reflow.wrap_balance(text).split("\n")
+    assert lines[0].endswith("truck")
+    assert not lines[0].endswith("black")
+
+
+def test_wrap_balance_keeps_a_reflexive_with_its_verb():
+    text = "She washed herself before dinner."
+    assert reflow.wrap_balance(text) == text
+    longer = "She washed herself in the cold water before the guests arrived."
+    lines = reflow.wrap_balance(longer).split("\n")
+    assert not lines[0].endswith("herself")
+
+
+def test_wrap_balance_keeps_a_first_and_last_name_together():
+    text = "The package was sent to John Smith yesterday morning by the courier."
+    lines = reflow.wrap_balance(text).split("\n")
+    assert lines[0].endswith("Smith")
+
+
+def test_wrap_balance_does_not_strand_an_adjective_at_a_line_end():
+    text = "The old man walked slowly down the long road toward the village."
+    lines = reflow.wrap_balance(text).split("\n")
+    assert not lines[0].endswith("old")
+    assert not lines[0].endswith("long")
 
 
 def test_wrap_balance_prefers_a_legal_split_over_a_pretty_illegal_one():
