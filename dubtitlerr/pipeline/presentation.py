@@ -135,7 +135,7 @@ CLAUSE = ",;:"
 _TRAILING_QUOTES = "\"'”’)]}*"
 _TURN_LINE = re.compile(r"^\s*-\s+")
 
-PRESENTATION_EPOCH = 3  # 2 = speaker-turn dashes (P30); 3 = keep the rebuild on an inherited refusal
+PRESENTATION_EPOCH = 4  # 4 = syntax-aware re-wrap + continuation punctuation policy
 STAMP_KIND = "presentation"
 
 
