@@ -687,6 +687,54 @@ def detect_turn(text: str, word_run: list[dict] | None, display: float) -> tuple
     return f"{TURN_PREFIX}{' '.join(toks[:k])}\n{TURN_PREFIX}{' '.join(toks[k:])}", gap
 
 
+CONTINUATION_PAUSE = 2.0  # a pause this long is real; shorter is a continuing sentence
+_THREE_DOTS = re.compile(r"\.{3,}")
+_SPACED_DASH = re.compile(r"\s+[—–]\s+")
+
+
+def _normalise_marks(text: str) -> str:
+    """Typography only: ASCII ellipsis run -> one ellipsis, spaced dash -> two hyphens."""
+    text = _THREE_DOTS.sub("\u2026", text)
+    text = _SPACED_DASH.sub(" -- ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def apply_continuation_policy(cards: list[dict], report: dict) -> None:
+    """Apply one house rule to ellipses at card boundaries.
+
+    Netflix forbids an ellipsis to mark a sentence continuing across cards when the
+    pause is under two seconds; it is reserved for a real pause or a trailing-off. The
+    opposite convention (mark every continuation) is common in older subtitling and
+    produces ellipsis noise. This pass clears boundary ellipses below the threshold,
+    normalises ``...`` to the single character, and uses `--` for a dashed interruption.
+
+    Verbatim/sign/song cards are untouched, and no word changes: only punctuation and
+    whitespace are rewritten.
+    """
+    changed = 0
+    for i, card in enumerate(cards):
+        if card.get("verbatim") or card.get("sourced_turn"):
+            continue
+        old = flatten(card["text"])
+        text = _normalise_marks(old)
+        if i and text.startswith("\u2026") and card["start"] - cards[i - 1]["end"] < CONTINUATION_PAUSE:
+            text = text[1:].lstrip()
+        if text and text != old:
+            card["text"] = text
+            changed += 1
+    # Trailing first, now that every leading mark has been settled: whether a card
+    # continues depends on how the NEXT card starts after its own leading mark is gone.
+    for i, card in enumerate(cards[:-1]):
+        if card.get("verbatim") or card.get("sourced_turn"):
+            continue
+        text = flatten(card["text"])
+        nxt = flatten(cards[i + 1]["text"]).lstrip()
+        if text.endswith("\u2026") and cards[i + 1]["start"] - card["end"] < CONTINUATION_PAUSE and nxt[:1].islower():
+            card["text"] = text[:-1].rstrip()
+            changed += 1
+    report["continuation_fixed"] = changed
+
+
 def _apply_turns(cards: list[dict], report: dict) -> None:
     """Mark speaker turns on already-timed cards; counters and audit go to ``report``.
 
@@ -867,6 +915,18 @@ def restructure(
     _apply_turns(laid, report)
     records.extend(report.pop("turn_records", []))
 
+    after_tokens = [t for c in laid for t in content_tokens(c["text"])]
+    report["cards_after"] = len(laid)
+    if before_tokens != after_tokens:
+        # The invariant is the owner's rule ("words never change"). A rebuild that
+        # would break it is not a rebuild -- return the input, unchanged.
+        report["words_preserved"] = False
+        report["refused_units"] += 1
+        return [{"start": c["start"], "end": c["end"], "text": c["text"]} for c in norm], report
+    # Punctuation-only, after the word-sequence guard: ellipsis/dash normalisation is a
+    # presentation edit the owner explicitly allows, so it must not be mistaken for a
+    # word change by the raw-token comparison above.
+    apply_continuation_policy(laid, report)
     out = [
         {
             "start": c["start"],
@@ -875,15 +935,6 @@ def restructure(
         }
         for c in laid
     ]
-
-    after_tokens = [t for c in out for t in content_tokens(c["text"])]
-    report["cards_after"] = len(out)
-    if before_tokens != after_tokens:
-        # The invariant is the owner's rule ("words never change"). A rebuild that
-        # would break it is not a rebuild -- return the input, unchanged.
-        report["words_preserved"] = False
-        report["refused_units"] += 1
-        return [{"start": c["start"], "end": c["end"], "text": c["text"]} for c in norm], report
     report["records"] = records[:MAX_RECORDS]
     return out, report
 

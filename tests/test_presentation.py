@@ -64,9 +64,9 @@ def _quality(cards):
 
 
 def _flat_tokens(texts):
-    # The turn dash is a display MARK, not a word: it is stripped on both sides of the
-    # comparison (this is the same hook P31's invariant uses).
-    return [t for txt in texts for t in presentation.content_tokens(txt)]
+    # The turn dash and punctuation are display MARKS, not words: compare the word
+    # stream with both stripped (the same normalisation P31's invariant uses).
+    return [presentation._norm(t) for txt in texts for t in presentation.content_tokens(txt) if presentation._norm(t)]
 
 
 def test_86_s01e01_is_rebuilt_into_sentence_units_without_churn():
@@ -403,3 +403,62 @@ def test_a_refusal_the_input_already_carried_keeps_the_rebuild(tmp_path):
     assert publish_gate.evaluate(publish_gate.load_cues(stem)[1]) == fails_before
     assert artifact_store.get_json(stem, "presentation")["outcome"] == "rebuilt"
     assert presentation.is_stale(stem) is False
+
+
+# --- continuation punctuation ------------------------------------------------
+
+
+def test_continuation_policy_clears_boundary_ellipses_under_two_seconds():
+    cards = [
+        {"start": 0.0, "end": 1.0, "text": "I told you\u2026"},
+        {"start": 1.2, "end": 2.0, "text": "\u2026it wasn't going to work."},
+    ]
+    report = {}
+    presentation.apply_continuation_policy(cards, report)
+    assert cards[0]["text"] == "I told you"
+    assert cards[1]["text"] == "it wasn't going to work."
+    assert report["continuation_fixed"] == 2
+
+
+def test_continuation_policy_keeps_a_leading_ellipsis_across_a_real_pause():
+    cards = [
+        {"start": 0.0, "end": 1.0, "text": "I told you."},
+        {"start": 3.5, "end": 4.5, "text": "\u2026I was going to say something."},
+    ]
+    presentation.apply_continuation_policy(cards, {})
+    assert cards[1]["text"].startswith("\u2026")
+
+
+def test_continuation_policy_normalises_three_dots_and_spaced_dashes():
+    cards = [{"start": 0.0, "end": 2.0, "text": "Wait... he said \u2014 no, shouted."}]
+    presentation.apply_continuation_policy(cards, {})
+    assert cards[0]["text"] == "Wait\u2026 he said -- no, shouted."
+
+
+def test_continuation_policy_keeps_a_trailing_ellipsis_before_a_new_sentence():
+    cards = [
+        {"start": 0.0, "end": 1.0, "text": "I was going to\u2026"},
+        {"start": 1.1, "end": 2.0, "text": "Anyway, we left."},
+    ]
+    presentation.apply_continuation_policy(cards, {})
+    assert cards[0]["text"].endswith("\u2026")
+
+
+def test_continuation_policy_leaves_verbatim_cards_alone():
+    cards = [{"start": 0.0, "end": 1.0, "text": "Wait...", "verbatim": True}]
+    presentation.apply_continuation_policy(cards, {})
+    assert cards[0]["text"] == "Wait..."
+
+
+def test_continuation_policy_preserves_the_word_sequence():
+    cards = [
+        {"start": 0.0, "end": 1.0, "text": "I told you\u2026"},
+        {"start": 1.2, "end": 2.0, "text": "\u2026it wasn't going to work."},
+    ]
+
+    def words(items):
+        return [presentation._norm(t) for c in items for t in presentation.content_tokens(c["text"]) if presentation._norm(t)]
+
+    before = words(cards)
+    presentation.apply_continuation_policy(cards, {})
+    assert words(cards) == before
