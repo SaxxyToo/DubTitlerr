@@ -3,10 +3,10 @@
 time-coded subtitle, biased toward correct franchise spellings and with per-segment
 confidence captured for a downstream repair pass.
 
-Runs in the subgen CUDA image (mccloud/subgen:2026.06.2) so it inherits the exact
-faster-whisper 1.2.1 / ctranslate2 4.8.0 stack that already works on the 1060
-(Pascal) + driver 550 — no new CUDA surface. Only extra dep is none (uses ffmpeg +
-faster_whisper already present).
+Transcribes through one of two backends, selected by ASR_BACKEND: in-process
+faster-whisper (an optional dependency, installed from a source checkout with
+`pip install -e ".[local]"`) or an OpenAI-compatible /audio/transcriptions endpoint
+(the only backend the published image carries).
 
 Per video:
   1. pick the English audio stream (by language tag) and extract 16k mono wav,
@@ -22,9 +22,8 @@ Usage:
   python3 generate.py --root "/media/Anime Library/One Pace/Season 15"  # walk dir
 
 Env:
-  WHISPER_MODEL   default large-v3-turbo  (in the container this is set FOR you by the image --
-                  Dockerfile.builder bakes a model and exports its name as this var, so the
-                  default below only applies to a bare checkout. See the MODEL comment.)
+  WHISPER_MODEL   default large-v3-turbo  (local backend only; no image bakes a model, so
+                  this is what a source checkout loads. See the MODEL comment.)
   COMPUTE_TYPE    default int8  (Pascal-friendly, fits 6GB; try float16 for max quality)
   MODEL_DIR       default /subgen/models  (reuse subgen's downloaded model)
   WHISPER_AUDIO_FILTER  default highpass=f=80,compand=... (V2 A8; "" disables it, the
@@ -1453,7 +1452,9 @@ def process(video):
         else:
             if WMODEL is None:
                 raise RuntimeError(
-                    "ASR_BACKEND=local but faster_whisper is not installed (use the full image, or set ASR_BACKEND=endpoint)"
+                    "ASR_BACKEND=local but faster_whisper is not installed. The image ships the "
+                    "endpoint backend only: set ASR_BACKEND=endpoint, or run from a source "
+                    'checkout with `pip install -e ".[local]"`.'
                 )
             beam_size = int(os.environ.get("WHISPER_BEAM_SIZE", "7"))
             segs, _info = WMODEL.transcribe(

@@ -1045,16 +1045,15 @@ user can observe:
    `TRANSCRIBE_VERSION` bump, a glossary or config change) and any known regression. Do not
    delete or move the tag to fix notes; the tag is the release's identity.
 
-**The tag publishes the images; hosts pull.** Pushing `vX.Y.Z` runs the release workflow
-(`.github/workflows/release.yml`): the full CI gate re-runs first, then both images build and
-publish to GHCR in parallel, labelled from the tag and the checkout:
+**The tag publishes the image; hosts pull.** Pushing `vX.Y.Z` runs the release workflow
+(`.github/workflows/release.yml`): the full CI gate re-runs first, then the image builds and
+publishes to GHCR, labelled from the tag and the checkout:
 
-- `ghcr.io/saxxytoo/dubtitlerr:vX.Y.Z` — the builder image (the full CUDA build) — the release.
+- `ghcr.io/saxxytoo/dubtitlerr:vX.Y.Z` — the image — the release.
 - `ghcr.io/saxxytoo/dubtitlerr:latest` — the moving tag. Follows the newest release, never `main`.
-- `ghcr.io/saxxytoo/dubtitlerr:vX.Y.Z-lite` — the lite image — the release.
-- `ghcr.io/saxxytoo/dubtitlerr:latest-lite` — the moving lite tag.
+- `:vX.Y.Z-lite` and `:latest-lite` — aliases of the same image, for deployments still pinned to them.
 
-Hosts pull instead of building: one built artifact, the same bytes everywhere. Both images carry
+Hosts pull instead of building: one built artifact, the same bytes everywhere. The image carries
 OCI labels (`org.opencontainers.image.version`, `…revision`) fed by the build args, so
 `docker inspect` answers the release question without a running container. If a same-version
 rebuild was not byte-identical, keep a locally date-suffixed rollback tag
@@ -1066,9 +1065,8 @@ review page's sidebar footer. All four read the same constant; if one disagrees,
 from a different tree.
 
 **What runs on a tag.** Pushing `vX.Y.Z` triggers the release workflow: `validate-tag` rejects a
-non-semver tag or one whose commit is not on `main`, the full CI gate re-runs, then the builder
-(~40 min; CUDA base plus baked model weights) and the lite image publish in parallel. A final
-job creates the GitHub release page if it does not exist. Watch it with
+non-semver tag or one whose commit is not on `main`, the full CI gate re-runs, then the image
+publishes to GHCR. A final job creates the GitHub release page if it does not exist. Watch it with
 `gh run list --workflow release` / `gh run watch`. If a job fails, fix the cause and re-run that
 run (`gh run rerun <id> --failed`) rather than deleting the tag — the tag names the release; the
 images it failed to produce are the thing that is missing, not the tag.

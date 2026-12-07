@@ -21,12 +21,12 @@ DubTitlerr produces one track that carries the dub dialogue with the signs and s
 
 ## What this fork adds
 
-Upstream DubTitlerr bakes a Whisper model into a ~13 GB image, needs an NVIDIA GPU for transcription, and muxes the result into the video file. This fork keeps all of that working but adds these things:
+Upstream DubTitlerr bakes a Whisper model into a ~13 GB image, needs an NVIDIA GPU for transcription, and muxes the result into the video file. This fork keeps the pipeline and drops the GPU stack from the shipped image — transcription goes to an endpoint — and adds these things:
 
 | Addition | Why | Where |
 | --- | --- | --- |
 | **Endpoint ASR backend** (`ASR_BACKEND=endpoint`) | Transcribe through any OpenAI-compatible `/audio/transcriptions` — OpenRouter, a llama-swap whisper, a Nous gateway — so a node needs no model, no torch, no GPU and no CUDA | `dubtitlerr/pipeline/generate.py` |
-| **Lite image** (`Dockerfile.lite`) | 936 MB instead of 13.1 GB. The full image's runtime packages and review UI, no model baked in | `Dockerfile.lite` |
+| **One under-1 GB image** (`Dockerfile`) | Instead of ~13 GB: no torch, no ctranslate2, no baked model. The pipeline, the merge tooling and the review UI, with ASR at an endpoint | `Dockerfile` |
 | **Sidecar delivery and adoption** (`OUTPUT_MODE=sidecar`, `ADOPT_DUB_EN=1`) | Publish `<episode>.dub.en.ass` beside the video instead of rewriting it, and run an existing sidecar from another pipeline through repair + signs merge | `merge_pass.sh`, `dubtitlerr/pipeline/mux.py`, `dubtitlerr/pipeline/publish_gate.py` |
 | **Outbound notifications** | Send Discord, ntfy or generic-webhook messages when a sweep or merge pass ends or fails, configured in Settings > Connect with a per-provider triggers list and Test button | `dubtitlerr/core/notify.py`, `web/src/pages/settings/NotificationsPanel.svelte` |
 | **Agent-facing `/api/v1`** | A versioned, additive REST surface with a served OpenAPI document, so an agent or script can read status, queue, history and library and issue `run.request` / `system.restart` / `notification.test` with `X-Api-Key` | `dubtitlerr/review/review_api_v1.py`, `dubtitlerr/review/openapi.json` |
@@ -72,7 +72,7 @@ Notes:
 
 - Audio is converted to a 32 kbps mono mp3 before upload. A 24-minute episode is ~46 MB as 16 kHz wav and ~5.5 MB as that mp3; OpenRouter rejects uploads over 25 MB.
 - The request asks for `verbose_json` with both word and segment granularity. An endpoint that returns only segment timestamps still works — each segment becomes one timed "word", which the reflow stage handles. Ask for both, because `no_speech_prob` lives on segments alone.
-- The local model is never loaded in endpoint mode, and `faster_whisper` is an optional import, so the lite image can run the same code.
+- The local model is never loaded in endpoint mode, and `faster_whisper` is an optional import, so the same code runs with the endpoint backend alone.
 - `lastrun.json` records `backend`, `model` and `url` instead of a decoder name, so a run's provenance says which endpoint produced it.
 
 Example — OpenRouter:
@@ -100,57 +100,61 @@ Which model to point the endpoint at, and what it costs you in accuracy or time,
 
 ## Images
 
-Both images are built from this repository; each release publishes them to GHCR (see below).
+One image is built from this repository; each release publishes it to GHCR (see below).
 
-| Image | Size | Contains | Use |
+| Image | Size | Contains | ASR |
 | --- | --- | --- | --- |
-| `dubtitlerr` (`Dockerfile.builder`) | ~13 GB | Whisper model baked in, torch, ctranslate2, the review UI | `ASR_BACKEND=local` |
-| `dubtitlerr:lite` (`Dockerfile.lite`) | 936 MB | `python:3.11-slim` + ffmpeg, mkvtoolnix, wamerican, tzdata, pysubs2, jellyfish + the review UI + the pipeline scripts | `ASR_BACKEND=endpoint` |
+| `dubtitlerr` (`Dockerfile`) | under 1 GB | `python:3.11-slim` + ffmpeg, mkvtoolnix, libarchive-tools, wamerican, tzdata, pysubs2, jellyfish + the review UI + the pipeline scripts | `ASR_BACKEND=endpoint` |
 
 ```sh
-# full image, local ASR: pull the published release
+# pull the published release
 docker compose pull && docker compose up -d
-# ...or build it yourself
+# ...or build the same image from source
 docker compose up -d --build
 
-# lite image, endpoint ASR
-docker build -f Dockerfile.lite -t dubtitlerr:lite .
+# or build and run it directly
+docker build -t dubtitlerr .
 docker run -d --name dubtitlerr -p 8842:8842 --add-host=host.docker.internal:host-gateway \
   -v /path/to/anime:/media/anime-tv -v /path/to/config:/config \
   -e ANIME_ROOT=/media/anime-tv -e MERGE_ROOTS=/media/anime-tv \
   -e ASR_BACKEND=endpoint -e ASR_URL=https://openrouter.ai/api/v1/audio/transcriptions \
   -e ASR_MODEL=openai/whisper-1 -e OPENROUTER_API_KEY=sk-or-v1-... \
   -e OUTPUT_MODE=sidecar -e SIDECAR_SUFFIX=.dub.en \
-  dubtitlerr:lite
+  dubtitlerr
 ```
 
-Both images need `mkvtoolnix` — the merge stage shells out to `mkvmerge` to read the video's subtitle streams and attachments. A lite build without it fails at the first merge pass with `FATAL: mkvmerge not found — image is misbuilt`.
+No ASR stack is baked in: the image transcribes through an OpenAI-compatible `/audio/transcriptions` endpoint (`ASR_BACKEND=endpoint`). In-process Whisper is still supported from a source checkout — `pip install -e ".[local]"` and `ASR_BACKEND=local` — but no published image carries it.
+
+The image needs `mkvtoolnix` — the merge stage shells out to `mkvmerge` to read the video's subtitle streams and attachments. A build without it fails at the first merge pass with `FATAL: mkvmerge not found — image is misbuilt`.
 
 `ANIME_ROOT`, `MERGE_ROOTS`, `MUX_ROOTS`, `MEDIA_UID`, `MEDIA_GID` and `JIMAKU_API_KEY` are also rows in **Settings** (General, and Connect for the key), stored in the config volume, so a deployment that keeps the defaults needs none of them on the command line. A stored value wins over the environment, and the environment wins over the built-in default. `REVIEW_AUTH` and `TZ` stay container values.
 
 **Run the published release, or build your own.** Releases are published to GHCR by the release
-workflow: `ghcr.io/saxxytoo/dubtitlerr:vX.Y.Z` (and `:latest`) for the full image,
-`ghcr.io/saxxytoo/dubtitlerr:vX.Y.Z-lite` (and `:latest-lite`) for the lite image. Pin a release
-for reproducibility, or follow `:latest`:
+workflow: `ghcr.io/saxxytoo/dubtitlerr:vX.Y.Z` (and `:latest`). Pin a release for reproducibility,
+or follow `:latest`:
 
 ```sh
 docker pull ghcr.io/saxxytoo/dubtitlerr:latest
 ```
 
-Both images carry OCI labels (`org.opencontainers.image.version`, `…revision`), so `docker inspect`
+The `:vX.Y.Z-lite` and `:latest-lite` tags still resolve — they are aliases of the same image,
+kept for deployments pinned to them from when this repository published two images.
+
+The image carries OCI labels (`org.opencontainers.image.version`, `…revision`), so `docker inspect`
 answers which release an image is without starting it. Building locally (the quickstart above) is the
 development path; pass `--build-arg DUBTITLERR_VERSION=$(python3 -m dubtitlerr --version | cut -d' ' -f2)
 --build-arg VCS_REF=$(git rev-parse --short HEAD)` when you do, so the labels stay true. The tag
 convention and the full release procedure are in [Cut a release](docs/wiki/How-To-Guides.md#cut-a-release).
 
-The two images install the same runtime packages, serve the same review UI and share one health check; `tests/test_dockerfile_copy.py` fails when they drift. Both entrypoints are the supervisor and ignore arguments, so run a one-off command with `docker run --rm --entrypoint sh dubtitlerr:lite -c '...'`.
+The entrypoint is the supervisor and ignores arguments, so run a one-off command with
+`docker run --rm --entrypoint sh dubtitlerr -c '...'`.
 
 ## Requirements
 
-- Transcription: **either** an NVIDIA GPU with CUDA for local Whisper (6 GB is enough at int8) **or** an OpenAI-compatible transcription endpoint. With `ASR_BACKEND=endpoint` there is no GPU, no model and no CUDA dependency at all.
+- Transcription: an OpenAI-compatible `/audio/transcriptions` endpoint (OpenRouter, a llama-swap whisper server, a Nous gateway). The image needs no GPU, no model and no CUDA. In-process Whisper for an NVIDIA GPU is available from a source checkout only (`pip install -e ".[local]"`, 6 GB is enough at int8).
 - An OpenAI-compatible chat endpoint for repair (llama.cpp serving qwen3-4b-instruct by default, or a hosted API with a key). A hosted API receives the lines it repairs.
-- ffmpeg and mkvtoolnix; both are baked into each image.
-- From a source checkout, `pip install -e ".[local]"` adds in-process faster-whisper (`ASR_BACKEND=local`). It is an optional extra, not a base dependency: the endpoint backend, the lite image, CI and `pip install -e ".[dev]"` all run without it.
+- ffmpeg and mkvtoolnix; both are baked into the image.
+- From a source checkout, `pip install -e ".[local]"` adds in-process faster-whisper (`ASR_BACKEND=local`). It is an optional extra, not a base dependency: the endpoint backend, the image, CI and `pip install -e ".[dev]"` all run without it.
 
 ## Quickstart
 
@@ -161,8 +165,7 @@ cp .env.example .env
 docker compose pull && docker compose up -d
 ```
 
-`--build` instead of `pull` builds the full image from source (slow: the CUDA base plus the baked
-Whisper weights).
+`--build` instead of `pull` builds the same image from source.
 
 Then open `http://<host>:8842/review/setup` to create the admin account. You do not need to write an order file first: if `anime_order.txt` is missing, the first sweep queues every show folder under `ANIME_ROOT` that holds a video, newest first. `compose.yaml` and `.env.example` carry the full variable set; [Reference](docs/wiki/Reference.md) explains each one, and [Your first show](docs/wiki/Your-First-Show.md) is the end-to-end walkthrough.
 
@@ -183,9 +186,9 @@ Then open `http://<host>:8842/review/setup` to create the admin account. You do 
 
 ## Status
 
-Beta. The endpoint backend, the lite image and sidecar delivery are newer than the rest of the pipeline and have been run on a full library pass, not just unit tests. The version stamps are real — a change that raises one re-processes affected episodes — so pin a tag rather than tracking `main`.
+Beta. The endpoint backend and sidecar delivery are newer than the rest of the pipeline and have been run on a full library pass, not just unit tests. The version stamps are real — a change that raises one re-processes affected episodes — so pin a tag rather than tracking `main`.
 
-CI runs the Python suite on 3.11 and 3.13 with branch coverage, the Svelte checks and Playwright browser suite, shellcheck, CodeQL, dependency review, a `Dockerfile.lite` build and a documentation link check. Security reports go through [private advisories](https://github.com/SaxxyToo/DubTitlerr/security/advisories/new); contributions follow [CONTRIBUTING.md](CONTRIBUTING.md).
+CI runs the Python suite on 3.11 and 3.13 with branch coverage, the Svelte checks and Playwright browser suite, shellcheck, CodeQL, dependency review, a `Dockerfile` build and a documentation link check. Security reports go through [private advisories](https://github.com/SaxxyToo/DubTitlerr/security/advisories/new); contributions follow [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

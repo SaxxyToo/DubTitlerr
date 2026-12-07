@@ -109,9 +109,8 @@ def test_gen_loop_boot_line_prints_the_version(shell_env):
     assert f"dubtitlerr {dubtitlerr.__version__}" in result.stdout, result.stdout
 
 
-@pytest.mark.parametrize("name", ["Dockerfile.builder", "Dockerfile.lite"])
-def test_each_image_labels_the_version_and_revision(name):
-    body = _shell(name)
+def test_the_image_labels_the_version_and_revision():
+    body = _shell("Dockerfile")
     assert "ARG DUBTITLERR_VERSION" in body
     assert "ARG VCS_REF" in body
     assert 'org.opencontainers.image.version="${DUBTITLERR_VERSION}"' in body

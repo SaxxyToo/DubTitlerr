@@ -17,21 +17,20 @@
 # llama.cpp serving a GGUF) that you run yourself: it is not part of this
 # container. `host.docker.internal` below reaches a server on the Docker host.
 #
-# GPU access uses the nvidia device spec (the Compose equivalent of
-# `docker run --gpus all`). Install nvidia-container-toolkit on the host first;
-# without it the Whisper transcribe step falls back to CPU and runs far slower.
+# Transcription is also an endpoint call: this image ships no local ASR stack, no
+# model and no CUDA. Point ASR_URL at an OpenAI-compatible /audio/transcriptions
+# server (llama-swap, OpenRouter, ...) or set the same values in Settings.
 
 services:
   dubtitlerr:
     # The published release. Pin DUBTITLERR_TAG to a release tag for reproducible
     # version stamps; `latest` follows the newest release.
     image: ghcr.io/saxxytoo/dubtitlerr:${DUBTITLERR_TAG:-latest}
-    # The full image (Whisper model baked in, review UI built). Kept so
-    # `docker compose up -d --build` still builds from source; `pull` uses the
-    # published image above.
+    # `docker compose up -d --build` builds the same image the release publishes,
+    # from this tree; `pull` uses the published image above.
     build:
       context: .
-      dockerfile: Dockerfile.builder
+      dockerfile: Dockerfile
     restart: unless-stopped
     ports:
       - "8842:8842" # repair-review web UI
@@ -49,9 +48,13 @@ services:
       DECISIONS_DIR: /config/decisions
       WIKI_CACHE_DIR: /config/wiki_cache
 
-      # --- transcription ---
-      WHISPER_MODEL: ${WHISPER_MODEL:-large-v3-turbo}
-      COMPUTE_TYPE: int8
+      # --- transcription: an OpenAI-compatible /audio/transcriptions endpoint ---
+      # The image has no local ASR. These are Settings rows too (stored values win).
+      # A keyless LAN endpoint is fine; a key is only sent over https or to loopback.
+      ASR_BACKEND: endpoint
+      ASR_URL: ${ASR_URL:-http://host.docker.internal:11434/v1/audio/transcriptions}
+      ASR_MODEL: ${ASR_MODEL:-whisper-large-v3-turbo}
+      ASR_KEY_ENV: ${ASR_KEY_ENV:-}
       REQUIRE_ENG: "1"
 
       # --- repair model: point this at a server you run yourself (see the
@@ -154,10 +157,3 @@ services:
       - ${CONFIG_ROOT:-./dubtitlerr-config}:/config
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]

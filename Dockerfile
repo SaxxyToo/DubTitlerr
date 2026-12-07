@@ -1,17 +1,19 @@
-# Lite image: the pipeline scripts only, ASR via an OpenAI-compatible
-# /audio/transcriptions endpoint (OpenRouter, llama-swap whisper, Nous gateway...).
+# The DubTitlerr image: the pipeline, the review UI, and ASR through an
+# OpenAI-compatible /audio/transcriptions endpoint (OpenRouter, llama-swap whisper,
+# Nous gateway...).
 #
-# No torch, no ctranslate2, no baked Whisper model -- under 1 GB instead of ~13 GB.
-# Requires ASR_BACKEND=endpoint plus ASR_URL / ASR_MODEL / ASR_KEY_ENV at runtime.
+# Transcription is an endpoint call, so none of the ASR stack is baked in: no torch,
+# no ctranslate2, no Whisper weights. That keeps the image at a few hundred MB
+# instead of ~13 GB, and it is the only image this repository publishes. Set
+# ASR_BACKEND=endpoint plus ASR_URL / ASR_MODEL / ASR_KEY_ENV at runtime.
 #
-#   docker build -f Dockerfile.lite -t dubtitlerr:lite .
+# Local (in-process) transcription still exists for a source checkout:
+#   pip install -e ".[local]"   # adds faster-whisper; then ASR_BACKEND=local
 #
-# Everything else matches Dockerfile.builder: the runtime packages, the review UI and the
-# health check. tests/test_dockerfile_copy.py compares the two files, so a runtime dependency
-# added to one and not the other fails the suite.
+#   docker build -t dubtitlerr .
 #
 # The ENTRYPOINT is the supervisor and ignores arguments; for a one-off command use
-#   docker run --rm --entrypoint sh dubtitlerr:lite -c '...'
+#   docker run --rm --entrypoint sh dubtitlerr -c '...'
 
 FROM node:24-alpine AS review-ui
 WORKDIR /ui
@@ -38,11 +40,13 @@ RUN apt-get update \
 RUN pip install --no-cache-dir pysubs2 jellyfish
 
 EXPOSE 8842
-# Same labels as Dockerfile.builder, under the same rule: the version is passed in, never written
-# into the image. Build it named for the release it carries:
+# OCI labels: what a `docker inspect` answers without starting the container. The version is
+# passed in, never written into the image -- a literal copy of dubtitlerr/__init__.py's
+# __version__ here would survive a bump and label the wrong release. Build it named for the
+# release it carries:
 #   V=$(python3 -m dubtitlerr --version | cut -d' ' -f2)
-#   docker build -f Dockerfile.lite --build-arg DUBTITLERR_VERSION="$V" \
-#     --build-arg VCS_REF=$(git rev-parse --short HEAD) -t "dubtitlerr:lite-$V" .
+#   docker build --build-arg DUBTITLERR_VERSION="$V" \
+#     --build-arg VCS_REF=$(git rev-parse --short HEAD) -t "dubtitlerr:$V" .
 ARG DUBTITLERR_VERSION=dev
 ARG VCS_REF=unknown
 LABEL org.opencontainers.image.title="dubtitlerr" \

@@ -124,7 +124,7 @@
 
 1. Work lands on `main` via PR with the full gate green.
 2. Owner calls the moment; the release PR bumps `__version__`, merges, and the annotated
-   tag is pushed → pipeline builds both image variants and publishes the release page.
+   tag is pushed → pipeline builds the image and publishes the release page.
 3. Images are verified by pulling them and reading the version/revision labels baked
    into the config blob — never by trusting the pipeline's own exit code.
 4. Deployment = template image bump in the Unraid GUI (Apply), followed by health,
