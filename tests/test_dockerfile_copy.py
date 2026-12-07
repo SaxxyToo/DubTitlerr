@@ -1,9 +1,15 @@
-"""The container imports from /app, the test suite imports from the repo root, and
-nothing in CI builds the image -- so a new top-level module can pass 987 tests and
-ImportError on container start. qc.py did exactly that across 33 commits and four
-review rounds. This closes the gap between the tested artifact and the shipped one."""
+"""The container imports from /app, the test suite imports from the repo root, and CI builds
+the image on every PR -- so a module a shell loop runs can pass the whole suite and
+ImportError on container start. qc.py did exactly that across 33 commits and four review
+rounds. This closes the gap between the tested artifact and the shipped one.
+
+The image is one artifact and its build context is the tree: `COPY . /app/` minus
+`.dockerignore`. That shape moves the risk from "did the COPY line name this module" to
+"does .dockerignore exclude the tree this module lives in", so both are asserted here.
+"""
 
 import ast
+import fnmatch
 import os
 import re
 
@@ -45,24 +51,62 @@ def _entry_path(module):
     return os.path.join(*module.split(".")) + ".py"
 
 
-def _copied():
-    """Repo-relative paths of every .py the builder image's COPY lines bring in.
+def _dockerfile():
+    with open(os.path.join(ROOT, "Dockerfile")) as f:
+        return f.read().replace("\\\n", " ")
 
-    Dockerfile.builder copies the whole dubtitlerr/ tree; expand that from the working
-    tree so a new module under the package is covered without editing the Dockerfile."""
-    with open(os.path.join(ROOT, "Dockerfile.builder")) as f:
-        body = f.read().replace("\\\n", " ")
+
+def _dockerignore():
+    with open(os.path.join(ROOT, ".dockerignore")) as f:
+        return [ln.strip() for ln in f if ln.strip() and not ln.strip().startswith("#")]
+
+
+def _excluded(rel):
+    """Whether .dockerignore drops ``rel`` from the build context (last match wins, so a
+    later ``!``-negation re-includes a file)."""
+    rel = rel.replace(os.sep, "/")
+    if rel.startswith("./"):
+        rel = rel[2:]
+    parts = rel.split("/")
+    excluded = False
+    for pattern in _dockerignore():
+        negate = pattern.startswith("!")
+        p = pattern.lstrip("!").rstrip("/")
+        if p.startswith("./"):
+            p = p[2:]
+        if p.startswith("**/"):
+            hit = p[3:] in parts or any(fnmatch.fnmatch(seg, p[3:]) for seg in parts)
+        else:
+            hit = rel == p or rel.startswith(p + "/") or fnmatch.fnmatch(rel, p)
+        if hit:
+            excluded = not negate
+    return excluded
+
+
+def _copied():
+    """Repo-relative .py paths the image carries, expanded from its COPY lines."""
     names = set()
-    for line in body.splitlines():
-        if not line.startswith("COPY "):
+    for line in _dockerfile().splitlines():
+        if not line.startswith("COPY ") or "--from=" in line:
             continue
-        names.update(re.findall(r"[\w./-]+\.py", line))
-        if re.search(r"COPY\s+dubtitlerr/\s", line):
-            for base, _dirs, files in os.walk(os.path.join(ROOT, "dubtitlerr")):
+        src = line.split()[1]
+        if src == ".":
+            for base, dirs, files in os.walk(ROOT):
+                dirs[:] = [d for d in dirs if d not in (".git", "node_modules", ".venv")]
+                for fn in files:
+                    if not fn.endswith(".py"):
+                        continue
+                    rel = os.path.relpath(os.path.join(base, fn), ROOT)
+                    if not _excluded(rel):
+                        names.add(rel)
+        elif src.endswith("/"):
+            for base, _dirs, files in os.walk(os.path.join(ROOT, src)):
                 for fn in files:
                     if fn.endswith(".py"):
                         names.add(os.path.relpath(os.path.join(base, fn), ROOT))
-    return {n.lstrip("./") for n in names}
+        elif src.endswith(".py"):
+            names.add(src)
+    return {n.replace(os.sep, "/") for n in names}
 
 
 def _local_imports(path):
@@ -86,6 +130,45 @@ def _local_imports(path):
     return out
 
 
+def test_the_image_copies_the_tree_with_dockerignore():
+    """The image's build context is the repo root. A selective COPY list is the shape that
+    dropped common.py for a full release; `COPY . /app/` plus .dockerignore keeps one list."""
+    body = _dockerfile()
+    assert re.search(r"^COPY\s+\.\s+/app/?\s*$", body, re.M), "the image must copy the repo tree"
+    assert "/app/web/dist" in body, "the built review UI is copied from the review-ui stage"
+
+
+def test_dockerignore_excludes_only_build_noise():
+    excluded = [
+        "tests/test_dockerfile_copy.py",
+        "docs/wiki/Home.md",
+        ".git/config",
+        ".venv/bin/python",
+        "web/node_modules/left-pad/index.js",
+        "web/dist/index.html",
+        "dubtitlerr/__pycache__/generate.cpython-311.pyc",
+        ".pytest_cache/v/cache/nodeids",
+        ".env",
+    ]
+    kept = [
+        "dubtitlerr/pipeline/generate.py",
+        "tools/vad.py",
+        "data/extras.txt",
+        "shell/lib.sh",
+        "glossaries/one-piece.json",
+        "container_run.sh",
+        "gen_loop.sh",
+        "merge_pass.sh",
+        "pyproject.toml",
+        "web/src/App.svelte",
+        ".env.example",
+    ]
+    wrong = [p for p in excluded if not _excluded(p)]
+    dropped = [p for p in kept if _excluded(p)]
+    assert not wrong, f".dockerignore no longer excludes build noise: {wrong}"
+    assert not dropped, f".dockerignore excludes files the image needs at runtime: {dropped}"
+
+
 def test_every_module_an_entrypoint_imports_is_copied_into_the_image():
     copied = _copied()
     missing = {}
@@ -96,14 +179,13 @@ def test_every_module_an_entrypoint_imports_is_copied_into_the_image():
         for dep in _local_imports(p):
             if dep not in copied:
                 missing.setdefault(dep, []).append(ep)
-    assert not missing, f"not COPY'd into the image but imported at runtime: {missing}"
+    assert not missing, f"not in the image but imported at runtime: {missing}"
 
 
 def test_every_entrypoint_is_itself_copied_into_the_image():
     """The gap the import check leaves. It walks what each entrypoint IMPORTS and never asks
-    whether the entrypoint itself is in the COPY line -- so a new entrypoint could be added
-    to ENTRYPOINTS, have all its dependencies satisfied, pass, and not exist in the image.
-    Found by a mutation: removing review_server.py from the COPY line broke nothing.
+    whether the entrypoint itself is in the image -- so a new entrypoint could be added to
+    ENTRYPOINTS, have all its dependencies satisfied, pass, and not exist in the container.
 
     That is the qc.py failure exactly -- 987 tests green, ImportError on container start."""
     copied = _copied()
@@ -112,47 +194,21 @@ def test_every_entrypoint_is_itself_copied_into_the_image():
     assert not absent, f"entrypoints missing from the image: {absent}"
 
 
-def _dockerfile_arg_default(name):
-    """The ARG default Dockerfile.builder bakes for ``name``."""
-    with open(os.path.join(ROOT, "Dockerfile.builder")) as f:
-        body = f.read().replace("\\\n", " ")
-    m = re.search(rf"^ARG\s+{re.escape(name)}=(\S+)\s*$", body, re.M)
-    return m.group(1) if m else None
-
-
-def _module_env_default(module, var, env_key):
-    """The fallback ``module`` passes to os.environ.get(env_key) when assigning ``var``.
-
-    Parsed, never imported: generate.py loads faster_whisper at module level."""
-    tree = ast.parse(open(os.path.join(ROOT, module)).read())
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Assign):
+def test_every_module_reachable_from_an_entrypoint_is_copied_into_the_image():
+    """One hop deeper than the check above: a helper that a helper imports is just as absent from the image."""
+    copied = _copied()
+    seen, missing = set(), {}
+    queue = [rel for rel in (_entry_path(ep) for ep in ENTRYPOINTS) if os.path.exists(os.path.join(ROOT, rel))]
+    while queue:
+        rel = queue.pop()
+        if rel in seen:
             continue
-        if not any(isinstance(t, ast.Name) and t.id == var for t in node.targets):
-            continue
-        call = node.value
-        if not (isinstance(call, ast.Call) and len(call.args) == 2):
-            continue
-        key = call.args[0]
-        if isinstance(key, ast.Constant) and key.value == env_key:
-            fallback = call.args[1]
-            if isinstance(fallback, ast.Constant):
-                return fallback.value
-    return None
-
-
-def test_the_baked_model_and_generates_fallback_cannot_drift():
-    """Dockerfile.builder bakes the model its ARG names and exports the same value as the
-    container ENV; generate.py's fallback decides what a bare checkout loads. When the two
-    disagree, a plain `docker build` produces an image whose baked model is not the one
-    generate.py asks for -- and faster-whisper does not error on that, it silently
-    re-downloads the missing model into /models on every container start (Dockerfile.builder
-    says so in its own comment). Nothing else in the suite compares these two files."""
-    baked = _dockerfile_arg_default("WHISPER_MODEL")
-    fallback = _module_env_default(_entry_path("dubtitlerr.pipeline.generate_config"), "MODEL", "WHISPER_MODEL")
-    assert baked, "Dockerfile.builder has no ARG WHISPER_MODEL=<default>"
-    assert fallback, "generate.py does not default MODEL from WHISPER_MODEL"
-    assert baked == fallback, f"baked model {baked!r} != generate.py fallback {fallback!r}"
+        seen.add(rel)
+        for imported in _local_imports(os.path.join(ROOT, rel)):
+            if imported not in copied:
+                missing.setdefault(imported, []).append(rel)
+            queue.append(imported)
+    assert not missing, f"not in the image but reachable from an entrypoint: {missing}"
 
 
 def _container_run():
@@ -181,18 +237,6 @@ def test_container_run_starts_the_review_server_as_a_background_loop():
     ], "exec would drop the SIGTERM trap (soft stop) anywhere but in the backgrounded server function"
     assert 'wait "$gen_pid"' in code, "the supervisor waits on the generate loop, not the review server"
     assert launches[0] < gen[0], "started BEFORE the supervisor's wait, or it never starts at all"
-
-
-def test_neither_image_drops_root_without_replacing_the_chown_contract():
-    """Both images deliberately run as root, and the reason is executable, not cosmetic:
-    generate.py chowns every sidecar to MEDIA_UID:MEDIA_GID inside a bind-mounted library
-    (CAP_CHOWN), and the mounts carry host ownership the image cannot know at build time.
-    A `USER` line added to look hardened would silently break writes or ownership, so this
-    test has to fail first and the replacement mechanism arrive with it."""
-    for name in ("Dockerfile.builder", "Dockerfile.lite"):
-        body = open(os.path.join(ROOT, name)).read()
-        assert not re.search(r"^USER\s", body, re.M), f"{name} runs as a non-root USER; see the NO `USER` comment"
-        assert "NO `USER` ON PURPOSE" in body, f"{name} lost the documented reason root is required"
 
 
 def test_the_review_server_loop_cannot_end_the_container():
@@ -226,47 +270,33 @@ def test_healthcheck_targets_healthz():
     """A HEALTHCHECK must exist and hit /healthz -- Task 16's own liveness endpoint,
     not some other port or path that would silently stop meaning anything the moment
     either side changed alone."""
-    with open(os.path.join(ROOT, "Dockerfile.builder")) as f:
-        body = f.read()
+    body = _dockerfile()
     assert re.search(r"^HEALTHCHECK\b.*CMD\b", body, re.M), "no HEALTHCHECK instruction found"
     assert "/healthz" in body, "the HEALTHCHECK must target /healthz"
 
 
-def test_every_module_reachable_from_an_entrypoint_is_copied_into_the_image():
-    """One hop deeper than the check above: a helper that a helper imports is just as absent from the image."""
-    copied = _copied()
-    seen, missing = set(), {}
-    queue = [rel for rel in (_entry_path(ep) for ep in ENTRYPOINTS) if os.path.exists(os.path.join(ROOT, rel))]
-    while queue:
-        rel = queue.pop()
-        if rel in seen:
-            continue
-        seen.add(rel)
-        for imported in _local_imports(os.path.join(ROOT, rel)):
-            if imported not in copied:
-                missing.setdefault(imported, []).append(rel)
-            queue.append(imported)
-    assert not missing, f"not COPY'd into the image but reachable from an entrypoint: {missing}"
+def test_the_image_runs_as_root_on_purpose():
+    """The image deliberately runs as root, and the reason is executable, not cosmetic:
+    generate.py chowns every sidecar to MEDIA_UID:MEDIA_GID inside a bind-mounted library
+    (CAP_CHOWN), and the mounts carry host ownership the image cannot know at build time.
+    A `USER` line added to look hardened would silently break writes or ownership, so this
+    test has to fail first and the replacement mechanism arrive with it."""
+    body = _dockerfile()
+    assert not re.search(r"^USER\s", body, re.M), "the image runs as a non-root USER; see the NO `USER` comment"
+    assert "NO `USER` ON PURPOSE" in body, "the image lost the documented reason root is required"
 
 
-# --- the lite image carries what the pipeline needs at runtime -------------------------------
+# --- what the image installs -------------------------------------------------------------------
 #
-# Dockerfile.lite was built from python:3.11-slim by listing what seemed needed; it shipped without
-# mkvtoolnix (found on the first real merge pass: "FATAL: mkvmerge not found") and still lacks
-# what Dockerfile.builder installs for accuracy: jellyfish (glossary.py's phonetic name tier
-# switches itself off when the import fails), wamerican (the common-word guard falls back to a
-# small bundled list), tzdata (MERGE_WINDOW and the schedule read local time), the review UI and
-# the health check. Each was invisible until real work ran. These compare the two Dockerfiles, so a
-# runtime dependency added to one and not the other fails here instead.
+# The image was once built by listing what seemed needed and shipped without mkvtoolnix (found
+# on the first real merge pass: "FATAL: mkvmerge not found"). Each dependency below was invisible
+# until real work ran: jellyfish (glossary.py's phonetic name tier switches itself off when the
+# import fails), wamerican (the common-word guard falls back to a small bundled list), tzdata
+# (MERGE_WINDOW and the schedule read local time), libarchive-tools (bsdtar for the .rar archives
+# Jimaku entries ship). Pin them here so dropping one is a test failure, not a field failure.
 
-# Installed by Dockerfile.builder, deliberately absent from the lite image.
-LITE_EXEMPT_APT = {"python3-pip", "git"}  # the slim base ships pip; nothing at runtime runs git
-LITE_EXEMPT_PIP = {"webrtcvad"}  # tools/ analytics only, never imported by the pipeline
-
-
-def _dockerfile(name):
-    with open(os.path.join(ROOT, name)) as f:
-        return f.read().replace("\\\n", " ")
+RUNTIME_APT = {"ffmpeg", "mkvtoolnix", "libarchive-tools", "wamerican", "tzdata"}
+RUNTIME_PIP = {"pysubs2", "jellyfish"}
 
 
 def _apt_packages(body):
@@ -283,26 +313,18 @@ def _pip_packages(body):
     return out
 
 
-def test_the_lite_image_installs_every_runtime_package_the_full_image_does():
-    full, lite = _dockerfile("Dockerfile.builder"), _dockerfile("Dockerfile.lite")
-    missing_apt = _apt_packages(full) - _apt_packages(lite) - LITE_EXEMPT_APT
-    missing_pip = _pip_packages(full) - _pip_packages(lite) - LITE_EXEMPT_PIP
-    assert not missing_apt and not missing_pip, f"lite image lacks apt {sorted(missing_apt)} pip {sorted(missing_pip)}"
+def test_the_image_installs_the_runtime_packages():
+    body = _dockerfile()
+    missing_apt = RUNTIME_APT - _apt_packages(body)
+    missing_pip = RUNTIME_PIP - _pip_packages(body)
+    assert not missing_apt and not missing_pip, f"image lacks apt {sorted(missing_apt)} pip {sorted(missing_pip)}"
 
 
-def _healthcheck(body):
-    m = re.search(r"^HEALTHCHECK .*$", body, re.M)
-    return m.group(0) if m else None
-
-
-def test_the_lite_image_has_the_same_health_check_and_review_ui():
-    full, lite = _dockerfile("Dockerfile.builder"), _dockerfile("Dockerfile.lite")
-    assert _healthcheck(lite), "Dockerfile.lite has no HEALTHCHECK: a node reports healthy the moment it starts"
-    assert _healthcheck(lite) == _healthcheck(full), "the two images check health differently"
-    assert "/app/web/dist" in lite, "Dockerfile.lite does not ship the built review UI"
-
-
-def test_the_lite_image_ships_the_data_files():
-    # .dockerignore once excluded data/ for the lite image, which broke the full image's COPY.
-    ignored = open(os.path.join(ROOT, ".dockerignore")).read().split()
-    assert "data/" not in ignored and "data" not in ignored
+def test_the_image_carries_no_asr_stack():
+    """Transcription is an endpoint call. A torch/ctranslate2/Whisper layer put back into the
+    build is ~13 GB of image and a CUDA base to patch, for a backend the image cannot reach."""
+    body = _dockerfile()
+    instructions = [ln for ln in body.splitlines() if re.match(r"^(FROM|RUN|ENV|ARG)\s", ln)]
+    for needle in ("torch", "ctranslate2", "faster_whisper", "faster-whisper", "WhisperModel", "mccloud/subgen"):
+        offenders = [ln for ln in instructions if needle.lower() in ln.lower()]
+        assert not offenders, f"ASR stack ({needle}) back in the image: {offenders}"

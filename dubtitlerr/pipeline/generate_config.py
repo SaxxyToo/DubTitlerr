@@ -19,17 +19,17 @@ GLOSS_DIR = os.environ.get("GLOSSARY_DIR", "/config/glossaries")
 
 
 # V2 A9 resolved, and the answer is per-GPU rather than global -- so this is a fallback,
-# not really "the" model. Dockerfile.builder's WHISPER_MODEL build-arg bakes one model and
-# exports the same name as a container ENV, which wins over this default; the value here
-# only decides what a bare checkout (or a container run with the ENV cleared) loads.
+# not really "the" model. WHISPER_MODEL as a container ENV (or a Settings row) wins over
+# this default, and no image bakes a model any more: the value here only decides what a
+# source checkout loads for the local backend.
 #
 # large-v3-turbo is the fallback because it fits EVERY card this runs on at the default
-# beam_size=7, and because it is what the production image has been built with since the
-# 1050ti swap -- the default now names the artifact that actually ships. large-v3 does not
+# beam_size=7, and because it is what the last baked image was built with -- the default
+# names the artifact that used to ship. large-v3 does not
 # fit the 3500g node's 4GB 1050ti: benched on a real episode it OOM'd at beam 7 and only
 # fit forced down to greedy, where it came out WORSE (flagged=76, over_cps=111) than turbo
 # at the full beam (flagged=35, over_cps=98, peak 1405 MiB). It still fits the 6GB 1060 at
-# beam 7, which is what the build-arg is for. Turbo is safe to default to because its known
+# beam 7. Turbo is safe to default to because its known
 # quality regression is on *translation*, and REQUIRE_ENG=1 means this pipeline only ever
 # transcribes English audio to English text -- it never translates.
 #
@@ -46,7 +46,8 @@ MODEL = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
 COMPUTE = os.environ.get("COMPUTE_TYPE", "int8")
 
 
-# cuda is what the image ships for; cpu and auto exist so a card-less test box can run the same code (settings: ASR_DEVICE).
+# cuda is the local backend's default device; cpu and auto exist so a card-less box can run
+# the same code (settings: ASR_DEVICE). Inert when ASR_BACKEND=endpoint.
 ASR_DEVICE = os.environ.get("ASR_DEVICE", "cuda")
 
 
@@ -54,10 +55,11 @@ MODEL_DIR = os.environ.get("MODEL_DIR", "/subgen/models")
 
 
 # --- ASR backend -------------------------------------------------------------------
-# "local"    : faster-whisper in-process; the model is baked into the full image.
+# "local"    : faster-whisper in-process. An optional dependency, installed from a
+#              source checkout (`pip install -e ".[local]"`); no image bakes it.
 # "endpoint" : an OpenAI-compatible /audio/transcriptions endpoint (OpenRouter, a
 #              llama-swap whisper, the Nous gateway ...). No model, no torch, no GPU --
-#              this is what the lite image runs.
+#              this is the backend the published image runs.
 ASR_BACKEND = os.environ.get("ASR_BACKEND", "local").strip().lower()
 
 
