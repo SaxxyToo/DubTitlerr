@@ -323,6 +323,33 @@ def test_time_cards_never_overlaps_next_card():
     assert times[0][1] <= times[1][0] - reflow.MIN_GAP + 1e-9
 
 
+def test_time_cards_closes_a_short_gap_by_holding_the_earlier_card():
+    groups = [sentence(["Hello", "there"], t0=0.0, dur=0.4, gap=0.1), sentence(["Again"], t0=1.2, dur=0.4)]
+    times, _ = reflow.time_cards(groups)
+    assert times[0][1] == pytest.approx(1.2 - reflow.MIN_GAP)
+
+
+def test_time_cards_does_not_chain_across_a_measured_pause():
+    groups = [sentence(["Hello", "there"], t0=0.0, dur=0.4, gap=0.1), sentence(["Again"], t0=1.2, dur=0.4)]
+    silences = [{"start": 0.85, "end": 1.15}]
+    times, _ = reflow.time_cards(groups, silences=silences)
+    assert times[0][1] < 1.0  # held only by its linger, not chained to the next card
+
+
+def test_time_cards_trims_a_word_end_that_overran_into_measured_silence():
+    groups = [[mkword("word", 0.0, 1.2)]]
+    silences = [{"start": 0.8, "end": 1.4}]
+    trimmed, _ = reflow.time_cards(groups, silences=silences)
+    untrimmed, _ = reflow.time_cards(groups)
+    assert trimmed[0][1] < untrimmed[0][1] - 0.3
+    assert trimmed[0][1] >= 0.83
+
+
+def test_speech_end_is_not_trimmed_far_into_a_long_silence():
+    group = [mkword("word", 0.0, 2.0)]
+    assert reflow._speech_end(group, [{"start": 1.0, "end": 3.0}]) == 2.0
+
+
 # --- T6: card_confidence + reflow() + edges ----------------------------------
 
 
