@@ -60,6 +60,17 @@ def test_invariant_is_mechanical_not_judgemental():
     assert not restoration.invariant_ok("Hello there", "Hello")
 
 
+def test_number_words_and_digits_are_the_same_value_to_the_guard():
+    assert restoration.invariant_ok("I have 3 cats", "I have three cats")
+    assert restoration.invariant_ok("I have three cats", "I have 3 cats")
+    assert not restoration.invariant_ok("I have 2 cats", "I have three cats")
+
+
+def test_the_prompt_asks_for_zero_through_ten_spelled_out():
+    prompt = restoration.build_prompt([{"text": "I have 3 cats."}], [0])
+    assert "Spell out numbers zero through ten" in prompt
+
+
 # --- house style --------------------------------------------------------------------
 
 

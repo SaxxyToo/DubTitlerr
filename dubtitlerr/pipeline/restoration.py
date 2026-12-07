@@ -116,7 +116,7 @@ import time
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write
 from dubtitlerr.pipeline import presentation, punctuation
 
-RESTORATION_EPOCH = 3  # 1 = P31; 2 = inherited-refusal rule; 3 = one-card renumbered answers
+RESTORATION_EPOCH = 4  # 4 = numbers zero-ten may change surface form (digits <-> words)
 STAMP_KIND = "restoration"
 MAX_BATCH = 12  # cards per model call
 MAX_REJECT_EVENTS = 20
@@ -147,20 +147,39 @@ _STALL_CAUSES = (
 # --- the invariant ------------------------------------------------------------------
 
 
+_NUMBER_WORDS = {
+    "zero": "0",
+    "one": "1",
+    "two": "2",
+    "three": "3",
+    "four": "4",
+    "five": "5",
+    "six": "6",
+    "seven": "7",
+    "eight": "8",
+    "nine": "9",
+    "ten": "10",
+}
+
+
 def word_tokens(text: str) -> tuple[str, ...]:
-    """The line's word sequence: case, punctuation, spacing, ASS tags and turn dashes gone.
+    """The line's token sequence: case, punctuation, spacing, ASS tags and dashes gone.
 
     This is the mechanical form of the owner's rule. Alphanumeric runs only, in order,
     casefolded -- so ``"tempo—you"`` is two tokens (the model may punctuate a pause),
     ``"dont"`` and ``"don't"`` are one token (an apostrophe is punctuation), and an ASS
     override block contributes nothing.
+
+    Number words zero through ten compare equal to their digit form. That is the one
+    surface change the house style asks for ("three" <-> "3") and it preserves the
+    value; ``"two"`` and ``"three"`` still differ, so a wrong number is refused.
     """
     s = _ASS_TAG.sub(" ", str(text or ""))
     s = _LINE_BREAK.sub(" ", s)
     # An apostrophe is punctuation INSIDE a word: removing it must not split the token,
     # or "dont" and "don't" would compare as different words.
     s = re.sub(r"['\u2018\u2019\u02BC]", "", s)
-    return tuple(t.casefold() for t in _ALNUM.sub(" ", s).split())
+    return tuple(_NUMBER_WORDS.get(t.casefold(), t.casefold()) for t in _ALNUM.sub(" ", s).split())
 
 
 def invariant_ok(before: str, after: str) -> bool:
@@ -466,6 +485,8 @@ def build_prompt(cards: list[dict], batch: list[int]) -> str:
         "- End a sentence with . ! or ?. If a card continues the sentence into the next card, "
         "end it with a comma or no mark -- do not force a full stop.\n"
         "- Add conservative internal punctuation where a run of words needs it.\n"
+        "- Spell out numbers zero through ten in dialogue. Keep numerals for times, dates, "
+        "ages, measurements, scores, episode/season/volume numbers and proper names.\n"
         "- House style: ellipsis is the single character … ; quotation marks are curly “ ” ; "
         "a sound description is parenthesised like (Screaming) ; no space before , . ; : ! ?\n"
         "- context lines are for reference only; never return them.\n"
