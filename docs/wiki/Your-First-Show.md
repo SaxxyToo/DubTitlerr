@@ -106,7 +106,7 @@ starts with whichever show was updated last instead of the one you chose.
 ## Step 3 — Start the container
 
 Clone this repository (`git clone https://github.com/SaxxyToo/DubTitlerr && cd DubTitlerr`) and
-save this beside the Dockerfiles as `compose.yaml`, so `build: .` finds them:
+save this beside the `Dockerfile` as `compose.yaml`, so `build: .` finds it:
 
 ```yaml
 services:
@@ -125,9 +125,11 @@ services:
       DECISIONS_DIR: /config/decisions
       WIKI_CACHE_DIR: /config/wiki_cache
 
-      # --- transcription ---
-      WHISPER_MODEL: large-v3-turbo
-      COMPUTE_TYPE: int8
+      # --- transcription: an OpenAI-compatible /audio/transcriptions endpoint ---
+      ASR_BACKEND: endpoint
+      ASR_URL: http://host.docker.internal:11434/v1/audio/transcriptions
+      ASR_MODEL: whisper-large-v3-turbo
+      ASR_KEY_ENV: ""
       REQUIRE_ENG: "1"
 
       # --- repair model, from step 1 ---
@@ -143,13 +145,6 @@ services:
       - ~/dubtitlerr:/config
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
 ```
 
 Change the two `volumes` lines and `ANIME_ROOT` to match your library. Then:
@@ -159,8 +154,8 @@ docker compose up -d
 docker compose logs -f
 ```
 
-`docker compose up -d` builds `Dockerfile.builder` from the tree you cloned. For the endpoint-only
-image, build `Dockerfile.lite` instead (`docker build -f Dockerfile.lite -t dubtitlerr:lite .`).
+`docker compose up -d` builds the image from the tree you cloned (`Dockerfile`); no GPU runtime
+is needed, because transcription is an endpoint call.
 
 **`ANIME_ROOT` and `MERGE_ROOTS` have different built-in defaults**, which is why the
 compose file sets all three roots explicitly — leave those lines in place for the first start.

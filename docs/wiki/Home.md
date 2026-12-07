@@ -68,18 +68,17 @@ the show.
 
 ## Requirements
 
-- **Transcription** takes one of two paths. Either an NVIDIA card with CUDA — 6 GB works, see
-  [choosing a quantisation](How-To-Guides.md#choose-a-quantisation-for-your-card) — or an
-  OpenAI-compatible `/audio/transcriptions` endpoint, which needs no GPU, no model and no torch at
-  all. The lite image exists for the second path.
-- **Docker.** The NVIDIA container runtime is needed only for the GPU path.
+- **Transcription** goes to an OpenAI-compatible `/audio/transcriptions` endpoint (llama-swap,
+  OpenRouter, a Nous gateway): no GPU, no model, no torch. In-process Whisper for an NVIDIA card —
+  6 GB works, see [choosing a quantisation](How-To-Guides.md#choose-a-quantisation-for-your-card) —
+  is available from a source checkout only; no image ships it.
+- **Docker.** The NVIDIA container runtime is not needed for the shipped image.
 - An OpenAI-compatible endpoint for repair: a small GGUF model you serve yourself, or a hosted
   API with a key (see [Repair with a hosted model](How-To-Guides.md#repair-with-a-hosted-model)).
 - A library with English dub audio, laid out as `Show Name (Year)/Season 01/…S01E01…`.
 
-**Image:** built from this repository. `Dockerfile.builder` is the standalone full build (Whisper
-model baked in, review UI built); `Dockerfile.lite` is endpoint-only and under 1 GB. There is no
-third "fork overlay" image: both images ship this repository's code.
+**Image:** one artifact built from this repository's `Dockerfile` — the pipeline, the review UI and
+ASR at an endpoint, under 1 GB. There is no separate "fork overlay" image.
 
 ---
 
