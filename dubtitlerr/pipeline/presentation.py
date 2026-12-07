@@ -92,7 +92,7 @@ import sys
 import time
 
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write
-from dubtitlerr.pipeline import reflow
+from dubtitlerr.pipeline import dialogue_style, reflow
 
 # --- the display profile ------------------------------------------------------------
 # The reflow profile is the TARGET; publish_gate's looser numbers (88 chars, 46-char
@@ -1088,6 +1088,56 @@ def is_stale(stem: str) -> bool:
     return read_stamp(stem).get("epoch") != PRESENTATION_EPOCH
 
 
+def style_is_stale(stem: str) -> bool:
+    """True when this episode's .ass has not been restyled under STYLE_EPOCH."""
+    from dubtitlerr.core import artifact_store
+
+    doc = artifact_store.get_json(stem, dialogue_style.STAMP_KIND)
+    return not isinstance(doc, dict) or doc.get("epoch") != dialogue_style.STYLE_EPOCH
+
+
+def _write_style_stamp(stem: str, report: dict) -> None:
+    from dubtitlerr.core import artifact_store
+
+    artifact_store.put_json(
+        stem,
+        dialogue_style.STAMP_KIND,
+        {
+            "epoch": dialogue_style.STYLE_EPOCH,
+            "at": time.time(),
+            "outcome": report.get("outcome"),
+            "changed": report.get("changed", []),
+        },
+    )
+
+
+def apply_style(stem: str, dry_run: bool = False, force: bool = False) -> dict:
+    """Restyle the ``Style: Dubtitles`` line of this episode's .ass in place.
+
+    Independent of the cards/timing epoch: a style change must reach a delivered file
+    without a re-merge, which `mux` skips for a current stamp. Only the one style line
+    changes -- sign styles, fonts, positions and karaoke stay byte-identical. SRT
+    episodes have no style block and are skipped; a no-op or a signs-only file is
+    stamped so the sweep does not retry it forever (a missing Dubtitles style is NOT
+    stamped, so a later merge that adds one is still restyled).
+    """
+    path = episode_path(stem)
+    if not path:
+        return {"outcome": "no-artifact"}
+    if not path.endswith(".ass"):
+        return {"outcome": "srt"}
+    if not force and not dry_run and not style_is_stale(stem):
+        return {"outcome": "no-op", "stamp_current": True, "path": os.path.basename(path)}
+    try:
+        report, _changed = dialogue_style.apply(path, dry_run=dry_run)
+    except OSError as exc:
+        return {"outcome": "unreadable", "error": str(exc), "path": os.path.basename(path)}
+    report["path"] = os.path.basename(path)
+    if not dry_run and report.get("outcome") != "no-style":
+        _write_style_stamp(stem, report)
+    return report
+
+
 def _write_stamp(stem: str, report: dict, outcome: str) -> None:
     from dubtitlerr.core import artifact_store
 
@@ -1186,8 +1236,36 @@ def sweep(roots: list[str], dry_run: bool = False, limit: int | None = None) -> 
     ordered = sorted(stems)
     if limit:
         ordered = ordered[:limit]
-    out = {"scanned": len(ordered), "stale": 0, "rebuilt": 0, "noop": 0, "skipped": 0, "failed": 0, "results": []}
+    out = {
+        "scanned": len(ordered),
+        "stale": 0,
+        "rebuilt": 0,
+        "noop": 0,
+        "skipped": 0,
+        "failed": 0,
+        "style_rebuilt": 0,
+        "style_noop": 0,
+        "style_skipped": 0,
+        "style_failed": 0,
+        "results": [],
+    }
     for stem in ordered:
+        # The style pass is independent of the card epoch: a font/margin change must
+        # reach a delivered .ass even when its cards are already current.
+        if style_is_stale(stem):
+            try:
+                srep = apply_style(stem, dry_run=dry_run)
+                soc = srep.get("outcome")
+                if soc == "restyled":
+                    out["style_rebuilt"] += 1
+                elif soc in ("no-op", "would-restyle"):
+                    out["style_noop"] += 1
+                elif soc in ("srt", "no-artifact", "no-style"):
+                    out["style_skipped"] += 1
+                else:
+                    out["style_failed"] += 1
+            except Exception:  # noqa: BLE001 - one bad episode must not stop the sweep
+                out["style_failed"] += 1
         if not is_stale(stem):
             continue
         out["stale"] += 1
@@ -1213,6 +1291,7 @@ def main(argv=None) -> int:
     ap.add_argument("stem", nargs="?", help="episode stem (no extension)")
     ap.add_argument("--stale", action="store_true", help="0 = stale, 1 = current, 3 = unusable")
     ap.add_argument("--sweep", nargs="*", metavar="ROOT", help="rebuild every stale delivered episode under these roots")
+    ap.add_argument("--style", action="store_true", help="apply the dialogue-style pass to <stem> only")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--limit", type=int)
@@ -1228,7 +1307,9 @@ def main(argv=None) -> int:
         else:
             print(
                 f"presentation: scanned={result['scanned']} stale={result['stale']} "
-                f"rebuilt={result['rebuilt']} no-op={result['noop']} skipped={result['skipped']} failed={result['failed']}"
+                f"rebuilt={result['rebuilt']} no-op={result['noop']} skipped={result['skipped']} failed={result['failed']} "
+                f"style={result['style_rebuilt']} style-noop={result['style_noop']} "
+                f"style-skipped={result['style_skipped']} style-failed={result['style_failed']}"
             )
             for r in result["results"]:
                 if r["outcome"] not in ("no-op",):
@@ -1244,6 +1325,14 @@ def main(argv=None) -> int:
         stale = is_stale(args.stem)
         print(f"stale={stale}")
         return 0 if stale else 1
+    if args.style:
+        report = apply_style(args.stem, dry_run=args.dry_run)
+        if args.json:
+            print(json.dumps(report, indent=1, default=str))
+        else:
+            changed = ",".join(report.get("changed", [])) or "-"
+            print(f"presentation: style {report.get('outcome')} changed={changed}")
+        return 0 if report.get("outcome") in ("restyled", "no-op", "would-restyle", "srt", "no-style") else 3
     report = apply_episode(args.stem, dry_run=args.dry_run)
     if args.json:
         print(json.dumps(report, indent=1, default=str))
