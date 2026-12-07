@@ -169,18 +169,18 @@ jobs:
             --lockfile=./uv.lock
 
   # The release workflow publishes this image, but nothing built it before a tag. A broken
-  # Dockerfile.lite now fails on the PR that broke it, not during a release. PR-only: a release
-  # calls this workflow and then builds the same image again in its own `lite` job.
+  # Dockerfile now fails on the PR that broke it, not during a release. PR-only: a release
+  # calls this workflow and then builds the same image again in its own `image` job.
   docker:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - name: Build the lite image
-        run: docker build -f Dockerfile.lite -t dubtitlerr:lite-ci .
+      - name: Build the image
+        run: docker build -f Dockerfile -t dubtitlerr:ci .
       - name: Smoke-test the image
-        run: docker run --rm --entrypoint python3 dubtitlerr:lite-ci -m dubtitlerr --version
+        run: docker run --rm --entrypoint python3 dubtitlerr:ci -m dubtitlerr --version
 
   # The shells are the most fragile surface in the tree and most of them are not Python.
   # shellcheck catches the quoting and variable mistakes that only fail on a live sweep.

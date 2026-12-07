@@ -212,9 +212,9 @@ def test_release_publish_jobs_are_gated_by_reusable_ci():
     release_jobs = _workflow_jobs(release_text)
     ci_callers = {name for name, job in release_jobs.items() if _job_field(job, "uses")[1] == "./.github/workflows/ci.yml"}
     assert ci_callers, "release.yml must define a reusable CI caller job with uses: ./.github/workflows/ci.yml"
-    # Two publish jobs (2026-11-19): the CUDA builder image and the lite image. Both publish
-    # only after the reusable CI gate, and each builds its own Dockerfile.
-    publish_jobs = {"builder": "Dockerfile.builder", "lite": "Dockerfile.lite"}
+    # One publish job: the image every host runs, built from Dockerfile. It publishes only
+    # after the reusable CI gate.
+    publish_jobs = {"image": "Dockerfile"}
     missing = sorted(set(publish_jobs) - set(release_jobs))
     assert not missing, f"release.yml must define the publish jobs {sorted(publish_jobs)}; missing {missing}"
     for name, dockerfile in publish_jobs.items():
