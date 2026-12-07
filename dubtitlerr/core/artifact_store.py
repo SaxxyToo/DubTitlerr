@@ -95,6 +95,7 @@ KIND_SUFFIXES = {
     "parked": ".dubtitles.parked.json",
     "restoration": ".dubtitles.restoration.json",
     "presentation": ".dubtitles.presentation.json",
+    "dialogue-style": ".dubtitles.dialogue-style.json",
     "fail": ".dubtitles.fail",
     "crash": ".dubtitles.crash.json",
     "no-speech": ".dubtitles.no-speech",
