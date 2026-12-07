@@ -59,6 +59,7 @@ from dubtitlerr.core.common import (
     write_stage,
 )
 from dubtitlerr.core.common import extract_sub as extract
+from dubtitlerr.pipeline import dialogue_style
 
 SAFE_FONTS = {
     "Arial",
@@ -78,7 +79,7 @@ SAFE_FONTS_LOWER = {f.lower() for f in SAFE_FONTS}
 # Liberation Sans on Linux, and Windows/macOS/Android all carry a compatible grotesque.
 # Trebuchet MS has no metric-compatible substitute outside Windows, so a client without
 # it reflows the line at a different width.
-DEFAULT_DUB_FONT = "Arial"
+DEFAULT_DUB_FONT = dialogue_style.DEFAULT_FONT
 
 _STYLE_WORDS = {
     "regular",
@@ -124,11 +125,7 @@ def list_attachment_filenames(video):
         )
         if r.returncode == 0:
             data = json.loads(r.stdout)
-            atts = [
-                att.get("file_name", "")
-                for att in data.get("attachments", [])
-                if att.get("file_name")
-            ]
+            atts = [att.get("file_name", "") for att in data.get("attachments", []) if att.get("file_name")]
             if atts:
                 return atts
     except Exception:
@@ -155,11 +152,7 @@ def list_attachment_filenames(video):
         )
         if r.returncode == 0:
             streams = json.loads(r.stdout).get("streams", [])
-            return [
-                (st.get("tags") or {}).get("filename", "")
-                for st in streams
-                if (st.get("tags") or {}).get("filename")
-            ]
+            return [(st.get("tags") or {}).get("filename", "") for st in streams if (st.get("tags") or {}).get("filename")]
     except Exception:
         # Probe failed or carried no filenames: the caller treats that as 'no attachments'.
         pass
@@ -170,16 +163,11 @@ def _track_dialogue_font(track):
     dialogue_events = [
         ev
         for ev in track["src_events"]
-        if not keep_event(ev)
-        and not ev.is_comment
-        and ev.plaintext.strip()
-        and not STRONG_DROP_STYLE.search(ev.style or "")
+        if not keep_event(ev) and not ev.is_comment and ev.plaintext.strip() and not STRONG_DROP_STYLE.search(ev.style or "")
     ]
     if not dialogue_events:
         return None
-    counts = Counter(
-        ev.style for ev in dialogue_events if ev.style and ev.style in track["subs"].styles
-    )
+    counts = Counter(ev.style for ev in dialogue_events if ev.style and ev.style in track["subs"].styles)
     if not counts:
         return None
     top_style = counts.most_common(1)[0][0]
@@ -223,6 +211,7 @@ def resolve_dialogue_font(video, loaded_tracks, primary_track):
 
     log(f"  font '{candidate_font}' not attached and not in safe set — falling back to {DEFAULT_DUB_FONT}")
     return DEFAULT_DUB_FONT
+
 
 ROOTS = os.environ.get("MERGE_ROOTS", "/data/Media/Anime Library").split(":")
 SUFFIX = os.environ.get("DUB_SUFFIX", ".eng.dubtitles.srt")
@@ -385,7 +374,7 @@ def cross_track_dedup_enabled():
 
 
 def _song_family(style):
-    """"op" or "ed" for a song-family style (SONG_FAMILY_STYLE), else None. Used by the
+    """ "op" or "ed" for a song-family style (SONG_FAMILY_STYLE), else None. Used by the
     cross-track dedup so an opening's line never deduplicates against an ending's."""
     m = SONG_FAMILY_STYLE.search(style or "")
     if not m:
@@ -569,13 +558,15 @@ def build(video, dub_srt, out_ass):
                 continue
             seen_intra.add(key)
             kept_events.append(ev)
-        loaded_tracks.append({
-            "idx": idx,
-            "subs": subs,
-            "src_events": src_events,
-            "kept_events": kept_events,
-            "ws": subs.info.get("WrapStyle"),
-        })
+        loaded_tracks.append(
+            {
+                "idx": idx,
+                "subs": subs,
+                "src_events": src_events,
+                "kept_events": kept_events,
+                "ws": subs.info.get("WrapStyle"),
+            }
+        )
 
     if not loaded_tracks:
         return ("extract-failed" if failed_streams else "no-signs"), 0, 0
@@ -689,33 +680,20 @@ def build(video, dub_srt, out_ass):
     if not play_y:
         base.info["PlayResX"], base.info["PlayResY"] = "384", "288"
         play_y = 288
-    # Every constant below is in PlayRes units, so it is a different ON-SCREEN size per
-    # canvas. Express them against the 720 they were chosen for, or the floors inflate a
-    # smaller canvas: max(32, ...) alone forces fontsize 32 into a 288 script, which is 120px
-    # on a 1080p screen -- the very blow-up this block exists to stop.
-    # 21 PlayRes units per point of the frame height puts a 42-character Arial line at
-    # ~65% of a 16:9 frame (51 px at 1080p), inside BBC's 68% width budget. The old /17
-    # was ~63 px at 1080p, which pushed the same 42 characters to ~80% width -- the
-    # character cap and the font size had been chosen independently.
-    ref = play_y / 720
-    fs = max(round(32 * ref), round(play_y / 21))
+    # The dialogue metrics live in dialogue_style so the merge and the in-place style
+    # pass share one definition (51 px at 1080p, MarginV 60 px: a 42-character Arial
+    # line fits BBC's 68% width budget). PlayRes units, so they scale with the canvas.
+    met = dialogue_style.metrics(play_y)
     st = pysubs2.SSAStyle()
     st.fontname = resolve_dialogue_font(video, loaded_tracks, primary_track)
-    st.fontsize = fs
+    st.fontsize = int(met["fontsize"])
     st.bold = True
     st.primarycolor = pysubs2.Color(255, 255, 255)
     st.outlinecolor = pysubs2.Color(0, 0, 0)
-    st.outline = max(1.5 * ref, fs / 22)
-    # NOT scaled by ref: at 720 and 1080 that would change shadow on shows already
-    # rendering correctly, and this is a hotfix. A 288 canvas therefore carries a
-    # proportionally heavier shadow than a 720 one -- cosmetic, and it belongs with the
-    # coordinate-transform work, not here.
-    st.shadow = 1.0
+    st.outline = float(met["outline"])
+    st.shadow = float(met["shadow"])
     st.alignment = pysubs2.Alignment.BOTTOM_CENTER
-    # 5.6% of frame height at 1080p clears player UI and overscan; the Karamitroglou
-    # floor is 1/12 (8.3%) for cinema, but streaming players draw their own controls in
-    # that band and the authored margin only has to keep text off the edge.
-    st.marginv = max(round(10 * ref), round(play_y / 18))
+    st.marginv = int(met["marginv"])
     base.styles["Dubtitles"] = st
     dub = pysubs2.load(dub_srt)
     song_spans = _song_spans(kept)
@@ -743,10 +721,15 @@ def build(video, dub_srt, out_ass):
         for i in range(len(cards) - 2, -1, -1):
             if not keep[i + 1] or not in_song[i + 1]:
                 chain = 0
-            if (in_song[i] and not keep[i] and keep[i + 1] and chain < SONG_SENTENCE_START_CARDS
-                    and cards[i + 1].start - cards[i].end <= SONG_SENTENCE_GAP_MS
-                    and len(cards[i].plaintext.split()) <= SONG_SENTENCE_START_WORDS
-                    and not cards[i].plaintext.rstrip().endswith((".", "!", "?", "\u2026", "\u266a"))):
+            if (
+                in_song[i]
+                and not keep[i]
+                and keep[i + 1]
+                and chain < SONG_SENTENCE_START_CARDS
+                and cards[i + 1].start - cards[i].end <= SONG_SENTENCE_GAP_MS
+                and len(cards[i].plaintext.split()) <= SONG_SENTENCE_START_WORDS
+                and not cards[i].plaintext.rstrip().endswith((".", "!", "?", "\u2026", "\u266a"))
+            ):
                 keep[i] = True
                 chain += 1
             elif not keep[i]:
