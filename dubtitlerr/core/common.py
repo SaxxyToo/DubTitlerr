@@ -149,6 +149,13 @@ STAMP_SUFFIX = ".dubtitles.done"
 # context reader (eng_sub_streams below, mine_glossary.py's selector) excludes it, and
 # mux.keep_sub() drops it so a re-mux replaces rather than duplicates it.
 TRACK_NAME = "Dubtitles"
+# Deliberately NOT "Dub": native releases ship tracks literally titled "Dub", and the
+# track name is also the provenance marker that excludes our own output from context.
+# A generic label would make a native dub track read as ours and be dropped at mux.
+LEGACY_TRACK_NAMES = ()
+# The ASS *style* name inside the merged track (not the mkv track name). Dialogue
+# events are styled "Dubtitles"; tools that recover dialogue select on this.
+STYLE_NAME = "Dubtitles"
 
 # The output versions recorded in each .dubtitles.done stamp. A file whose stamp is
 # behind in either tier reads as STALE and is regenerated in place. Bumping either is a
@@ -849,7 +856,7 @@ def is_our_track(name: str | None) -> bool:
     ``properties.track_name`` — so the "is this ours?" test can't drift between the stage
     that EXCLUDES the track from context and the stage that DROPS it at mux. A drift there
     is silent: exclude-but-keep yields a duplicate track, keep-but-drop loses the fansub."""
-    return (name or "").strip() == TRACK_NAME
+    return (name or "").strip() in (TRACK_NAME, *LEGACY_TRACK_NAMES)
 
 
 def eng_sub_streams(video, sub_langs):

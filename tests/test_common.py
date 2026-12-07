@@ -474,6 +474,7 @@ def test_track_name_and_version_constants():
     """The canonical marker for our own generated track (mux.py sets it as the mkv
     track name; every context reader excludes it) plus the stamp version constants."""
     assert common.TRACK_NAME == "Dubtitles"
+    assert common.STYLE_NAME == "Dubtitles"
     assert common.TRANSCRIBE_VERSION >= 1
     assert common.TEXT_VERSION >= 1
     assert common.GRANDFATHER_VERSION == 1
@@ -494,8 +495,8 @@ def test_is_our_track_matches_the_marker_and_tolerates_padding_and_none():
     """One predicate for both shapes: ffprobe's tags.title and mkvmerge's
     properties.track_name. If these two ever disagreed, a track could be excluded from
     context but KEPT at mux -- a silent duplicate."""
-    assert common.is_our_track("Dubtitles")
-    assert common.is_our_track("  Dubtitles  ")
+    assert common.is_our_track(common.TRACK_NAME)
+    assert common.is_our_track("  " + common.TRACK_NAME + "  ")
     assert not common.is_our_track(None)
     assert not common.is_our_track("")
     assert not common.is_our_track("English (Fansub)")

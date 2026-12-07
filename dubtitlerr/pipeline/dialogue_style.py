@@ -22,7 +22,7 @@ STYLE_NAME = "Dubtitles"
 # The behaviour stamp for the style-only pass: bump when the metrics change, so every
 # delivered .ass is restyled exactly once. Independent of TEXT_VERSION/PRESENTATION_EPOCH
 # because this pass changes presentation bytes, not words or card structure.
-STYLE_EPOCH = 1
+STYLE_EPOCH = 2  # 2 = 52px / 2.5 outline / 0.8 translucent shadow
 STAMP_KIND = "dialogue-style"
 
 
@@ -33,19 +33,20 @@ def _num(value: float) -> str:
 def metrics(play_y: float | int | None) -> dict[str, str]:
     """The house dialogue metrics for a PlayRes canvas, as ASS field strings.
 
-    At 1080p: 51 px (``/21``), MarginV 60 px (5.6%), outline ~2.3. The size is chosen
-    so a 42-character Arial line fits inside BBC's 68% width budget, instead of the old
-    /17 that pushed it to ~80%.
+    At 1080p: 52 px, MarginV 60 px (5.6%), outline 2.5, shadow 0.8 at 50% opacity.
+    The size is chosen so a 42-character Arial line fits inside BBC's 68% width
+    budget, instead of the old /17 that pushed it to ~80%.
     """
     play_y = float(play_y or 288)
     ref = play_y / 720
-    size = max(round(32 * ref), round(play_y / 21))
+    size = max(round(32 * ref), round(play_y * 52 / 1080))
     return {
         "fontname": DEFAULT_FONT,
         "fontsize": str(size),
         "bold": "-1",
-        "outline": _num(max(1.5 * ref, size / 22)),
-        "shadow": "1",
+        "outline": _num(max(1.5 * ref, 2.5 * play_y / 1080)),
+        "shadow": "0.8",
+        "backcolour": "&H80000000",
         "alignment": "2",
         "marginv": str(max(round(10 * ref), round(play_y / 18))),
     }
@@ -124,6 +125,7 @@ def rewrite(path: str, play_y: float | None = None) -> tuple[list[str], list[str
         _put(values, index, changed, "fontsize", wanted["fontsize"])
         _put(values, index, changed, "outline", wanted["outline"])
         _put(values, index, changed, "shadow", wanted["shadow"])
+        _put(values, index, changed, "backcolour", wanted["backcolour"])
         _put(values, index, changed, "marginv", wanted["marginv"])
         _put(values, index, changed, "alignment", wanted["alignment"])
         _put(values, index, changed, "bold", wanted["bold"])

@@ -32,7 +32,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from dubtitlerr.core import artifact_store, unresolved
-from dubtitlerr.core.common import STAMP_SUFFIX, TRACK_NAME, read_conf, read_stamp, stamp_valid, ts_srt
+from dubtitlerr.core.common import STAMP_SUFFIX, is_our_track, read_conf, read_stamp, stamp_valid, ts_srt
 from dubtitlerr.pipeline import reflow
 
 CONF_SUFFIX = ".dubtitles.conf.json"
@@ -132,7 +132,7 @@ def dubtitles_stream_index(video: str, run=subprocess.run) -> int | None:
             return None
         streams = json.loads(result.stdout).get("streams", [])
         for s in streams:
-            if (s.get("tags") or {}).get("title") == TRACK_NAME:
+            if is_our_track((s.get("tags") or {}).get("title")):
                 return s.get("index")
         return None
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):

@@ -388,7 +388,7 @@ def build_cmd(info, orig, ass, out):
         "--language",
         "0:eng",
         "--default-track-flag",
-        "0:yes",
+        "0:no",
         "--sub-charset",
         "0:UTF-8",
         ass,
