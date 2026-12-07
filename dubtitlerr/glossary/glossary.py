@@ -24,7 +24,7 @@ import os
 import re
 
 try:  # V2 A4: tier-4 phonetic match. Optional dep -- degrade to the
-    import jellyfish  # existing 3-tier behavior if it isn't installed (see Dockerfile.builder).
+    import jellyfish  # existing 3-tier behavior if it isn't installed (the image ships it).
 except ImportError:
     jellyfish = None
 
