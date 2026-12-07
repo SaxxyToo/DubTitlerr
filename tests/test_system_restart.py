@@ -133,7 +133,7 @@ def test_the_boot_id_name_cannot_collide_with_the_exporters_boot_copies():
 
 
 def test_the_healthcheck_follows_review_port():
-    body = open(os.path.join(REPO, "Dockerfile.builder")).read()
+    body = open(os.path.join(REPO, "Dockerfile")).read()
     line = next(ln for ln in body.splitlines() if ln.startswith("HEALTHCHECK"))
     assert "REVIEW_PORT" in line and "8842" in line and "/healthz" in line, "port from REVIEW_PORT, 8842 only as the default"
     assert "127.0.0.1:8842" not in line

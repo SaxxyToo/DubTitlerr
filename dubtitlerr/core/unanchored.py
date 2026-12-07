@@ -11,7 +11,7 @@ episode, no read-modify-write race between the generate loop and a merge pass, a
 killed run keeps what it wrote. ``read`` dedupes by episode, so re-running repair on the
 same episode does not inflate the count.
 
-Stdlib only: repair.py runs in the full image, but the review API must be able to read
+Stdlib only: repair.py runs inside the container, but the review API must be able to read
 this without dragging the pipeline in.
 """
 

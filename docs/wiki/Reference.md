@@ -9,14 +9,13 @@ default differs between modules, that is stated rather than smoothed over.
 
 ## Container
 
-**Image:** pulled from GHCR, built by the release workflow from this repository
-(`ghcr.io/saxxytoo/dubtitlerr:<vX.Y.Z>` for the full build omarchy runs; `:<vX.Y.Z>-lite` for the
-endpoint-only image)
+**Image:** pulled from GHCR, built by the release workflow from this repository's `Dockerfile`
+(`ghcr.io/saxxytoo/dubtitlerr:<vX.Y.Z>`): endpoint ASR only, no model, no CUDA.
 
-**Tags:** the release's git tag (`vX.Y.Z`), annotated, on the merge commit in `main`. Pushing it
-runs `.github/workflows/release.yml`: the full CI gate re-runs, then both images publish in
-parallel — `ghcr.io/saxxytoo/dubtitlerr:vX.Y.Z` and `:latest` (builder),
-`:vX.Y.Z-lite` and `:latest-lite` (lite). Hosts pull instead of building; the moving `:latest`
+**Tags:** the release's git tag (`vX.Y.Z`), annotated, on the commit in `main`. Pushing it
+runs `.github/workflows/release.yml`: the full CI gate re-runs, then the image publishes as
+`:vX.Y.Z` and `:latest`. The `:vX.Y.Z-lite` and `:latest-lite` tags are aliases of the same image,
+kept for deployments pinned to them. Hosts pull instead of building; the moving `:latest`
 follows the newest release, never `main`. A locally date-suffixed tag
 (`dubtitlerr:rollback-2026-11-19`) is the rollback slot for a same-version rebuild — see
 [Cut a release](How-To-Guides.md#cut-a-release).
@@ -61,9 +60,8 @@ acquire step runs to its end or to `ACQUIRE_TIMEOUT`.
 
 The container runs as **root** so the pipeline can chown into a bind-mounted media tree:
 `python3 -m dubtitlerr.pipeline.generate` writes each sidecar as `MEDIA_UID:MEDIA_GID`, and
-`chown` needs `CAP_CHOWN`. The two supported images are `Dockerfile.builder` (local Whisper,
-review UI, ~13 GB) and `Dockerfile.lite` (endpoint ASR only, under 1 GB); `Dockerfile.builder`
-is the recommended full build.
+`chown` needs `CAP_CHOWN`. The one image (`Dockerfile`) is endpoint ASR only and under 1 GB;
+in-process Whisper is a source-checkout extra (`pip install -e ".[local]"`), not an image.
 
 ---
 
@@ -86,7 +84,7 @@ output-contract stamps from `dubtitlerr/core/common.py`, which decide whether a 
 already-processed episodes. A release that bumps either of them says so in its notes.
 
 **Docker build arguments:** `DUBTITLERR_VERSION` (default `dev`) and `VCS_REF` (default `unknown`).
-Both images take them; no image hardcodes the version, because a literal in a Dockerfile would
+The image takes them; no image hardcodes the version, because a literal in a Dockerfile would
 survive a bump and label the wrong release. The release workflow passes both from the tag and the
 checkout (`version` = the tag minus its `v`, `revision` = the short sha), so a published image
 labels itself correctly with no build command to remember.
@@ -724,8 +722,8 @@ Every variable in this section is editable from **Settings** under its category,
 
 | Var                                  | Default          | Meaning                                                                                        |
 | ------------------------------------ | ---------------- | ---------------------------------------------------------------------------------------------- |
-| `WHISPER_MODEL`                      | `large-v3-turbo` | Whisper model. `large-v3` scores higher; see [Choosing an ASR model](Choosing-an-ASR-Model.md) |
-| `COMPUTE_TYPE`                       | `int8`           | Precision. On Pascal cards `float16` does not load at all — this is not a quality knob there   |
+| `WHISPER_MODEL`                      | `large-v3-turbo` | Local backend only. Whisper model, installed from a source checkout. `large-v3` scores higher; see [Choosing an ASR model](Choosing-an-ASR-Model.md) |
+| `COMPUTE_TYPE`                       | `int8`           | Local backend only. Precision. On Pascal cards `float16` does not load at all — this is not a quality knob there   |
 | `WHISPER_BEAM_SIZE`                  | `7`              | Beam width                                                                                     |
 | `REQUIRE_ENG`                        | `1`              | Skip episodes with no English audio track                                                      |
 | `UND_AUDIO_AS_DUB`                   | `0`              | Treat a file's only audio track as the English dub when it has no language tag. Off by default; a Japanese-only file would be transcribed as English |
@@ -743,7 +741,7 @@ model to point an endpoint at.
 
 | Var                                  | Default                                            | Meaning                                                                                                                                                                                    |
 | ------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ASR_BACKEND`                        | `local`                                            | `local` runs Whisper inside this container; `endpoint` posts the audio to an OpenAI-compatible `/audio/transcriptions` URL and needs no local model, no torch and no CUDA                      |
+| `ASR_BACKEND`                        | `local`                                            | `local` runs Whisper in-process, which needs `pip install -e ".[local]"` from a source checkout — no image ships it; `endpoint` posts the audio to an OpenAI-compatible `/audio/transcriptions` URL and needs no local model, no torch and no CUDA |
 | `ASR_URL`                            | `https://openrouter.ai/api/v1/audio/transcriptions` | Full `/audio/transcriptions` URL, used when the backend is `endpoint`                                                                                                                      |
 | `ASR_MODEL`                          | `openai/whisper-1`                                 | Model name sent to the endpoint — for a router, this must be the router's entry name. **Read the shutdown note below before relying on the default**                                        |
 | `ASR_KEY_ENV`                        | `OPENROUTER_API_KEY`                               | Name of the environment variable that holds the key, and the only one read. Empty sends no key. A key is sent only over https, or plain http to loopback, whatever this is set to           |

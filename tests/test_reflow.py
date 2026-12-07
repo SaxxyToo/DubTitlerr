@@ -220,6 +220,69 @@ def test_wrap_balance_single_overlong_word_returned_unwrapped():
     assert reflow.wrap_balance(word) == word  # nothing to split on, no crash
 
 
+# --- T4b: syntax-aware breaks ------------------------------------------------
+
+FORBIDDEN_LEFT = (
+    reflow.DETERMINERS
+    | reflow.AUXILIARIES
+    | reflow.SUBJECT_PRONOUNS
+    | reflow.PREPOSITIONS
+    | reflow.CONJUNCTIONS
+    | reflow.HONORIFICS
+)
+
+
+def test_wrap_balance_keeps_a_noun_and_its_of_complement_together():
+    text = "The destruction of the city was inevitable."
+    assert reflow.wrap_balance(text) == "The destruction of the city\nwas inevitable."
+
+
+def test_wrap_balance_breaks_after_a_clause_comma():
+    text = "If you keep going down this road, you are going to regret it."
+    first, second = reflow.wrap_balance(text).split("\n")
+    assert first.endswith("road,")
+    assert second.startswith("you ")
+
+
+def test_wrap_balance_never_ends_a_line_on_an_auxiliary():
+    text = "Tomorrow morning we will leave before the sun comes up."
+    lines = reflow.wrap_balance(text).split("\n")
+    assert lines == ["Tomorrow morning", "we will leave before the sun comes up."]
+
+
+def test_wrap_balance_prefers_a_legal_split_over_a_pretty_illegal_one():
+    text = "We are aiming to get a better television service."
+    lines = reflow.wrap_balance(text).split("\n")
+    assert lines == ["We are aiming to get", "a better television service."]
+
+
+def test_wrap_balance_does_not_start_a_line_with_closing_punctuation():
+    text = "He stopped, looked around, and then kept walking home."
+    lines = reflow.wrap_balance(text).split("\n")
+    assert not lines[1].startswith(",")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The destruction of the city was inevitable.",
+        "If you keep going down this road, you are going to regret it.",
+        "Tomorrow morning we will leave before the sun comes up.",
+        "We are aiming to get a better television service.",
+        "She told him that she would never speak to him again.",
+        "I always knew that you would eventually agree with me.",
+        "I don't think you understand what I am trying to tell you here.",
+        "He walked into the room and sat down without saying a single word.",
+    ],
+)
+def test_wrap_balance_never_ends_a_line_on_a_function_word(text):
+    lines = reflow.wrap_balance(text).split("\n")
+    assert len(lines) == 2
+    assert all(len(line) <= reflow.MAX_LINE for line in lines)
+    assert lines[0].replace(" ", "") + lines[1].replace(" ", "") == text.replace(" ", "")
+    assert reflow._edge_word(lines[0], True).lower() not in FORBIDDEN_LEFT
+
+
 # --- T5: time_cards ----------------------------------------------------------
 
 
@@ -258,6 +321,33 @@ def test_time_cards_never_overlaps_next_card():
     groups = [[mkword("a" * 50, 0.0, 0.3)], [mkword("b" * 50, 1.5, 1.8)]]
     times, _ = reflow.time_cards(groups)
     assert times[0][1] <= times[1][0] - reflow.MIN_GAP + 1e-9
+
+
+def test_time_cards_closes_a_short_gap_by_holding_the_earlier_card():
+    groups = [sentence(["Hello", "there"], t0=0.0, dur=0.4, gap=0.1), sentence(["Again"], t0=1.2, dur=0.4)]
+    times, _ = reflow.time_cards(groups)
+    assert times[0][1] == pytest.approx(1.2 - reflow.MIN_GAP)
+
+
+def test_time_cards_does_not_chain_across_a_measured_pause():
+    groups = [sentence(["Hello", "there"], t0=0.0, dur=0.4, gap=0.1), sentence(["Again"], t0=1.2, dur=0.4)]
+    silences = [{"start": 0.85, "end": 1.15}]
+    times, _ = reflow.time_cards(groups, silences=silences)
+    assert times[0][1] < 1.0  # held only by its linger, not chained to the next card
+
+
+def test_time_cards_trims_a_word_end_that_overran_into_measured_silence():
+    groups = [[mkword("word", 0.0, 1.2)]]
+    silences = [{"start": 0.8, "end": 1.4}]
+    trimmed, _ = reflow.time_cards(groups, silences=silences)
+    untrimmed, _ = reflow.time_cards(groups)
+    assert trimmed[0][1] < untrimmed[0][1] - 0.3
+    assert trimmed[0][1] >= 0.83
+
+
+def test_speech_end_is_not_trimmed_far_into_a_long_silence():
+    group = [mkword("word", 0.0, 2.0)]
+    assert reflow._speech_end(group, [{"start": 1.0, "end": 3.0}]) == 2.0
 
 
 # --- T6: card_confidence + reflow() + edges ----------------------------------

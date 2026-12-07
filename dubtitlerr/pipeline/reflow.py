@@ -40,6 +40,8 @@ REPEAT_UNIT = re.compile(r"^(\s*)(.{1,4})\2{5,}(\s*)$", re.S | re.I)
 CUT_SNAP = 0.25  # a card boundary this close to a scene cut is moved onto the cut
 LEAD_IN = 0.12  # a card may appear this long before its first word is spoken
 LINGER = 0.30  # ...and stay this long after its last word, into silence only
+MAX_END_TRIM = 0.60  # a word end this far inside a measured silence is an ASR overrun
+CHAIN_GAP = 0.50  # gaps below this are closed to MIN_GAP when nothing blocks it
 GAP_MAX = 0.5  # hard span break: never glue words across a pause this long
 # Within a whisper segment the words are one continuous utterance, so any gap is an
 # alignment artifact, not silence — close it (== GAP_MAX so the only real splits left
@@ -57,6 +59,30 @@ DEJITTER_GAP = GAP_MAX
 GAP_SILENCE_MIN = 0.30  # a measured region must be this long to make a gap a pause
 SENT_END = ".!?…"
 CLAUSE = ",;:"
+# --- Syntax-aware line breaking (Netflix, BBC and DCMP line-treatment rules) --
+# A balanced break is not automatically a good break: it can separate an article
+# from its noun or an auxiliary from its verb. These classes let wrap_balance()
+# prefer a legal, syntactic split over a merely even one.
+DETERMINERS = frozenset(
+    "a an the this that these those my your his her its our their some any no "
+    "every each both all".split()
+)
+AUXILIARIES = frozenset(
+    "am is are was were be been being have has had do does did will would shall "
+    "should can could may might must".split()
+)
+SUBJECT_PRONOUNS = frozenset("i you he she it we they who".split())
+PREPOSITIONS = frozenset(
+    "about above across after against along among around at before behind below "
+    "beneath beside between beyond by during for from in inside into near of off "
+    "on onto out outside over past since through throughout to toward towards "
+    "under underneath until up upon with within without".split()
+)
+CONJUNCTIONS = frozenset(
+    "and but or nor so because if when while although though since unless until "
+    "whereas whether".split()
+)
+HONORIFICS = frozenset("mr mrs ms dr prof sir lady lord miss".split())
 SPLIT_PAUSE_MIN = 0.2  # seconds: the absolute floor for "that was a pause, not
 # alignment noise". In continuous speech EVERY inter-word gap is
 # a few hundredths of a second, and ~0.2 s is about where a
@@ -310,16 +336,85 @@ def _split_unwrappable_one(group: list[dict], log: list[dict]) -> list[list[dict
     return _split_unwrappable_one(group[:i], log) + _split_unwrappable_one(group[i:], log)
 
 
+_EDGE_PUNCT = ".,!?…;:\"'“”‘’()[]{}"
+_CLOSING = ",.;:!?)]}»”’"
+
+
+def _edge_word(text: str, last: bool) -> str:
+    """The first/last whitespace token of ``text``, stripped of edge punctuation."""
+    words = text.split()
+    if not words:
+        return ""
+    return (words[-1] if last else words[0]).strip(_EDGE_PUNCT)
+
+
+def _forbidden_break(left: str, right: str) -> bool:
+    """True when this split separates a pair every major guide says to keep together."""
+    lw = _edge_word(left, True).lower()
+    rw = right.split(maxsplit=1)[0] if right.split() else ""
+    if rw[:1] and rw[0] in _CLOSING:
+        return True  # never start a line with closing punctuation
+    return (
+        lw in DETERMINERS
+        or lw in AUXILIARIES
+        or lw in SUBJECT_PRONOUNS
+        or lw in PREPOSITIONS
+        or lw in CONJUNCTIONS
+        or lw in HONORIFICS
+    )
+
+
+COMPLEMENT_OF = frozenset({"of"})
+
+
+def _break_score(left: str, right: str) -> float:
+    """Rank a two-line split. Higher is better.
+
+    Tier order follows Netflix's line-treatment rules: after punctuation, before a
+    conjunction, before a preposition, then balance. A forbidden pair costs more than
+    any punctuation win, so a legal split always beats a prettier illegal one; a very
+    short first line is penalised so the rule does not produce orphan clumps.
+    """
+    score = 0.0
+    stripped = left.rstrip()
+    if stripped.endswith(tuple(SENT_END)):
+        score += 120.0
+    elif stripped.endswith(tuple(CLAUSE)):
+        score += 90.0
+    rw = _edge_word(right, False).lower()
+    if rw in CONJUNCTIONS:
+        score += 30.0
+    if rw in COMPLEMENT_OF:
+        score -= 80.0  # "the destruction / of the city" splits a noun from its complement
+    if _forbidden_break(left, right):
+        score -= 400.0
+    if len(left.split()) <= 1:
+        score -= 120.0
+    lw = _edge_word(left, True)
+    rww = _edge_word(right, False)
+    if lw[:1].isupper() and rww[:1].isupper() and not stripped.endswith(tuple(SENT_END)):
+        score -= 150.0  # probable proper name split
+    score -= abs(len(left) - len(right)) * 0.25
+    if len(left) > len(right):
+        score -= 5.0  # prefer the bottom-heavy pyramid
+    return score
+
+
 def wrap_balance(text: str) -> str:
-    """Wrap ``text`` to <=MAX_LINES lines of <=MAX_LINE chars, balanced. Returns
-    the text with at most one embedded newline."""
+    """Wrap ``text`` to <=MAX_LINES lines of <=MAX_LINE chars.
+
+    Picks the highest-scoring legal split (see :func:`_break_score`) rather than the
+    most balanced one. Falls back to the split that minimises the longest line when no
+    two-line split fits at all, and returns the text unwrapped when there is nothing to
+    split on.
+    """
     text = text.strip()
     if len(text) <= MAX_LINE:
         return text
     words = text.split()
-    best = None  # split where both lines fit, most balanced
-    best_max_len = None  # fallback: minimize the longer line (V2 C13: named,
-    fallback_text = None  # not embedded as a tuple's first element)
+    best = None  # (score, -index, text) for a split where both lines fit
+    best_max_len = None  # fallback: minimize the longer line
+    fallback_text = None
     for i in range(1, len(words)):
         l1, l2 = " ".join(words[:i]), " ".join(words[i:])
         cur_max_len = max(len(l1), len(l2))
@@ -327,11 +422,11 @@ def wrap_balance(text: str) -> str:
             best_max_len = cur_max_len
             fallback_text = l1 + "\n" + l2
         if len(l1) <= MAX_LINE and len(l2) <= MAX_LINE:
-            score = abs(len(l1) - len(l2))
-            if best is None or score < best[0]:
-                best = (score, l1 + "\n" + l2)
+            candidate = (_break_score(l1, l2), -i, l1 + "\n" + l2)
+            if best is None or candidate[:2] > best[:2]:
+                best = candidate
     if best:
-        return best[1]
+        return best[2]
     return fallback_text if fallback_text is not None else text
 
 
@@ -522,10 +617,65 @@ def _snap_to_cuts(st: list[float], en: list[float], cuts: list[float], window: f
             i += 1
 
 
-def time_cards(groups: list[list[dict]], audio_duration: float | None = None) -> tuple[list[tuple[float, float]], list[dict]]:
+def _speech_end(group: list[dict], silences) -> float:
+    """Last word end, clamped out of a measured silence it overran into.
+
+    Whisper predicts end times rather than measuring them; the final word's end
+    routinely lands inside the pause after the utterance (median ~0.5 s in a measured
+    sample). Displaying to that end and then adding LINGER makes the card hang. When
+    the word end is inside a measured region, the region's start is the speech end;
+    the trim is capped so a long quiet tail cannot cut real speech.
+    """
+    end = group[-1]["end"]
+    if not silences:
+        return end
+    trimmed = None
+    for reg in silences:
+        a, b = reg.get("start"), reg.get("end")
+        if a is None or b is None:
+            continue
+        a, b = float(a), float(b)
+        if a + EPS < end < b - EPS and end - a <= MAX_END_TRIM:
+            if trimmed is None or a > trimmed:
+                trimmed = a
+    return trimmed if trimmed is not None else end
+
+
+def _chain_short_gaps(st: list[float], en: list[float], groups: list[list[dict]], silences) -> None:
+    """Close a short inter-card gap by holding the earlier card.
+
+    A subtitle area that blinks off for 0.1-0.4 s reads as amateur; Netflix closes
+    every 3-11 frame gap to two frames. Only display time is added, never overlap:
+    the end stops two frames before the successor's start and at MAX_DUR, and a gap
+    that VAD identified as real silence is left alone.
+    """
+    for i in range(len(st) - 1):
+        gap = st[i + 1] - en[i]
+        if gap <= MIN_GAP + EPS or gap >= CHAIN_GAP - EPS:
+            continue
+        if gap_is_measured_pause(en[i], st[i + 1], silences):
+            continue
+        if en[i] - _speech_end(groups[i], silences) >= 0.5 - EPS:
+            continue  # already has its half-second of air
+        candidate = min(st[i + 1] - MIN_GAP, st[i] + MAX_DUR)
+        if candidate > en[i]:
+            en[i] = candidate
+
+
+def time_cards(
+    groups: list[list[dict]],
+    audio_duration: float | None = None,
+    silences=None,
+) -> tuple[list[tuple[float, float]], list[dict]]:
     """Assign (start, end) to each group in global order. start = first word onset
     (pinned); end extended into trailing silence to satisfy MIN_DUR/MAX_CPS, capped at
     MAX_DUR and at MIN_GAP before the next group's start.
+
+    ``silences`` (the same measured regions reflow() receives) does two jobs here:
+    a final-word end that overran into a measured pause is trimmed back to the pause,
+    and a short gap that is NOT measured silence is closed to MIN_GAP by extending the
+    earlier card. Without measurement data both behaviours are off and the pre-feature
+    result is unchanged.
 
     Where that cap leaves a card under MIN_DUR the time is STOLEN FORWARD: the
     successor is pushed later (see :func:`_cascade`) until the card fits. The shift is
@@ -540,7 +690,7 @@ def time_cards(groups: list[list[dict]], audio_duration: float | None = None) ->
     st = [g[0]["start"] for g in groups]
     en: list[float] = []
     for j, g in enumerate(groups):
-        want = max(g[-1]["end"], st[j] + MIN_DUR, st[j] + len(_text(g)) / MAX_CPS)
+        want = max(_speech_end(g, silences), st[j] + MIN_DUR, st[j] + len(_text(g)) / MAX_CPS)
         end = min(want, st[j] + MAX_DUR)
         if j + 1 < n:  # never overlap the next card; keep a 2-frame gap
             end = min(end, st[j + 1] - MIN_GAP)
@@ -595,6 +745,7 @@ def time_cards(groups: list[list[dict]], audio_duration: float | None = None) ->
                     "unfixable": True,
                 }
             )
+    _chain_short_gaps(st, en, groups, silences)
     _add_lead_and_linger(st, en, audio_duration)
     return list(zip(st, en)), records
 
@@ -820,7 +971,7 @@ def reflow(
     cards = []
     nxts = groups[1:] + [None]
     prevs = [None] + groups[:-1]
-    times, cascades = time_cards(groups, audio_duration)
+    times, cascades = time_cards(groups, audio_duration, silences)
     if cuts:
         st = [t[0] for t in times]
         en = [t[1] for t in times]
