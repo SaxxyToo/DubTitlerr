@@ -1387,8 +1387,8 @@ def test_a_valid_corrected_card_is_rewrapped_and_records_nothing():
 def test_rewrap_uses_the_one_wrapping_algorithm_not_the_per_line_correction():
     """Correcting per line preserves the OLD break. Re-wrapping the joined text through
     reflow.wrap_balance is what makes generation have exactly one wrapping algorithm."""
-    joined = "the quickquick brown fox jumps over lazy dogs and zzz runs away fast today"
-    per_line = "the quickquick brown fox jumps over lazy\ndogs and zzz runs away fast today"
+    joined = "Tomorrow morning we will leave before the sun comes up."
+    per_line = "Tomorrow morning we will\nleave before the sun comes up."
     rec = qc.Recorder()
     cards = [_card(per_line, end=8.0)]
     generate._revalidate_after_correction(rec, cards)
