@@ -495,7 +495,7 @@ def test_dubtitle_renders_the_same_size_whatever_canvas_is_declared(tmp_path, mo
     per canvas. Pin the height the viewer actually sees, not the number in the file.
 
     This is what a floor in PlayRes units breaks: max(32, ...) forced fontsize 32 into a 288
-    canvas, 120px on a 1080p screen against the 63px a declared 720 produces."""
+    canvas, 120px on a 1080p screen against the 51px a declared 720 now produces."""
 
     def rendered_px(playres_y):
         t0, t1 = _sign_track(text="first"), _sign_track(text="second")
@@ -511,6 +511,21 @@ def test_dubtitle_renders_the_same_size_whatever_canvas_is_declared(tmp_path, mo
 
     assert abs(undeclared - at720) <= 2, f"undeclared {undeclared:.0f}px vs declared-720 {at720:.0f}px"
     assert abs(undeclared - at1080) <= 2, f"undeclared {undeclared:.0f}px vs declared-1080 {at1080:.0f}px"
+
+
+@pytest.mark.parametrize("playres_y,fontsize,marginv", [(720, 34, 40), (1080, 51, 60)])
+def test_dialogue_style_is_sized_for_a_42_character_line(tmp_path, monkeypatch, playres_y, fontsize, marginv):
+    """51px at 1080p is the size at which a 42-character Arial line stays inside the 68%
+    width budget; MarginV clears the player UI. Both scale with PlayRes, not pixels."""
+    t0, t1 = _sign_track(text="first"), _sign_track(text="second")
+    for t in (t0, t1):
+        t.info["PlayResX"] = str(round(playres_y * 16 / 9))
+        t.info["PlayResY"] = str(playres_y)
+    status, _signs, _dub, out = _two_track_build(tmp_path, monkeypatch, t0, t1)
+    assert status == "ok"
+    st = pysubs2.load(out).styles["Dubtitles"]
+    assert st.fontsize == fontsize
+    assert st.marginv == marginv
 
 
 # --- context isolation: the signs/songs source is never our own old dubtitle ---
@@ -951,7 +966,7 @@ def test_fansub_font_attachment_present(tmp_path, monkeypatch):
     assert res.styles["Dubtitles"].fontname == "WildWords"
 
 
-def test_fansub_font_no_attachment_exotic_font_falls_back_to_trebuchet_ms(tmp_path, monkeypatch, capsys):
+def test_fansub_font_no_attachment_exotic_font_falls_back_to_arial(tmp_path, monkeypatch, capsys):
     track = _track_with_dialogue(fontname="WildWords", style_name="Default")
     monkeypatch.setattr(dsm, "signs_sub_streams", lambda video, langs: [0])
     monkeypatch.setattr(dsm, "extract", lambda video, idx, out: track.save(out) or True)
@@ -964,9 +979,9 @@ def test_fansub_font_no_attachment_exotic_font_falls_back_to_trebuchet_ms(tmp_pa
     status, signs, dub = dsm.build("fake.mkv", str(dub_srt), out_ass)
     assert status == "ok"
     res = pysubs2.load(out_ass)
-    assert res.styles["Dubtitles"].fontname == "Trebuchet MS"
+    assert res.styles["Dubtitles"].fontname == "Arial"
     out = capsys.readouterr().out
-    assert "falling back to Trebuchet MS" in out
+    assert "falling back to Arial" in out
 
 
 def test_fansub_font_safe_set_without_attachment_used(tmp_path, monkeypatch):
@@ -1001,7 +1016,7 @@ def test_fansub_font_leading_at_symbol_stripped(tmp_path, monkeypatch):
     assert res.styles["Dubtitles"].fontname == "Verdana"
 
 
-def test_fansub_font_no_dialogue_style_falls_back_to_trebuchet_ms(tmp_path, monkeypatch):
+def test_fansub_font_no_dialogue_style_falls_back_to_arial(tmp_path, monkeypatch):
     track = pysubs2.SSAFile()
     track.styles["Sign"] = pysubs2.SSAStyle(fontname="SomeFont")
     track.events = [pysubs2.SSAEvent(start=1000, end=2000, style="Sign", text=r"{\pos(10,10)}Sign only")]
@@ -1017,7 +1032,7 @@ def test_fansub_font_no_dialogue_style_falls_back_to_trebuchet_ms(tmp_path, monk
     status, signs, dub = dsm.build("fake.mkv", str(dub_srt), out_ass)
     assert status == "ok"
     res = pysubs2.load(out_ass)
-    assert res.styles["Dubtitles"].fontname == "Trebuchet MS"
+    assert res.styles["Dubtitles"].fontname == "Arial"
 
 
 def test_fansub_font_opt_out(tmp_path, monkeypatch):
@@ -1034,7 +1049,7 @@ def test_fansub_font_opt_out(tmp_path, monkeypatch):
     status, signs, dub = dsm.build("fake.mkv", str(dub_srt), out_ass)
     assert status == "ok"
     res = pysubs2.load(out_ass)
-    assert res.styles["Dubtitles"].fontname == "Trebuchet MS"
+    assert res.styles["Dubtitles"].fontname == "Arial"
 
 
 # --- Item 1 fix: drawing vs clipped text & drawing proximity ------------------
@@ -1211,9 +1226,9 @@ def test_font_attachment_matching_unidirectional_and_unicode(tmp_path, monkeypat
 
     # False positives from reverse matching (norm_att in norm_font) must NOT match:
     # "Gill Sans" vs "Sans.ttf", "Arial Rounded MT Bold" vs "Arial.ttf", "Fontin Sans" vs "Font.ttf"
-    assert resolve_font("Gill Sans", ["Sans.ttf"]) == "Trebuchet MS"
-    assert resolve_font("Arial Rounded MT Bold", ["Arial.ttf"]) == "Trebuchet MS"
-    assert resolve_font("Fontin Sans", ["Font.ttf"]) == "Trebuchet MS"
+    assert resolve_font("Gill Sans", ["Sans.ttf"]) == "Arial"
+    assert resolve_font("Arial Rounded MT Bold", ["Arial.ttf"]) == "Arial"
+    assert resolve_font("Fontin Sans", ["Font.ttf"]) == "Arial"
 
     # Forward matching (norm_font in norm_att) matches
     assert resolve_font("CC Wild Words", ["CCWildWords-Regular.ttf"]) == "CC Wild Words"

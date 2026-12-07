@@ -74,7 +74,11 @@ SAFE_FONTS = {
     "Roboto",
 }
 SAFE_FONTS_LOWER = {f.lower() for f in SAFE_FONTS}
-DEFAULT_DUB_FONT = "Trebuchet MS"
+# Arial is the client-safe default: fontconfig aliases it to the metric-compatible
+# Liberation Sans on Linux, and Windows/macOS/Android all carry a compatible grotesque.
+# Trebuchet MS has no metric-compatible substitute outside Windows, so a client without
+# it reflows the line at a different width.
+DEFAULT_DUB_FONT = "Arial"
 
 _STYLE_WORDS = {
     "regular",
@@ -688,10 +692,13 @@ def build(video, dub_srt, out_ass):
     # Every constant below is in PlayRes units, so it is a different ON-SCREEN size per
     # canvas. Express them against the 720 they were chosen for, or the floors inflate a
     # smaller canvas: max(32, ...) alone forces fontsize 32 into a 288 script, which is 120px
-    # on a 1080p screen -- the very blow-up this block exists to stop. At play_y 720 and 1080
-    # every value below is unchanged, so shows that already declare a canvas are untouched.
+    # on a 1080p screen -- the very blow-up this block exists to stop.
+    # 21 PlayRes units per point of the frame height puts a 42-character Arial line at
+    # ~65% of a 16:9 frame (51 px at 1080p), inside BBC's 68% width budget. The old /17
+    # was ~63 px at 1080p, which pushed the same 42 characters to ~80% width -- the
+    # character cap and the font size had been chosen independently.
     ref = play_y / 720
-    fs = max(round(32 * ref), round(play_y / 17))
+    fs = max(round(32 * ref), round(play_y / 21))
     st = pysubs2.SSAStyle()
     st.fontname = resolve_dialogue_font(video, loaded_tracks, primary_track)
     st.fontsize = fs
@@ -705,7 +712,10 @@ def build(video, dub_srt, out_ass):
     # coordinate-transform work, not here.
     st.shadow = 1.0
     st.alignment = pysubs2.Alignment.BOTTOM_CENTER
-    st.marginv = max(round(10 * ref), round(play_y / 22))
+    # 5.6% of frame height at 1080p clears player UI and overscan; the Karamitroglou
+    # floor is 1/12 (8.3%) for cinema, but streaming players draw their own controls in
+    # that band and the authored margin only has to keep text off the edge.
+    st.marginv = max(round(10 * ref), round(play_y / 18))
     base.styles["Dubtitles"] = st
     dub = pysubs2.load(dub_srt)
     song_spans = _song_spans(kept)
