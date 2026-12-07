@@ -142,5 +142,5 @@ def apply(path: str, dry_run: bool = False) -> tuple[dict, bool]:
         return {"outcome": "no-op", "changed": []}, False
     if dry_run:
         return {"outcome": "would-restyle", "changed": changed}, False
-    atomic_write(path, lambda f: f.writelines(lines), mode=MODE_KEEP)
+    atomic_write(path, lambda f: f.writelines(lines), mode=MODE_KEEP, newline="")
     return {"outcome": "restyled", "changed": changed}, True
