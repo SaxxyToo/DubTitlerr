@@ -286,8 +286,16 @@ TRACK_NAME = "Dubtitles"
 # (<=2s, >=MIN_DUR, <=half the display). Also: first-person pronoun capitalization
 # ("i'm" -> "I'm") where the ASR dropped the case (0.6-3.0% of cards library-wide).
 # Text tier only: re-derives from the stored words, no ASR re-run where words exist.
+# v18 (2026-12-06): the subtitle-quality batch (text tier). Three output-changing
+# presentation rules land together: line breaks are chosen by syntax instead of character
+# balance (an article, auxiliary, subject pronoun, preposition, conjunction or honorific
+# no longer ends a line when a legal alternative exists), a short gap between cards is
+# chained closed to two frames instead of blinking, and a final word whose end overran
+# into measured silence is trimmed before the deliberate linger. The presentation epoch
+# below re-wraps already-delivered cards for the line-break half; this bump re-derives
+# the text tier (no ASR) so the timing halves reach the delivered files too.
 TRANSCRIBE_VERSION = 4
-TEXT_VERSION = 17
+TEXT_VERSION = 18
 # GRANDFATHER_VERSION: fixed constant, never changes. The version assumed for a stamp
 # written before versioning existed (no "version" key). At introduction it equalled
 # the pipeline version, so that rollout regenerated nothing.
