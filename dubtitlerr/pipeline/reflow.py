@@ -40,6 +40,8 @@ REPEAT_UNIT = re.compile(r"^(\s*)(.{1,4})\2{5,}(\s*)$", re.S | re.I)
 CUT_SNAP = 0.25  # a card boundary this close to a scene cut is moved onto the cut
 LEAD_IN = 0.12  # a card may appear this long before its first word is spoken
 LINGER = 0.30  # ...and stay this long after its last word, into silence only
+MAX_END_TRIM = 0.60  # a word end this far inside a measured silence is an ASR overrun
+CHAIN_GAP = 0.50  # gaps below this are closed to MIN_GAP when nothing blocks it
 GAP_MAX = 0.5  # hard span break: never glue words across a pause this long
 # Within a whisper segment the words are one continuous utterance, so any gap is an
 # alignment artifact, not silence — close it (== GAP_MAX so the only real splits left
@@ -522,10 +524,65 @@ def _snap_to_cuts(st: list[float], en: list[float], cuts: list[float], window: f
             i += 1
 
 
-def time_cards(groups: list[list[dict]], audio_duration: float | None = None) -> tuple[list[tuple[float, float]], list[dict]]:
+def _speech_end(group: list[dict], silences) -> float:
+    """Last word end, clamped out of a measured silence it overran into.
+
+    Whisper predicts end times rather than measuring them; the final word's end
+    routinely lands inside the pause after the utterance (median ~0.5 s in a measured
+    sample). Displaying to that end and then adding LINGER makes the card hang. When
+    the word end is inside a measured region, the region's start is the speech end;
+    the trim is capped so a long quiet tail cannot cut real speech.
+    """
+    end = group[-1]["end"]
+    if not silences:
+        return end
+    trimmed = None
+    for reg in silences:
+        a, b = reg.get("start"), reg.get("end")
+        if a is None or b is None:
+            continue
+        a, b = float(a), float(b)
+        if a + EPS < end < b - EPS and end - a <= MAX_END_TRIM:
+            if trimmed is None or a > trimmed:
+                trimmed = a
+    return trimmed if trimmed is not None else end
+
+
+def _chain_short_gaps(st: list[float], en: list[float], groups: list[list[dict]], silences) -> None:
+    """Close a short inter-card gap by holding the earlier card.
+
+    A subtitle area that blinks off for 0.1-0.4 s reads as amateur; Netflix closes
+    every 3-11 frame gap to two frames. Only display time is added, never overlap:
+    the end stops two frames before the successor's start and at MAX_DUR, and a gap
+    that VAD identified as real silence is left alone.
+    """
+    for i in range(len(st) - 1):
+        gap = st[i + 1] - en[i]
+        if gap <= MIN_GAP + EPS or gap >= CHAIN_GAP - EPS:
+            continue
+        if gap_is_measured_pause(en[i], st[i + 1], silences):
+            continue
+        if en[i] - _speech_end(groups[i], silences) >= 0.5 - EPS:
+            continue  # already has its half-second of air
+        candidate = min(st[i + 1] - MIN_GAP, st[i] + MAX_DUR)
+        if candidate > en[i]:
+            en[i] = candidate
+
+
+def time_cards(
+    groups: list[list[dict]],
+    audio_duration: float | None = None,
+    silences=None,
+) -> tuple[list[tuple[float, float]], list[dict]]:
     """Assign (start, end) to each group in global order. start = first word onset
     (pinned); end extended into trailing silence to satisfy MIN_DUR/MAX_CPS, capped at
     MAX_DUR and at MIN_GAP before the next group's start.
+
+    ``silences`` (the same measured regions reflow() receives) does two jobs here:
+    a final-word end that overran into a measured pause is trimmed back to the pause,
+    and a short gap that is NOT measured silence is closed to MIN_GAP by extending the
+    earlier card. Without measurement data both behaviours are off and the pre-feature
+    result is unchanged.
 
     Where that cap leaves a card under MIN_DUR the time is STOLEN FORWARD: the
     successor is pushed later (see :func:`_cascade`) until the card fits. The shift is
@@ -540,7 +597,7 @@ def time_cards(groups: list[list[dict]], audio_duration: float | None = None) ->
     st = [g[0]["start"] for g in groups]
     en: list[float] = []
     for j, g in enumerate(groups):
-        want = max(g[-1]["end"], st[j] + MIN_DUR, st[j] + len(_text(g)) / MAX_CPS)
+        want = max(_speech_end(g, silences), st[j] + MIN_DUR, st[j] + len(_text(g)) / MAX_CPS)
         end = min(want, st[j] + MAX_DUR)
         if j + 1 < n:  # never overlap the next card; keep a 2-frame gap
             end = min(end, st[j + 1] - MIN_GAP)
@@ -595,6 +652,7 @@ def time_cards(groups: list[list[dict]], audio_duration: float | None = None) ->
                     "unfixable": True,
                 }
             )
+    _chain_short_gaps(st, en, groups, silences)
     _add_lead_and_linger(st, en, audio_duration)
     return list(zip(st, en)), records
 
@@ -820,7 +878,7 @@ def reflow(
     cards = []
     nxts = groups[1:] + [None]
     prevs = [None] + groups[:-1]
-    times, cascades = time_cards(groups, audio_duration)
+    times, cascades = time_cards(groups, audio_duration, silences)
     if cuts:
         st = [t[0] for t in times]
         en = [t[1] for t in times]
