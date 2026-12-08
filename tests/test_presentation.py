@@ -10,6 +10,7 @@ gaps.
 import json
 import os
 import shutil
+import time
 
 import store_seed
 
@@ -352,6 +353,22 @@ def test_epoch_stamp_makes_the_repass_exactly_once(tmp_path):
 
     sweep = presentation.sweep([str(tmp_path)])
     assert sweep["scanned"] == 1 and sweep["stale"] == 0
+
+
+def test_a_newer_text_build_makes_the_epoch_pass_stale(tmp_path):
+    """A generate/repair text re-derive after the presentation stamp means the new
+    cards were never presented. The text-build marker is the signal; a file hash would
+    loop against restoration, which edits the file after this pass."""
+    stem = str(tmp_path / "Show" / "ep01")
+    os.makedirs(os.path.dirname(stem), exist_ok=True)
+    shutil.copy(TORA_ASS, stem + ".dub.en.ass")
+    store_seed.words(stem + ".dubtitles.words.json", json.load(open(TORA_WORDS)))
+    artifact_store.put_json(stem, "done", {})
+
+    presentation.apply_episode(stem)
+    assert presentation.is_stale(stem) is False
+    artifact_store.put_json(stem, "text-build", {"text_version": 99, "at": time.time() + 10})
+    assert presentation.is_stale(stem) is True
 
 
 def test_a_gate_refusal_restores_the_original_bytes(tmp_path, monkeypatch):
