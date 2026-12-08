@@ -63,13 +63,9 @@ CLAUSE = ",;:"
 # A balanced break is not automatically a good break: it can separate an article
 # from its noun or an auxiliary from its verb. These classes let wrap_balance()
 # prefer a legal, syntactic split over a merely even one.
-DETERMINERS = frozenset(
-    "a an the this that these those my your his her its our their some any no "
-    "every each both all".split()
-)
+DETERMINERS = frozenset("a an the this that these those my your his her its our their some any no every each both all".split())
 AUXILIARIES = frozenset(
-    "am is are was were be been being have has had do does did will would shall "
-    "should can could may might must".split()
+    "am is are was were be been being have has had do does did will would shall should can could may might must".split()
 )
 SUBJECT_PRONOUNS = frozenset("i you he she it we they who".split())
 PREPOSITIONS = frozenset(
@@ -78,10 +74,7 @@ PREPOSITIONS = frozenset(
     "on onto out outside over past since through throughout to toward towards "
     "under underneath until up upon with within without".split()
 )
-CONJUNCTIONS = frozenset(
-    "and but or nor so because if when while although though since unless until "
-    "whereas whether".split()
-)
+CONJUNCTIONS = frozenset("and but or nor so because if when while although though since unless until whereas whether".split())
 HONORIFICS = frozenset("mr mrs ms dr prof sir lady lord miss".split())
 NEGATIONS = frozenset("not never".split())
 # Adjective+noun is not detectable without a POS tagger; this closed list covers the
@@ -286,17 +279,20 @@ def _best_split_index(piece: list[dict], silences=None) -> int:
     gaps = [piece[i]["start"] - piece[i - 1]["end"] for i in range(1, n)]
     pause = max(SPLIT_PAUSE_MIN, SPLIT_PAUSE_K * _median(gaps))
     gap, _, idx = max((g, -abs(i - mid), i) for i, g in enumerate(gaps, 1))
-    if gap >= pause - EPS:
+    if gap >= pause - EPS and gap_is_measured_pause(piece[idx - 1]["end"], piece[idx]["start"], silences):
         # A gap made only of word-timestamp slack is not a pause the audio has. A
         # leading word's whisper span stretches into the silence before it is spoken,
         # leaving a gap behind it that reads as the piece's largest pause -- the
         # splitter then cuts after THAT word and ships it alone: Frieren S01E01 put
         # 'Himmel' on its own card at 209.34 while the dub sounds it at 210.5, the
-        # rest of the sentence arriving only when the speaking actually starts. With
-        # measurement data a pause must be CONFIRMED by the audio; without it, the
-        # old rule stands.
-        if silences is None or gap_is_measured_pause(piece[idx - 1]["end"], piece[idx]["start"], silences):
-            return idx
+        # rest of the sentence arriving only when the speaking actually starts.
+        # A pause must be CONFIRMED by the audio, so this tier is unreachable with no
+        # measurement data -- the pre-feature raw-gap fallback was exactly the hole
+        # that let those splits back in (v0.5.0 rebuilds hit a sweep where the
+        # silence measurement was empty and re-split 'Long-range / magic is a fickle
+        # thing' and friends). Without measurement the clause and balance tiers keep
+        # the text whole instead.
+        return idx
     # tier 2: clause delimiter, nearest the midpoint
     clause = [i for i in range(1, n) if piece[i - 1]["text"].rstrip().endswith(tuple(CLAUSE))]
     if clause:
