@@ -1161,8 +1161,27 @@ def read_stamp(stem: str) -> dict:
 
 
 def is_stale(stem: str) -> bool:
-    """True when this delivered episode has not been rebuilt under this epoch."""
-    return read_stamp(stem).get("epoch") != PRESENTATION_EPOCH
+    """True when this delivered episode needs a presentation pass.
+
+    The epoch catches a code change. The ``text-build`` marker catches the other
+    stale case: a text-tier re-derive (generate/repair) rewrote the picture AFTER
+    this pass stamped the epoch, so the new words/cards have never been presented.
+    It must not compare the file hash -- restoration edits the text after this pass,
+    and a hash check would make presentation and restoration rebuild each other
+    forever. The marker is written by the generation side only.
+    """
+    doc = read_stamp(stem)
+    if doc.get("epoch") != PRESENTATION_EPOCH:
+        return True
+    from dubtitlerr.core import artifact_store
+
+    build = artifact_store.get_json(stem, "text-build") or {}
+    try:
+        built_at = float(build.get("at") or 0)
+        stamped_at = float(doc.get("at") or 0)
+    except (TypeError, ValueError):
+        return False
+    return built_at > stamped_at + 0.001
 
 
 def style_is_stale(stem: str) -> bool:
