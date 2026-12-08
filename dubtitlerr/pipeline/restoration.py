@@ -116,7 +116,9 @@ import time
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write
 from dubtitlerr.pipeline import presentation, punctuation
 
-RESTORATION_EPOCH = 4  # 4 = numbers zero-ten may change surface form (digits <-> words)
+RESTORATION_EPOCH = 3  # 3 = one-card renumbered answers. The zero-ten number rule is
+# prompt-only for NEW text: bumping this to 4 re-restores all 883 delivered episodes
+# through the LLM (measured ~40 min/episode => weeks), for a cosmetic rule.
 STAMP_KIND = "restoration"
 MAX_BATCH = 12  # cards per model call
 MAX_REJECT_EVENTS = 20
