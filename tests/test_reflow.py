@@ -278,6 +278,13 @@ def test_wrap_balance_does_not_strand_an_adjective_at_a_line_end():
     assert not lines[0].endswith("long")
 
 
+def test_wrap_balance_keeps_a_negation_with_its_verb():
+    text = "She promised not to tell anyone about the plan we made yesterday."
+    lines = reflow.wrap_balance(text).split("\n")
+    assert not lines[0].endswith("not")
+    assert not lines[1].startswith("not")
+
+
 def test_wrap_balance_prefers_a_legal_split_over_a_pretty_illegal_one():
     text = "We are aiming to get a better television service."
     lines = reflow.wrap_balance(text).split("\n")

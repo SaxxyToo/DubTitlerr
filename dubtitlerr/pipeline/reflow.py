@@ -83,6 +83,7 @@ CONJUNCTIONS = frozenset(
     "whereas whether".split()
 )
 HONORIFICS = frozenset("mr mrs ms dr prof sir lady lord miss".split())
+NEGATIONS = frozenset("not never".split())
 # Adjective+noun is not detectable without a POS tagger; this closed list covers the
 # high-frequency cases that actually occur at a 42-character boundary. A false positive
 # only declines a split (the next-best candidate wins), so conservatism is safe.
@@ -411,6 +412,8 @@ def _break_score(left: str, right: str) -> float:
         score -= 300.0  # adjective + noun ("black / truck", "old / man")
     if rw in REFLEXIVES:
         score -= 300.0  # verb + reflexive ("washed / himself")
+    if lw in NEGATIONS or rw in NEGATIONS:
+        score -= 200.0  # verb + negation ("did / not", "not / now")
     if len(left.split()) <= 1:
         score -= 120.0
     lw_raw = _edge_word(left, True)
