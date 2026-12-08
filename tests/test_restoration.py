@@ -480,3 +480,13 @@ def test_every_fixture_keeps_its_word_sequence_and_no_axis_degrades():
         b, a = _metric(before), _metric(after)
         assert a["terminal"] / a["terminal_eligible"] >= b["terminal"] / b["terminal_eligible"], ass
         assert a["caps"] / a["caps_eligible"] >= b["caps"] / b["caps_eligible"], ass
+
+
+def test_a_newer_epoch_stamp_is_current_on_a_downgrade(tmp_path):
+    """v0.5.1 stamped one episode at epoch 4 before the number-rule revert. A higher
+    epoch is a newer behaviour, not a stale one: do not re-restore it for 40 minutes."""
+    stem = _stem(tmp_path)
+    path = stem + ".eng.dubtitles.ass"
+    shutil.copy(E86_ASS, path)
+    artifact_store.put_json(stem, "restoration", {"epoch": 4, "path": path, **restoration._fingerprint(path)})
+    assert restoration.is_stale(stem) is False
