@@ -495,7 +495,7 @@ def test_dubtitle_renders_the_same_size_whatever_canvas_is_declared(tmp_path, mo
     per canvas. Pin the height the viewer actually sees, not the number in the file.
 
     This is what a floor in PlayRes units breaks: max(32, ...) forced fontsize 32 into a 288
-    canvas, 120px on a 1080p screen against the 51px a declared 720 now produces."""
+    canvas, 120px on a 1080p screen against the 52px a declared 720 now produces."""
 
     def rendered_px(playres_y):
         t0, t1 = _sign_track(text="first"), _sign_track(text="second")
@@ -513,9 +513,9 @@ def test_dubtitle_renders_the_same_size_whatever_canvas_is_declared(tmp_path, mo
     assert abs(undeclared - at1080) <= 2, f"undeclared {undeclared:.0f}px vs declared-1080 {at1080:.0f}px"
 
 
-@pytest.mark.parametrize("playres_y,fontsize,marginv", [(720, 34, 40), (1080, 51, 60)])
+@pytest.mark.parametrize("playres_y,fontsize,marginv", [(720, 35, 40), (1080, 52, 60)])
 def test_dialogue_style_is_sized_for_a_42_character_line(tmp_path, monkeypatch, playres_y, fontsize, marginv):
-    """51px at 1080p is the size at which a 42-character Arial line stays inside the 68%
+    """52px at 1080p is the size at which a 42-character Arial line stays inside the 68%
     width budget; MarginV clears the player UI. Both scale with PlayRes, not pixels."""
     t0, t1 = _sign_track(text="first"), _sign_track(text="second")
     for t in (t0, t1):

@@ -692,6 +692,7 @@ def build(video, dub_srt, out_ass):
     st.outlinecolor = pysubs2.Color(0, 0, 0)
     st.outline = float(met["outline"])
     st.shadow = float(met["shadow"])
+    st.backcolor = pysubs2.Color(0, 0, 0, 128)
     st.alignment = pysubs2.Alignment.BOTTOM_CENTER
     st.marginv = int(met["marginv"])
     base.styles["Dubtitles"] = st

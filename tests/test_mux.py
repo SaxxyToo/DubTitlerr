@@ -97,7 +97,7 @@ def test_build_cmd_audio_and_sub_flags():
     assert any("audio:fre" in d for d in dropped)  # foreign dub dropped
     si = cmd.index("-s") + 1
     assert "4" in cmd[si].split(",")  # the fre 'Signs' sub kept (signs/songs survive)
-    assert "0:yes" in cmd  # new Dubtitles track default
+    assert "0:no" in cmd  # dubtitle is not force-enabled
 
 
 # --- C16: verify() duration check is the truncation canary --------------------

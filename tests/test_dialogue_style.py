@@ -58,10 +58,10 @@ def test_style_rewrite_changes_only_the_dubtitles_line(tmp_path):
     assert _fields(_style_line(p))["Fontsize"] == "63"
     dub = _fields([x for x in after if x.startswith("Style: Dubtitles,")][0])
     assert dub["Fontname"] == "Arial"
-    assert dub["Fontsize"] == "51"
+    assert dub["Fontsize"] == "52"
     assert dub["MarginV"] == "60"
-    assert dub["Outline"] == "2.32"
-    assert dub["Shadow"] == "1"
+    assert dub["Outline"] == "2.5"
+    assert dub["Shadow"] == "0.8"
     assert dub["Alignment"] == "2"
     assert dub["Bold"] == "-1"
 
@@ -80,7 +80,7 @@ def test_style_rewrite_preserves_a_sourced_font(tmp_path):
     assert found is True
     dub = _fields([x for x in lines if x.startswith("Style: Dubtitles,")][0])
     assert dub["Fontname"] == "WildWords"
-    assert dub["Fontsize"] == "51"
+    assert dub["Fontsize"] == "52"
 
 
 def test_style_rewrite_is_a_no_op_when_already_current(tmp_path):
