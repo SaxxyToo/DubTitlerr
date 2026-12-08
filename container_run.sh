@@ -46,6 +46,20 @@ if [ -f "$APP_DIR/dubtitlerr/review/review_settings_write.py" ]; then
 	python3 -m dubtitlerr.review.review_settings_write migrate || echo "settings migration failed (continuing)"
 	eval "$(python3 -m dubtitlerr.review.review_settings_write export --boot --scope container)" || true
 	eval "$(python3 -m dubtitlerr.review.review_settings_write export --boot --scope server)" || true
+
+# A hosted stage backend has no keyless mode, and --boot above never prints a secret.
+# Export the GENERATE and MERGE scopes' stored secrets into the supervisor, which both
+# loops inherit: without DT_CONN_KEY_REPAIR / DT_CONN_KEY_RESTORE / DT_CONN_KEY_VERIFY the
+# repair, restoration and verify calls go out with no Authorization header and every
+# episode refuses as "the repair backend was unreachable" (measured 2026-12-07 on the
+# openrouter-backed deployment: 2,329 refusals in 20 h, delivery half of every sweep lost).
+# The server-scope secrets stay confined to the review server below; these are the loops'
+# own stage keys, which the exporter reports as belonging to their scopes.
+if [ -f "$APP_DIR/dubtitlerr/review/review_settings_write.py" ]; then
+	for _scope in gen merge; do
+		eval "$(python3 -m dubtitlerr.review.review_settings_write export --scope "$_scope" --secrets-only 2>/dev/null)" || true
+	done
+fi
 fi
 # <<< stored settings
 # One id per container start. /api/status reports it, so a page that asked for a restart can tell the new server from the old one
