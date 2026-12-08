@@ -1868,3 +1868,16 @@ def test_turn_markers_block_merging():
 
     cards = _merge_short_source_lines([_ev(1.0, 2.0, "Yes,"), _ev(2.1, 3.0, "- No.")])
     assert len(cards) == 2
+
+
+def test_a_source_sentence_merges_across_a_0_6s_inter_line_gap():
+    """Source tracks routinely leave 0.6-1.0 s between lines of one sentence: 'I' / 'did.'
+    at 0.6 s, 'Thank' / 'you for' at 0.2 s. The old 0.5 s ceiling shipped both as
+    fragments; 1.0 s merges the sentence and still rejects a real pause."""
+    from dubtitlerr.pipeline.dub_signs_merge import _merge_short_source_lines
+
+    cards = _merge_short_source_lines([_ev(1.0, 1.9, "I"), _ev(2.5, 2.9, "did.")])
+    assert [c.text for c in cards] == ["I did."]
+
+    cards = _merge_short_source_lines([_ev(1.0, 1.9, "I"), _ev(3.2, 3.6, "did.")])
+    assert len(cards) == 2  # 1.3 s is a separate utterance
