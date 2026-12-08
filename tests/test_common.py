@@ -1004,7 +1004,7 @@ def test_adoption_constants_do_not_retranscribe_the_library():
     Updating TEXT_VERSION here is expected and is what this test is for -- the assertion
     that matters is the one below it, which must stay at 4 through every text bump."""
     assert common.TRANSCRIBE_VERSION == 4
-    assert common.TEXT_VERSION == 18
+    assert common.TEXT_VERSION == 19
 
 
 def test_a_v2_stamp_is_stale_in_both_tiers(tmp_path):

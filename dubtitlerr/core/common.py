@@ -301,8 +301,14 @@ STYLE_NAME = "Dubtitles"
 # into measured silence is trimmed before the deliberate linger. The presentation epoch
 # below re-wraps already-delivered cards for the line-break half; this bump re-derives
 # the text tier (no ASR) so the timing halves reach the delivered files too.
+# v19 (2026-12-07): measured-only split tier + source-line merging. The splitter no longer
+# falls back to the raw largest word-gap when an episode's silence measurement is empty
+# (that fallback re-produced the one-word "first word too early" cards when a sweep ran
+# without measurements), and sourced tracks merge their own line breaks into balanced
+# cards instead of shipping each source line as a fragment. Both change the cards, so the
+# whole library re-derives (text tier only; no ASR).
 TRANSCRIBE_VERSION = 4
-TEXT_VERSION = 18
+TEXT_VERSION = 19
 # GRANDFATHER_VERSION: fixed constant, never changes. The version assumed for a stamp
 # written before versioning existed (no "version" key). At introduction it equalled
 # the pipeline version, so that rollout regenerated nothing.
