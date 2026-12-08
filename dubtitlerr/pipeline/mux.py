@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""MUX stage — embed the merged dubtitle .ass into the mkv as a default
-"Dubtitles" subtitle track, set the English audio + Dubtitles track as the
-defaults, and (the whole point of muxing) carry the embedded fonts so signs
-render in their correct typeface.
+"""MUX stage — embed the merged dubtitle .ass into the mkv as a non-default
+"Dubtitles" subtitle track, set the English audio as the default, and (the whole
+point of muxing) carry the embedded fonts so signs render in their correct typeface.
 
 Per video that has a sibling dubtitle sidecar (``.eng.dubtitles.ass`` for an mkv with
 signs/songs, else ``.eng.dubtitles.srt`` for an mp4 dialogue-only episode):
@@ -12,8 +11,8 @@ signs/songs, else ``.eng.dubtitles.srt`` for an mp4 dialogue-only episode):
     duplicating it, so re-running is idempotent and self-healing,
   * SKIP if the pool lacks room for a full-size temp (free-space pre-check; never ENOSPC),
   * mkvmerge remux (stream copy, no re-encode) to an **mkv**: drop any OLD "Dubtitles"
-    track and add the sidecar as track-name "Dubtitles" / default in the same pass (so a
-    regeneration replaces in place — no separate pre-strip); set eng audio default,
+    track and add the sidecar as track-name "Dubtitles", not default, in the same pass
+    (so a regeneration replaces in place — no separate pre-strip); set eng audio default,
     original-language audio not; keep eng/orig/mul/signs-songs subs (drop other-language
     dialogue subs); keep all fonts,
   * VERIFY (a/v + the Dubtitles track + duration within tolerance) before touching the original,
