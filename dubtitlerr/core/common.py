@@ -308,7 +308,7 @@ STYLE_NAME = "Dubtitles"
 # cards instead of shipping each source line as a fragment. Both change the cards, so the
 # whole library re-derives (text tier only; no ASR).
 TRANSCRIBE_VERSION = 4
-TEXT_VERSION = 19
+TEXT_VERSION = 20
 # GRANDFATHER_VERSION: fixed constant, never changes. The version assumed for a stamp
 # written before versioning existed (no "version" key). At introduction it equalled
 # the pipeline version, so that rollout regenerated nothing.
