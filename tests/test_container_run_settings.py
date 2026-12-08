@@ -181,3 +181,17 @@ def test_the_one_time_migration_runs_before_the_exports_and_its_values_are_expor
     res = run_block(tmp_path, {"MERGE_INTERVAL": 120}, tail='echo "migrated=$(ls "$CONFIG_DIR" | grep -c runtime.env.migrated)"')
     assert res.stdout.splitlines()[-1] == "migrated=1" and "interval=120 port=unset" in res.stdout, res.stderr
     assert SCRIPT.index("review_settings_write migrate") < SCRIPT.index("review_settings_write export")
+
+
+def test_the_loop_scopes_stage_secrets_are_exported_for_the_workers():
+    """A hosted stage backend has no keyless mode, and the boot export never prints a
+    secret. The loops' own scope secrets (DT_CONN_KEY_REPAIR / _RESTORE / _VERIFY) must be
+    exported into the supervisor before the loops start, or every hosted repair call goes
+    out with no Authorization header and the episode refuses as
+    "the repair backend was unreachable" -- measured 2026-12-07 on the openrouter-backed
+    deployment: 2,329 refusals in 20 h, the delivery half of every sweep lost."""
+    assert "export --boot --scope container)" in SCRIPT and "export --boot --scope server)" in SCRIPT
+    # the wiring: a guarded export of BOTH loop scopes' secrets, before either loop starts
+    pre = SCRIPT[: SCRIPT.index("# merge loop in the background")]
+    assert "--secrets-only" in pre, "the loop scopes' secrets are never exported"
+    assert "for _scope in gen merge" in pre, "both the generate and merge scopes must be exported"
