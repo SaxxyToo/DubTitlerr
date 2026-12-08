@@ -527,7 +527,9 @@ def _events_match(p, s, play_res=None):
 
 
 MERGE_MAX_CHARS = 84  # two 42-character lines: the biggest a merged card may be
-MERGE_GAP_S = 0.5  # beyond this the two source lines are separate utterances
+MERGE_GAP_S = 0.9  # beyond this the two source lines are separate utterances; source
+# tracks routinely leave 0.6-0.9 s between lines of ONE sentence ("I" / "did.",
+# "Thank" / "you for" / "saving me!"), so 0.5 s left the sentence fragmented
 _SENT_END = (".", "!", "?", "\u2026")
 
 
