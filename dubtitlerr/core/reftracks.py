@@ -3,8 +3,8 @@ r"""Classify a video's embedded subtitle tracks as candidate repair *references*
 A repair reference is text the dub pipeline may consult to fix a garbled ASR line.
 Two axes decide whether a track can serve that role, and they are independent:
 
-* **provenance** — ``ours`` when the track name is exactly ``common.TRACK_NAME``
-  ("Dubtitles"), i.e. a track this pipeline muxed itself; ``native`` otherwise
+* **provenance** — ``ours`` when the track name is ``common.TRACK_NAME`` ("Dubtitles"),
+  i.e. a track this pipeline muxed itself; ``native`` otherwise
   (shipped by the release, predates our ops). ``ours`` is never a reference: it is
   the artifact, not an independent witness. The existing exclusion in
   ``common.eng_sub_tracks()`` stays exactly as it is; this module repeats the same

@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pysubs2  # noqa: E402
 
-from dubtitlerr.core.common import TRACK_NAME, extract_sub, log, stream_title, ts_srt  # noqa: E402
+from dubtitlerr.core.common import STYLE_NAME, extract_sub, is_our_track, log, stream_title, ts_srt  # noqa: E402
 from dubtitlerr.core.common import subprocess as _sp  # noqa: E402
 
 
@@ -54,7 +54,7 @@ def dub_events(ass_path, srt_origin=False):
     events = [ev for ev in subs.events if not ev.is_comment and ev.plaintext.strip()]
     if srt_origin:
         return events
-    styled = [ev for ev in events if ev.style == TRACK_NAME]
+    styled = [ev for ev in events if ev.style == STYLE_NAME]
     if styled:
         return styled
     # Nothing carries our style name. If EVERY event is styled "Default" this is an SRT
@@ -114,7 +114,7 @@ def our_track_index(video):
         log("ffprobe failed:", video, e)
         return (None, None)
     for st in streams:
-        if stream_title(st).strip() == TRACK_NAME:
+        if is_our_track(stream_title(st)):
             return (st["index"], st.get("codec_name"))
     return (None, None)
 
