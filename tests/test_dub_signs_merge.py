@@ -1172,9 +1172,7 @@ def test_primary_track_selection_more_events_wins(tmp_path, monkeypatch, capsys)
     track1.events[0].text = r"{\pos(120,210)\fs40}Tokyo Tower"
     track1.events[0].start = 1000
     track1.events[0].end = 3000
-    track1.events.append(
-        pysubs2.SSAEvent(start=5000, end=7000, style="SignB", text=r"{\pos(200,300)}Shinjuku")
-    )
+    track1.events.append(pysubs2.SSAEvent(start=5000, end=7000, style="SignB", text=r"{\pos(200,300)}Shinjuku"))
 
     status, signs, dub, out_ass = _two_track_build(tmp_path, monkeypatch, track0, track1)
     assert status == "ok"
@@ -1282,8 +1280,6 @@ def test_secondary_sign_layer_preserved_and_style_conflict_logged(tmp_path, monk
     assert "style conflict: 'OtherSign'" not in out
 
 
-
-
 # --- Follow-up 1: PlayRes declared as a float / padded / garbage -------------
 
 
@@ -1380,9 +1376,7 @@ def test_unpositioned_drawings_with_the_same_path_are_collapsed_whatever_the_spa
 def _count_match_calls(tmp_path, monkeypatch, primary_extra):
     def tr(off):
         return [
-            pysubs2.SSAEvent(
-                start=i * 600 + off, end=i * 600 + off + 1500, style="Signs", text=f"{{\\pos(100,100)}}SIGN {i}"
-            )
+            pysubs2.SSAEvent(start=i * 600 + off, end=i * 600 + off + 1500, style="Signs", text=f"{{\\pos(100,100)}}SIGN {i}")
             for i in range(2000)
         ]
 
@@ -1409,8 +1403,7 @@ def _count_match_calls(tmp_path, monkeypatch, primary_extra):
 def test_long_primary_events_do_not_blow_up_the_number_of_comparisons(tmp_path, monkeypatch):
     base_calls, _ = _count_match_calls(tmp_path, monkeypatch, [])
     long_karaoke = [
-        pysubs2.SSAEvent(start=i * 300_000, end=i * 300_000 + 120_000, style="OP", text=r"{\k20}la{\k20}la")
-        for i in range(3)
+        pysubs2.SSAEvent(start=i * 300_000, end=i * 300_000 + 120_000, style="OP", text=r"{\k20}la{\k20}la") for i in range(3)
     ]
     calls, _ = _count_match_calls(tmp_path, monkeypatch, long_karaoke)
     assert calls <= 3 * base_calls, f"{calls} comparisons vs {base_calls} without the long events"
@@ -1428,15 +1421,11 @@ def test_bisect_window_gives_the_same_survivors_as_a_full_scan(tmp_path, monkeyp
             start = rng.randrange(0, 600_000, 10)
             dur = rng.choice([0, 500, 2000, 8000])
             t.events.append(
-                pysubs2.SSAEvent(
-                    start=start, end=start + dur, style="Signs", text=f"{{\\pos(10,10)}}{rng.choice(texts)}"
-                )
+                pysubs2.SSAEvent(start=start, end=start + dur, style="Signs", text=f"{{\\pos(10,10)}}{rng.choice(texts)}")
             )
         for _ in range(long_ones):
             start = rng.randrange(0, 400_000, 10)
-            t.events.append(
-                pysubs2.SSAEvent(start=start, end=start + 120_000, style="Signs", text=r"{\pos(10,10)}EXIT")
-            )
+            t.events.append(pysubs2.SSAEvent(start=start, end=start + 120_000, style="Signs", text=r"{\pos(10,10)}EXIT"))
         return t
 
     def kept(track):
@@ -1662,9 +1651,30 @@ def test_process_one_keeps_the_srt_when_the_track_had_no_kept_signs(tmp_path, mo
 
 @pytest.mark.parametrize(
     "style",
-    ["OP", "ED", "op", "OP1", "OP-E", "OP-R-S", "ED-R", "ED1-Rom", "OP_ENG1", "OP_ROM3", "ED_ENG", "EDTL", "Op TL",
-     "op trans", "OP - English", "ED - Romaji", "ED Kanji", "OP Karaoke Fuu v2", "Death Note OP", "Opening-Romaji-L1",
-     "ED1-Japanese", "ED Title Cards"],
+    [
+        "OP",
+        "ED",
+        "op",
+        "OP1",
+        "OP-E",
+        "OP-R-S",
+        "ED-R",
+        "ED1-Rom",
+        "OP_ENG1",
+        "OP_ROM3",
+        "ED_ENG",
+        "EDTL",
+        "Op TL",
+        "op trans",
+        "OP - English",
+        "ED - Romaji",
+        "ED Kanji",
+        "OP Karaoke Fuu v2",
+        "Death Note OP",
+        "Opening-Romaji-L1",
+        "ED1-Japanese",
+        "ED Title Cards",
+    ],
 )
 def test_song_family_styles_seen_in_the_library_are_recognised(style):
     assert dsm.SONG_FAMILY_STYLE.search(style), style
@@ -1672,8 +1682,21 @@ def test_song_family_styles_seen_in_the_library_are_recognised(style):
 
 @pytest.mark.parametrize(
     "style",
-    ["Default", "Default - Overlap", "Editor", "Edo", "Pop", "Open", "OPEN", "Episode Title", "Signs", "Insert English",
-     "English Lyrics", "Crybaby Songs", "Ending Card"],
+    [
+        "Default",
+        "Default - Overlap",
+        "Editor",
+        "Edo",
+        "Pop",
+        "Open",
+        "OPEN",
+        "Episode Title",
+        "Signs",
+        "Insert English",
+        "English Lyrics",
+        "Crybaby Songs",
+        "Ending Card",
+    ],
 )
 def test_words_that_merely_contain_op_or_ed_are_not_songs(style):
     # Insert songs are kept as signs (KEEP_STYLE) but deliberately do not open a song span: they
@@ -1704,8 +1727,10 @@ def _plain_song_track():
 
 def _two_cards_inside_the_song(tmp_path):
     p = tmp_path / "dub.srt"
-    p.write_text("1\n00:00:01,000 --> 00:00:03,000\nmisheard lyric\n\n"
-                 "2\n00:00:06,000 --> 00:00:08,000\nA line spoken over the song.\n\n", encoding="utf-8")
+    p.write_text(
+        "1\n00:00:01,000 --> 00:00:03,000\nmisheard lyric\n\n2\n00:00:06,000 --> 00:00:08,000\nA line spoken over the song.\n\n",
+        encoding="utf-8",
+    )
     return str(p)
 
 
@@ -1757,17 +1782,22 @@ def test_the_start_of_a_sentence_stretched_into_the_song_stays_with_it(tmp_path,
     # opening, but whisper stretched "Denken," and "the Imperial" back into it. Only "Mage," overlaps
     # the reference line; dropping the two cards before it left "Mage, I know all about you."
     p = tmp_path / "dub.srt"
-    p.write_text("1\n00:00:01,000 --> 00:00:02,000\nmisheard lyric.\n\n"
-                 "2\n00:00:03,000 --> 00:00:05,000\nDenken,\n\n"
-                 "3\n00:00:05,050 --> 00:00:07,000\nthe Imperial\n\n"
-                 "4\n00:00:07,050 --> 00:00:09,500\nMage, I know all about you.\n\n", encoding="utf-8")
+    p.write_text(
+        "1\n00:00:01,000 --> 00:00:02,000\nmisheard lyric.\n\n"
+        "2\n00:00:03,000 --> 00:00:05,000\nDenken,\n\n"
+        "3\n00:00:05,050 --> 00:00:07,000\nthe Imperial\n\n"
+        "4\n00:00:07,050 --> 00:00:09,500\nMage, I know all about you.\n\n",
+        encoding="utf-8",
+    )
     monkeypatch.setattr(dsm, "signs_sub_streams", lambda video, langs: [0])
     monkeypatch.setattr(dsm, "extract", lambda video, idx, out: _plain_song_track().save(out) or True)
     monkeypatch.setattr(dsm, "dialogue_intervals", lambda video: [(8.0, 11.0, "I know you well, Imperial Mage Denken.")])
     out = str(tmp_path / "out.ass")
     dsm.build("fake.mkv", str(p), out)
     texts = [e.plaintext.strip() for e in pysubs2.load(out).events if e.style == "Dubtitles"]
-    assert texts == ["Denken,", "the Imperial", "Mage, I know all about you."]
+    # The three spared cards are the sentence's start; the source-line merge joins them
+    # into the one balanced card the sentence always was.
+    assert texts == ["Denken, the Imperial Mage, I know all about you."]
 
 
 def test_unpunctuated_lyric_lines_are_not_pulled_back_in_by_a_kept_card(tmp_path, monkeypatch):
@@ -1776,9 +1806,12 @@ def test_unpunctuated_lyric_lines_are_not_pulled_back_in_by_a_kept_card(tmp_path
     # unbounded chain pulled eight full lyric lines back in. Only a short stretched start (<= 3
     # words, <= 2 cards) belongs to the kept sentence.
     p = tmp_path / "dub.srt"
-    p.write_text("1\n00:00:01,000 --> 00:00:03,000\nthe wind that blows through such a daily life\n\n"
-                 "2\n00:00:03,050 --> 00:00:05,000\nthe millions of stars are fading away\n\n"
-                 "3\n00:00:05,050 --> 00:00:09,500\nI glad they gone Where am I\n\n", encoding="utf-8")
+    p.write_text(
+        "1\n00:00:01,000 --> 00:00:03,000\nthe wind that blows through such a daily life\n\n"
+        "2\n00:00:03,050 --> 00:00:05,000\nthe millions of stars are fading away\n\n"
+        "3\n00:00:05,050 --> 00:00:09,500\nI glad they gone Where am I\n\n",
+        encoding="utf-8",
+    )
     monkeypatch.setattr(dsm, "signs_sub_streams", lambda video, langs: [0])
     monkeypatch.setattr(dsm, "extract", lambda video, idx, out: _plain_song_track().save(out) or True)
     monkeypatch.setattr(dsm, "dialogue_intervals", lambda video: [(8.0, 11.0, "Where am I?")])
@@ -1786,3 +1819,52 @@ def test_unpunctuated_lyric_lines_are_not_pulled_back_in_by_a_kept_card(tmp_path
     dsm.build("fake.mkv", str(p), out)
     texts = [e.plaintext.strip() for e in pysubs2.load(out).events if e.style == "Dubtitles"]
     assert texts == ["I glad they gone Where am I"]
+
+
+# --- source-line merging (issue #183) ----------------------------------------------
+
+
+def _ev(start_s, end_s, text):
+    import pysubs2
+
+    ev = pysubs2.SSAEvent(start=int(start_s * 1000), end=int(end_s * 1000), text=text)
+    return ev
+
+
+def test_a_source_sentence_broken_across_lines_merges_into_one_card():
+    """FMAB's source track breaks 'Some kind of object that amplifies...' after 'Some'.
+    Shipped line-by-line that is a one-word card; merged it is one balanced card."""
+    from dubtitlerr.pipeline.dub_signs_merge import _merge_short_source_lines
+
+    cards = _merge_short_source_lines(
+        [
+            _ev(1.0, 1.8, "Some"),
+            _ev(1.9, 4.0, "kind of object that amplifies alchemical reactions tenfold."),
+        ]
+    )
+    assert len(cards) == 1
+    assert cards[0].text == "Some kind of object that amplifies alchemical reactions tenfold."
+    assert cards[0].start == 1000 and cards[0].end == 4000
+
+
+def test_a_sentence_end_is_never_merged_through():
+    from dubtitlerr.pipeline.dub_signs_merge import _merge_short_source_lines
+
+    cards = _merge_short_source_lines([_ev(1.0, 2.0, "Done."), _ev(2.1, 3.0, "Next line.")])
+    assert len(cards) == 2
+
+
+def test_a_long_gap_or_an_over_long_join_is_not_merged():
+    from dubtitlerr.pipeline.dub_signs_merge import _merge_short_source_lines
+
+    cards = _merge_short_source_lines([_ev(1.0, 2.0, "Wait,"), _ev(3.5, 4.0, "a separate utterance")])
+    assert len(cards) == 2
+    cards = _merge_short_source_lines([_ev(1.0, 2.0, "x" * 60), _ev(2.1, 3.0, "y" * 40)])
+    assert len(cards) == 2  # 100 chars joined > two 42-char lines
+
+
+def test_turn_markers_block_merging():
+    from dubtitlerr.pipeline.dub_signs_merge import _merge_short_source_lines
+
+    cards = _merge_short_source_lines([_ev(1.0, 2.0, "Yes,"), _ev(2.1, 3.0, "- No.")])
+    assert len(cards) == 2

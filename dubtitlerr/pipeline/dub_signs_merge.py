@@ -526,6 +526,40 @@ def _events_match(p, s, play_res=None):
     return norm_p == norm_s
 
 
+MERGE_MAX_CHARS = 84  # two 42-character lines: the biggest a merged card may be
+MERGE_GAP_S = 0.5  # beyond this the two source lines are separate utterances
+_SENT_END = (".", "!", "?", "\u2026")
+
+
+def _merge_short_source_lines(cards):
+    """Join a source track's own line breaks back into balanced cards.
+
+    A source subtitle breaks a sentence across lines ('Some' / 'kind of object that
+    amplifies alchemical reactions tenfold'). Shipped line-by-line that reads as
+    fragmentation -- FMAB 456 one-word cards, Monster 341, Apothecary 463 after the
+    v0.5.0 text re-derive. A line merges into the previous one when it continues the
+    sentence (the previous does not end a sentence and neither line carries a turn
+    marker), the gap between them is a within-sentence gap, and the joined text fits
+    two 42-character lines. Where the merged card wraps is the line-break rules' call.
+    """
+    out = []
+    for ev in cards:
+        text = (ev.text or "").strip()
+        if out and text:
+            prev = out[-1]
+            ptext = (prev.text or "").rstrip()
+            gap = (ev.start - prev.end) / 1000.0
+            continues = not ptext.endswith(_SENT_END) and not ptext.endswith(("-", "\u2013", "\u2014"))
+            same_speaker = not text.startswith("- ")
+            joined = ptext + " " + text
+            if continues and same_speaker and 0 <= gap <= MERGE_GAP_S and len(joined.replace("\\N", " ")) <= MERGE_MAX_CHARS:
+                prev.text = joined
+                prev.end = max(prev.end, ev.end)
+                continue
+        out.append(ev)
+    return out
+
+
 def build(video, dub_srt, out_ass):
     loaded_tracks = []
     resolutions = []
@@ -737,9 +771,10 @@ def build(video, dub_srt, out_ass):
                 chain = 0
         spared_song = sum(1 for i, s_ in enumerate(in_song) if s_ and keep[i])
         dropped_song = sum(1 for i, s_ in enumerate(in_song) if s_ and not keep[i])
-    for ev, k in zip(cards, keep):
-        if not k:
-            continue
+    # Merge the source track's own line breaks AFTER the song filtering: the
+    # stretched-song-start rule above reads the original per-line cards (a spare
+    # 'Denken,' chained to 'the Imperial' must stay visible to it).
+    for ev in _merge_short_source_lines([ev for ev, k in zip(cards, keep) if k]):
         ev.style = "Dubtitles"
         base.events.append(ev)
         added += 1
