@@ -91,6 +91,7 @@ import re
 import sys
 import time
 
+from dubtitlerr.core import song_spans
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write
 from dubtitlerr.pipeline import dialogue_style, reflow
 
@@ -135,7 +136,7 @@ CLAUSE = ",;:"
 _TRAILING_QUOTES = "\"'”’)]}*"
 _TURN_LINE = re.compile(r"^\s*-\s+")
 
-PRESENTATION_EPOCH = 5  # 5 = full line-break rule set (preposition/adjective/name/reflexive)
+PRESENTATION_EPOCH = 5  # 5 = full line-break rules + song-span lyric styling
 STAMP_KIND = "presentation"
 
 
@@ -735,6 +736,30 @@ def apply_continuation_policy(cards: list[dict], report: dict) -> None:
     report["continuation_fixed"] = changed
 
 
+def apply_song_style(cards: list[dict], report: dict) -> None:
+    """Mark detected song-span cards as lyrics: italic, with ``♪`` at both ends.
+
+    A dub re-uses the Japanese OP/ED, so the English ASR emits transliterated lyric
+    lines inside the dialogue track. ``song_spans`` already identifies them; leaving
+    them plain was the one spec item still unimplemented (BBC/Netflix: lyrics are
+    italic and music-marked, never formatted as dialogue). Sourced lyric events that
+    already carry ``♪`` or italics are left exactly as they are, as are verbatim cards.
+    """
+    cues = [(c["start"], c["end"], flatten(c["text"])) for c in cards]
+    marked = 0
+    for i in song_spans.indexes(cues):
+        card = cards[i]
+        if card.get("verbatim") or "♪" in card["text"]:
+            continue
+        text = card["text"]
+        if "\\i" in text:
+            card["text"] = f"♪ {text} ♪"
+        else:
+            card["text"] = f"{{\\i1}}♪ {text} ♪{{\\i0}}"
+        marked += 1
+    report["song_styled"] = report.get("song_styled", 0) + marked
+
+
 def _apply_turns(cards: list[dict], report: dict) -> None:
     """Mark speaker turns on already-timed cards; counters and audit go to ``report``.
 
@@ -927,6 +952,7 @@ def restructure(
     # presentation edit the owner explicitly allows, so it must not be mistaken for a
     # word change by the raw-token comparison above.
     apply_continuation_policy(laid, report)
+    apply_song_style(laid, report)
     out = [
         {
             "start": c["start"],
