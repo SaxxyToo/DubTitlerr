@@ -759,7 +759,14 @@ def read_stamp(stem: str) -> dict:
 def is_stale(stem: str) -> bool:
     """True when this delivered episode has not been restored under this epoch/file."""
     stamp = read_stamp(stem)
-    if stamp.get("epoch") != RESTORATION_EPOCH:
+    try:
+        epoch = int(stamp.get("epoch"))
+    except (TypeError, ValueError):
+        return True
+    # A HIGHER epoch is a newer behaviour (the zero-ten rule stamped 4 under v0.5.1);
+    # treat it as current on a downgrade instead of re-restoring the one episode that
+    # already has it. Only an older/unknown epoch is stale.
+    if epoch < RESTORATION_EPOCH:
         return True
     path = stamp.get("path")
     if not path:
