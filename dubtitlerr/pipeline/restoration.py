@@ -116,7 +116,9 @@ import time
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write
 from dubtitlerr.pipeline import presentation, punctuation
 
-RESTORATION_EPOCH = 4  # 4 = numbers zero-ten may change surface form (digits <-> words)
+RESTORATION_EPOCH = 3  # 3 = one-card renumbered answers. The zero-ten number rule is
+# prompt-only for NEW text: bumping this to 4 re-restores all 883 delivered episodes
+# through the LLM (measured ~40 min/episode => weeks), for a cosmetic rule.
 STAMP_KIND = "restoration"
 MAX_BATCH = 12  # cards per model call
 MAX_REJECT_EVENTS = 20
@@ -757,7 +759,14 @@ def read_stamp(stem: str) -> dict:
 def is_stale(stem: str) -> bool:
     """True when this delivered episode has not been restored under this epoch/file."""
     stamp = read_stamp(stem)
-    if stamp.get("epoch") != RESTORATION_EPOCH:
+    try:
+        epoch = int(stamp.get("epoch"))
+    except (TypeError, ValueError):
+        return True
+    # A HIGHER epoch is a newer behaviour (the zero-ten rule stamped 4 under v0.5.1);
+    # treat it as current on a downgrade instead of re-restoring the one episode that
+    # already has it. Only an older/unknown epoch is stale.
+    if epoch < RESTORATION_EPOCH:
         return True
     path = stamp.get("path")
     if not path:
