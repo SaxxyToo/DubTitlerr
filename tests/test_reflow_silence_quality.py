@@ -99,3 +99,13 @@ def test_pronoun_capitalization():
 
 def test_pronoun_capitalization_preserves_turn_markers():
     assert restoration.capitalize_pronouns("- i will.\n- i know.") == "- I will.\n- I know."
+
+
+def test_no_measurement_data_never_cuts_on_a_raw_word_gap():
+    """v0.5.0: a sweep rebuilt a batch while the silence measurement was empty, and the
+    pre-feature fallback fired tier 1 on raw timestamp slack -- one-word cards again
+    ('Long-range' alone, 'Frieren,' alone). With no measurement the splitter must fall
+    to the clause/balance tiers and keep the text on whole cards."""
+    cards = reflow.reflow(frieren_words(), SEGMENTS, silences=None)
+    first = cards[0]["text"].replace("\n", " ")
+    assert len(first.split()) >= 2, f"raw gap shipped the leading word alone: {first!r}"
