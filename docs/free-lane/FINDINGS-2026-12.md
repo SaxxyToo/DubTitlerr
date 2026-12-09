@@ -100,6 +100,11 @@ with a hard per-episode request budget and a paid fallback when the free chain i
 This makes free models a sponge for 80–90% of calls that degrades instead of failing, rather
 than a replacement for the paid model.
 
+The provider chain is implemented: `REPAIR_FALLBACK_MODELS` (JSON array of endpoints) moves a
+line to the next endpoint when the current one returns no usable reply; client 4xx stays a
+"no repair" answer. The reference scoping is `REPAIR_REF_SCOPE=1`. Batching is specified in
+`BATCH-DESIGN.md` and not yet implemented.
+
 ## 10. Open questions
 
 - Reasoning budget for the big free models (free in request terms, untested — the first
