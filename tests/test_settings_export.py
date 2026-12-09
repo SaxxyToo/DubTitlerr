@@ -345,3 +345,17 @@ def test_merge_scope_does_not_carry_gen_only_secrets(cfg):
     merge = run(cfg, "export", "--scope", "merge").stdout
     assert "WATCHSTATE_API_KEY" not in merge and "watch-secret-value" not in merge
     assert "export WATCHSTATE_API_KEY=watch-secret-value" in run(cfg, "export", "--scope", "gen").stdout
+
+
+def test_secrets_only_includes_the_stage_connection_keys_for_its_scope(cfg):
+    """The merge loop's repair (and the generate loop's restore/verify) read their hosted
+    key ONLY through the DT_CONN_KEY_* holder. --boot holds every holder back by design,
+    so the secrets-only pass is the one the supervisor runs per loop scope. Without the
+    key the hosted call goes out with no Authorization header and the episode refuses as
+    "the repair backend was unreachable" (deployment, 2026-12-07: 2,329 refusals in 20 h)."""
+    save_connection(cfg)
+    merge = run(cfg, "export", "--scope", "merge", "--secrets-only").stdout.splitlines()
+    assert any("DT_CONN_KEY_REPAIR" in ln for ln in merge), merge
+    gen = run(cfg, "export", "--scope", "gen", "--secrets-only").stdout.splitlines()
+    assert any("DT_CONN_KEY_VERIFY" in ln for ln in gen), gen
+    assert not any("DT_CONN_KEY_REPAIR" in ln for ln in gen)
