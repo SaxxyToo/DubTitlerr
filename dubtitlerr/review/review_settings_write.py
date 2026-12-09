@@ -79,6 +79,16 @@ def export_assignments(environ=None, scope="merge", notes=None, boot=False, plai
         elif key in state.values and not secrets_only:
             out.append((key, reg.to_env(state.values[key])))
             stored.add(key)
+    if secrets_only:
+        # A stage's Connection key is a secret too, and it reaches its loop only through the
+        # DT_CONN_KEY_* holder (expand()'s extra name for that scope). --boot/--plain hold every
+        # holder back by design, so without this branch the merge loop's repair and the generate
+        # loop's restore call their hosted backend with no Authorization header at all -- measured
+        # 2026-12-07 on the openrouter deployment: every episode refused as "the repair backend
+        # was unreachable" and half of each sweep's deliveries were lost.
+        holders = set(conns.extra_names(scope))
+        have = {n for n, _ in out}
+        out.extend((n, v) for n, v in conns.expand(state, scope) if n in holders and v and n not in have)
     if not secrets_only:
         # A stage's Connection wins over a plain value for the same variable (an old runtime.env could carry REPAIR_MODEL). The
         # per-stage key holders are secrets, so --plain and --boot leave them out like every other secret.
