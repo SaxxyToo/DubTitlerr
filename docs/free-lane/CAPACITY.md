@@ -23,12 +23,27 @@ Average pace over the window: **61 episodes/day ≈ 5,300 model requests/day**. 
 
 Two things this settles:
 
-1. **A quarter of production repair already runs with no reference.** 22,265 targets had no
-   embedded reference track; `skips_unanchored` only skips them when the glossary does not opt
-   in. The no-reference path is not hypothetical — it is the 25.8% tail, and any prompt change
-   has to be judged there too.
+1. **The 25.8% without a reference is skipped, not repaired.** `skips_unanchored` drops every
+   target of an unanchored episode unless the glossary opts in: 100 episodes carried 8,813
+   targets and produced **zero** repairs. So production repair always has a reference today —
+   the no-reference path is latent coverage, not live work. Turning it on would add ~9k lines
+   of lower-confidence work, not re-balance existing work.
 2. **One request per target line is the cost driver.** 87 calls per episode is the unit that
    every capacity calculation has to use.
+
+## Admitted rate by reference role (production, same summaries)
+
+| anchor mode | episodes | anchored targets | repaired | repaired % |
+|---|---|---|---|---|
+| native-dub | 64 | 5,315 | 1,762 | **33.2%** |
+| mixed | 194 | 16,540 | 4,325 | 26.1% |
+| native-translation | 585 | 39,942 | 8,080 | 20.2% |
+| none | 100 | 0 | 0 | — (skipped) |
+
+Dub-role references are the most productive, translation-role the least: same model, same
+gate, 13 points apart. And the 27 episodes that ran on `qwen3.5:4b` repaired 16.4% of anchored
+targets versus 20–33% for `gpt-oss-120b` — a production-side hint that matches the bench (the
+local 4B under-reaches).
 
 ## Supply
 
