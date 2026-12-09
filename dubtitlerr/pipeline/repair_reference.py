@@ -7,6 +7,7 @@ positioned cues are excluded -- joining across them is how a prompt ends up quot
 """
 
 import os
+import re
 
 from dubtitlerr.core import reftracks
 from dubtitlerr.pipeline.repair_common import log
@@ -25,6 +26,57 @@ def overlap_ref(ivals, a, b):
 def _ref_classic() -> bool:
     """REPAIR_REF_CLASSIC=1: use the legacy merged-pool reference (rollback / A/B). Read per call."""
     return os.environ.get("REPAIR_REF_CLASSIC", "") not in ("", "0")
+
+
+def ref_scope() -> bool:
+    """REPAIR_REF_SCOPE=1: show the reference only where it is evidence about a name.
+
+    Measured on the 2026-12 anchored bench (370 lines, CSM S01): scoping the reference to
+    name-suspect lines kept 16 of 17 shipped name fixes and 27 of 37 word-changing repairs
+    while halving admitted fansub borrowings (24 -> 13). Read per call so a run can flip it.
+    """
+    return os.environ.get("REPAIR_REF_SCOPE", "") not in ("", "0")
+
+
+def _lev(a, b, cap=3):
+    if abs(len(a) - len(b)) > cap:
+        return cap + 1
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+def name_suspect(text, gloss, max_dist=2):
+    """True when a capitalised token is a near miss of a glossary name.
+
+    Capitalisation is the cheap discriminator: the dub transcript capitalises names, so
+    ordinary vocabulary is skipped before any distance work. A name spelled already
+    correctly also counts -- the reference still corroborates it.
+    """
+    names = [n.lower() for n in (gloss or {}).get("names", []) if len(n) >= 3]
+    if not names:
+        return False
+    for tok in re.findall(r"[A-Za-z']+", text or ""):
+        if len(tok) < 3 or tok[0].islower():
+            continue
+        low = tok.lower()
+        for nm in names:
+            if abs(len(low) - len(nm)) <= max_dist and _lev(low, nm, max_dist) <= max_dist:
+                return True
+    return False
+
+
+def ref_for_prompt(text, ref, gloss):
+    """The reference slice the prompt may see, honouring REPAIR_REF_SCOPE."""
+    if not ref:
+        return ""
+    if not ref_scope():
+        return ref
+    return ref if name_suspect(text, gloss) else ""
 
 
 def reference_tracks(video, conf=None):

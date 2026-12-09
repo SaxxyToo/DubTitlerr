@@ -199,6 +199,7 @@ from dubtitlerr.pipeline.repair_reference import (
     _ref_classic,
     anchor_mode,
     overlap_ref,
+    ref_for_prompt,
     reference_tracks,
     select_reference,
 )
@@ -580,7 +581,7 @@ def _process_episode(target):
             continue  # see skips_unanchored() for why, and for what opens this path
         prev_text = conf[i - 1]["text"] if i > 0 else ""
         next_text = conf[i + 1]["text"] if i + 1 < len(conf) else ""
-        prompt = build_prompt(c["text"], ref, gloss, prev_text, next_text, arc, episode)
+        prompt = build_prompt(c["text"], ref_for_prompt(c["text"], ref, gloss), gloss, prev_text, next_text, arc, episode)
         t0, slept0 = rt.time.monotonic(), rt.retry_slept  # V2 A2: per-call latency
         llm_calls += 1
         _take_reject()
