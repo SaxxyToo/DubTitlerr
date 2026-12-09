@@ -1,0 +1,22 @@
+[
+ {
+  "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "label": "nemotron-3-ultra (production prompt)",
+  "max_tokens": 1200,
+  "extra_body": {"reasoning": {"enabled": false}}
+ },
+ {
+  "model": "google/gemma-4-31b-it:free",
+  "label": "gemma-4-31b:free",
+  "max_tokens": 1200,
+  "extra_body": {"reasoning": {"enabled": false}}
+ },
+ {
+  "model": "qwen3.5:4b",
+  "api_model": "qwen3.5:4b",
+  "label": "qwen3.5:4b (local llama-swap)",
+  "max_tokens": 1024,
+  "url": "http://127.0.0.1:11434/v1/chat/completions",
+  "no_key": true
+ }
+]
