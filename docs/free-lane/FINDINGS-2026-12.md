@@ -74,7 +74,10 @@ independently); the bench implementation is `tools/free_lane/batch_sweep.py`.
   60 s on every config while lightning, super-vl, gemma and muse answered in 0.6–3.0 s; the
   next morning gemma served normally. A pinned single model is a coin flip at peak hours.
 - A second free pool exists: Google AI Studio's free tier served 370/370 with no errors at
-  ~1 s/line. Two pools double the daily capacity.
+  ~1 s/line, then hit its hard cap: **500 requests/day per model**
+  (`generate_content_free_tier_requests`, model `gemini-3.1-flash-lite`), resetting on a ~24 h
+  clock. The limit is per model, so a chain across several Gemini models multiplies the daily
+  budget (3.1-flash-lite, 3-flash, 2.5-flash, 2.5-flash-lite each carry their own 500).
 
 ## 8. Consensus lane
 
