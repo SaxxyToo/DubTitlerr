@@ -341,6 +341,7 @@ REPAIR_OPENAI_KEY_ENV^connections^string^""^merge^next_merge_pass^connections^Re
 REPAIR_MODEL^connections^string^"qwen3-4b-instruct"^gen,merge^next_merge_pass^connections^Repair model^Derived from the repair Connection.
 REPAIR_MODEL_SECONDARY^connections^string^""^merge^next_merge_pass^connections^Repair second model^Second model for repair retries.
 REPAIR_EXTRA_BODY^connections^string^""^merge^next_merge_pass^connections^Repair extra body^JSON merged into hosted repair requests.
+REPAIR_FALLBACK_MODELS^connections^string^""^merge^next_merge_pass^connections^Repair fallback models^JSON array of endpoints tried when the repair model returns no usable reply.
 REPAIR_TIMEOUT_CONNECT^connections^float^10^merge^next_merge_pass^connections^Repair connect timeout (s)^Derived from the repair Connection.
 REPAIR_TIMEOUT_READ^connections^float^120^merge^next_merge_pass^connections^Repair read timeout (s)^Derived from the repair Connection.
 OLLAMA_URL^connections^url^"http://127.0.0.1:11434/api/generate"^gen,merge^next_merge_pass^connections^Ollama URL^Derived from an Ollama Connection.
