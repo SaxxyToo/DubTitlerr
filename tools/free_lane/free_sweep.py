@@ -250,11 +250,18 @@ def main():
     ap.add_argument("--workers", type=int, default=6)
     a = ap.parse_args()
 
-    key = os.environ.get(a.key_env, "") if a.key_env else load_key(a.secrets)
-    if not key:
-        sys.exit(f"no OpenRouter key: --key-env {a.key_env} is empty")
-    remaining, info = free_remaining(key)
-    print(f"free_model_daily_remaining={remaining} usage={info.get('usage')}", flush=True)
+    if a.key_env:
+        key = os.environ.get(a.key_env, "")
+        if not key:
+            sys.exit(f"--key-env {a.key_env} is empty")
+        # The daily-quota probe only means anything for an OpenRouter key; Google and
+        # Cloudflare keys are not accepted by that endpoint.
+        remaining, info = None, {}
+        print(f"key from ${a.key_env}; OpenRouter quota probe skipped", flush=True)
+    else:
+        key = load_key(a.secrets)
+        remaining, info = free_remaining(key)
+        print(f"free_model_daily_remaining={remaining} usage={info.get('usage')}", flush=True)
 
     gloss = glossary.load(os.path.join(a.refs_dir, "glossary.json"))
     targets = build_targets(a.refs_dir, gloss)
@@ -347,8 +354,9 @@ def main():
         list(ex.map(run_one, work))
 
     print(f"done. calls={counted['calls']} daily_limit={counted['daily']}", flush=True)
-    remaining2, _ = free_remaining(key)
-    print(f"free_model_daily_remaining_after={remaining2}", flush=True)
+    if not a.key_env:
+        remaining2, _ = free_remaining(key)
+        print(f"free_model_daily_remaining_after={remaining2}", flush=True)
 
 
 if __name__ == "__main__":
