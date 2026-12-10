@@ -107,7 +107,30 @@ line to the next endpoint when the current one returns no usable reply; client 4
 
 ## 10. Open questions
 
-- Reasoning budget for the big free models (free in request terms, untested — the first
-  attempt coincided with quota exhaustion and returned 400s).
 - Batching quality on a 550B-class model (measured only on the 4B).
 - Whether a batch reply can be parsed reliably enough to gate line-by-line at 5+ lines.
+
+## 11. Final 370-line matrix (2026-12-09, every model on the identical lines)
+
+| model | admitted | word-changing | word% | name | borrow | errors | s/line |
+|---|---|---|---|---|---|---|---|
+| **gemini-3.1-flash-lite** (free) | 90 | **62** | **16.8%** | **27** | 38 | 0 | 3.7 |
+| gpt-oss-120b (paid, production) | 97 | 57 | 15.6% | 22 | 32 | 5 | 1.8 |
+| **gemini-3.5-flash-lite** (free) | 78 | 55 | 14.9% | 23 | 27 | 0 | **0.6** |
+| nemotron-3-ultra (free, no reasoning) | 77 | 50 | 13.5% | 21 | 27 | 0 | 1.6 |
+| nemotron-3-ultra (reasoning low) | 61 | 34 | 9.2% | 21 | 27 | 7 | 28.2 |
+| qwen3.5:4b local (full ref) | 60 | 37 | 10.0% | 17 | 24 | 0 | 0.6 |
+| qwen3.5:4b local (scoped ref) | 56 | 27 | 7.3% | 16 | 13 | 0 | 0.6 |
+| qwen3.5:4b local (no ref) | 51 | 21 | 5.7% | 11 | 0 | 0 | 0.6 |
+
+Four findings that settle earlier questions:
+
+1. **A free model is at parity with the paid production model** on substantive repairs — and on this
+   sample gemini-3.1-flash-lite is ahead on both word-changing (16.8 vs 15.6) and name fixes
+   (27 vs 22). Its cost is borrowing: 38 vs 32 admitted ref-copies.
+2. **Reasoning is a dead lever for the free 550B**: 9.2% word-changing with effort-low versus
+   13.5% with reasoning off, at 28 s/line.
+3. **Speed spreads 6×** across models of equal quality: gemini-3.5-flash-lite at 0.6 s/line vs
+   gemini-3.1-flash-lite at 3.7 s under the same concurrency. For a request-metered free lane,
+   that is throughput, not comfort.
+4. `gemini-3-flash-preview` is quota-starved (49 of 72 attempts → 429); not a usable pool.
