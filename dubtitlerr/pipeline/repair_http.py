@@ -345,17 +345,30 @@ def _fallback_specs():
 
     Fields left out inherit the primary's. Parsed per call so a typo cannot break imports;
     a malformed value is logged once (name only, never the content) and ignored.
+
+    A bare comma list of model ids is also accepted -- ``model-a:free,model-b:free`` -- each
+    inheriting the primary's url, key and flags. A model id never contains a comma, so the
+    cheap form is unambiguous, and it is what the free lane's runbook shows operators; a
+    value that starts with ``[`` is always read as JSON so a broken array stays an error
+    instead of turning into a list of junk model ids.
     """
     raw = os.environ.get("REPAIR_FALLBACK_MODELS", "").strip()
     if not raw:
         return []
-    try:
-        specs = json.loads(raw)
-    except ValueError:
-        log_once("fallback-json", "  llm fail: REPAIR_FALLBACK_MODELS is not valid JSON")
-        return []
+    specs = None
+    if raw.startswith("[") or raw.startswith("{"):
+        try:
+            specs = json.loads(raw)
+        except ValueError:
+            log_once("fallback-json", "  llm fail: REPAIR_FALLBACK_MODELS is not valid JSON")
+            return []
+    else:
+        for piece in raw.split(","):
+            piece = piece.strip()
+            if piece:
+                specs = (specs or []) + [{"model": piece}]
     if not isinstance(specs, list):
-        log_once("fallback-json", "  llm fail: REPAIR_FALLBACK_MODELS must be a JSON array")
+        log_once("fallback-json", "  llm fail: REPAIR_FALLBACK_MODELS must be a JSON array or a comma list")
         return []
     return [s for s in specs if isinstance(s, dict)]
 

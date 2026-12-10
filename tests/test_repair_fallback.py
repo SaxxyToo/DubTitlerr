@@ -99,3 +99,26 @@ def test_all_endpoints_failing_is_unreachable(env, monkeypatch):
     calls = script(monkeypatch, {PRIMARY: ConnectionResetError("a"), SECOND: TimeoutError("b")})
     assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE
     assert [c[0] for c in calls] == [PRIMARY, SECOND]
+
+
+def test_a_comma_list_of_model_ids_is_accepted(env, monkeypatch):
+    """The runbook's operator form: bare ids inherit the primary endpoint and key."""
+    monkeypatch.setenv("REPAIR_FALLBACK_MODELS", "free/one:free, free/two:free")
+    seen = []
+
+    def fake(url, body, timeout=180, headers=None):
+        seen.append(body["model"])
+        if len(seen) == 1:
+            raise ConnectionError("primary down")
+        return {"choices": [{"message": {"content": "from fallback"}}]}
+
+    monkeypatch.setattr(repair_http, "_post_json", fake)
+    assert repair.llm_openai("P", "primary/model") == "from fallback"
+    assert seen == ["primary/model", "free/one:free"]
+
+
+def test_a_broken_json_array_is_still_an_error(env, monkeypatch):
+    monkeypatch.setenv("REPAIR_FALLBACK_MODELS", '[{"model": "x"')
+    calls = script(monkeypatch, {PRIMARY: ConnectionResetError("reset")})
+    assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE
+    assert [c[0] for c in calls] == [PRIMARY]

@@ -47,12 +47,20 @@ only when the daily bucket, not quality, is binding.
 ## Chain
 
 Order matters more than the model: the first endpoint that answers wins, and a client 4xx is
-an answer (no fall-through).
+an answer (no fall-through). The env var is a **JSON array of endpoint objects**; a bare
+comma list of model ids is also accepted, and each id then inherits the primary's url, key
+and flags (that is the same OpenRouter endpoint with a different model).
 
-```
+```sh
 REPAIR_MODEL=google/gemini-3.5-flash-lite
-REPAIR_FALLBACK_MODELS=google/gemini-3.1-flash-lite,nvidia/nemotron-3-ultra-550b-a55b:free
+REPAIR_FALLBACK_MODELS='[{"model":"google/gemini-3.1-flash-lite"},{"model":"nvidia/nemotron-3-ultra-550b-a55b:free","extra_body":{"reasoning":{"enabled":false}}},{"model":"openai/gpt-oss-120b"}]'
 REPAIR_REF_SCOPE=1
+```
+
+Shorthand, identical in effect when every endpoint is the same provider:
+
+```sh
+REPAIR_FALLBACK_MODELS=google/gemini-3.1-flash-lite,nvidia/nemotron-3-ultra-550b-a55b:free
 ```
 
 `openai/gpt-oss-120b` stays as the paid tail — it is not worse, just not free.
