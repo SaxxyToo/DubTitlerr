@@ -83,4 +83,4 @@ A group is a transport optimization only: it must never change which lines pass 
   vs 2,285 batched lines ≈ 174.
 - Parse reliability after the prompt rewrite (`<n> | line`, `<n>R| reference`): 370/370 lines
   parsed across 81 groups, zero failures.
-- Not yet measured on a 550B-class model or on gemini; both queued.
+- Not yet measured on a 550B-class model (gemini and qwen are done).
