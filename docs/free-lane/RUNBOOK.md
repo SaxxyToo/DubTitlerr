@@ -44,6 +44,11 @@ queue is the bottleneck, not raw volume.
 Batching is a quota lever: 2.3–2.8× the repairs per request for 37–49% less per line. Use it
 only when the daily bucket, not quality, is binding.
 
+It stacks with scoping (ultra, 370 lines): single/full-ref 50 word-changing and 27 borrows →
+batch/scoped **28 and 12 for 81 requests instead of 370**. If a library sweep has to fit a
+free bucket, batch + scope is the configuration; if a single show is being piloted, single-line
+with scoping is the honest number.
+
 ## Chain
 
 Order matters more than the model: the first endpoint that answers wins, and a client 4xx is
