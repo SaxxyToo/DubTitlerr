@@ -1,0 +1,94 @@
+# Free lane runbook
+
+Everything below is measured on the CSM S01 bench (406 anchored lines; 370 scored on every
+model) with the production prompt and the production gate. Numbers are word-changing repairs,
+because the gate's punctuation path inflates "shipped" counts.
+
+## Model choice
+
+| need | model | why |
+|---|---|---|
+| most substantive repairs | `google/gemini-3.1-flash-lite` | 16.8% word-changing, 27 name fixes, but 38 borrows and ~3.7 s/line |
+| best throughput | `google/gemini-3.5-flash-lite` | 14.9% word-changing, 0.6 s/line, 0 errors in 370 |
+| OpenRouter-only pool | `nvidia/nemotron-3-ultra-550b-a55b:free` | 13.5% word-changing; reasoning variants are worse and 18× slower |
+| never | `gemini-3-flash-preview` | free tier is **20 requests/day** (429: "limit: 20, model: gemini-3-flash") |
+| never | `2.5-flash`, `2.5-flash-lite` | 404, retired for new keys |
+
+`gemini-flash-lite-latest` is an **alias for `gemini-3.5-flash-lite`**, not a third bucket —
+its 429 names `model: gemini-3.5-flash-lite, limit: 500`. There are exactly two 500/day
+Gemini buckets: `3.5-flash-lite` (with its `flash-lite-latest` alias) and `3.1-flash-lite`.
+
+Local `qwen3.5:4b` is behind all of these (10.0% full-ref, 7.3% scoped, 5.7% no-ref).
+
+## Reference handling
+
+`REPAIR_REF_SCOPE=1` shows the reference only where a name is suspect.
+
+| model | borrow, full ref | borrow, scoped | word-changing cost |
+|---|---|---|---|
+| gemini-3.1-flash-lite (138 shared lines) | 16 | 5 | −31% |
+| nemotron-3-ultra (370 lines) | 27 | 16 | −30% |
+
+The full-sample gemini scoped run is blocked by the daily bucket; its 138-line sample is the
+evidence until the next quota window.
+
+Default: on for the free lane. Borrowed lines are the loudest complaint in review and the
+queue is the bottleneck, not raw volume.
+
+## Batching
+
+`REPAIR_BATCH_SIZE=5` groups five lines per request.
+
+| model | requests for 370 lines | word-changing | per request |
+|---|---|---|---|
+| gemini-3.5 | 370 → 81 | 14.9% → 7.6% | 0.15 → 0.35 |
+| ultra 550B | 370 → 81 | 13.5% → 8.5% | 0.14 → 0.38 |
+| qwen3.5:4b | 370 → 81 | 10.0% → 6.0% | — |
+
+Batching is a quota lever: 2.3–2.8× the repairs per request for 37–49% less per line. Use it
+only when the daily bucket, not quality, is binding.
+
+It stacks with scoping (ultra, 370 lines): single/full-ref 50 word-changing and 27 borrows →
+batch/scoped **28 and 12 for 81 requests instead of 370**. If a library sweep has to fit a
+free bucket, batch + scope is the configuration; if a single show is being piloted, single-line
+with scoping is the honest number.
+
+## Chain
+
+Order matters more than the model: the first endpoint that answers wins, and a client 4xx is
+an answer (no fall-through). The env var is a **JSON array of endpoint objects**; a bare
+comma list of model ids is also accepted, and each id then inherits the primary's url, key
+and flags (that is the same OpenRouter endpoint with a different model).
+
+```sh
+REPAIR_MODEL=google/gemini-3.5-flash-lite
+REPAIR_FALLBACK_MODELS='[{"model":"google/gemini-3.1-flash-lite"},{"model":"nvidia/nemotron-3-ultra-550b-a55b:free","extra_body":{"reasoning":{"enabled":false}}},{"model":"openai/gpt-oss-120b"}]'
+REPAIR_REF_SCOPE=1
+```
+
+Shorthand, identical in effect when every endpoint is the same provider:
+
+```sh
+REPAIR_FALLBACK_MODELS=google/gemini-3.1-flash-lite,nvidia/nemotron-3-ultra-550b-a55b:free
+```
+
+`openai/gpt-oss-120b` stays as the paid tail — it is not worse, just not free.
+
+## Quota arithmetic
+
+| pool | per day | lines/day, single-line | lines/day, batched 5 |
+|---|---|---|---|
+| gemini-3.5-flash-lite (incl. `flash-lite-latest`) | 500 | 500 | 2,285 |
+| gemini-3.1-flash-lite | 500 | 500 | 2,285 |
+| OpenRouter free (shared) | 1,000 | 1,000 | 4,570 |
+
+Two Gemini buckets plus OpenRouter is **2,000 requests/day single-line, ≈9,100 batched lines**
+(4,570 + 4,570); an episode is ~30–40 lines, so the free lane covers a full library sweep
+without touching the paid model. Quota errors carry their own reset time (`retry in 3h46m`
+from a 429 at 22:15 = ~02:00 America/Chicago).
+
+## What to watch in production
+
+1. Borrow rate per 100 admits (target ≤20 with scoping).
+2. Unparsed batch replies (ultra: 5 of 370 in one run).
+3. 429 rate per model — a starved model should fall through, not retry.
