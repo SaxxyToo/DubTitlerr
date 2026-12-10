@@ -82,9 +82,10 @@ REPAIR_FALLBACK_MODELS=google/gemini-3.1-flash-lite,nvidia/nemotron-3-ultra-550b
 | gemini-3.1-flash-lite | 500 | 500 | 2,285 |
 | OpenRouter free (shared) | 1,000 | 1,000 | 4,570 |
 
-Two Gemini buckets plus OpenRouter is ≈7,000 batched lines/day; an episode is ~30–40 lines,
-so the free lane covers a full library sweep without touching the paid model. Quota errors
-carry their own reset time (`retry in 3h46m` from a 429 at 22:15 = ~02:00 America/Chicago).
+Two Gemini buckets plus OpenRouter is **2,000 requests/day single-line, ≈9,100 batched lines**
+(4,570 + 4,570); an episode is ~30–40 lines, so the free lane covers a full library sweep
+without touching the paid model. Quota errors carry their own reset time (`retry in 3h46m`
+from a 429 at 22:15 = ~02:00 America/Chicago).
 
 ## What to watch in production
 
