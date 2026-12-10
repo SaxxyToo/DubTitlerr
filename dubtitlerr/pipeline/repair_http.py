@@ -384,8 +384,11 @@ def _endpoint(spec, model, default_extra):
     }
 
 
-def _ask_endpoint(prompt, ep):
-    """One endpoint, one line. Returns ("ok", text) | ("denied", "") | ("fail", reason).
+def _ask_endpoint(prompt, ep, raw=False):
+    """One endpoint, one request. Returns ("ok", text) | ("denied", "") | ("fail", reason).
+
+    ``raw`` keeps the whole reply for the batch path (REPAIR_BATCH_SIZE); the default
+    returns only the first line, which is the single-line contract.
 
     "denied" is a client rejection: the endpoint heard us and refused this line, which is
     today's "no repair for this line" answer and must NOT be retried on another model.
@@ -425,7 +428,7 @@ def _ask_endpoint(prompt, ep):
                     " or disable reasoning via REPAIR_EXTRA_BODY"
                 )
                 return "fail", "truncated"
-            return "ok", out.splitlines()[0].strip().strip('"').strip() if out else ""
+            return "ok", out if raw else (out.splitlines()[0].strip().strip('"') if out else "")
         except _HttpError as e:
             if _client_rejection(e):
                 return "denied", ""
@@ -447,7 +450,7 @@ def _ask_endpoint(prompt, ep):
     return "fail", "retries exhausted"
 
 
-def llm_openai(prompt, model):
+def llm_openai(prompt, model, raw=False):
     """Any OpenAI-compatible chat API (OpenRouter, Kilo, CommandCode, NVIDIA, Cerebras, ...).
 
     Only choices[0].message.content is read; reasoning_content is ignored on purpose (some
@@ -478,7 +481,7 @@ def llm_openai(prompt, model):
     ]
     endpoints += [_endpoint(spec, model, extra) for spec in _fallback_specs()]
     for i, ep in enumerate(endpoints):
-        kind, text = _ask_endpoint(prompt, ep)
+        kind, text = _ask_endpoint(prompt, ep, raw=raw)
         if kind == "ok":
             return text
         if kind == "denied":

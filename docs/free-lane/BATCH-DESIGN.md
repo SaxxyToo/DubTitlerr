@@ -1,4 +1,8 @@
-# Batching the repair stage — design notes (not implemented)
+# Batching the repair stage — `REPAIR_BATCH_SIZE`
+
+Implemented: `dubtitlerr/pipeline/repair_batch.py` builds one request per group and parses the
+numbered reply; `repair.process` prefetches the next group and falls back to per-line requests
+whenever a group fails. Off unless `REPAIR_BATCH_SIZE` >= 2 on an OpenAI-compatible backend.
 
 Why: free tiers meter **requests**, not tokens. The bench measures a batch of ~4.6
 consecutive lines per call at 81 requests instead of 370, keeping 22 of 37 word-changing
@@ -87,5 +91,16 @@ A group is a transport optimization only: it must never change which lines pass 
 - Across the three models measured (qwen 4B, gemini-3.5, ultra 550B) batching costs 37–49% of
   the per-line rate and returns 2.3–2.8× the repairs per request. It is a quota lever, not a
   quality lever.
+- Batching STACKS with the scoped reference (ultra, 370 lines, all four cells measured):
+
+  | mode | admitted | word-changing | name | borrow | requests |
+  |---|---|---|---|---|---|
+  | single-line, full ref | 77 | 50 | 21 | 27 | 370 |
+  | single-line, scoped | 67 | 35 | 17 | 16 | 370 |
+  | batch 5, full ref | 54 | 31 | 19 | 18 | 81 |
+  | batch 5, scoped | 48 | 28 | 17 | **12** | **81** |
+
+  The two levers compound: word-changing −44% and borrowing −56% against the single-line
+  full-reference baseline, for 4.6× fewer requests.
 - Parse reliability: gemini 370/370 lines across 81 groups (zero failures); ultra 365/370
   (5 lines unparsed in the batch reply).

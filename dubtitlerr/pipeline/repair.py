@@ -119,6 +119,7 @@ from dubtitlerr.core.common import (
 )
 from dubtitlerr.glossary import glossary
 from dubtitlerr.pipeline import card_split, hallucination, ordering, qc, reflow
+from dubtitlerr.pipeline import repair_batch as rbt
 from dubtitlerr.pipeline import repair_http as rh
 from dubtitlerr.pipeline import repair_runtime as rt
 from dubtitlerr.pipeline.guards.chain import (
@@ -507,6 +508,53 @@ def _process_episode(target):
     verdict_unfittable = 0  # an applying verdict refused by fits_card (C1)
     verdict_stale = 0  # the human approved OTHER wording for this line; the model moved on
     repaired_lines = []  # A10: per-line detail for the summary
+
+    def _ref_for(card):
+        """Reference text and track for one card — one S-6 tick, one track selection."""
+        if hallucination.bad_source_window(card, rec=rec):
+            return "", None
+        if ref_tracks is None:
+            return (
+                overlap_ref(ivals, card.get("source_start", card["start"]), card.get("source_end", card["end"])),
+                None,
+            )
+        choice = select_reference(ref_tracks, card.get("source_start", card["start"]), card.get("source_end", card["end"]))
+        return (choice[1], choice[0]) if choice else ("", None)
+
+    # --- batching (REPAIR_BATCH_SIZE) -----------------------------------------
+    # One request per N lines. A quota lever, not a quality one: off unless the setting is
+    # set and the backend is OpenAI-compatible, and every failure falls back to per-line.
+    # _prefetch walks the NEXT group of targets, caching each one's reference decision so
+    # the loop below ticks the S-6 counters exactly once per card.
+    batch_n = rbt.size() if rbt.enabled() else 0
+    target_set = {i for i, _c in targets}
+    ref_seen, props = {}, {}
+
+    def _prefetch(start):
+        items, order = [], []
+        j = start
+        while j < len(conf) and len(items) < batch_n:
+            if j in target_set:
+                if j not in ref_seen:
+                    ref_seen[j] = _ref_for(conf[j])
+                r, _t = ref_seen[j]
+                if r and not skips_unanchored(r, gloss):
+                    items.append(
+                        {
+                            "text": conf[j]["text"],
+                            "ref": ref_for_prompt(conf[j]["text"], r, gloss),
+                            "prev": conf[j - 1]["text"] if j else "",
+                            "next": conf[j + 1]["text"] if j + 1 < len(conf) else "",
+                        }
+                    )
+                    order.append(j)
+            j += 1
+        if not items:
+            return
+        for pos_in_group, line in rbt.propose(items, _glossary_terms(gloss, arc, episode)).items():
+            k = order[pos_in_group]
+            props[(k, conf[k]["text"])] = line
+
     for pos, (i, c) in enumerate(targets):
         if rt.deadline_passed():
             deadline_hit = True
@@ -533,15 +581,12 @@ def _process_episode(target):
         # fires BEFORE the .get() below, or it reads the very default it exists to doubt.
         # No reference, not the display window: on 99% of gated cards display == source,
         # so falling back reproduces the window just declared implausible.
-        if hallucination.bad_source_window(c, rec=rec):
-            ref, ref_track = "", None
-        elif ref_tracks is None:
-            ref, ref_track = overlap_ref(ivals, c.get("source_start", c["start"]), c.get("source_end", c["end"])), None
-        else:
-            # R2: one track, one role. `None` means nothing overlapped this card's audio,
-            # which skips it below unless the show declares unanchored repair.
-            choice = select_reference(ref_tracks, c.get("source_start", c["start"]), c.get("source_end", c["end"]))
-            ref, ref_track = (choice[1], choice[0]) if choice else ("", None)
+        # R2: one track, one role (`_ref_for`). `None` means nothing overlapped this card's
+        # audio, which skips it below unless the show declares unanchored repair.
+        if batch_n and i not in ref_seen:
+            _prefetch(i)  # fills ref_seen[i] and, when the group parses, props
+        cached = ref_seen.pop(i, None)
+        ref, ref_track = cached if cached is not None else _ref_for(c)
         # Recorded per queue entry and summarised as anchor_mode: which role the reference
         # came from. Optional fields on the queue (absent = unclassified, i.e. legacy runs).
         ref_fields = {}
@@ -582,12 +627,19 @@ def _process_episode(target):
         prev_text = conf[i - 1]["text"] if i > 0 else ""
         next_text = conf[i + 1]["text"] if i + 1 < len(conf) else ""
         prompt = build_prompt(c["text"], ref_for_prompt(c["text"], ref, gloss), gloss, prev_text, next_text, arc, episode)
-        t0, slept0 = rt.time.monotonic(), rt.retry_slept  # V2 A2: per-call latency
-        llm_calls += 1
-        _take_reject()
-        new = llm(prompt)
-        was_rejected = _take_reject() is not None
-        latency_ms = round((rt.time.monotonic() - t0 - (rt.retry_slept - slept0)) * 1000)  # backoff is not model time
+        key = (i, c["text"])
+        if key in props:
+            new = props.pop(key)  # a batched group answered this line
+            was_rejected = False
+            latency_ms = 0
+            llm_calls += 1
+        else:
+            t0, slept0 = rt.time.monotonic(), rt.retry_slept  # V2 A2: per-call latency
+            llm_calls += 1
+            _take_reject()
+            new = llm(prompt)
+            was_rejected = _take_reject() is not None
+            latency_ms = round((rt.time.monotonic() - t0 - (rt.retry_slept - slept0)) * 1000)  # backoff is not model time
         if new:
             new = glossary.correct(new, gloss)[0]  # enforce canonical spelling on output
         # C2: the card's DISPLAY duration -- how long the viewer actually has to read it.

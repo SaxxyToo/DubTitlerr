@@ -34,6 +34,10 @@ NON_SETTINGS = {
     "REPAIR_REF_SCOPE": (
         "A/B switch: show the reference only on name-suspect lines; deliberately not a stored setting, like REPAIR_REF_CLASSIC"
     ),
+    "REPAIR_BATCH_SIZE": (
+        "lines per request in the repair stage: an operator throughput knob for request-metered endpoints,"
+        " deliberately not a stored setting (0/1 = off)"
+    ),
     "REPAIR_GATE_DUB_VOUCHED": "R3 rollback kill-switch (role-aware gates back to classic); not a stored setting",
     "FORCE_REDO": "per-request signal from gen_loop.sh, never a stored setting",
     "DT_CONTAINER_BOOT_ID": "exported by container_run.sh at start, read by common.boot_id()",

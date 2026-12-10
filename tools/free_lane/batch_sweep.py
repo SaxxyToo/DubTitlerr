@@ -60,8 +60,13 @@ def batch_prompt(group, gloss, arc, ep, with_ref=True):
     body = [f"LINES from {ep} (format: <n> | line, <n>R| reference):"]
     for n, t in enumerate(group, 1):
         body.append(f"{n} | {t['text']}")
-        if with_ref and t["ref"]:
-            body.append(f"{n}R| {t['ref']}")
+        ref = t["ref"]
+        if ref and os.environ.get("REPAIR_REF_SCOPE", "") not in ("", "0"):
+            from dubtitlerr.pipeline.repair_reference import ref_for_prompt
+
+            ref = ref_for_prompt(t["text"], ref, gloss)
+        if with_ref and ref:
+            body.append(f"{n}R| {ref}")
     return head + "\n".join(body) + "\n"
 
 
