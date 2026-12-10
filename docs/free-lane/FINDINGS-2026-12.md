@@ -134,3 +134,8 @@ Four findings that settle earlier questions:
    gemini-3.1-flash-lite at 3.7 s under the same concurrency. For a request-metered free lane,
    that is throughput, not comfort.
 4. `gemini-3-flash-preview` is quota-starved (49 of 72 attempts → 429); not a usable pool.
+
+**Scoped reference at full sample (nemotron-3-ultra, 370 lines):** borrow 27 → **16** (−41%),
+name fixes 21 → 17, word-changing 50 → 35. Less borrow relief than Gemini (−64% on its sample)
+because ultra leans on the reference less to begin with; the trade is still favourable where
+queue noise matters more than raw volume.
