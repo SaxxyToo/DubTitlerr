@@ -232,7 +232,9 @@ def round_robin(rows):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", choices=("screen", "deep"), required=True)
-    ap.add_argument("--models", required=True, help="JSON list of model configs")
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--models", help="JSON list of model configs")
+    src.add_argument("--models-file", help="path to a JSON list of model configs")
     ap.add_argument("--refs-dir", default="./refs")
     ap.add_argument("--out-dir", default="./results")
     ap.add_argument("--limit", type=int, default=10, help="screen: lines from S01E01")
@@ -243,11 +245,14 @@ def main():
     ap.add_argument("--ref-scope", action="store_true", help="show the reference only on name-suspect lines")
     ap.add_argument("--no-ref", action="store_true", help="drop the fansub reference block (production unanchored path)")
     ap.add_argument("--secrets", default="/config/secrets.json")
+    ap.add_argument("--key-env", default="", help="read the OpenRouter key from this env var instead of --secrets")
     ap.add_argument("--per-min", type=int, default=17)
     ap.add_argument("--workers", type=int, default=6)
     a = ap.parse_args()
 
-    key = load_key(a.secrets)
+    key = os.environ.get(a.key_env, "") if a.key_env else load_key(a.secrets)
+    if not key:
+        sys.exit(f"no OpenRouter key: --key-env {a.key_env} is empty")
     remaining, info = free_remaining(key)
     print(f"free_model_daily_remaining={remaining} usage={info.get('usage')}", flush=True)
 
@@ -255,7 +260,11 @@ def main():
     targets = build_targets(a.refs_dir, gloss)
     print(f"anchored targets: {len(targets)} across {len({t['ep'] for t in targets})} episodes", flush=True)
 
-    cfgs = json.loads(a.models)
+    if a.models_file:
+        with open(a.models_file) as fh:
+            cfgs = json.load(fh)
+    else:
+        cfgs = json.loads(a.models)
     if a.stage == "screen":
         e1 = [t for t in targets if t["ep"] == "S01E01"]
         picked = bf.sample_targets(e1, a.limit, "spread")
@@ -301,7 +310,7 @@ def main():
         if not a.no_ref:
             sub = w["ref"] if (not a.ref_scope or _name_suspect(w["text"], gloss)) else ""
         prompt = bf.repair.build_prompt(w["text"], sub, gloss, w["prev"], w["next"], w.get("arc"), w["ep"])
-        txt, dt, err = one_call(cfg.get("api_model") or w["model"], prompt, key, limiter, cfg)
+        txt, dt, err = one_call(cfg.get("api_model") or cfg.get("model") or w["model"], prompt, key, limiter, cfg)
         with lock:
             counted["calls"] += 1
             if err == "DAILY_LIMIT":
