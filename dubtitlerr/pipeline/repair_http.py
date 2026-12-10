@@ -335,35 +335,78 @@ def _post_with_transport_retries(url, body, headers, posts_left=None):
             raise
 
 
-def llm_openai(prompt, model):
-    """Any OpenAI-compatible chat API (OpenRouter, Kilo, CommandCode, NVIDIA, Cerebras, ...).
+def _fallback_specs():
+    """REPAIR_FALLBACK_MODELS: JSON array of extra endpoints to try, in order, when the
+    primary call returns no usable reply (transport failure, 5xx, 429 after retries, or a
+    length-truncated answer). Each entry is an object:
 
-    Only choices[0].message.content is read; reasoning_content is ignored on purpose (some
-    models put their monologue there and the answer in content). Empty content means "no
-    repair". The key is looked up by NAME at call time and only the name is ever logged.
-    The explicit User-Agent matters: CommandCode's Cloudflare 403s Python's default one.
-    No chat_template_kwargs -- that is llama.cpp-only; use REPAIR_EXTRA_BODY for provider flags."""
-    global _last_reject
-    _last_reject = None
-    raw_key = os.environ.get(OPENAI_KEY_ENV, "") if OPENAI_KEY_ENV else ""
-    key_name = OPENAI_KEY_ENV or "REPAIR_OPENAI_KEY_ENV"
-    if not OPENAI_URL or not raw_key.strip():
-        log(f"  llm fail: REPAIR_OPENAI_URL or the key env var {key_name} is not set")
-        return LLM_UNREACHABLE
+        {"model": "...", "url": "...", "key_env": "NAME",
+         "max_tokens": 1200, "extra_body": {"reasoning": {"enabled": false}}}
+
+    Fields left out inherit the primary's. Parsed per call so a typo cannot break imports;
+    a malformed value is logged once (name only, never the content) and ignored.
+
+    A bare comma list of model ids is also accepted -- ``model-a:free,model-b:free`` -- each
+    inheriting the primary's url, key and flags. A model id never contains a comma, so the
+    cheap form is unambiguous, and it is what the free lane's runbook shows operators; a
+    value that starts with ``[`` is always read as JSON so a broken array stays an error
+    instead of turning into a list of junk model ids.
+    """
+    raw = os.environ.get("REPAIR_FALLBACK_MODELS", "").strip()
+    if not raw:
+        return []
+    specs = None
+    if raw.startswith("[") or raw.startswith("{"):
+        try:
+            specs = json.loads(raw)
+        except ValueError:
+            log_once("fallback-json", "  llm fail: REPAIR_FALLBACK_MODELS is not valid JSON")
+            return []
+    else:
+        for piece in raw.split(","):
+            piece = piece.strip()
+            if piece:
+                specs = (specs or []) + [{"model": piece}]
+    if not isinstance(specs, list):
+        log_once("fallback-json", "  llm fail: REPAIR_FALLBACK_MODELS must be a JSON array or a comma list")
+        return []
+    return [s for s in specs if isinstance(s, dict)]
+
+
+def _endpoint(spec, model, default_extra):
+    extra = spec.get("extra_body")
+    return {
+        "url": spec.get("url") or OPENAI_URL,
+        "model": spec.get("model") or (model or MODEL),
+        "key_env": spec.get("key_env") or OPENAI_KEY_ENV,
+        "max_tokens": int(spec.get("max_tokens") or OPENAI_MAX_TOKENS),
+        "extra": extra if isinstance(extra, dict) else default_extra,
+    }
+
+
+def _ask_endpoint(prompt, ep, raw=False):
+    """One endpoint, one request. Returns ("ok", text) | ("denied", "") | ("fail", reason).
+
+    ``raw`` keeps the whole reply for the batch path (REPAIR_BATCH_SIZE); the default
+    returns only the first line, which is the single-line contract.
+
+    "denied" is a client rejection: the endpoint heard us and refused this line, which is
+    today's "no repair for this line" answer and must NOT be retried on another model.
+    """
+    key_name = ep["key_env"] or "REPAIR_OPENAI_KEY_ENV"
+    raw_key = os.environ.get(ep["key_env"], "") if ep["key_env"] else ""
+    if not ep["url"] or not raw_key.strip():
+        log(f"  llm fail: {ep['url'] or 'no URL'} or key {key_name} is unset")
+        return "fail", "not configured"
     key = clean_api_key(raw_key)
     if key is None:
-        log(f"  llm fail: the key in env var {key_name} contains spaces or control characters (CRLF .env?)")
-        return LLM_UNREACHABLE
-    try:
-        extra = _parse_extra_body(os.environ.get("REPAIR_EXTRA_BODY", ""))
-    except ValueError:
-        log_once("extra-body", "  llm fail: REPAIR_EXTRA_BODY is not a valid JSON object")  # name only, never the content
-        return LLM_UNREACHABLE
+        log(f"  llm fail: key {key_name} contains spaces or control characters (CRLF .env?)")
+        return "fail", "bad key"
     body = {
         "temperature": 0,
-        "max_tokens": OPENAI_MAX_TOKENS,
-        **extra,
-        "model": model or MODEL,
+        "max_tokens": ep["max_tokens"],
+        **ep["extra"],
+        "model": ep["model"],
         "messages": [{"role": "user", "content": prompt}],
     }
     headers = {"Authorization": f"Bearer {key}", "User-Agent": "DubTitlerr/repair"}
@@ -371,10 +414,10 @@ def llm_openai(prompt, model):
     posts = 0  # POSTs sent for this line, transport retries included: never more than retries + 1
     for attempt in range(retries + 1):
         if attempt and stop_requested():
-            return LLM_UNREACHABLE  # soft stop during the backoff: the between-target check ends the episode
+            return "fail", "soft stop"
         try:
             try:
-                answer = _post_with_transport_retries(OPENAI_URL, body, headers, retries + 1 - posts)
+                answer = _post_with_transport_retries(ep["url"], body, headers, retries + 1 - posts)
             finally:
                 posts += _last_posts
             choice = answer["choices"][0]
@@ -384,31 +427,68 @@ def llm_openai(prompt, model):
                     "  llm fail: truncated (finish_reason=length): raise REPAIR_MAX_TOKENS"
                     " or disable reasoning via REPAIR_EXTRA_BODY"
                 )
-                return LLM_UNREACHABLE
-            return out.splitlines()[0].strip().strip('"').strip() if out else ""
+                return "fail", "truncated"
+            return "ok", out if raw else (out.splitlines()[0].strip().strip('"') if out else "")
         except _HttpError as e:
             if _client_rejection(e):
-                return ""
-            # Rate limits and server errors are worth another try; other 4xx (bad key, bad model) are not.
+                return "denied", ""
             if (e.status == 429 or e.status >= 500) and attempt < retries and posts < retries + 1:
                 if stop_requested() or rt.deadline_passed():
                     log(f"  llm fail: HTTP {e.status} (retry skipped: soft stop or episode deadline)")
-                    return LLM_UNREACHABLE
+                    return "fail", f"HTTP {e.status}"
                 wait = _retry_wait(e.retry_after, attempt)
                 if rt.retry_budget_left is None or wait <= rt.retry_budget_left:
                     log(f"  llm retry {attempt + 1}/{retries} after HTTP {e.status}")
                     rt.retry_sleep(wait)
                     continue
-                # The episode's retry-sleep budget is spent: this target keeps its first attempt only.
                 log_once("retry-budget", "  llm: retry sleep budget spent for this episode (REPAIR_RETRY_SLEEP_BUDGET)")
-            # Never log str(e): it carries the response body, and a provider may echo the key there.
             log(f"  llm fail: HTTP {e.status}")
-            return LLM_UNREACHABLE
+            return "fail", f"HTTP {e.status}"
         except Exception as e:
-            # Nor here: http.client quotes the header value (the key) in its ValueError. Class name only.
             log(f"  llm fail: {type(e).__name__}")
-            return LLM_UNREACHABLE
-    return LLM_UNREACHABLE  # unreachable: the last attempt always returns above
+            return "fail", type(e).__name__
+    return "fail", "retries exhausted"
+
+
+def llm_openai(prompt, model, raw=False):
+    """Any OpenAI-compatible chat API (OpenRouter, Kilo, CommandCode, NVIDIA, Cerebras, ...).
+
+    Only choices[0].message.content is read; reasoning_content is ignored on purpose (some
+    models put their monologue there and the answer in content). Empty content means "no
+    repair". The key is looked up by NAME at call time and only the name is ever logged.
+    The explicit User-Agent matters: CommandCode's Cloudflare 403s Python's default one.
+    No chat_template_kwargs -- that is llama.cpp-only; use REPAIR_EXTRA_BODY for provider flags.
+
+    REPAIR_FALLBACK_MODELS chains further endpoints: when one returns no usable reply the
+    next is tried, so a single free upstream hanging or 5xxing does not cost the episode.
+    A client rejection (4xx) is still an answer for that line and stops the chain.
+    """
+    global _last_reject
+    _last_reject = None
+    try:
+        extra = _parse_extra_body(os.environ.get("REPAIR_EXTRA_BODY", ""))
+    except ValueError:
+        log_once("extra-body", "  llm fail: REPAIR_EXTRA_BODY is not a valid JSON object")  # name only, never the content
+        return LLM_UNREACHABLE
+    endpoints = [
+        {
+            "url": OPENAI_URL,
+            "model": model or MODEL,
+            "key_env": OPENAI_KEY_ENV,
+            "max_tokens": OPENAI_MAX_TOKENS,
+            "extra": extra,
+        }
+    ]
+    endpoints += [_endpoint(spec, model, extra) for spec in _fallback_specs()]
+    for i, ep in enumerate(endpoints):
+        kind, text = _ask_endpoint(prompt, ep, raw=raw)
+        if kind == "ok":
+            return text
+        if kind == "denied":
+            return ""
+        if i < len(endpoints) - 1:
+            log(f"  llm fallback {i + 2}/{len(endpoints)} ({ep['model']}, after {text})")
+    return LLM_UNREACHABLE
 
 
 def llm(prompt, model=None):
