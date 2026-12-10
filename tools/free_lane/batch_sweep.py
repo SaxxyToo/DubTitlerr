@@ -36,35 +36,32 @@ def load_key(path="/config/secrets.json"):
     return (doc.get("connections") or {}).get("openrouter-review", {}).get("api_key")
 
 
-RULES = """You fix speech-recognition errors in English-dub subtitle lines.
+RULES = """You repair numbered speech-recognition (ASR) lines from one episode of an English dub.
 
-Rules:
-- You MUST fix: run-together sentences with missing punctuation, missing capitalisation at a \
-sentence start, and obviously garbled ordinary words.
-- You MUST NOT change any proper noun unless it is an obvious phonetic misspelling of a \
-reference spelling given below.
-- Never insert a name that is not already in the line. A given name or surname said alone \
-stays alone; a full name stays full.
-- Do NOT turn ordinary words into names. Keep wording and length almost identical.
-- Lines that need no fix must be returned EXACTLY as given.
+Rules for every line:
+- Fix run-together sentences, missing punctuation, missing capitalisation at a sentence
+  start, and obviously garbled ordinary words.
+- Change a proper noun only when it is a clear misspelling of a REF spelling listed with
+  that line.
+- Never insert a name that is not already in the line. Keep wording and length almost
+  identical.
+- A line that needs no fix comes back EXACTLY as given.
+- A REF line is a DIFFERENT translation of the same moment. Use it only to confirm a name
+  or a garbled word. Never copy its wording and never include it in your output.
 
-Example -> ASR line: it worked Now we run
-Corrected line: It worked. Now we run.
-
-Return ONLY a JSON array with one object per input line, in the same order:
-[{"i": 1, "line": "<corrected line>"}, {"i": 2, "line": "<corrected line>"}, ...]
-No prose, no markdown fences, no rule text.
+Output one JSON array, one object per input line, in input order, nothing else:
+[{"i": 1, "line": "<corrected line>"}, {"i": 2, "line": "<corrected line>"}]
 """
 
 
 def batch_prompt(group, gloss, arc, ep, with_ref=True):
     names = bf.repair._glossary_terms(gloss, arc, ep)
-    head = RULES + f"\nReference spellings (VERIFICATION ONLY - not a list to insert): {names}.\n\n"
-    body = [f"Lines from {ep}:"]
+    head = RULES + f"\nCorrect spellings (verification only, not a list to insert): {names}.\n\n"
+    body = [f"LINES from {ep} (format: <n> | line, <n>R| reference):"]
     for n, t in enumerate(group, 1):
-        body.append(f"{n}. ASR: {t['text']}")
+        body.append(f"{n} | {t['text']}")
         if with_ref and t["ref"]:
-            body.append(f"   different translation for this moment: {t['ref']}")
+            body.append(f"{n}R| {t['ref']}")
     return head + "\n".join(body) + "\n"
 
 
@@ -100,7 +97,9 @@ def parse_reply(txt, n):
 
 
 def m_clean(s):
-    return (s or "").strip().strip('"').strip()
+    s = (s or "").strip().strip('"').strip()
+    # Models sometimes echo the "n | " / "nR| " numbering from the prompt.
+    return re.sub(r"^\s*\d+\s*R?\s*\|\s*", "", s)
 
 
 class Limiter:
@@ -155,7 +154,9 @@ def ask(model, prompt, key, lim, cfg):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--models", required=True)
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--models", help="JSON list of model configs")
+    src.add_argument("--models-file", help="path to a JSON list of model configs")
     ap.add_argument("--refs-dir", default="./refs")
     ap.add_argument("--out", default="./results/batch_rows.jsonl")
     ap.add_argument("--group", type=int, default=5)
@@ -167,7 +168,14 @@ def main():
     ap.add_argument("--max-calls", type=int, default=100)
     a = ap.parse_args()
 
-    key = load_key(a.secrets)
+    if a.models_file:
+        with open(a.models_file) as fh:
+            cfgs = json.load(fh)
+    else:
+        cfgs = json.loads(a.models)
+    # A --key_env endpoint carries its own key (Google, Cloudflare); only ask for the
+    # OpenRouter secrets file when at least one endpoint needs it.
+    key = "" if any(c.get("key_env") for c in cfgs) else load_key(a.secrets)
     gloss = glossary.load(os.path.join(a.refs_dir, "glossary.json"))
     by_ep = {}
     for name in sorted(os.listdir(a.refs_dir)):
@@ -199,7 +207,6 @@ def main():
         for j in range(0, len(rows), a.group):
             groups.append((ep, rows[j : j + a.group]))
 
-    cfgs = json.loads(a.models)
     work = [(c, g) for c in cfgs for g in groups]
     print(f"targets={len(ordered)} groups={len(groups)} work={len(work)}", flush=True)
 
