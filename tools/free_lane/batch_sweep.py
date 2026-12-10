@@ -163,6 +163,7 @@ def main():
     ap.add_argument("--max-lines", type=int, default=370)
     ap.add_argument("--no-ref", action="store_true")
     ap.add_argument("--secrets", default="/config/secrets.json")
+    ap.add_argument("--key-env", default="", help="read the default API key from this env var instead of --secrets")
     ap.add_argument("--per-min", type=int, default=17)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--max-calls", type=int, default=100)
@@ -175,7 +176,14 @@ def main():
         cfgs = json.loads(a.models)
     # A --key_env endpoint carries its own key (Google, Cloudflare); only ask for the
     # OpenRouter secrets file when at least one endpoint needs it.
-    key = "" if any(c.get("key_env") for c in cfgs) else load_key(a.secrets)
+    if a.key_env:
+        key = os.environ.get(a.key_env, "")
+        if not key:
+            sys.exit(f"--key-env {a.key_env} is empty")
+    elif any(c.get("key_env") for c in cfgs):
+        key = ""
+    else:
+        key = load_key(a.secrets)
     gloss = glossary.load(os.path.join(a.refs_dir, "glossary.json"))
     by_ep = {}
     for name in sorted(os.listdir(a.refs_dir)):
