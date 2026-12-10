@@ -102,5 +102,10 @@ A group is a transport optimization only: it must never change which lines pass 
 
   The two levers compound: word-changing −44% and borrowing −56% against the single-line
   full-reference baseline, for 4.6× fewer requests.
+
+  But most of the borrowing relief comes from batching itself. On gemini-3.5, 370 lines:
+  single/full-ref 27 borrows → batch/full-ref **15** → batch/scoped **12**. So scoping is
+  worth having when lines are sent one at a time, and adds little once they are batched —
+  seeing five lines at once already stops the model from copying a neighbour's wording.
 - Parse reliability: gemini 370/370 lines across 81 groups (zero failures); ultra 365/370
   (5 lines unparsed in the batch reply).
