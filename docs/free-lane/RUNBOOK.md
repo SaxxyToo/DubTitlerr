@@ -11,8 +11,12 @@ because the gate's punctuation path inflates "shipped" counts.
 | most substantive repairs | `google/gemini-3.1-flash-lite` | 16.8% word-changing, 27 name fixes, but 38 borrows and ~3.7 s/line |
 | best throughput | `google/gemini-3.5-flash-lite` | 14.9% word-changing, 0.6 s/line, 0 errors in 370 |
 | OpenRouter-only pool | `nvidia/nemotron-3-ultra-550b-a55b:free` | 13.5% word-changing; reasoning variants are worse and 18× slower |
-| never | `gemini-3-flash-preview`, `gemini-flash-lite-latest` | free buckets are tiny: 429 on 68–77% of attempts |
+| never | `gemini-3-flash-preview` | free tier is **20 requests/day** (429: "limit: 20, model: gemini-3-flash") |
 | never | `2.5-flash`, `2.5-flash-lite` | 404, retired for new keys |
+
+`gemini-flash-lite-latest` is an **alias for `gemini-3.5-flash-lite`**, not a third bucket —
+its 429 names `model: gemini-3.5-flash-lite, limit: 500`. There are exactly two 500/day
+Gemini buckets: `3.5-flash-lite` (with its `flash-lite-latest` alias) and `3.1-flash-lite`.
 
 Local `qwen3.5:4b` is behind all of these (10.0% full-ref, 7.3% scoped, 5.7% no-ref).
 
@@ -74,12 +78,13 @@ REPAIR_FALLBACK_MODELS=google/gemini-3.1-flash-lite,nvidia/nemotron-3-ultra-550b
 
 | pool | per day | lines/day, single-line | lines/day, batched 5 |
 |---|---|---|---|
-| gemini-3.5-flash-lite | 500 | 500 | 2,285 |
+| gemini-3.5-flash-lite (incl. `flash-lite-latest`) | 500 | 500 | 2,285 |
 | gemini-3.1-flash-lite | 500 | 500 | 2,285 |
 | OpenRouter free (shared) | 1,000 | 1,000 | 4,570 |
 
 Two Gemini buckets plus OpenRouter is ≈7,000 batched lines/day; an episode is ~30–40 lines,
-so the free lane covers a full library sweep without touching the paid model.
+so the free lane covers a full library sweep without touching the paid model. Quota errors
+carry their own reset time (`retry in 3h46m` from a 429 at 22:15 = ~02:00 America/Chicago).
 
 ## What to watch in production
 

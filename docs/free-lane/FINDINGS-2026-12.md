@@ -133,7 +133,9 @@ Four findings that settle earlier questions:
 3. **Speed spreads 6×** across models of equal quality: gemini-3.5-flash-lite at 0.6 s/line vs
    gemini-3.1-flash-lite at 3.7 s under the same concurrency. For a request-metered free lane,
    that is throughput, not comfort.
-4. `gemini-3-flash-preview` is quota-starved (49 of 72 attempts → 429); not a usable pool.
+4. `gemini-3-flash-preview` is quota-starved (49 of 72 attempts → 429); its free tier is
+   20 requests/day, so it is not a pool at all. `gemini-flash-lite-latest` is not a third
+   bucket: its 429 names `model: gemini-3.5-flash-lite, limit: 500`, i.e. an alias.
 
 **Scoped reference at full sample (nemotron-3-ultra, 370 lines):** borrow 27 → **16** (−41%),
 name fixes 21 → 17, word-changing 50 → 35. Less borrow relief than Gemini (−64% on its sample)
