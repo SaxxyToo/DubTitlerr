@@ -1,0 +1,75 @@
+# Free lane runbook
+
+Everything below is measured on the CSM S01 bench (406 anchored lines; 370 scored on every
+model) with the production prompt and the production gate. Numbers are word-changing repairs,
+because the gate's punctuation path inflates "shipped" counts.
+
+## Model choice
+
+| need | model | why |
+|---|---|---|
+| most substantive repairs | `google/gemini-3.1-flash-lite` | 16.8% word-changing, 27 name fixes, but 38 borrows and ~3.7 s/line |
+| best throughput | `google/gemini-3.5-flash-lite` | 14.9% word-changing, 0.6 s/line, 0 errors in 370 |
+| OpenRouter-only pool | `nvidia/nemotron-3-ultra-550b-a55b:free` | 13.5% word-changing; reasoning variants are worse and 18× slower |
+| never | `gemini-3-flash-preview`, `gemini-flash-lite-latest` | free buckets are tiny: 429 on 68–77% of attempts |
+| never | `2.5-flash`, `2.5-flash-lite` | 404, retired for new keys |
+
+Local `qwen3.5:4b` is behind all of these (10.0% full-ref, 7.3% scoped, 5.7% no-ref).
+
+## Reference handling
+
+`REPAIR_REF_SCOPE=1` shows the reference only where a name is suspect.
+
+| model | borrow, full ref | borrow, scoped | word-changing cost |
+|---|---|---|---|
+| gemini-3.1-flash-lite (138 shared lines) | 16 | 5 | −31% |
+| nemotron-3-ultra (370 lines) | 27 | 16 | −30% |
+
+The full-sample gemini scoped run is blocked by the daily bucket; its 138-line sample is the
+evidence until the next quota window.
+
+Default: on for the free lane. Borrowed lines are the loudest complaint in review and the
+queue is the bottleneck, not raw volume.
+
+## Batching
+
+`REPAIR_BATCH_SIZE=5` groups five lines per request.
+
+| model | requests for 370 lines | word-changing | per request |
+|---|---|---|---|
+| gemini-3.5 | 370 → 81 | 14.9% → 7.6% | 0.15 → 0.35 |
+| ultra 550B | 370 → 81 | 13.5% → 8.5% | 0.14 → 0.38 |
+| qwen3.5:4b | 370 → 81 | 10.0% → 6.0% | — |
+
+Batching is a quota lever: 2.3–2.8× the repairs per request for 37–49% less per line. Use it
+only when the daily bucket, not quality, is binding.
+
+## Chain
+
+Order matters more than the model: the first endpoint that answers wins, and a client 4xx is
+an answer (no fall-through).
+
+```
+REPAIR_MODEL=google/gemini-3.5-flash-lite
+REPAIR_FALLBACK_MODELS=google/gemini-3.1-flash-lite,nvidia/nemotron-3-ultra-550b-a55b:free
+REPAIR_REF_SCOPE=1
+```
+
+`openai/gpt-oss-120b` stays as the paid tail — it is not worse, just not free.
+
+## Quota arithmetic
+
+| pool | per day | lines/day, single-line | lines/day, batched 5 |
+|---|---|---|---|
+| gemini-3.5-flash-lite | 500 | 500 | 2,285 |
+| gemini-3.1-flash-lite | 500 | 500 | 2,285 |
+| OpenRouter free (shared) | 1,000 | 1,000 | 4,570 |
+
+Two Gemini buckets plus OpenRouter is ≈7,000 batched lines/day; an episode is ~30–40 lines,
+so the free lane covers a full library sweep without touching the paid model.
+
+## What to watch in production
+
+1. Borrow rate per 100 admits (target ≤20 with scoping).
+2. Unparsed batch replies (ultra: 5 of 370 in one run).
+3. 429 rate per model — a starved model should fall through, not retry.

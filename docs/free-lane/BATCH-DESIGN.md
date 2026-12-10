@@ -81,6 +81,11 @@ A group is a transport optimization only: it must never change which lines pass 
   Per request that is 0.35 word edits against 0.15 — **2.3× more repair per call**, at about
   half the per-line rate. At a 500-request/day bucket: 500 one-line calls ≈ 75 word edits/day
   vs 2,285 batched lines ≈ 174.
-- Parse reliability after the prompt rewrite (`<n> | line`, `<n>R| reference`): 370/370 lines
-  parsed across 81 groups, zero failures.
-- Not yet measured on a 550B-class model (gemini and qwen are done).
+- nemotron-3-ultra-550b, same 370 lines: 81 requests, 54 admitted / **31 word-changing
+  (8.5%)** vs 77 / 50 (13.5%) single-line, 5 unparsed lines, name fixes 19 of 21. That is
+  0.38 word edits per request against 0.14 — **2.8× more repair per request**.
+- Across the three models measured (qwen 4B, gemini-3.5, ultra 550B) batching costs 37–49% of
+  the per-line rate and returns 2.3–2.8× the repairs per request. It is a quota lever, not a
+  quality lever.
+- Parse reliability: gemini 370/370 lines across 81 groups (zero failures); ultra 365/370
+  (5 lines unparsed in the batch reply).
