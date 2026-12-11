@@ -137,7 +137,9 @@ Four findings that settle earlier questions:
    20 requests/day, so it is not a pool at all. `gemini-flash-lite-latest` is not a third
    bucket: its 429 names `model: gemini-3.5-flash-lite, limit: 500`, i.e. an alias.
 
-**Scoped reference at full sample (nemotron-3-ultra, 370 lines):** borrow 27 → **16** (−41%),
-name fixes 21 → 17, word-changing 50 → 35. Less borrow relief than Gemini (−64% on its sample)
-because ultra leans on the reference less to begin with; the trade is still favourable where
-queue noise matters more than raw volume.
+**Scoped reference, full samples.** gemini-3.1-flash-lite, 370 lines: borrow 38 → **14**
+(−63%), name fixes 27 → 21, word-changing 62 → 42. nemotron-3-ultra, 370 lines: borrow
+27 → **16** (−41%), name 21 → 17, word 50 → 35. Scoping costs roughly a third of the
+word-level work on both families and removes two thirds of the borrowing on the one that
+borrows most. When lines are batched, batching has already cut most of that borrowing
+(3.5: 27 → 15), so scoping adds only 15 → 12.

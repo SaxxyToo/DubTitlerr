@@ -26,11 +26,11 @@ Local `qwen3.5:4b` is behind all of these (10.0% full-ref, 7.3% scoped, 5.7% no-
 
 | model | borrow, full ref | borrow, scoped | word-changing cost |
 |---|---|---|---|
-| gemini-3.1-flash-lite (138 shared lines) | 16 | 5 | −31% |
+| gemini-3.1-flash-lite (370 lines) | 38 | **14** | −32% |
 | nemotron-3-ultra (370 lines) | 27 | 16 | −30% |
 
-The full-sample gemini scoped run is blocked by the daily bucket; its 138-line sample is the
-evidence until the next quota window.
+Both at full sample. Scoping is the strongest single lever against borrowing on a
+single-line run; on a batched run batching has already done most of that work.
 
 Default: on for the free lane. Borrowed lines are the loudest complaint in review and the
 queue is the bottleneck, not raw volume.
