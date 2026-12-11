@@ -27,10 +27,15 @@ Local `qwen3.5:4b` is behind all of these (10.0% full-ref, 7.3% scoped, 5.7% no-
 | model | borrow, full ref | borrow, scoped | word-changing cost |
 |---|---|---|---|
 | gemini-3.1-flash-lite (370 lines) | 38 | **14** | −32% |
+| gemini-3.5-flash-lite (370 lines) | 27 | **9** | −36% |
 | nemotron-3-ultra (370 lines) | 27 | 16 | −30% |
 
-Both at full sample. Scoping is the strongest single lever against borrowing on a
+All at full sample. Scoping is the strongest single lever against borrowing on a
 single-line run; on a batched run batching has already done most of that work.
+
+Scoping costs name fixes too, and not evenly: 3.1 keeps 21 of 27 (names −22%) while 3.5
+keeps 15 of 23 (−35%). Where name coverage matters more than queue noise, 3.1 scoped or
+3.5 batched (19 names, 15 borrows, 81 requests) are the better shapes.
 
 Default: on for the free lane. Borrowed lines are the loudest complaint in review and the
 queue is the bottleneck, not raw volume.

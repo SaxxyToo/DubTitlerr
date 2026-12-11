@@ -109,3 +109,7 @@ A group is a transport optimization only: it must never change which lines pass 
   seeing five lines at once already stops the model from copying a neighbour's wording.
 - Parse reliability: gemini 370/370 lines across 81 groups (zero failures); ultra 365/370
   (5 lines unparsed in the batch reply).
+- Live stage, not just the harness: a 50-line bench episode through
+  `python -m dubtitlerr.pipeline.repair` on debiantop cost **14 HTTP calls — 9 batched, 5
+  single-line** — after one group took a 429 and its five lines fell back per-line instead of
+  failing the episode. 6 repairs applied, episode recorded `repaired`.
