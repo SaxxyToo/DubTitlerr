@@ -150,3 +150,16 @@ already cut most of that borrowing (3.5: 27 → 15), so scoping adds only 15 →
 batched, 5 single-line**. One group hit a 429 and its five lines fell back to per-line
 requests instead of failing the episode; the stage then wrote the repaired SRT and recorded
 `repaired`. That is the first evidence for batching outside the harness and unit tests.
+
+**Full-length episode (264 lines, real dialogue, free endpoint, batched 5, paced).** 53 batch
+requests, zero failures, 24 repairs admitted, 270 s wall (1.03 s/line) — one episode of the
+real library shape inside a single free bucket-hour, not a 50-line sample.
+
+The first attempt at it, without pacing, was **refused**: 429s from the second minute on, five
+consecutive failures, and the stage correctly declined to write an SRT it could not repair.
+The free tier meters **~15 requests/minute** (14 succeeded in 28 s, then everything 429'd), so
+`REPAIR_MIN_INTERVAL_MS` now paces outbound POSTs; 4500 ms (≈13/min) is the free-lane value.
+
+**Fallback chain, drilled live.** Primary pointed at a closed port: 8 of 8 calls refused, 8 of
+8 crossed to gemini-3.5-flash-lite, episode finished `repaired`. Each dead primary costs two
+transport retries before the handoff, so the working endpoint belongs first in the chain.
