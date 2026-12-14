@@ -56,27 +56,34 @@ def main(path):
     for r in rows:
         by[r["model"]].append(r)
     print(
-        f"{'model':<50} {'lines':>5} {'err':>4} {'ship':>5} {'ship%':>6} {'inert%':>6} "
-        f"{'glyph':>5} {'borrow':>6} {'EDIT':>5} {'name':>4} {'s/ln':>6}"
+        f"{'model':<44} {'rows':>5} {'gate':>5} {'err':>5} {'ship':>5} {'ship%':>6} {'inert%':>7} "
+        f"{'glyph':>6} {'breach':>7} {'EDIT':>5} {'name':>5} {'s/req':>6}"
     )
 
+    def _judged(rows_):
+        # Rows the harness actually put through the gate. free_sweep leaves ``admitted`` off a
+        # row whose card duration is unknown, and counting those as "did not ship" understated
+        # ship% and distorted inert% in exactly the columns the docs quote.
+        return [r for r in rows_ if "admitted" in r]
+
     def _rate(kv):
-        ok = [r for r in kv[1] if not r.get("error")]
-        return sum(1 for r in kv[1] if r.get("admitted")) / max(1, len(ok))
+        j = _judged(kv[1])
+        return sum(1 for r in j if r.get("admitted")) / max(1, len(j))
 
     rank = sorted(by.items(), key=lambda kv: -_rate(kv))
     for m, rs in rank:
         ok = [r for r in rs if not r.get("error")]
-        adm = [r for r in ok if r.get("admitted")]
+        judged = _judged(ok)
+        adm = [r for r in judged if r.get("admitted")]
         k = defaultdict(int)
         for r in adm:
             k[classify(r)] += 1
         lat = [r["latency_s"] for r in ok if r.get("latency_s") is not None]
-        n = max(1, len(ok))
+        n = max(1, len(judged))
         print(
-            f"{m:<50} {len(rs):>5} {len(rs) - len(ok):>4} {len(adm):>5} {100 * len(adm) / n:>5.1f}% "
-            f"{100 * sum(1 for r in ok if r.get('inert')) / n:>5.1f}% {k['glyph']:>5} {k['borrow']:>6} "
-            f"{k['edit'] + k['surface']:>5} {sum(1 for r in adm if r.get('name')):>4} {sum(lat) / max(1, len(lat)):>6.1f}"
+            f"{m:<44} {len(rs):>5} {len(judged):>5} {len(rs) - len(ok):>5} {len(adm):>5} {100 * len(adm) / n:>5.1f}% "
+            f"{100 * sum(1 for r in judged if r.get('inert')) / n:>6.1f}% {k['glyph']:>6} {k['borrow']:>7} "
+            f"{k['edit'] + k['surface']:>5} {sum(1 for r in adm if r.get('name')):>5} {sum(lat) / max(1, len(lat)):>6.1f}"
         )
     if len(sys.argv) > 2:
         dump(rows, sys.argv[2])

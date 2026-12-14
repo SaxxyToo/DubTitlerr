@@ -71,34 +71,60 @@ def batch_prompt(group, gloss, arc, ep, with_ref=True):
 
 
 def parse_reply(txt, n):
-    """Accept a JSON array of objects or strings; fall back to numbered/plain lines."""
+    """A list of ``n`` cleaned lines in index order, or None when the reply is unusable.
+
+    Mirrors ``dubtitlerr.pipeline.repair_batch.parse`` deliberately, because production FALLS
+    BACK to per-line requests on anything it rejects: a reply this tool scores but production
+    discards makes every batching number here optimistic. So a row must carry its own ``i``,
+    the indices must be unique and cover 1..n, and each line must be a string.
+
+    Two defects this replaces: the numbered-list fallback called ``len()`` on the last
+    ``re.Match`` (``TypeError``, killing the run), and the JSON path mapped replies
+    positionally, so a reordered array was scored against the wrong originals.
+    """
     s = (txt or "").strip()
     s = re.sub(r"^```(?:json)?|```$", "", s, flags=re.M).strip()
     try:
         data = json.loads(s)
     except Exception:
+        # A numbered plain-text reply is still evidence, but only a complete one can be
+        # scored: a partial group has no honest per-line answer for the gaps.
         d = {}
         for line in s.splitlines():
             m = re.match(r"\s*(\d+)[.)]\s*(.+)", line)
             if m:
                 d[int(m.group(1))] = m.group(2).strip()
-        if not d:
+        if sorted(d) != list(range(1, n + 1)):
             return None
-        return [m_clean(d.get(i + 1, "")) for i in range(len(m))]
+        return [m_clean(d[i]) for i in range(1, n + 1)]
     if isinstance(data, dict) and "results" in data:
         data = data["results"]
     if not isinstance(data, list):
         return None
-    out = []
-    for item in data[:n] if len(data) >= n else data:
-        if isinstance(item, dict):
-            v = item.get("line") or item.get("text") or item.get("corrected") or ""
-        else:
-            v = str(item)
-        out.append(m_clean(v))
-    if len(out) < n:
-        out += [""] * (n - len(out))
-    return out
+    by_i = {}
+    for item in data:
+        if not isinstance(item, dict):
+            return None
+        try:
+            i = int(item["i"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        v = item.get("line") or item.get("text") or item.get("corrected") or ""
+        if not isinstance(v, str) or not 1 <= i <= n or i in by_i:
+            return None
+        by_i[i] = m_clean(v)
+    return [by_i[i] for i in range(1, n + 1)] if len(by_i) == n else None
+
+
+def gate(orig, new, ref, dur, gloss, prev, nxt):
+    """The shipping bar production applies, including the cue context it supplies.
+
+    ``repair.process`` passes ``prev_text``/``next_text`` into ``accept_repair``; omitting them
+    silently disabled ``style:continuation-cap`` and ``style:continuation-break``, so every
+    admitted rate this tool reported was measured against a weaker gate than the one that
+    decides delivery.
+    """
+    return bf.repair.accept_repair(orig, new, ref, dur, gloss, prev_text=prev, next_text=nxt)
 
 
 def m_clean(s):
@@ -259,7 +285,7 @@ def main():
                     row["inert"] = bf._norm(new) == bf._norm(t["text"])
                     row["name"] = bf.changed_a_name(t["text"], new)
                     row["borrow"] = False if a.no_ref else bf.repair.borrowed_from_ref(t["text"], new, t["ref"])
-                    row["admitted"] = bf.repair.accept_repair(t["text"], new, row["ref"], row["dur"], gloss)
+                    row["admitted"] = gate(t["text"], new, row["ref"], row["dur"], gloss, t.get("prev", ""), t.get("next", ""))
                 with open(a.out, "a") as f:
                     f.write(json.dumps(row) + "\n")
             if calls["n"] % 10 == 0:
