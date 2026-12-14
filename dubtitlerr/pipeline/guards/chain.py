@@ -68,9 +68,11 @@ def truncates_tail(orig, new):
     A REPLACED final word ('get in lines' -> 'Get in line.') is a repair and does not match, and a
     line that already ends a sentence has no dangling tail to protect.
 
-    Measured on shipped subtitles (Blue Eye Samurai S01E01, 370 lines, batched 3.1): 3 of 58
-    admits were exactly this, and the role=dub path let them through because content_drop is
-    switched off there by design.
+    Measured on shipped subtitles (CSM S01, 610 admits): 3 were exactly this shape, and the
+    role=dub path let them through because content_drop is switched off there by design. An
+    earlier draft of this note cited the Blue Eye Samurai sample instead; that run was
+    withdrawn (the show is English-original and should carry no dubtitles at all), so the
+    lines it counted were not dialogue.
     """
     o, n = str(orig or "").rstrip(), str(new or "").rstrip()
     if not o or not n or o[-1] in _TAIL_END:
