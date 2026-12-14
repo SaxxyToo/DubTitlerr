@@ -242,3 +242,51 @@ best word count, and a quarter of the request cost.
 **Full-length episode, live stage, same shape.** 264 lines → 53 batch requests, **zero failures**,
 27 repairs, 235 s wall (0.89 s/line, ~15 episodes/hour on one free bucket). The earlier 3.5 run
 of the same episode took 271 s for 24 repairs.
+
+## Second show: precision on text that is already shipped
+
+The CSM bench measures repair of ASR output. To ask the opposite question — does the model
+invent work on subtitles that are already correct — 86 Eighty Six S01E01 was rebuilt as a bench:
+input = the `.eng.dubtitles.srt` we shipped, reference = the episode's dub caption track
+(`role=dub`), 370 lines, batched 3.1 + scoped. This show is a legitimate target: Japanese
+original audio, English dub track.
+
+| | |
+|---|---|
+| lines scored | 318 (52 × 503: the free tier was under load) |
+| admitted | **38 (11.9%)** — 27 punctuation/case only, 11 word-changing |
+| name fixes | 0 |
+| borrows | 0 |
+| pure tail truncations | **0** |
+
+Every word-changing admit is a real defect the earlier pass left behind: split words re-joined
+(`Pro cessor.` → `Processor.`, `I 'll` → `I'll`, `salv age` → `salvage`), a mis-heard idiom
+(`Another clean bell of health.` → `Another clean **bill** of health.`), a garbled name
+(`Glory to Son Magnolia` → `San Magnolia`), and an ASR run-on repaired
+(`so take care not to-We 86 are in human, right?` → `So take care not to. We are inhuman, right?`).
+
+So on valid output the model behaves: it neither invents repairs nor truncates lines. The
+`tail_truncated` guard is NOT justified by this run (0 hits); it is justified by CSM, where real
+ASR fragments produced 3 pure truncations in 610 admits (`have no clue what the fuck's going on,`
+→ `have no clue what the fuck's`, dropping spoken words).
+
+**A first attempt at this test used Blue Eye Samurai and was invalid** — that show is
+English-original, has no dub, and should have no dubtitles at all. Its numbers are withdrawn; see
+the library defect below, which is what that mistake surfaced.
+
+## Library defect found by that mistake: dubtitles on English-original shows
+
+Blue Eye Samurai and Afro Samurai are English-original (the owner's convention classes both as
+`seriesType=standard` in a `anime-tv` folder). They should never carry dubtitles, yet the library
+holds **13 sidecars across the two shows**:
+
+| show | `.eng.dubtitles.srt` | `.dub.en.*` |
+|---|---|---|
+| Blue Eye Samurai | 8 | 8 |
+| Afro Samurai | 5 | 7 |
+
+`grep -rn "english_original\|original_language" dubtitlerr/` returns nothing: the pipeline has no
+English-original guard, so a sweep will keep producing them. The fix belongs where the stage
+decides an episode needs dubtitles — probe the audio track languages from the media file (no
+Sonarr lookup needed) and skip when no non-English track exists. The stale sidecars need an
+owner decision: delete, or leave inert.
