@@ -87,7 +87,7 @@ def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=No
 
         empty, unchanged, style:continuation-cap, terminal_punct, style:continuation-break,
         style:tone-flattened, negation_flip, invents_name, name_part, vouched_name, length_ratio,
-        fits_card, content_drop, replaced, ref_borrow
+        fits_card, tail_truncated, content_drop, replaced, ref_borrow
 
     ``unchanged`` ignores typographic glyph swaps: a proposal equal to the source after
     folding curly/straight quotes and apostrophes is not an edit (see ``fold_glyphs``).
