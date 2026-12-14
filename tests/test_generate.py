@@ -126,6 +126,31 @@ def _ffprobe_reports_a_dubtitles_track(monkeypatch):
     monkeypatch.setattr(generate.subprocess, "run", run)
 
 
+def test_process_skips_an_english_original_show(monkeypatch, tmp_path):
+    """Blue Eye Samurai and Afro Samurai are English-original: every audio track is English, so
+    there is no dub to transcribe. The episode is skipped with its own outcome (a PASSED one),
+    not processed into a dubtitle that has nothing to describe."""
+    v = tmp_path / "ep.mkv"
+    v.write_bytes(b"x" * 1000)
+    monkeypatch.setattr(generate, "_audio_streams", lambda video: [{"tags": {"language": "eng"}}])
+    assert generate.process(str(v)) == "english-original"
+
+
+def test_process_still_runs_on_a_japanese_original_with_an_english_dub(monkeypatch, tmp_path):
+    v = tmp_path / "ep.mkv"
+    v.write_bytes(b"x" * 1000)
+    monkeypatch.setattr(
+        generate, "_audio_streams", lambda video: [{"tags": {"language": "jpn"}}, {"tags": {"language": "eng"}}]
+    )
+    monkeypatch.setattr(generate, "eng_audio_index", lambda video: None)
+    assert generate.process(str(v)) == "no-eng-dub"  # past the new check, stopped by the old one
+
+
+def test_english_original_outcome_counts_as_passed():
+    """It is a legitimate skip, so a sweep must not read it as a failure and block the mux."""
+    assert "english-original" in common.STAGE_OUTCOMES
+
+
 def test_process_no_longer_skips_on_an_embedded_dubtitles_track(monkeypatch, tmp_path):
     """Case 7 from T18/spec.md, RETIRED. The SKIP_IF_MUXED ffprobe backstop is gone: an
     embedded Dubtitles track no longer means "done", because mux now replaces that track
@@ -250,6 +275,29 @@ def test_word_probs_written_to_conf_json(monkeypatch, tmp_path):
     assert len(conf) == 1
     assert conf[0]["word_probs"] == [0.95, 0.1]
     assert len(conf[0]["word_probs"]) == len(conf[0]["text"].split())
+
+
+def test_process_records_the_text_build_version_beside_the_cards(monkeypatch, tmp_path):
+    """The ``text-build`` marker is what write_stamp reads back on delivery (issue #160).
+
+    Without it, write_stamp falls back to today's TEXT_VERSION, so a delivery republishing
+    pre-bump cards stamps them current and the bump's re-derive is silently swallowed --
+    the exact failure that left 206 episodes reading as up to date. process() writes the
+    cards, so process() must leave the marker that says which build they are.
+    """
+    v = tmp_path / "ep.mkv"
+    v.write_bytes(b"x" * 1000)
+    monkeypatch.setattr(generate, "eng_audio_index", lambda video: 1)
+    monkeypatch.setattr(generate, "extract_wav", lambda video, idx, wav: True)
+    monkeypatch.setenv("SKIP_IF_SRT", "0")
+    words = [_FakeWord(" Hello", 0.0, 0.3, 0.95), _FakeWord(" there.", 0.3, 0.9, 0.10)]
+    monkeypatch.setattr(generate, "WMODEL", _FakeModel([_FakeSegment(0.0, 0.9, 0.05, words)]))
+
+    assert generate.process(str(v)) == "ok"
+    build = store_seed.load(str(tmp_path / "ep.dubtitles.text-build"), "text-build")
+    assert build, "process() must write the text-build marker with the cards"
+    assert build["text_version"] == common.TEXT_VERSION
+    assert isinstance(build["at"], float), "the marker carries the build time presentation.is_stale compares"
 
 
 def test_a_cackle_token_is_reduced_before_the_srt_is_written(monkeypatch, tmp_path):
