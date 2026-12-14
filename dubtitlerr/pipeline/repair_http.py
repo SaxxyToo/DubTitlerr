@@ -20,6 +20,7 @@ import math
 import os
 import socket
 import threading
+import time
 import urllib.parse
 
 from dubtitlerr.core.common import REPAIR_DEFAULT_MODEL, stop_requested
@@ -174,6 +175,36 @@ def _request_deadline():
     return env_int("REPAIR_REQUEST_DEADLINE", 300, lo=10)
 
 
+def _min_interval_s():
+    """REPAIR_MIN_INTERVAL_MS -> the floor between outbound POSTs, in seconds (0 = off).
+
+    Free tiers meter requests per MINUTE (a Gemini flash-lite free key allows roughly
+    fifteen), and the stage otherwise sends the next group the instant the last reply lands.
+    A whole-episode run at that pace trips 429s the retry policy can only paper over, and
+    five consecutive failures refuse the episode. Pacing is the fix; retries are not.
+    """
+    try:
+        ms = int(os.environ.get("REPAIR_MIN_INTERVAL_MS", "0") or 0)
+    except ValueError:
+        return 0.0
+    return max(0, min(ms, 600_000)) / 1000.0
+
+
+_last_post_at = 0.0
+
+
+def _pace():
+    """Sleep until ``REPAIR_MIN_INTERVAL_MS`` has passed since the previous POST started."""
+    gap = _min_interval_s()
+    if gap <= 0:
+        return
+    global _last_post_at
+    wait = _last_post_at + gap - time.monotonic()
+    if wait > 0:
+        time.sleep(wait)
+    _last_post_at = time.monotonic()
+
+
 def _post_json(url, body, headers=None):
     """POST body (dict) as JSON to url with separate connect (TIMEOUT_CONNECT) and read
     (TIMEOUT_READ) timeouts (V2 A2). stdlib's urllib.request.urlopen only exposes a single
@@ -181,6 +212,7 @@ def _post_json(url, body, headers=None):
     http.client: the connect timeout is set on the connection itself (used for connect()),
     then the read timeout is set on the underlying socket right after connecting.
     ``headers`` are added to the default Content-Type (used by the openai backend)."""
+    _pace()  # REPAIR_MIN_INTERVAL_MS: client-side pacing, before the connection is built
     parsed = urllib.parse.urlsplit(url)
     conn_cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
     conn = conn_cls(parsed.hostname, parsed.port, timeout=TIMEOUT_CONNECT)

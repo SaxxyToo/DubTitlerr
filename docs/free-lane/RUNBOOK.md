@@ -40,6 +40,25 @@ keeps 15 of 23 (−35%). Where name coverage matters more than queue noise, 3.1 
 Default: on for the free lane. Borrowed lines are the loudest complaint in review and the
 queue is the bottleneck, not raw volume.
 
+## Pacing a free run — the limit is per minute, not just per day
+
+A free key allows roughly **15 requests per minute**, not only 500 per day. The stage sends
+the next group the moment the previous reply lands, so an unpaced 264-line episode (53 batch
+requests) trips 429s, exhausts its two retries, and is REFUSED after five consecutive
+failures — measured, not theorised.
+
+Set `REPAIR_MIN_INTERVAL_MS=4500` (≈13 requests/min) for any free-endpoint run through the
+pipeline. The sweeps in `tools/free_lane/` already pace themselves with `--per-min`; this is
+the same guard for the stage.
+
+## The fallback chain, drilled
+
+Primary pointed at a closed port, `REPAIR_FALLBACK_MODELS` carrying the real endpoint:
+8 of 8 calls were refused, 8 of 8 crossed to gemini-3.5-flash-lite, and the episode finished
+`repaired` (3 fixes). Two operational notes: each dead primary costs two transport retries
+before the handoff, so **put the working endpoint first** and keep the chain for outages; and
+a client 4xx still ends the chain for that line by design.
+
 ## Batching
 
 `REPAIR_BATCH_SIZE=5` groups five lines per request.
