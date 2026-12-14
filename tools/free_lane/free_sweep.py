@@ -159,6 +159,17 @@ def one_call(model, prompt, key, limiter, cfg):
     return "", 0.0, (last_err or "error")[:60]
 
 
+def gate(orig, new, ref, dur, gloss, prev, nxt):
+    """The shipping bar production applies, including the cue context it supplies.
+
+    ``repair.process`` passes ``prev_text``/``next_text`` into ``accept_repair``; omitting them
+    silently disabled ``style:continuation-cap`` and ``style:continuation-break``, so every
+    admitted rate this tool reported was measured against a weaker gate than the one that
+    decides delivery.
+    """
+    return bf.repair.accept_repair(orig, new, ref, dur, gloss, prev_text=prev, next_text=nxt)
+
+
 def build_targets(refs_dir, gloss):
     """[{ep, idx, text, ref, prev, next, start, end}] for targets with a fansub ref."""
     out = []
@@ -343,7 +354,7 @@ def main():
                 row["inert"] = bf._norm(new) == bf._norm(w["text"])
                 row["name"] = bf.changed_a_name(w["text"], new)
                 row["borrow"] = False if a.no_ref else bf.repair.borrowed_from_ref(w["text"], new, w["ref"])
-                row["admitted"] = bf.repair.accept_repair(w["text"], new, sub, dur, gloss)
+                row["admitted"] = gate(w["text"], new, sub, dur, gloss, w.get("prev", ""), w.get("next", ""))
             with open(rows_path, "a") as f:
                 f.write(json.dumps(row) + "\n")
             n = counted["calls"]

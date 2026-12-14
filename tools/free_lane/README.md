@@ -91,3 +91,23 @@ See `docs/free-lane/FINDINGS-2026-12.md`. Short form, 370 CSM S01 lines:
 Packing five lines per request cut requests 4.6x and word repairs 41% on the 4B probe — 2.7x
 more repair per request. Scoping the reference to name-suspect lines kept 94% of name fixes
 while halving borrow (`REPAIR_REF_SCOPE=1` in the product).
+
+### Caveat: what the numbers above were measured with
+
+Until 2026-12-14 the harness differed from the pipeline in three ways, all of which bias the
+table **upwards**, so read the rows above as upper bounds and re-run before quoting them
+against a change:
+
+- `accept_repair` was called without `prev_text`/`next_text`, so `style:continuation-cap` and
+  `style:continuation-break` could never fire — a weaker gate than the one that decides
+  delivery.
+- `batch_sweep.parse_reply` mapped replies by position and ignored each row's `i`, and its
+  numbered-list fallback crashed the run. A reordered reply scored against the wrong
+  originals here while production would have rejected it and fallen back to per-line
+  requests.
+- `report.py` counted rows whose card duration was unknown (never judged) in the `ship%`
+  denominator, which pulled the rate down in the single-line tables only — so the
+  single-line and batched tables were not the same population.
+
+Rows already on disk stay as they are: they record what was measured. The fix is a re-run,
+not an edit.
