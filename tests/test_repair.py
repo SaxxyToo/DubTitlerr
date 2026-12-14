@@ -28,6 +28,7 @@ def _repair_csv(stem):
     """The stored repair audit (kind ``repair.csv``), as text."""
     return artifact_store.get_text(stem, "repair.csv")
 
+
 # --- T1 hoist: dialogue_intervals now lives in common.py --------------------
 
 
@@ -409,6 +410,71 @@ def test_process_writes_latency_ms_column(tmp_path, monkeypatch):
     assert len(rows) == 2
     assert rows[1][0] == "garbled line" and rows[1][1] == "a fixed line"
     assert int(rows[1][3]) >= 0  # latency recorded (mocked llm -> ~0ms, never negative)
+
+
+def test_process_batches_lines_into_one_request(tmp_path, monkeypatch):
+    """REPAIR_BATCH_SIZE: three targets become ONE request, and the replies still go through
+    the ordinary gate. The per-line `llm` must not be called when the group parsed."""
+    stem = str(tmp_path / "ep")
+    conf_path = stem + repair.CONF_SUFFIX
+    open(stem + repair.SRT_SUFFIX, "w").close()
+    store_seed.conf(
+        conf_path,
+        [
+            {"start": 0.0, "end": 1.0, "text": "look out denji", "avg_logprob": -0.6, "no_speech_prob": 0.1},
+            {"start": 1.0, "end": 2.0, "text": "what is it", "avg_logprob": -0.6, "no_speech_prob": 0.1},
+            {"start": 2.0, "end": 3.0, "text": "run now go", "avg_logprob": -0.6, "no_speech_prob": 0.1},
+        ],
+    )
+    g = gl()
+    monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep.mkv"))
+    monkeypatch.setattr(repair, "glossary_for", lambda video: g)
+    monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, 3.0, "Look out, Denji! What is it?")]))
+    single = []
+    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: single.append(prompt) or "")
+    batch_prompts = []
+
+    def fake_batch(prompt, model=None, raw=False):
+        batch_prompts.append(prompt)
+        return json.dumps(
+            [
+                {"i": 1, "line": "Look out, Denji."},
+                {"i": 2, "line": "What is it?"},
+                {"i": 3, "line": "Run now. Go."},
+            ]
+        )
+
+    monkeypatch.setattr(repair_http, "llm_openai", fake_batch)
+    monkeypatch.setattr(repair_http, "REPAIR_BACKEND", "openai")
+    monkeypatch.setenv("REPAIR_BATCH_SIZE", "3")
+
+    repair.process(conf_path)
+
+    assert len(batch_prompts) == 1, "three lines must cost one request"
+    assert "1 | look out denji" in batch_prompts[0]
+    assert single == [], "no per-line request when the group parsed"
+    assert "Denji" in (_repair_csv(stem) or ""), "a batched reply still ships through the gate"
+
+
+def test_process_batch_failure_falls_back_to_per_line(tmp_path, monkeypatch):
+    """An unparsable group costs nothing: every line is asked again, one at a time."""
+    stem = str(tmp_path / "ep")
+    conf_path = stem + repair.CONF_SUFFIX
+    open(stem + repair.SRT_SUFFIX, "w").close()
+    store_seed.conf(conf_path, [{"start": 0.0, "end": 1.0, "text": "look out denji", "avg_logprob": -0.6, "no_speech_prob": 0.1}])
+    g = gl()
+    monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep.mkv"))
+    monkeypatch.setattr(repair, "glossary_for", lambda video: g)
+    monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, 1.0, "Look out, Denji!")]))
+    single = []
+    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: single.append(prompt) or "Look out, Denji.")
+    monkeypatch.setattr(repair_http, "llm_openai", lambda prompt, model=None, raw=False: "not json")
+    monkeypatch.setattr(repair_http, "REPAIR_BACKEND", "openai")
+    monkeypatch.setenv("REPAIR_BATCH_SIZE", "5")
+
+    repair.process(conf_path)
+
+    assert len(single) == 1, "the line was repaired the ordinary way"
 
 
 # --- A3: two-pass repair ------------------------------------------------------
@@ -1179,7 +1245,8 @@ def test_process_selects_the_reference_by_the_source_window(tmp_path, monkeypatc
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_src.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: g)
     monkeypatch.setattr(
-        repair, "reference_tracks", repair_ref_stub.stub([(10.0, 10.9, "the right line"), (11.9, 13.0, "the neighbour's line")]))
+        repair, "reference_tracks", repair_ref_stub.stub([(10.0, 10.9, "the right line"), (11.9, 13.0, "the neighbour's line")])
+    )
     monkeypatch.setattr(repair, "llm", lambda prompt, model=None: "a fixed line")
 
     assert repair.process(conf_path) == "repaired"
@@ -1200,7 +1267,8 @@ def test_process_still_uses_display_timing_for_a_pre_c6_sidecar(tmp_path, monkey
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_old.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: g)
     monkeypatch.setattr(
-        repair, "reference_tracks", repair_ref_stub.stub([(10.0, 10.9, "the right line"), (11.9, 13.0, "the neighbour's line")]))
+        repair, "reference_tracks", repair_ref_stub.stub([(10.0, 10.9, "the right line"), (11.9, 13.0, "the neighbour's line")])
+    )
     monkeypatch.setattr(repair, "llm", lambda prompt, model=None: "a fixed line")
 
     assert repair.process(conf_path) == "repaired"
@@ -4205,6 +4273,7 @@ def test_the_secondary_model_is_not_called_once_the_episode_deadline_has_passed(
     assert repair.process(conf_path) == "repaired"
     assert models == [None]  # the first pass pushed the clock past the deadline: no second request
 
+
 def test_glossary_terms_episode_and_arc_order():
     gloss = {
         "names": ["Luffy", "Zoro", "Nami", "Usopp", "Sanji", "Robin"],
@@ -4212,7 +4281,7 @@ def test_glossary_terms_episode_and_arc_order():
         "token_fixes": {},
         "phrase_fixes": {},
         "episode_tags": {"zoro": ["E1"], "nami": ["E1"]},
-        "arc_tags": {"usopp": ["A1"], "sanji": ["A1"], "robin": ["A2"]}
+        "arc_tags": {"usopp": ["A1"], "sanji": ["A1"], "robin": ["A2"]},
     }
     result = repair._glossary_terms(gloss, episode="E1", arc="A1")
     # Expected order: episode tags first, then arc tags (including untagged names like Luffy), then rest (Robin from A2)

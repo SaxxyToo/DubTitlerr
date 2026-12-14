@@ -146,7 +146,14 @@ def decompose_segments(
     ``seg`` fields. Pure and deterministic; inputs are never mutated."""
     if not segments or not regions:
         return list(words), list(segments)
-    regs = _sorted_regions(regions)
+    # ``min_silence`` is the CUT threshold, not the measurement floor: silencedetect reports
+    # every gap from SILENCE_MIN_DUR_S (0.25 s) up, and a 250-300 ms gap is a breath inside a
+    # phrase, not a boundary that can hold a card on either side. Without this filter the
+    # parameter was dead and every measured region cut, which split single spoken lines on
+    # pauses the spec says are too short to cut at.
+    regs = [r for r in _sorted_regions(regions) if r["end"] - r["start"] >= min_silence]
+    if not regs:
+        return list(words), list(segments)
     new_segments: list[dict] = []
     # per old segment index: None when kept whole, else the list of (lo, hi) pieces
     pieces_of: list[list[tuple[float, float]] | None] = []

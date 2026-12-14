@@ -9,6 +9,7 @@ Adding a guard means adding it here, with its reason string, or it never runs.
 """
 
 import os
+import re
 
 from dubtitlerr.core import reftracks
 from dubtitlerr.pipeline.guards.content import (
@@ -55,6 +56,31 @@ DUB_VOUCHED_MAX_RATIO = float(os.environ.get("REPAIR_GATE_DUB_VOUCHED_MAX_RATIO"
 
 MAX_REF_BORROW = int(os.environ.get("MAX_REF_BORROW", "3"))
 
+_TAIL_WORD = re.compile(r"[A-Za-z0-9']+")
+_TAIL_END = ".!?\u2026\"'\u201d\u2019"
+
+
+def truncates_tail(orig, new):
+    """True when ``new`` keeps only a PREFIX of ``orig``'s words on a line that does not end a sentence.
+
+    A card that stops mid-sentence is continued by the next card, so the words the proposal drops
+    are spoken dialogue, not clutter: 'He died. I' -> 'He died.' loses a line the viewer hears.
+    A REPLACED final word ('get in lines' -> 'Get in line.') is a repair and does not match, and a
+    line that already ends a sentence has no dangling tail to protect.
+
+    Measured on shipped subtitles (CSM S01, 610 admits): 3 were exactly this shape, and the
+    role=dub path let them through because content_drop is switched off there by design. An
+    earlier draft of this note cited the Blue Eye Samurai sample instead; that run was
+    withdrawn (the show is English-original and should carry no dubtitles at all), so the
+    lines it counted were not dialogue.
+    """
+    o, n = str(orig or "").rstrip(), str(new or "").rstrip()
+    if not o or not n or o[-1] in _TAIL_END:
+        return False
+    ow = [w.lower() for w in _TAIL_WORD.findall(o.replace("\u2019", "'"))]
+    nw = [w.lower() for w in _TAIL_WORD.findall(n.replace("\u2019", "'"))]
+    return bool(nw) and 0 < len(nw) < len(ow) and ow[: len(nw)] == nw
+
 
 def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=None, ref_role=None, next_text=None):
     """The name of the FIRST guard that refuses ``new`` for ``orig``, or None when accept_repair admits it. accept_repair is
@@ -63,7 +89,7 @@ def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=No
 
         empty, unchanged, style:continuation-cap, terminal_punct, style:continuation-break,
         style:tone-flattened, negation_flip, invents_name, name_part, vouched_name, length_ratio,
-        fits_card, content_drop, replaced, ref_borrow
+        fits_card, tail_truncated, content_drop, replaced, ref_borrow
 
     ``unchanged`` ignores typographic glyph swaps: a proposal equal to the source after
     folding curly/straight quotes and apostrophes is not an edit (see ``fold_glyphs``).
@@ -154,6 +180,8 @@ def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=No
     # A deleted clause changes the meaning of the line and neither the length band nor the card
     # fit can see it. Under role=dub the reference IS the audio's transcript, so a word it lacks
     # is likelier ASR noise than a deletion, and the drop is left to the other guards.
+    if truncates_tail(orig, new):
+        return "tail_truncated"  # dropped the words that continue onto the next card
     if ref_role != reftracks.ROLE_DUB and dropped_content_words(orig, new, ref):
         return "content_drop"
     if not vouched and replaced_line(orig, new):

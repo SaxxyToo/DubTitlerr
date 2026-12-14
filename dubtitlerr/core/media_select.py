@@ -182,6 +182,25 @@ def stream_lang(stream: dict) -> str:
     return ((stream.get("tags") or {}).get("language") or "").lower()
 
 
+def english_original(streams) -> bool:
+    """True when EVERY audio track is English: the show has no dub, so dubtitles do not apply.
+
+    A dubtitle is a transcript of the ENGLISH DUB, written for a viewer watching a non-English
+    original. When the original audio is already English there is no dub to transcribe, and the
+    output is either a copy of the dialogue or, worse, the ASR's rendition of the original
+    performance presented as a second subtitle track. Measured on the library 2026-12-14: Blue
+    Eye Samurai (8 episodes) and Afro Samurai (5) carried dubtitle sidecars for exactly this
+    reason, and nothing in the pipeline refused them.
+
+    An untagged/``und`` track never proves English-original on its own: unknown is not English,
+    and a lone untagged track is the UND_AUDIO_AS_DUB case, not evidence about the show.
+    """
+    tracks = audio_streams(streams)
+    if not tracks:
+        return False
+    return all(stream_lang(t) == "eng" for t in tracks)
+
+
 def stream_title(stream: dict) -> str:
     return (stream.get("tags") or {}).get("title") or ""
 
