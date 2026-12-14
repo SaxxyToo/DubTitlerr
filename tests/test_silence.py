@@ -115,6 +115,42 @@ def test_decompose_leaves_a_short_segment_alone():
     assert [w["seg"] for w in ws] == [0, 0]
 
 
+def test_decompose_does_not_cut_at_a_breath_shorter_than_the_threshold():
+    """SEGMENT_SILENCE_MIN_S is the CUT threshold, not the measurement floor.
+
+    silencedetect reports from SILENCE_MIN_DUR_S (0.25 s) up, and a 0.30 s gap between two
+    words is a breath inside a phrase, not a boundary between cards: cutting there splits one
+    spoken line into two cards on a pause too short to hold a card on either side.
+    """
+    segments = [{"start": 0.0, "end": 14.0, "no_speech_prob": 0.0}]
+    words = [mkword("a", 1.0, 1.5, seg=0), mkword("b", 10.0, 10.5, seg=0)]
+    ws, segs = silence.decompose_segments(words, segments, [{"start": 5.0, "end": 5.30}])
+    assert segs == segments
+    assert [w["seg"] for w in ws] == [0, 0]
+
+
+def test_decompose_cut_threshold_is_the_stated_constant():
+    """0.35 s is the boundary the docstring names: 0.34 s does not cut, 0.36 s does.
+
+    Deliberately not the exact 0.35: binary floats make 5.35 - 5.0 = 0.3499999999999996, so
+    an exact-boundary assertion would test float representation, not the rule.
+    """
+    segments = [{"start": 0.0, "end": 14.0, "no_speech_prob": 0.0}]
+    _, below = silence.decompose_segments([], segments, [{"start": 5.0, "end": 5.34}])
+    assert below == segments
+    _, at = silence.decompose_segments([], segments, [{"start": 5.0, "end": 5.36}])
+    assert len(at) == 2
+
+
+def test_decompose_honours_an_explicit_min_silence():
+    """The parameter is not decoration: a caller may demand a longer pause than the default."""
+    segments = [{"start": 0.0, "end": 14.0, "no_speech_prob": 0.0}]
+    _, segs = silence.decompose_segments([], segments, [{"start": 5.0, "end": 5.5}], min_silence=1.0)
+    assert segs == segments
+    _, split = silence.decompose_segments([], segments, [{"start": 5.0, "end": 5.5}], min_silence=0.5)
+    assert len(split) == 2
+
+
 def test_decompose_leaves_a_segment_without_an_inner_region_alone():
     # the region hangs over the segment's end: it is not "inside" it
     segments = [{"start": 0.0, "end": 14.0, "no_speech_prob": 0.0}]

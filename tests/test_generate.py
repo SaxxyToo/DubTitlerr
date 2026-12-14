@@ -252,6 +252,29 @@ def test_word_probs_written_to_conf_json(monkeypatch, tmp_path):
     assert len(conf[0]["word_probs"]) == len(conf[0]["text"].split())
 
 
+def test_process_records_the_text_build_version_beside_the_cards(monkeypatch, tmp_path):
+    """The ``text-build`` marker is what write_stamp reads back on delivery (issue #160).
+
+    Without it, write_stamp falls back to today's TEXT_VERSION, so a delivery republishing
+    pre-bump cards stamps them current and the bump's re-derive is silently swallowed --
+    the exact failure that left 206 episodes reading as up to date. process() writes the
+    cards, so process() must leave the marker that says which build they are.
+    """
+    v = tmp_path / "ep.mkv"
+    v.write_bytes(b"x" * 1000)
+    monkeypatch.setattr(generate, "eng_audio_index", lambda video: 1)
+    monkeypatch.setattr(generate, "extract_wav", lambda video, idx, wav: True)
+    monkeypatch.setenv("SKIP_IF_SRT", "0")
+    words = [_FakeWord(" Hello", 0.0, 0.3, 0.95), _FakeWord(" there.", 0.3, 0.9, 0.10)]
+    monkeypatch.setattr(generate, "WMODEL", _FakeModel([_FakeSegment(0.0, 0.9, 0.05, words)]))
+
+    assert generate.process(str(v)) == "ok"
+    build = store_seed.load(str(tmp_path / "ep.dubtitles.text-build"), "text-build")
+    assert build, "process() must write the text-build marker with the cards"
+    assert build["text_version"] == common.TEXT_VERSION
+    assert isinstance(build["at"], float), "the marker carries the build time presentation.is_stale compares"
+
+
 def test_a_cackle_token_is_reduced_before_the_srt_is_written(monkeypatch, tmp_path):
     """End-to-end through process(): the 446-character CSM cackle becomes six repeats and
     an ellipsis, the card is still written, and the QC counter records the reduction.
