@@ -810,7 +810,11 @@ def text_stages(stem, words, segments, audio_duration, rec):
     _atomic_write(srt, _render_srt)  # both atomic: the in-flight marker is
     # P39: the conf card list is a store row, not a file. Store writes are transactional, so
     # the crash-atomicity the old temp-file write provided comes from sqlite itself.
-    artifact_store.put_json(stem, "conf", conf)  # already gone by here (see helper)
+    # write_conf, not a bare put_json: it is also the only writer of the ``text-build``
+    # marker, the TEXT_VERSION these cards were built under. Writing the row directly here
+    # left write_stamp() and presentation.is_stale() with no marker to read, so a delivery
+    # republishing older cards stamped them as current -- issue #160's failure mode.
+    common.write_conf(stem, conf)
     try:
         os.chown(srt, gc.UID, gc.GID)
     except OSError as e:
