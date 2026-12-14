@@ -186,6 +186,21 @@ lines with the prompt's "you MUST fix punctuation and capitalisation" clause rem
 The clause is not the cause. The model repairs punctuation because the ASR text genuinely lacks
 it, so those admissions are real work, not churn, and the instruction stays.
 
+**What those 271 punctuation-only admits actually contain** (hand-classified by shape, shortest
+lines read):
+
+| shape | count | verdict |
+|---|---|---|
+| mark added mid-line (interjection/vocative commas, sentence splits) | 126 (46%) | legitimate, often the best repair in the line — `ah excellent work denji someone on the black market` → `Ah, excellent work, Denji. Someone on the black market.` |
+| terminal mark added | 55 (20%) | legitimate — `i'm only smoking` → `I'm only smoking.` |
+| mark removed | 43 (16%) | legitimate — an unbalanced leading quote: `"Please, ma'am.` → `Please, ma'am.` |
+| mark changed in place | 41 (15%) | legitimate — a line-final comma becoming a period |
+| `?` ↔ `.` / `!` (sentence type changed) | 6 + a few | **the only risky class**: a tone judgement the gate cannot verify from text (`Cerebral!` → `Cerebral?`, `Did you say something.` → `Did you say something?`) |
+
+So the 41% is not noise and the earlier "queue noise" framing was wrong. The one thing worth a
+reviewer's attention is the ~2–3% where the sentence TYPE changes, and those already land in the
+queue; what is missing is a label on the entry saying so.
+
 ## What did not work
 
 **Hybrid name routing** (`--name-model`): ordinary lines to 3.5 with a scoped reference,
