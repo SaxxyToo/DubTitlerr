@@ -40,6 +40,19 @@ keeps 15 of 23 (−35%). Where name coverage matters more than queue noise, 3.1 
 Default: on for the free lane. Borrowed lines are the loudest complaint in review and the
 queue is the bottleneck, not raw volume.
 
+## What the reference is for — and what it is not
+
+Measured, 370 lines: name fixes come from the MODEL, not from the reference.
+
+- gemini-3.1 scoped gets **21** name fixes with a reference on only ~19% of lines.
+- gemini-3.5 scoped gets **15** on the same lines.
+- Routing 3.5's name-suspect lines to 3.1 *with the full reference* recovers **nothing**.
+
+The reference's measurable job is borrowing control. Of the +8 name fixes a full reference buys
+over a scoped one, all 8 land on lines whose reference carries a name the line lacks — and a
+text-only detector for those flags 73% of the corpus, which is far too loose to route on. So:
+choose the model for name coverage, and use scoping to keep the queue quiet.
+
 ## Pacing a free run — the limit is per minute, not just per day
 
 A free key allows roughly **15 requests per minute**, not only 500 per day. The stage sends
