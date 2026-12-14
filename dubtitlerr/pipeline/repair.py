@@ -335,6 +335,22 @@ def prior_repairs(stem):
         return 0
 
 
+def _terminal_tone_change(original, proposed):
+    """The new terminal mark when the ONLY change is the sentence's final mark ('.', '?', '!').
+
+    A period becoming a question mark is a tone judgement — was that line a question? — and
+    nothing in the text can verify it. The queue records it so the reviewer knows which of
+    hundreds of entries to listen to, instead of having to spot a single changed character.
+    Returns "" when anything else differs, so case or word edits are never labelled this way.
+    """
+    o, n = str(original or "").rstrip(), str(proposed or "").rstrip()
+    if not o or not n or o[-1] == n[-1]:
+        return ""
+    if o[-1] not in ".!?" or n[-1] not in ".!?":
+        return ""
+    return n[-1] if o[:-1] == n[:-1] else ""
+
+
 def process(target):
     """Repair one episode, named by stem (a legacy conf.json path is accepted).
 
@@ -897,6 +913,7 @@ def _process_episode(target):
             # store's key is what lets it be suppressed here rather than deduplicated in
             # unresolved.record(), whose O(1) append is deliberate.
             if not ruling:
+                tone = _terminal_tone_change(c["text"], new)
                 queue_proposal(
                     stem,
                     _queued,
@@ -905,6 +922,7 @@ def _process_episode(target):
                     reference=ref[:REF_WINDOW_CAP] or None,
                     avg_logprob=c.get("avg_logprob"),
                     **({"salvaged": True} if salvaged_from_refusal else {}),
+                    **({"tone": tone} if tone else {}),
                     **ref_fields,
                 )
             c["text"] = new
