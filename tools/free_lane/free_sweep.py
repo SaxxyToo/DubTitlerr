@@ -245,6 +245,11 @@ def main():
     ap.add_argument("--ref-scope", action="store_true", help="show the reference only on name-suspect lines")
     ap.add_argument("--no-ref", action="store_true", help="drop the fansub reference block (production unanchored path)")
     ap.add_argument(
+        "--no-punct-rule",
+        action="store_true",
+        help="drop the punctuation/capitalisation MUST-fix clause from the prompt (measures punctuation-only churn)",
+    )
+    ap.add_argument(
         "--name-model",
         default="",
         help="model id used for name-suspect lines, with the FULL reference (hybrid routing); same endpoint and key",
@@ -326,6 +331,12 @@ def main():
             # reference is the only thing that carries the right spelling.
             sub = w["ref"] if (not a.ref_scope or suspect) else ""
         prompt = bf.repair.build_prompt(w["text"], sub, gloss, w["prev"], w["next"], w.get("arc"), w["ep"])
+        if a.no_punct_rule:
+            prompt = prompt.replace(
+                "- You MUST fix: run-together sentences with missing punctuation, missing "
+                "capitalisation at a sentence start, and obviously garbled ordinary words.",
+                "- You MUST fix: run-together sentences (join them) and obviously garbled ordinary words.",
+            )
         route = "name" if (suspect and a.name_model) else "std"
         model_id = a.name_model if route == "name" else (cfg.get("api_model") or cfg.get("model") or w["model"])
         txt, dt, err = one_call(model_id, prompt, key, limiter, cfg)

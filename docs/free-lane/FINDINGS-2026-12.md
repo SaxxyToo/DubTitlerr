@@ -163,3 +163,60 @@ The free tier meters **~15 requests/minute** (14 succeeded in 28 s, then everyth
 **Fallback chain, drilled live.** Primary pointed at a closed port: 8 of 8 calls refused, 8 of
 8 crossed to gemini-3.5-flash-lite, episode finished `repaired`. Each dead primary costs two
 transport retries before the handoff, so the working endpoint belongs first in the chain.
+
+## What an admitted repair actually is
+
+517 admitted repairs across the recorded runs, split by the kind of change:
+
+| kind | share |
+|---|---|
+| substantive (a word changed) | **54%** |
+| punctuation or case only | **41%** |
+| verbatim reference text | 5% |
+
+It is tempting to call the 41% queue noise — the pipeline has a deterministic
+`punctuation.restore()` before reflow, so why pay a model for it? Tested directly: the same 370
+lines with the prompt's "you MUST fix punctuation and capitalisation" clause removed.
+
+| 3.1 scoped, 370 lines | admitted | punct-only | word-changing | name | borrow |
+|---|---|---|---|---|---|
+| clause present | 80 | 38 | 42 | 21 | 14 |
+| clause removed | 86 | **36** | 50 | 21 | 16 |
+
+The clause is not the cause. The model repairs punctuation because the ASR text genuinely lacks
+it, so those admissions are real work, not churn, and the instruction stays.
+
+## What did not work
+
+**Hybrid name routing** (`--name-model`): ordinary lines to 3.5 with a scoped reference,
+name-suspect lines to 3.1 with the FULL reference. 370 lines, same gate:
+
+| config | admitted | word | name | borrow | buckets used |
+|---|---|---|---|---|---|
+| 3.5 scoped | 60 | 35 | 15 | 9 | one |
+| 3.1 scoped | 80 | 42 | **21** | 14 | one |
+| hybrid | 63 | 40 | **15** | 12 | two |
+
+No name recovery at all, and it costs a second bucket. The reason is in the name analysis
+below: names are a property of the model, not of the reference.
+
+**Where names come from.** The reference buys +8 name fixes over a scoped run, and **all 8 sit
+on lines whose reference carries a name the line lacks** — none come from elsewhere. But a
+text-only detector for those lines flags 73% of the corpus, far too loose to route on, while the
+glossary-based check flags 19% and does not land on them. Conclusion: pick the model for name
+coverage; treat the reference as a borrowing control.
+
+## Batched 3.1 is the throughput winner
+
+278 shared lines (the 3.1 run hit its daily bucket with 82 rows unasked, so this is the
+intersection of clean samples):
+
+| config | requests | admitted | word | name | borrow | word per 370 |
+|---|---|---|---|---|---|---|
+| 3.1 batch 5 + scoped | **81** | 55 | 27 | 16 | 13 | **35.9** |
+| 3.5 batch 5 + scoped | 81 | 38 | 20 | 12 | 10 | 26.6 |
+| 3.1 single-line + scoped | 370 | 63 | 33 | 18 | 12 | 43.9 |
+
+Batching on 3.1 keeps ~82% of its single-line word quality for 22% of the requests; on 3.5 the
+same trade keeps only ~51%. The missing 92 lines need one more quota window before this row is
+final at 370.
