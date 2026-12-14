@@ -126,6 +126,31 @@ def _ffprobe_reports_a_dubtitles_track(monkeypatch):
     monkeypatch.setattr(generate.subprocess, "run", run)
 
 
+def test_process_skips_an_english_original_show(monkeypatch, tmp_path):
+    """Blue Eye Samurai and Afro Samurai are English-original: every audio track is English, so
+    there is no dub to transcribe. The episode is skipped with its own outcome (a PASSED one),
+    not processed into a dubtitle that has nothing to describe."""
+    v = tmp_path / "ep.mkv"
+    v.write_bytes(b"x" * 1000)
+    monkeypatch.setattr(generate, "_audio_streams", lambda video: [{"tags": {"language": "eng"}}])
+    assert generate.process(str(v)) == "english-original"
+
+
+def test_process_still_runs_on_a_japanese_original_with_an_english_dub(monkeypatch, tmp_path):
+    v = tmp_path / "ep.mkv"
+    v.write_bytes(b"x" * 1000)
+    monkeypatch.setattr(
+        generate, "_audio_streams", lambda video: [{"tags": {"language": "jpn"}}, {"tags": {"language": "eng"}}]
+    )
+    monkeypatch.setattr(generate, "eng_audio_index", lambda video: None)
+    assert generate.process(str(v)) == "no-eng-dub"  # past the new check, stopped by the old one
+
+
+def test_english_original_outcome_counts_as_passed():
+    """It is a legitimate skip, so a sweep must not read it as a failure and block the mux."""
+    assert "english-original" in common.STAGE_OUTCOMES
+
+
 def test_process_no_longer_skips_on_an_embedded_dubtitles_track(monkeypatch, tmp_path):
     """Case 7 from T18/spec.md, RETIRED. The SKIP_IF_MUXED ffprobe backstop is gone: an
     embedded Dubtitles track no longer means "done", because mux now replaces that track

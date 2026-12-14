@@ -285,8 +285,21 @@ holds **13 sidecars across the two shows**:
 | Blue Eye Samurai | 8 | 8 |
 | Afro Samurai | 5 | 7 |
 
-`grep -rn "english_original\|original_language" dubtitlerr/` returns nothing: the pipeline has no
-English-original guard, so a sweep will keep producing them. The fix belongs where the stage
-decides an episode needs dubtitles — probe the audio track languages from the media file (no
-Sonarr lookup needed) and skip when no non-English track exists. The stale sidecars need an
-owner decision: delete, or leave inert.
+`grep -rn "english_original\|original_language" dubtitlerr/` returned nothing before 2026-12-14: the
+pipeline had no English-original guard, so a sweep would keep producing them. **Fixed** — see
+below. The 13 existing files are parked by decision (not deleted).
+
+## The guard
+
+`generate.process()` now stops before any transcription when every audio track is English
+(`media_select.english_original`), writing the stage outcome `english-original`. It is a PASSED
+outcome, so a sweep records a legitimate skip instead of a failure that would block the mux.
+
+- The probe is the one the pipeline already runs to pick the English track; no Sonarr lookup, so
+  it holds for any library layout.
+- An `und`/untagged track never counts as English: unknown is not English, and a lone untagged
+  track is the `UND_AUDIO_AS_DUB` case rather than evidence about the show.
+- A probe failure answers False — the existing paths already handle an unreadable file, and
+  refusing a whole show on a failed ffprobe would be a worse failure than the one this prevents.
+
+Tests: `tests/test_english_original.py` (4) + three `process()` cases in `tests/test_generate.py`.

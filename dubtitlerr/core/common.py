@@ -756,11 +756,12 @@ STAGE_OUTCOMES = (
     "unwritable",
     "refused",
     "stopped",
+    "english-original",
 )
 
 # "no-reference" is LEGACY: nothing writes it any more (repair's refusal is "refused"), but
 # records from older runs still sit on disk and must keep reading as passed.
-_PASSED_OUTCOMES = {"ok", "no-reference", "no-video"}
+_PASSED_OUTCOMES = {"ok", "no-reference", "no-video", "english-original"}
 
 
 def _read_stages_doc(stem: str) -> dict:
