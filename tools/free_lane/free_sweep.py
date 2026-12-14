@@ -244,6 +244,11 @@ def main():
     )
     ap.add_argument("--ref-scope", action="store_true", help="show the reference only on name-suspect lines")
     ap.add_argument("--no-ref", action="store_true", help="drop the fansub reference block (production unanchored path)")
+    ap.add_argument(
+        "--name-model",
+        default="",
+        help="model id used for name-suspect lines, with the FULL reference (hybrid routing); same endpoint and key",
+    )
     ap.add_argument("--secrets", default="/config/secrets.json")
     ap.add_argument("--key-env", default="", help="read the OpenRouter key from this env var instead of --secrets")
     ap.add_argument("--per-min", type=int, default=17)
@@ -313,11 +318,17 @@ def main():
             stop.set()
             return
         cfg = w["cfg"]
+        suspect = a.ref_scope and _name_suspect(w["text"], gloss)
         sub = ""
         if not a.no_ref:
-            sub = w["ref"] if (not a.ref_scope or _name_suspect(w["text"], gloss)) else ""
+            # Hybrid: a name-suspect line gets the BETTER model and the FULL reference. Scoping
+            # exists to stop borrowing on ordinary lines; on a line whose name is in doubt the
+            # reference is the only thing that carries the right spelling.
+            sub = w["ref"] if (not a.ref_scope or suspect) else ""
         prompt = bf.repair.build_prompt(w["text"], sub, gloss, w["prev"], w["next"], w.get("arc"), w["ep"])
-        txt, dt, err = one_call(cfg.get("api_model") or cfg.get("model") or w["model"], prompt, key, limiter, cfg)
+        route = "name" if (suspect and a.name_model) else "std"
+        model_id = a.name_model if route == "name" else (cfg.get("api_model") or cfg.get("model") or w["model"])
+        txt, dt, err = one_call(model_id, prompt, key, limiter, cfg)
         with lock:
             counted["calls"] += 1
             if err == "DAILY_LIMIT":
@@ -330,6 +341,8 @@ def main():
                 "ep": w["ep"],
                 "idx": w["idx"],
                 "orig": w["text"],
+                "route": route,
+                "used_model": model_id,
                 "ref": sub,
                 "ref_orig": w["ref"],
                 "out": txt,
