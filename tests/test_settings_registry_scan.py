@@ -38,6 +38,10 @@ NON_SETTINGS = {
         "lines per request in the repair stage: an operator throughput knob for request-metered endpoints,"
         " deliberately not a stored setting (0/1 = off)"
     ),
+    "REPAIR_MIN_INTERVAL_MS": (
+        "floor between outbound repair POSTs, in milliseconds: operator pacing for a per-minute rate limit,"
+        " deliberately not a stored setting (0 = unthrottled)"
+    ),
     "REPAIR_GATE_DUB_VOUCHED": "R3 rollback kill-switch (role-aware gates back to classic); not a stored setting",
     "FORCE_REDO": "per-request signal from gen_loop.sh, never a stored setting",
     "DT_CONTAINER_BOOT_ID": "exported by container_run.sh at start, read by common.boot_id()",
