@@ -255,11 +255,34 @@ def _no_glossary_warning(show, episode) -> int:
 # dubtitlerr/core/media_select.py. Both call sites used to carry their own rules, and the
 # preview -- English tags only -- disagreed with the pipeline on `und` tracks titled
 # "English Dub", 422ing an episode the pipeline had just produced.
-def eng_audio_index(video):
+def _audio_streams(video):
+    """The episode's audio tracks, or None when ffprobe cannot read them.
+
+    Deliberately uncached: ffprobe is ~50 ms and a per-process cache keyed by path returns a
+    stale answer for a file that was re-encoded mid-run (which the pipeline does).
+    """
     try:
-        streams = media_select.probe_audio_streams(video, timeout=gc.FFPROBE_TIMEOUT)
+        return media_select.probe_audio_streams(video, timeout=gc.FFPROBE_TIMEOUT)
     except media_select.MediaProbeError as e:
         log("ffprobe failed", video, e)
+        return None
+
+
+def english_original(video):
+    """True when every audio track is English — the show has no dub, so dubtitles do not apply.
+
+    Blue Eye Samurai and Afro Samurai are English-original and the library carried 13 dubtitle
+    sidecars for them because nothing asked this question. A probe failure answers False: the
+    existing paths already handle a show they cannot read, and refusing to process a whole show
+    on an unreadable track list would be a worse failure than the one this prevents.
+    """
+    streams = _audio_streams(video)
+    return bool(streams) and media_select.english_original(streams)
+
+
+def eng_audio_index(video):
+    streams = _audio_streams(video)
+    if streams is None:
         return None
     pick = media_select.select_english_audio(streams)
     if pick.reason == media_select.REASON_TITLE:
@@ -1438,6 +1461,8 @@ def process(video):
         return "skip-prior-crash"  # marker -> skip it (clear it in the store to retry)
     if artifact_store.exists(stem, gc.NO_SPEECH_KIND):  # gave up: the endpoint reported no speech
         return "no-speech"  # clear the marker to retry
+    if english_original(video):
+        return "english-original"  # the show's original audio is English: there is no dub to transcribe
     idx = eng_audio_index(video)
     if idx is None:
         return "no-eng-dub"  # sub-only release (or no audio) -> skip

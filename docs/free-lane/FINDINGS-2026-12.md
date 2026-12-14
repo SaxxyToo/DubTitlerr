@@ -163,3 +163,143 @@ The free tier meters **~15 requests/minute** (14 succeeded in 28 s, then everyth
 **Fallback chain, drilled live.** Primary pointed at a closed port: 8 of 8 calls refused, 8 of
 8 crossed to gemini-3.5-flash-lite, episode finished `repaired`. Each dead primary costs two
 transport retries before the handoff, so the working endpoint belongs first in the chain.
+
+## What an admitted repair actually is
+
+517 admitted repairs across the recorded runs, split by the kind of change:
+
+| kind | share |
+|---|---|
+| substantive (a word changed) | **54%** |
+| punctuation or case only | **41%** |
+| verbatim reference text | 5% |
+
+It is tempting to call the 41% queue noise — the pipeline has a deterministic
+`punctuation.restore()` before reflow, so why pay a model for it? Tested directly: the same 370
+lines with the prompt's "you MUST fix punctuation and capitalisation" clause removed.
+
+| 3.1 scoped, 370 lines | admitted | punct-only | word-changing | name | borrow |
+|---|---|---|---|---|---|
+| clause present | 80 | 38 | 42 | 21 | 14 |
+| clause removed | 86 | **36** | 50 | 21 | 16 |
+
+The clause is not the cause. The model repairs punctuation because the ASR text genuinely lacks
+it, so those admissions are real work, not churn, and the instruction stays.
+
+**What those 271 punctuation-only admits actually contain** (hand-classified by shape, shortest
+lines read):
+
+| shape | count | verdict |
+|---|---|---|
+| mark added mid-line (interjection/vocative commas, sentence splits) | 126 (46%) | legitimate, often the best repair in the line — `ah excellent work denji someone on the black market` → `Ah, excellent work, Denji. Someone on the black market.` |
+| terminal mark added | 55 (20%) | legitimate — `i'm only smoking` → `I'm only smoking.` |
+| mark removed | 43 (16%) | legitimate — an unbalanced leading quote: `"Please, ma'am.` → `Please, ma'am.` |
+| mark changed in place | 41 (15%) | legitimate — a line-final comma becoming a period |
+| `?` ↔ `.` / `!` (sentence type changed) | 6 + a few | **the only risky class**: a tone judgement the gate cannot verify from text (`Cerebral!` → `Cerebral?`, `Did you say something.` → `Did you say something?`) |
+
+So the 41% is not noise and the earlier "queue noise" framing was wrong. The one thing worth a
+reviewer's attention is the ~2–3% where the sentence TYPE changes, and those already land in the
+queue; what is missing is a label on the entry saying so.
+
+## What did not work
+
+**Hybrid name routing** (`--name-model`): ordinary lines to 3.5 with a scoped reference,
+name-suspect lines to 3.1 with the FULL reference. 370 lines, same gate:
+
+| config | admitted | word | name | borrow | buckets used |
+|---|---|---|---|---|---|
+| 3.5 scoped | 60 | 35 | 15 | 9 | one |
+| 3.1 scoped | 80 | 42 | **21** | 14 | one |
+| hybrid | 63 | 40 | **15** | 12 | two |
+
+No name recovery at all, and it costs a second bucket. The reason is in the name analysis
+below: names are a property of the model, not of the reference.
+
+**Where names come from.** The reference buys +8 name fixes over a scoped run, and **all 8 sit
+on lines whose reference carries a name the line lacks** — none come from elsewhere. But a
+text-only detector for those lines flags 73% of the corpus, far too loose to route on, while the
+glossary-based check flags 19% and does not land on them. Conclusion: pick the model for name
+coverage; treat the reference as a borrowing control.
+
+## Batched 3.1 is the throughput winner
+
+Full sample, all four shapes on the same 370 lines (365 scored for the 3.1 rows; Gemini returned
+five 503s on the batched run):
+
+| shape | requests | admitted | word | name | borrow | word per 370 |
+|---|---|---|---|---|---|---|
+| **3.1 batch 5 + scoped** | **81** | 68 | **37** | **21** | 17 | **37.5** |
+| 3.5 batch 5 + scoped | 81 | 49 | 28 | 19 | 12 | 28.4 |
+| 3.1 single-line + scoped | 370 | 80 | 42 | 21 | 14 | 42.6 |
+| 3.5 single-line + scoped | 370 | 60 | 35 | 15 | 9 | 35.0 |
+
+Batching on 3.1 keeps **88% of its single-line word quality (37 vs 42) and all of its name
+coverage (21)** for 22% of the requests. On 3.5 the same trade keeps 80% of the words and loses
+name coverage (19 vs 15 — this one gains, but the base is weaker). 3.1 batched is the shape to
+run: it is the only configuration that is simultaneously the best on names, within 12% of the
+best word count, and a quarter of the request cost.
+
+**Full-length episode, live stage, same shape.** 264 lines → 53 batch requests, **zero failures**,
+27 repairs, 235 s wall (0.89 s/line, ~15 episodes/hour on one free bucket). The earlier 3.5 run
+of the same episode took 271 s for 24 repairs.
+
+## Second show: precision on text that is already shipped
+
+The CSM bench measures repair of ASR output. To ask the opposite question — does the model
+invent work on subtitles that are already correct — 86 Eighty Six S01E01 was rebuilt as a bench:
+input = the `.eng.dubtitles.srt` we shipped, reference = the episode's dub caption track
+(`role=dub`), 370 lines, batched 3.1 + scoped. This show is a legitimate target: Japanese
+original audio, English dub track.
+
+| | |
+|---|---|
+| lines scored | 318 (52 × 503: the free tier was under load) |
+| admitted | **38 (11.9%)** — 27 punctuation/case only, 11 word-changing |
+| name fixes | 0 |
+| borrows | 0 |
+| pure tail truncations | **0** |
+
+Every word-changing admit is a real defect the earlier pass left behind: split words re-joined
+(`Pro cessor.` → `Processor.`, `I 'll` → `I'll`, `salv age` → `salvage`), a mis-heard idiom
+(`Another clean bell of health.` → `Another clean **bill** of health.`), a garbled name
+(`Glory to Son Magnolia` → `San Magnolia`), and an ASR run-on repaired
+(`so take care not to-We 86 are in human, right?` → `So take care not to. We are inhuman, right?`).
+
+So on valid output the model behaves: it neither invents repairs nor truncates lines. The
+`tail_truncated` guard is NOT justified by this run (0 hits); it is justified by CSM, where real
+ASR fragments produced 3 pure truncations in 610 admits (`have no clue what the fuck's going on,`
+→ `have no clue what the fuck's`, dropping spoken words).
+
+**A first attempt at this test used Blue Eye Samurai and was invalid** — that show is
+English-original, has no dub, and should have no dubtitles at all. Its numbers are withdrawn; see
+the library defect below, which is what that mistake surfaced.
+
+## Library defect found by that mistake: dubtitles on English-original shows
+
+Blue Eye Samurai and Afro Samurai are English-original (the owner's convention classes both as
+`seriesType=standard` in a `anime-tv` folder). They should never carry dubtitles, yet the library
+holds **13 sidecars across the two shows**:
+
+| show | `.eng.dubtitles.srt` | `.dub.en.*` |
+|---|---|---|
+| Blue Eye Samurai | 8 | 8 |
+| Afro Samurai | 5 | 7 |
+
+`grep -rn "english_original\|original_language" dubtitlerr/` returned nothing before 2026-12-14: the
+pipeline had no English-original guard, so a sweep would keep producing them. **Fixed** — see
+below. The 13 existing files are parked by decision (not deleted).
+
+## The guard
+
+`generate.process()` now stops before any transcription when every audio track is English
+(`media_select.english_original`), writing the stage outcome `english-original`. It is a PASSED
+outcome, so a sweep records a legitimate skip instead of a failure that would block the mux.
+
+- The probe is the one the pipeline already runs to pick the English track; no Sonarr lookup, so
+  it holds for any library layout.
+- An `und`/untagged track never counts as English: unknown is not English, and a lone untagged
+  track is the `UND_AUDIO_AS_DUB` case rather than evidence about the show.
+- A probe failure answers False — the existing paths already handle an unreadable file, and
+  refusing a whole show on a failed ffprobe would be a worse failure than the one this prevents.
+
+Tests: `tests/test_english_original.py` (4) + three `process()` cases in `tests/test_generate.py`.

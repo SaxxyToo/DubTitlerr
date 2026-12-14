@@ -307,8 +307,18 @@ STYLE_NAME = "Dubtitles"
 # without measurements), and sourced tracks merge their own line breaks into balanced
 # cards instead of shipping each source line as a fragment. Both change the cards, so the
 # whole library re-derives (text tier only; no ASR).
+# v20 (2026-12-08): sourced tracks merge their own cues across 0.9 s, not 0.5 s. Source
+# tracks routinely leave 0.6-0.9 s between lines of one sentence ("I" / "did." at 0.6 s,
+# "take" / "the" / "gun"), which the 0.5 s ceiling kept as separate one-word cards. MERGE_GAP_S
+# moved; the sentence-end, turn-marker and 84-char guards still bound the merge.
+# v21 (2026-12-14): the dangling-tail guard. A proposal may no longer keep only a PREFIX of
+# an unsentenced line's words: the dropped words are spoken on the next card, and on the
+# role=dub path nothing else refuses them because content_drop is off there by design.
+# Measured on shipped subtitles (CSM S01, 610 admits): 3 were exactly this shape
+# ("have no clue what the fuck's going on," -> "have no clue what the fuck's"). It cites
+# existing library cases it intends to re-decide, so the text tier re-derives (no ASR).
 TRANSCRIBE_VERSION = 4
-TEXT_VERSION = 20
+TEXT_VERSION = 21
 # GRANDFATHER_VERSION: fixed constant, never changes. The version assumed for a stamp
 # written before versioning existed (no "version" key). At introduction it equalled
 # the pipeline version, so that rollout regenerated nothing.
@@ -756,11 +766,12 @@ STAGE_OUTCOMES = (
     "unwritable",
     "refused",
     "stopped",
+    "english-original",
 )
 
 # "no-reference" is LEGACY: nothing writes it any more (repair's refusal is "refused"), but
 # records from older runs still sit on disk and must keep reading as passed.
-_PASSED_OUTCOMES = {"ok", "no-reference", "no-video"}
+_PASSED_OUTCOMES = {"ok", "no-reference", "no-video", "english-original"}
 
 
 def _read_stages_doc(stem: str) -> dict:
