@@ -9,7 +9,7 @@ because the gate's punctuation path inflates "shipped" counts.
 | need | model | why |
 |---|---|---|
 | most substantive repairs | `google/gemini-3.1-flash-lite` | 16.8% word-changing, 27 name fixes, but 38 borrows and ~3.7 s/line |
-| best throughput | `google/gemini-3.5-flash-lite` | 14.9% word-changing, 0.6 s/line, 0 errors in 370 |
+| best throughput | `gemini-3.1-flash-lite`, batch 5, scoped | 37 word-changing + 21 name fixes per 370 lines at 81 requests, 0.9 s/line |
 | OpenRouter-only pool | `nvidia/nemotron-3-ultra-550b-a55b:free` | 13.5% word-changing; reasoning variants are worse and 18× slower |
 | never | `gemini-3-flash-preview` | free tier is **20 requests/day** (429: "limit: 20, model: gemini-3-flash") |
 | never | `2.5-flash`, `2.5-flash-lite` | 404, retired for new keys |
@@ -98,10 +98,16 @@ comma list of model ids is also accepted, and each id then inherits the primary'
 and flags (that is the same OpenRouter endpoint with a different model).
 
 ```sh
-REPAIR_MODEL=google/gemini-3.5-flash-lite
-REPAIR_FALLBACK_MODELS='[{"model":"google/gemini-3.1-flash-lite"},{"model":"nvidia/nemotron-3-ultra-550b-a55b:free","extra_body":{"reasoning":{"enabled":false}}},{"model":"openai/gpt-oss-120b"}]'
+REPAIR_MODEL=gemini-3.1-flash-lite
+REPAIR_FALLBACK_MODELS=gemini-3.5-flash-lite,nemotron-3-ultra-550b-a55b:free
+REPAIR_BATCH_SIZE=5
 REPAIR_REF_SCOPE=1
+REPAIR_MIN_INTERVAL_MS=4500
 ```
+
+3.1 batched is the measured best shape: 37 word-changing repairs and 21 name fixes per 370 lines
+at 81 requests, versus 28 and 19 for batched 3.5. 3.5 is the first fallback, ultra the second,
+and the paid model only if the operator deliberately appends it.
 
 Shorthand, identical in effect when every endpoint is the same provider:
 
