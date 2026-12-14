@@ -223,15 +223,22 @@ coverage; treat the reference as a borrowing control.
 
 ## Batched 3.1 is the throughput winner
 
-278 shared lines (the 3.1 run hit its daily bucket with 82 rows unasked, so this is the
-intersection of clean samples):
+Full sample, all four shapes on the same 370 lines (365 scored for the 3.1 rows; Gemini returned
+five 503s on the batched run):
 
-| config | requests | admitted | word | name | borrow | word per 370 |
+| shape | requests | admitted | word | name | borrow | word per 370 |
 |---|---|---|---|---|---|---|
-| 3.1 batch 5 + scoped | **81** | 55 | 27 | 16 | 13 | **35.9** |
-| 3.5 batch 5 + scoped | 81 | 38 | 20 | 12 | 10 | 26.6 |
-| 3.1 single-line + scoped | 370 | 63 | 33 | 18 | 12 | 43.9 |
+| **3.1 batch 5 + scoped** | **81** | 68 | **37** | **21** | 17 | **37.5** |
+| 3.5 batch 5 + scoped | 81 | 49 | 28 | 19 | 12 | 28.4 |
+| 3.1 single-line + scoped | 370 | 80 | 42 | 21 | 14 | 42.6 |
+| 3.5 single-line + scoped | 370 | 60 | 35 | 15 | 9 | 35.0 |
 
-Batching on 3.1 keeps ~82% of its single-line word quality for 22% of the requests; on 3.5 the
-same trade keeps only ~51%. The missing 92 lines need one more quota window before this row is
-final at 370.
+Batching on 3.1 keeps **88% of its single-line word quality (37 vs 42) and all of its name
+coverage (21)** for 22% of the requests. On 3.5 the same trade keeps 80% of the words and loses
+name coverage (19 vs 15 — this one gains, but the base is weaker). 3.1 batched is the shape to
+run: it is the only configuration that is simultaneously the best on names, within 12% of the
+best word count, and a quarter of the request cost.
+
+**Full-length episode, live stage, same shape.** 264 lines → 53 batch requests, **zero failures**,
+27 repairs, 235 s wall (0.89 s/line, ~15 episodes/hour on one free bucket). The earlier 3.5 run
+of the same episode took 271 s for 24 repairs.
