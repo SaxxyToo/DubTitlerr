@@ -135,6 +135,15 @@ def test_wiki_candidates_from_messy_title():
     assert all(c.endswith("/api.php") for c in cands)
 
 
+def test_wiki_candidates_strip_the_tvdbid_bracket_suffix():
+    """The library names shows "Show Name (Year) [tvdbid-389597]"; the bracketed id must not
+    reach the fandom subdomain. Live 2026-12-15: 17 of 28 show glossaries had no resolved
+    wiki, every one with a "[tvdbid-...]" suffix ("wiki unresolved (set a 'wiki' override)")."""
+    cands = gv.wiki_candidates("Solo Leveling (2024) [tvdbid-389597]")
+    assert "https://solo-leveling.fandom.com/api.php" in cands
+    assert not any("tvdbid" in c for c in cands)
+
+
 def test_normalize_api_handles_bases_and_paths():
     assert gv.normalize_api("https://onepiece.fandom.com") == "https://onepiece.fandom.com/api.php"
     assert gv.normalize_api("https://onepiece.fandom.com/api.php").endswith("/api.php")
