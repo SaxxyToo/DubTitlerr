@@ -162,3 +162,17 @@ def test_restore_falls_back_to_the_shared_chain(monkeypatch):
     monkeypatch.setattr(pu, "llm_chat", lambda prompt, **kw: seen.update(kw) or "")
     pu._ask("P", 10)
     assert seen["openai_fallback"] == '[{"model": "shared"}]'
+
+
+def test_a_bad_max_tokens_in_a_fallback_spec_does_not_raise(monkeypatch):
+    """llm_chat never raises; a malformed max_tokens in the chain must fall back to the
+    primary's budget instead of crashing the call."""
+    _no_sleep(monkeypatch)
+    bad = FakeServer(lambda r: (500, {}))
+    good = FakeServer(_ok("ok"))
+    try:
+        out = _chat(bad.url, json.dumps([{"model": "backup", "url": good.url, "max_tokens": "not-a-number"}]))
+    finally:
+        bad.close()
+        good.close()
+    assert out == "ok"
