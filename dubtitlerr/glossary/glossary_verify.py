@@ -855,7 +855,7 @@ def _append_archived(path: str, entries: list) -> None:
 
 
 def _clean_title(title: str) -> str:
-    return re.sub(r"\s*\(\d{4}\)|\s*\{[^}]*\}", "", title).strip()
+    return re.sub(r"\s*\(\d{4}\)|\s*\{[^}]*\}|\s*\[[^\]]*\]", "", title).strip()
 
 
 def wiki_candidates(title: str) -> list[str]:
