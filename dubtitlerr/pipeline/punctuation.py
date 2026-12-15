@@ -243,6 +243,9 @@ def _ask(prompt: str, n_words: int) -> str:
             llamacpp_url=RESTORE_LLAMACPP_URL,
             openai_url=RESTORE_OPENAI_URL,
             openai_key_env=RESTORE_OPENAI_KEY_ENV,
+            openai_fallback=(
+                os.environ.get("RESTORE_FALLBACK_MODELS", "").strip() or os.environ.get("LLM_FALLBACK_MODELS", "").strip() or None
+            ),
             model=RESTORE_MODEL,
             max_tokens=_max_tokens(n_words),
             first_line=False,
