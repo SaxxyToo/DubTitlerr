@@ -342,6 +342,9 @@ REPAIR_MODEL^connections^string^"qwen3-4b-instruct"^gen,merge^next_merge_pass^co
 REPAIR_MODEL_SECONDARY^connections^string^""^merge^next_merge_pass^connections^Repair second model^Second model for repair retries.
 REPAIR_EXTRA_BODY^connections^string^""^merge^next_merge_pass^connections^Repair extra body^JSON merged into hosted repair requests.
 REPAIR_FALLBACK_MODELS^connections^string^""^merge^next_merge_pass^connections^Repair fallback models^JSON array of endpoints tried when the repair model returns no usable reply.
+LLM_FALLBACK_MODELS^connections^string^""^gen,merge^next_merge_pass^connections^Chat fallback models^JSON array of endpoints tried by the chat stages (verify, acquire, restore) when the primary returns no usable reply.
+VERIFY_FALLBACK_MODELS^connections^string^""^gen,merge^next_show^connections^Verify fallback models^JSON array of endpoints tried by verify and acquire when the primary returns no usable reply (overrides LLM_FALLBACK_MODELS).
+RESTORE_FALLBACK_MODELS^connections^string^""^gen,merge^next_show^connections^Restore fallback models^JSON array of endpoints tried by restore when the primary returns no usable reply (overrides LLM_FALLBACK_MODELS).
 REPAIR_TIMEOUT_CONNECT^connections^float^10^merge^next_merge_pass^connections^Repair connect timeout (s)^Derived from the repair Connection.
 REPAIR_TIMEOUT_READ^connections^float^120^merge^next_merge_pass^connections^Repair read timeout (s)^Derived from the repair Connection.
 OLLAMA_URL^connections^url^"http://127.0.0.1:11434/api/generate"^gen,merge^next_merge_pass^connections^Ollama URL^Derived from an Ollama Connection.

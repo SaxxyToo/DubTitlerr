@@ -367,24 +367,24 @@ def _post_with_transport_retries(url, body, headers, posts_left=None):
             raise
 
 
-def _fallback_specs():
-    """REPAIR_FALLBACK_MODELS: JSON array of extra endpoints to try, in order, when the
-    primary call returns no usable reply (transport failure, 5xx, 429 after retries, or a
-    length-truncated answer). Each entry is an object:
+def parse_fallback_specs(raw, var_name="REPAIR_FALLBACK_MODELS"):
+    """Parse a fallback chain: a JSON array of endpoint specs, or a comma list of model ids.
+
+    Each array entry is an object:
 
         {"model": "...", "url": "...", "key_env": "NAME",
          "max_tokens": 1200, "extra_body": {"reasoning": {"enabled": false}}}
 
-    Fields left out inherit the primary's. Parsed per call so a typo cannot break imports;
-    a malformed value is logged once (name only, never the content) and ignored.
+    Fields left out inherit the primary endpoint. Parsed per call so a typo cannot break
+    imports; a malformed value is logged once (the variable name only, never the content)
+    and ignored.
 
     A bare comma list of model ids is also accepted -- ``model-a:free,model-b:free`` -- each
     inheriting the primary's url, key and flags. A model id never contains a comma, so the
-    cheap form is unambiguous, and it is what the free lane's runbook shows operators; a
-    value that starts with ``[`` is always read as JSON so a broken array stays an error
-    instead of turning into a list of junk model ids.
+    cheap form is unambiguous; a value that starts with ``[`` is always read as JSON so a
+    broken array stays an error instead of turning into a list of junk model ids.
     """
-    raw = os.environ.get("REPAIR_FALLBACK_MODELS", "").strip()
+    raw = (raw or "").strip()
     if not raw:
         return []
     specs = None
@@ -392,7 +392,7 @@ def _fallback_specs():
         try:
             specs = json.loads(raw)
         except ValueError:
-            log_once("fallback-json", "  llm fail: REPAIR_FALLBACK_MODELS is not valid JSON")
+            log_once(f"fallback-json:{var_name}", f"  llm fail: {var_name} is not valid JSON")
             return []
     else:
         for piece in raw.split(","):
@@ -400,9 +400,18 @@ def _fallback_specs():
             if piece:
                 specs = (specs or []) + [{"model": piece}]
     if not isinstance(specs, list):
-        log_once("fallback-json", "  llm fail: REPAIR_FALLBACK_MODELS must be a JSON array or a comma list")
+        log_once(f"fallback-json:{var_name}", f"  llm fail: {var_name} must be a JSON array or a comma list")
         return []
     return [s for s in specs if isinstance(s, dict)]
+
+
+def _fallback_specs():
+    """REPAIR_FALLBACK_MODELS: the repair stage's fallback chain (see parse_fallback_specs).
+
+    Tried in order when the primary call returns no usable reply: transport failure, 5xx,
+    429 after retries, or a length-truncated answer.
+    """
+    return parse_fallback_specs(os.environ.get("REPAIR_FALLBACK_MODELS", ""), "REPAIR_FALLBACK_MODELS")
 
 
 def _endpoint(spec, model, default_extra):
