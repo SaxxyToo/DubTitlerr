@@ -1171,60 +1171,100 @@ def openai_endpoint_problem(url):
     return ""
 
 
-def _llm_chat_openai(prompt, *, url, key_env, extra_body, model, max_tokens, first_line):
+def _llm_chat_openai(prompt, *, url, key_env, extra_body, model, max_tokens, first_line, fallback=None):
     """The glossary stages' hosted-text-model branch of llm_chat: any OpenAI-compatible chat API.
 
     Same contract as the other branches: the reply text, or "" for no answer / any failure (never raises). Only
     choices[0].message.content is read (a reasoning monologue in ``reasoning_content`` is ignored). The key is looked up by
     NAME at call time; only the name, an HTTP status or an exception class is ever logged -- a provider may echo the key in
     an error body and http.client quotes a bad header value. Transport is repair's hardened helper (connect/read timeouts and
-    a wall-clock request deadline); 429 and 5xx get OPENAI_RETRIES retries, Retry-After honoured and capped."""
+    a wall-clock request deadline); 429 and 5xx get OPENAI_RETRIES retries, Retry-After honoured and capped.
+
+    ``fallback`` is a chain in REPAIR_FALLBACK_MODELS' shape (a JSON array of endpoint specs, or a comma list of model ids)
+    tried in order when an endpoint returns no usable reply: transport failure, 5xx, 429 after retries, a truncated or
+    empty answer. A client rejection (4xx other than 429) is an answer and stops the chain. ``None`` reads the shared
+    LLM_FALLBACK_MODELS, so every chat stage gets a chain without a per-stage variable; a stage variable
+    (VERIFY_FALLBACK_MODELS, RESTORE_FALLBACK_MODELS) is passed in by the caller and wins over the shared one.
+    """
     from dubtitlerr.pipeline import repair_http  # at call time: repair_http imports this module
 
-    key_name = key_env or "VERIFY_OPENAI_KEY_ENV"
-    raw_key = os.environ.get(key_env, "") if key_env else ""
-    if not url or not model or not raw_key.strip():
+    raw = os.environ.get("LLM_FALLBACK_MODELS", "") if fallback is None else fallback
+    endpoints = [{"url": url, "model": model, "key_env": key_env, "max_tokens": max_tokens, "extra_body": extra_body}]
+    for spec in repair_http.parse_fallback_specs(raw, "LLM_FALLBACK_MODELS"):
+        endpoints.append(
+            {
+                "url": spec.get("url") or url,
+                "model": spec.get("model") or model,
+                "key_env": spec.get("key_env") or key_env,
+                "max_tokens": int(spec.get("max_tokens") or max_tokens),
+                "extra_body": spec.get("extra_body") if isinstance(spec.get("extra_body"), dict) else extra_body,
+            }
+        )
+    for i, ep in enumerate(endpoints):
+        kind, text = _llm_chat_endpoint(prompt, ep, first_line)
+        if kind == "ok":
+            return text
+        if kind == "denied":
+            return ""
+        if i < len(endpoints) - 1:
+            log(f"  llm fallback {i + 2}/{len(endpoints)} ({ep['model']}, after {text})")
+    return ""
+
+
+def _llm_chat_endpoint(prompt, ep, first_line):
+    """One endpoint of a chat chain: ("ok", text) | ("denied", "") | ("fail", reason). Never raises."""
+    from dubtitlerr.pipeline import repair_http  # at call time: repair_http imports this module
+
+    key_name = ep["key_env"] or "VERIFY_OPENAI_KEY_ENV"
+    raw_key = os.environ.get(ep["key_env"], "") if ep["key_env"] else ""
+    if not ep["url"] or not ep["model"] or not raw_key.strip():
         log("  llm fail: the openai backend is not configured for this stage (URL, model or key missing)")
-        return ""
-    problem = openai_endpoint_problem(url)
+        return "fail", "not configured"
+    problem = openai_endpoint_problem(ep["url"])
     if problem:
         log(f"  llm fail: the openai endpoint is refused: {problem}")
-        return ""
+        return "fail", "refused endpoint"
     key = repair_http.clean_api_key(raw_key)
     if key is None:
         log(f"  llm fail: the key in env var {key_name} contains spaces or control characters (CRLF .env?)")
-        return ""
+        return "fail", "bad key"
     try:
-        extra = repair_http._parse_extra_body(extra_body or "")
+        extra = repair_http._parse_extra_body(ep["extra_body"] or "")
     except ValueError:
         log("  llm fail: VERIFY_OPENAI_EXTRA_BODY is not a valid JSON object")  # the name only, never the content
-        return ""
+        return "fail", "bad extra body"
     body = {
         "temperature": 0,
-        "max_tokens": max_tokens,
+        "max_tokens": ep["max_tokens"],
         **extra,
-        "model": model,
+        "model": ep["model"],
         "messages": [{"role": "user", "content": prompt}],
     }
     headers = {"Authorization": f"Bearer {key}", "User-Agent": "DubTitlerr/glossary"}
     for attempt in range(OPENAI_RETRIES + 1):
         try:
-            choice = repair_http._post_json(url, body, headers=headers)["choices"][0]
+            choice = repair_http._post_json(ep["url"], body, headers=headers)["choices"][0]
             out = (choice["message"].get("content") or "").strip()
         except repair_http._HttpError as e:
-            if (e.status == 429 or e.status >= 500) and attempt < OPENAI_RETRIES and not stop_requested():
-                log(f"  llm retry {attempt + 1}/{OPENAI_RETRIES} after HTTP {e.status}")
-                time.sleep(repair_http._retry_wait(e.retry_after, attempt))
-                continue
+            if e.status == 429 or e.status >= 500:
+                if attempt < OPENAI_RETRIES and not stop_requested():
+                    log(f"  llm retry {attempt + 1}/{OPENAI_RETRIES} after HTTP {e.status}")
+                    time.sleep(repair_http._retry_wait(e.retry_after, attempt))
+                    continue
+                log(f"  llm fail: HTTP {e.status}")
+                return "fail", f"HTTP {e.status}"
             log(f"  llm fail: HTTP {e.status}")
-            return ""
+            return "denied", ""  # the endpoint heard us and refused the request: an answer, not a fault
         except Exception as e:  # noqa: BLE001 -- the class only: the text may quote a header
             log(f"  llm fail: {type(e).__name__}")
-            return ""
+            return "fail", type(e).__name__
+        if not out and choice.get("finish_reason") == "length":
+            log("  llm fail: truncated (finish_reason=length)")
+            return "fail", "truncated"
         if not out:
-            return ""
-        return out.splitlines()[0].strip().strip('"').strip() if first_line else out
-    return ""
+            return "fail", "empty"
+        return "ok", out.splitlines()[0].strip().strip('"').strip() if first_line else out
+    return "fail", "retries exhausted"
 
 
 def llm_chat(
@@ -1239,6 +1279,7 @@ def llm_chat(
     openai_url=None,
     openai_key_env=None,
     openai_extra_body=None,
+    openai_fallback=None,
 ):
     """One prompt in, the model's text out. ``""`` means "no answer" — never raises, since
     a transport error must not abort a whole show mid-sweep.
@@ -1261,7 +1302,7 @@ def llm_chat(
     if backend == "openai":
         return _llm_chat_openai(
             prompt, url=openai_url, key_env=openai_key_env, extra_body=openai_extra_body, model=model,
-            max_tokens=max_tokens, first_line=first_line,
+            max_tokens=max_tokens, first_line=first_line, fallback=openai_fallback,
         )  # fmt: skip
     if backend == "llamacpp":
         url = llamacpp_url
