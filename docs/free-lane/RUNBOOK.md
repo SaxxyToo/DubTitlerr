@@ -72,6 +72,23 @@ Primary pointed at a closed port, `REPAIR_FALLBACK_MODELS` carrying the real end
 before the handoff, so **put the working endpoint first** and keep the chain for outages; and
 a client 4xx still ends the chain for that line by design.
 
+## The chat stages: verify, acquire, restore
+
+`LLM_FALLBACK_MODELS` gives the three chat stages the chain repair has: same shape (JSON array
+of endpoint specs or a comma list of model ids), same semantics -- transport failure, 5xx, 429
+after retries, a truncated or empty answer moves to the next endpoint; a client 4xx is an
+answer and stops the chain. `VERIFY_FALLBACK_MODELS` (verify and acquire) and
+`RESTORE_FALLBACK_MODELS` (restore) override it for that stage. With none set the stages call
+their primary connection only, as before.
+
+```sh
+LLM_FALLBACK_MODELS='[{"model":"gemini-3.1-flash-lite","url":"https://generativelanguage.googleapis.com/v1beta/openai/chat/completions","key_env":"GOOGLE_API_KEY"},{"model":"nvidia/nemotron-3-ultra-550b-a55b:free","url":"https://openrouter.ai/api/v1/chat/completions","key_env":"OPENROUTER_API_KEY","extra_body":{"reasoning":{"enabled":false}}}]'
+```
+
+Point the stage connections (verify, acquire, restore) at the Gemini free connection first and
+let this chain cover a quota wall. Unlike repair there is no per-request pacing here: the
+chat stages are per-show or per-run, not per-line.
+
 ## Batching
 
 `REPAIR_BATCH_SIZE=5` groups five lines per request.

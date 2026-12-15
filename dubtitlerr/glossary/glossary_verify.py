@@ -258,6 +258,9 @@ def llm_settings(backend=None):
             openai_url=os.environ.get("VERIFY_OPENAI_URL", "").strip(),
             openai_key_env=os.environ.get("VERIFY_OPENAI_KEY_ENV", "").strip(),
             openai_extra_body=os.environ.get("VERIFY_OPENAI_EXTRA_BODY", ""),
+            openai_fallback=(
+                os.environ.get("VERIFY_FALLBACK_MODELS", "").strip() or os.environ.get("LLM_FALLBACK_MODELS", "").strip() or None
+            ),
         )
     return kw
 
