@@ -414,13 +414,22 @@ def _fallback_specs():
     return parse_fallback_specs(os.environ.get("REPAIR_FALLBACK_MODELS", ""), "REPAIR_FALLBACK_MODELS")
 
 
+def _int_or(value, default):
+    """int(value) when it parses, else default: a hand-edited chain value ("max_tokens": "1200")
+    must not raise out of the endpoints list."""
+    try:
+        return int(value or default)
+    except (TypeError, ValueError):
+        return int(default)
+
+
 def _endpoint(spec, model, default_extra):
     extra = spec.get("extra_body")
     return {
         "url": spec.get("url") or OPENAI_URL,
         "model": spec.get("model") or (model or MODEL),
         "key_env": spec.get("key_env") or OPENAI_KEY_ENV,
-        "max_tokens": int(spec.get("max_tokens") or OPENAI_MAX_TOKENS),
+        "max_tokens": _int_or(spec.get("max_tokens"), OPENAI_MAX_TOKENS),
         "extra": extra if isinstance(extra, dict) else default_extra,
     }
 

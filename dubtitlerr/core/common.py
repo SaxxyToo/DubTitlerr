@@ -1196,7 +1196,7 @@ def _llm_chat_openai(prompt, *, url, key_env, extra_body, model, max_tokens, fir
                 "url": spec.get("url") or url,
                 "model": spec.get("model") or model,
                 "key_env": spec.get("key_env") or key_env,
-                "max_tokens": int(spec.get("max_tokens") or max_tokens),
+                "max_tokens": repair_http._int_or(spec.get("max_tokens"), max_tokens),
                 "extra_body": spec.get("extra_body") if isinstance(spec.get("extra_body"), dict) else extra_body,
             }
         )

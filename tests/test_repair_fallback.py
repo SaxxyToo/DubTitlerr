@@ -80,6 +80,16 @@ def test_max_tokens_can_be_set_per_endpoint(env, monkeypatch):
     assert calls[1][2] == 777
 
 
+def test_a_bad_max_tokens_in_a_spec_does_not_crash_the_chain(env, monkeypatch):
+    """A hand-edited chain value ("max_tokens": "1200") must not raise out of llm_openai:
+    int() ran inside the endpoints list comprehension. Use the primary budget instead."""
+    monkeypatch.setenv("REPAIR_FALLBACK_MODELS", fallback(max_tokens="not-a-number"))
+    calls = script(monkeypatch, {PRIMARY: ConnectionResetError("reset"), SECOND: OK})
+    assert repair.llm_openai("P", None) == "fixed line"
+    assert [c[0] for c in calls] == [PRIMARY, SECOND]
+    assert calls[1][2] == repair_http.OPENAI_MAX_TOKENS
+
+
 def test_a_malformed_fallback_list_is_ignored(env, monkeypatch):
     monkeypatch.setenv("REPAIR_FALLBACK_MODELS", "{not json")
     calls = script(monkeypatch, {PRIMARY: ConnectionResetError("reset")})
