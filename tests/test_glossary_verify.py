@@ -135,6 +135,18 @@ def test_wiki_candidates_from_messy_title():
     assert all(c.endswith("/api.php") for c in cands)
 
 
+def test_wiki_candidates_try_the_tail_of_a_multiword_title():
+    """A long title's tail is where the fandom subdomain lives: "Demon Slayer Kimetsu no Yaiba"
+    -> kimetsu-no-yaiba, "Neon Genesis Evangelion" -> evangelion, "Samurai Champloo" -> champloo
+    (live 2026-12-15: all three unresolved without the tail). The longer tail is tried first so
+    "kimetsu-no-yaiba" beats the single-word "yaiba"."""
+    demon = gv.wiki_candidates("Demon Slayer Kimetsu no Yaiba (2019) [tvdbid-348545]")
+    assert "https://kimetsu-no-yaiba.fandom.com/api.php" in demon
+    assert demon.index("https://kimetsu-no-yaiba.fandom.com/api.php") < demon.index("https://yaiba.fandom.com/api.php")
+    assert "https://evangelion.fandom.com/api.php" in gv.wiki_candidates("Neon Genesis Evangelion (1995) [tvdbid-70350]")
+    assert "https://champloo.fandom.com/api.php" in gv.wiki_candidates("Samurai Champloo (2004) [tvdbid-79089]")
+
+
 def test_wiki_candidates_strip_the_tvdbid_bracket_suffix():
     """The library names shows "Show Name (Year) [tvdbid-389597]"; the bracketed id must not
     reach the fandom subdomain. Live 2026-12-15: 17 of 28 show glossaries had no resolved
