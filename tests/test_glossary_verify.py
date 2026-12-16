@@ -144,6 +144,51 @@ def test_wiki_candidates_strip_the_tvdbid_bracket_suffix():
     assert not any("tvdbid" in c for c in cands)
 
 
+def test_resolve_wiki_skips_a_hostname_collision(monkeypatch):
+    """the.fandom.com / demon.fandom.com / neon.fandom.com answer siteinfo, so resolve_wiki
+    stopped there (live 2026-12-15: The Apothecary Diaries -> the.fandom.com, Demon Slayer ->
+    demon.fandom.com, Neon Genesis Evangelion -> neon.fandom.com). The wiki's own search is
+    the tell: a real show wiki has a hit for the title, the collision has none."""
+
+    def fake(url):
+        if url.startswith("https://theapothecarydiaries.") or url.startswith("https://the-apothecary-diaries."):
+            raise ValueError("404")
+        if "siteinfo" in url:
+            return {"query": {"general": {"sitename": "The Wiki"}}}
+        if "srsearch" in url:
+            return {"query": {"search": []}}
+        raise AssertionError("unexpected " + url)
+
+    monkeypatch.setattr(gv, "_http_json", fake)
+    assert gv.resolve_wiki("The Apothecary Diaries (2023) [tvdbid-431162]") is None
+
+
+def test_resolve_wiki_accepts_a_wiki_that_knows_the_title(monkeypatch):
+    def fake(url):
+        if "siteinfo" in url:
+            return {"query": {"general": {"sitename": "Solo Leveling Wiki"}}}
+        if "srsearch" in url:
+            return {"query": {"search": [{"title": "Solo Leveling"}]}}
+        raise AssertionError("unexpected " + url)
+
+    monkeypatch.setattr(gv, "_http_json", fake)
+    assert gv.resolve_wiki("Solo Leveling (2024) [tvdbid-389597]") == "https://sololeveling.fandom.com/api.php"
+
+
+def test_resolve_wiki_keeps_a_candidate_when_the_search_probe_fails(monkeypatch):
+    """A failed search (network) must not drop a candidate the siteinfo check accepted."""
+
+    def fake(url):
+        if "siteinfo" in url:
+            return {"query": {"general": {"sitename": "Solo Leveling Wiki"}}}
+        if "srsearch" in url:
+            raise ValueError("timeout")
+        raise AssertionError("unexpected " + url)
+
+    monkeypatch.setattr(gv, "_http_json", fake)
+    assert gv.resolve_wiki("Solo Leveling (2024) [tvdbid-389597]") == "https://sololeveling.fandom.com/api.php"
+
+
 def test_normalize_api_handles_bases_and_paths():
     assert gv.normalize_api("https://onepiece.fandom.com") == "https://onepiece.fandom.com/api.php"
     assert gv.normalize_api("https://onepiece.fandom.com/api.php").endswith("/api.php")
