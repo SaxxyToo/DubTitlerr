@@ -863,12 +863,26 @@ def wiki_candidates(title: str) -> list[str]:
     t = _clean_title(title).lower()
     slug = re.sub(r"[^a-z0-9]", "", t)
     hyph = re.sub(r"[^a-z0-9]+", "-", t).strip("-")
-    first = (t.split() or [slug])[0]
+    words = t.split()
+    first = (words or [slug])[0]
     out: list[str] = []
-    for s in (slug, hyph, first):
+
+    def add(s: str) -> None:
         api = f"https://{s}.fandom.com/api.php"
         if s and api not in out:
             out.append(api)
+
+    add(slug)
+    add(hyph)
+    add(first)
+    # A long title's tail is where the subdomain usually lives: "Demon Slayer Kimetsu no Yaiba"
+    # -> kimetsu-no-yaiba, "Neon Genesis Evangelion" -> evangelion, "Samurai Champloo" -> champloo.
+    # Longest tail first, so kimetsu-no-yaiba is tried before the single-word yaiba.
+    if len(words) > 1:
+        for k in (3, 2):
+            if len(words) > k:
+                add("-".join(words[-k:]))
+        add(words[-1])
     return out
 
 
