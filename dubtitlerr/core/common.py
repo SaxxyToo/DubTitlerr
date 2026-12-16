@@ -1186,11 +1186,12 @@ def _llm_chat_openai(prompt, *, url, key_env, extra_body, model, max_tokens, fir
     LLM_FALLBACK_MODELS, so every chat stage gets a chain without a per-stage variable; a stage variable
     (VERIFY_FALLBACK_MODELS, RESTORE_FALLBACK_MODELS) is passed in by the caller and wins over the shared one.
     """
-    from dubtitlerr.pipeline import repair_http  # at call time: repair_http imports this module
+    from dubtitlerr.pipeline import quota_ledger, repair_http  # at call time: repair_http imports this module
 
     raw = os.environ.get("LLM_FALLBACK_MODELS", "") if fallback is None else fallback
     endpoints = [{"url": url, "model": model, "key_env": key_env, "max_tokens": max_tokens, "extra_body": extra_body}]
-    for spec in repair_http.parse_fallback_specs(raw, "LLM_FALLBACK_MODELS"):
+    pool = repair_http.parse_key_pool(os.environ.get("LLM_KEY_POOL", ""))
+    for spec in pool + repair_http.parse_fallback_specs(raw, "LLM_FALLBACK_MODELS"):
         endpoints.append(
             {
                 "url": spec.get("url") or url,
@@ -1200,6 +1201,10 @@ def _llm_chat_openai(prompt, *, url, key_env, extra_body, model, max_tokens, fir
                 "extra_body": spec.get("extra_body") if isinstance(spec.get("extra_body"), dict) else extra_body,
             }
         )
+    alive = [ep for ep in endpoints if not quota_ledger.is_exhausted(ep.get("key_env"))]
+    if alive and len(alive) < len(endpoints):
+        log(f"  quota: {len(endpoints) - len(alive)} endpoint(s) skipped (key exhausted today)")
+        endpoints = alive
     for i, ep in enumerate(endpoints):
         kind, text = _llm_chat_endpoint(prompt, ep, first_line)
         if kind == "ok":
@@ -1213,7 +1218,7 @@ def _llm_chat_openai(prompt, *, url, key_env, extra_body, model, max_tokens, fir
 
 def _llm_chat_endpoint(prompt, ep, first_line):
     """One endpoint of a chat chain: ("ok", text) | ("denied", "") | ("fail", reason). Never raises."""
-    from dubtitlerr.pipeline import repair_http  # at call time: repair_http imports this module
+    from dubtitlerr.pipeline import quota_ledger, repair_http  # at call time: repair_http imports this module
 
     key_name = ep["key_env"] or "VERIFY_OPENAI_KEY_ENV"
     raw_key = os.environ.get(ep["key_env"], "") if ep["key_env"] else ""
@@ -1243,9 +1248,16 @@ def _llm_chat_endpoint(prompt, ep, first_line):
     headers = {"Authorization": f"Bearer {key}", "User-Agent": "DubTitlerr/glossary"}
     for attempt in range(OPENAI_RETRIES + 1):
         try:
-            choice = repair_http._post_json(ep["url"], body, headers=headers)["choices"][0]
+            try:
+                answer = repair_http._post_json(ep["url"], body, headers=headers)
+            finally:
+                quota_ledger.record_attempt(ep.get("key_env"))
+            choice = answer["choices"][0]
             out = (choice["message"].get("content") or "").strip()
         except repair_http._HttpError as e:
+            if e.status == 429 and not e.retry_after:
+                # No Retry-After: the day's cap is gone, not "slow down".
+                quota_ledger.mark_exhausted(ep.get("key_env"))
             if e.status == 429 or e.status >= 500:
                 if attempt < OPENAI_RETRIES and not stop_requested():
                     log(f"  llm retry {attempt + 1}/{OPENAI_RETRIES} after HTTP {e.status}")
