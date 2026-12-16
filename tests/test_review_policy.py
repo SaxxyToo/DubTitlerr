@@ -423,3 +423,25 @@ def test_the_decision_audit_is_a_bounded_ring_not_a_growing_log(tmp_path):
     lines = [line for line in open(rp.audit_path(path), encoding="utf-8") if line.strip()]
     assert len(lines) == qp.AUDIT_MAX
     assert f'"T{qp.AUDIT_MAX + 99}"' in lines[-1]  # newest survive
+
+
+def test_expand_skips_sidecar_json_files(tmp_path):
+    """--dir sweeps *.json; the sidecars live in the same directory and are not glossaries.
+    SIDECAR was double-escaped (r"\\." matches a backslash + any char), so it never matched
+    "Show.acquire-cache.json" and the sweep tried to read sidecars as glossaries."""
+    for n in (
+        "Show A [tvdbid-1].json",
+        "Show A [tvdbid-1].acquire-cache.json",
+        "x.journal.json",
+        "y.review-pending",
+        "z.bak-20260101.json",
+        "notes.txt",
+    ):
+        (tmp_path / n).write_text("{}")
+
+    class A:
+        glossary = []
+        dir = [str(tmp_path)]
+
+    got = sorted(os.path.basename(p) for p in rp._expand(A()))
+    assert got == ["Show A [tvdbid-1].json"]

@@ -79,7 +79,7 @@ REASON_TIERS = {
 }
 # P24's collapse classes: nothing a person can accept or reject, so counts instead of entries.
 COLLAPSE_REASONS = frozenset({"common-word", "no-match"})
-SIDECAR = re.compile(r"\\.(acquire-cache|lastrun|journal|cleanup)\\.json$|\\.review-pending|\\.bak-")
+SIDECAR = re.compile(r"\.(acquire-cache|lastrun|journal|cleanup)\.json$|\.review-pending|\.bak-")
 
 
 def _fold(value) -> str:
