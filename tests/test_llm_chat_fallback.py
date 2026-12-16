@@ -176,3 +176,62 @@ def test_a_bad_max_tokens_in_a_fallback_spec_does_not_raise(monkeypatch):
         bad.close()
         good.close()
     assert out == "ok"
+
+
+def test_the_llm_key_pool_endpoint_is_tried_after_the_primary(monkeypatch, tmp_path):
+    """LLM_KEY_POOL expands into the chat chain the same way it does for repair."""
+    _no_sleep(monkeypatch)
+    monkeypatch.setenv("REPAIR_QUOTA_LEDGER", str(tmp_path / "quota.json"))
+    monkeypatch.setenv("POOL_KEY_A", KEY)
+    bad = FakeServer(lambda r: (429, {"error": "rate"}))
+    good = FakeServer(_ok("from the pool"))
+    monkeypatch.setenv(
+        "LLM_KEY_POOL",
+        json.dumps({"providers": [{"model": "pool-model", "url": good.url, "key_envs": ["POOL_KEY_A"]}]}),
+    )
+    try:
+        out = _chat(bad.url)
+    finally:
+        bad.close()
+        good.close()
+    assert out == "from the pool"
+    assert good.requests[0]["body"]["model"] == "pool-model"
+    assert good.requests[0]["auth"] == f"Bearer {KEY}"
+
+
+def test_an_exhausted_chat_key_is_skipped(monkeypatch, tmp_path):
+    _no_sleep(monkeypatch)
+    from dubtitlerr.pipeline import quota_ledger
+
+    monkeypatch.setenv("REPAIR_QUOTA_LEDGER", str(tmp_path / "quota.json"))
+    monkeypatch.setenv("POOL_KEY_A", KEY)
+    quota_ledger.mark_exhausted("TEST_PROVIDER_KEY")  # the primary key is spent for today
+    good = FakeServer(_ok("from the pool"))
+    monkeypatch.setenv(
+        "LLM_KEY_POOL",
+        json.dumps({"providers": [{"model": "pool-model", "url": good.url, "key_envs": ["POOL_KEY_A"]}]}),
+    )
+    try:
+        out = _chat("http://127.0.0.1:1/unused")
+    finally:
+        good.close()
+    assert out == "from the pool"
+    assert len(good.requests) == 1
+
+
+def test_a_chat_429_without_retry_after_marks_the_key_exhausted(monkeypatch, tmp_path):
+    _no_sleep(monkeypatch)
+    from dubtitlerr.pipeline import quota_ledger
+
+    monkeypatch.setenv("REPAIR_QUOTA_LEDGER", str(tmp_path / "quota.json"))
+    monkeypatch.setenv("POOL_KEY_A", KEY)
+    bad = FakeServer(lambda r: (429, {"error": "quota"}))
+    monkeypatch.setenv(
+        "LLM_KEY_POOL",
+        json.dumps({"providers": [{"model": "pool-model", "url": bad.url, "key_envs": ["POOL_KEY_A"]}]}),
+    )
+    try:
+        _chat("http://127.0.0.1:1/unused")
+    finally:
+        bad.close()
+    assert quota_ledger.is_exhausted("POOL_KEY_A") is True
