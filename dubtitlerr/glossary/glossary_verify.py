@@ -982,6 +982,20 @@ def _http_json(url: str) -> dict:
         return json.loads(r.read())
 
 
+def _wiki_knows_title(api: str, title: str) -> bool:
+    """Does the wiki have a hit for the show's title?
+
+    A hostname collision (the.fandom.com, demon.fandom.com, neon.fandom.com) answers siteinfo
+    but knows nothing about the show: its search returns []. A failed search is not a verdict --
+    keep the candidate (the siteinfo check already accepted it)."""
+    url = api + "?action=query&list=search&srlimit=1&format=json&srsearch=" + urllib.parse.quote(_clean_title(title))
+    try:
+        j = _http_json(url)
+    except Exception:
+        return True
+    return bool(j.get("query", {}).get("search"))
+
+
 def resolve_wiki(title: str, override: str | None = None) -> str | None:
     """Resolve the show's Fandom MediaWiki API base (override wins; else probe candidates)."""
     if override:
@@ -989,7 +1003,7 @@ def resolve_wiki(title: str, override: str | None = None) -> str | None:
     for api in wiki_candidates(title):
         try:
             j = _http_json(api + "?action=query&meta=siteinfo&format=json")
-            if j.get("query", {}).get("general"):
+            if j.get("query", {}).get("general") and _wiki_knows_title(api, title):
                 return api
         except Exception:
             continue
