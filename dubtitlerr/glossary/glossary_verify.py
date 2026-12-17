@@ -855,7 +855,7 @@ def _append_archived(path: str, entries: list) -> None:
 
 
 def _clean_title(title: str) -> str:
-    return re.sub(r"\s*\(\d{4}\)|\s*\{[^}]*\}", "", title).strip()
+    return re.sub(r"\s*\(\d{4}\)|\s*\{[^}]*\}|\s*\[[^\]]*\]", "", title).strip()
 
 
 def wiki_candidates(title: str) -> list[str]:
@@ -863,12 +863,26 @@ def wiki_candidates(title: str) -> list[str]:
     t = _clean_title(title).lower()
     slug = re.sub(r"[^a-z0-9]", "", t)
     hyph = re.sub(r"[^a-z0-9]+", "-", t).strip("-")
-    first = (t.split() or [slug])[0]
+    words = t.split()
+    first = (words or [slug])[0]
     out: list[str] = []
-    for s in (slug, hyph, first):
+
+    def add(s: str) -> None:
         api = f"https://{s}.fandom.com/api.php"
         if s and api not in out:
             out.append(api)
+
+    add(slug)
+    add(hyph)
+    add(first)
+    # A long title's tail is where the subdomain usually lives: "Demon Slayer Kimetsu no Yaiba"
+    # -> kimetsu-no-yaiba, "Neon Genesis Evangelion" -> evangelion, "Samurai Champloo" -> champloo.
+    # Longest tail first, so kimetsu-no-yaiba is tried before the single-word yaiba.
+    if len(words) > 1:
+        for k in (3, 2):
+            if len(words) > k:
+                add("-".join(words[-k:]))
+        add(words[-1])
     return out
 
 
@@ -982,6 +996,20 @@ def _http_json(url: str) -> dict:
         return json.loads(r.read())
 
 
+def _wiki_knows_title(api: str, title: str) -> bool:
+    """Does the wiki have a hit for the show's title?
+
+    A hostname collision (the.fandom.com, demon.fandom.com, neon.fandom.com) answers siteinfo
+    but knows nothing about the show: its search returns []. A failed search is not a verdict --
+    keep the candidate (the siteinfo check already accepted it)."""
+    url = api + "?action=query&list=search&srlimit=1&format=json&srsearch=" + urllib.parse.quote(_clean_title(title))
+    try:
+        j = _http_json(url)
+    except Exception:
+        return True
+    return bool(j.get("query", {}).get("search"))
+
+
 def resolve_wiki(title: str, override: str | None = None) -> str | None:
     """Resolve the show's Fandom MediaWiki API base (override wins; else probe candidates)."""
     if override:
@@ -989,7 +1017,7 @@ def resolve_wiki(title: str, override: str | None = None) -> str | None:
     for api in wiki_candidates(title):
         try:
             j = _http_json(api + "?action=query&meta=siteinfo&format=json")
-            if j.get("query", {}).get("general"):
+            if j.get("query", {}).get("general") and _wiki_knows_title(api, title):
                 return api
         except Exception:
             continue

@@ -900,7 +900,10 @@ def sweep(roots: list[str], dry_run: bool = False, limit: int | None = None, ask
         else:
             out["skipped"] += 1
         entry = {"stem": os.path.basename(stem), "outcome": oc, "counters": rep}
-        if oc == "llm-unavailable":
+        if oc in ("llm-unavailable", "partial"):
+            # "partial" is the same stall: some cards were restored, the model then
+            # returned nothing (quota, transport). Counting only llm-unavailable let a
+            # 429-exhausted sweep walk every stale episode instead of stopping.
             cause = stall_cause(rep)
             entry["stall"] = cause
             unreachable += 1
