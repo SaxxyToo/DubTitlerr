@@ -495,7 +495,9 @@ def test_finalize_failure_removes_the_stamp_written_this_run(tmp_path, monkeypat
 
 def test_failure_after_a_completed_rename_keeps_the_valid_stamp(tmp_path, monkeypatch):
     """The stamp is only withdrawn when the rename did NOT complete. A later failure (here
-    the 'ok' stage write) must not delete a valid stamp and force a multi-GB re-mux."""
+    the 'ok' stage write) must not delete a valid stamp, must not report the episode as an
+    error, and must not record it 'crashed': the next sweep returns already-muxed at the
+    stamp check before any write_stage can clear it, so that record would stick forever."""
     from dubtitlerr.core import common
 
     v, stem = _real_stamp_setup(tmp_path, monkeypatch)
@@ -508,10 +510,10 @@ def test_failure_after_a_completed_rename_keeps_the_valid_stamp(tmp_path, monkey
 
     monkeypatch.setattr(mux, "write_stage", flaky_write_stage)
 
-    assert mux.process(str(v), apply=True) == "error"
+    assert mux.process(str(v), apply=True) == "muxed"
     assert artifact_store.exists(stem, "done")
     assert common.stamp_valid(common.read_stamp(stem + mux.STAMP_SUFFIX), str(v)) is True
-    assert common.read_stages(stem)["mux"]["outcome"] == "crashed"
+    assert common.read_stages(stem).get("mux", {}).get("outcome") != "crashed"
 
 
 _REAL_REPLACE = os.replace
