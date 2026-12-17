@@ -24,6 +24,7 @@ import time
 import urllib.parse
 
 from dubtitlerr.core.common import REPAIR_DEFAULT_MODEL, stop_requested
+from dubtitlerr.pipeline import quota_ledger
 from dubtitlerr.pipeline import repair_runtime as rt
 from dubtitlerr.pipeline.repair_common import env_int, log, log_once
 
@@ -414,13 +415,63 @@ def _fallback_specs():
     return parse_fallback_specs(os.environ.get("REPAIR_FALLBACK_MODELS", ""), "REPAIR_FALLBACK_MODELS")
 
 
+def parse_key_pool(raw):
+    """REPAIR_KEY_POOL: {"providers": [{"model", "url", "key_envs": [...], "max_tokens", "extra_body"}]}.
+
+    Expands to a flat endpoint-spec list: provider order outer, key order inner, so a 429
+    advances to the next key of the same model before spending a different model. A
+    malformed value is logged once (the variable name only, never the content) and ignored.
+    """
+    raw = (raw or "").strip()
+    if not raw:
+        return []
+    try:
+        doc = json.loads(raw)
+    except ValueError:
+        log_once("key-pool-json", "  llm fail: REPAIR_KEY_POOL is not valid JSON")
+        return []
+    providers = doc.get("providers") if isinstance(doc, dict) else None
+    if not isinstance(providers, list):
+        log_once("key-pool-json", '  llm fail: REPAIR_KEY_POOL must be {"providers": [...]}')
+        return []
+    out = []
+    for p in providers:
+        if not isinstance(p, dict):
+            continue
+        key_envs = p.get("key_envs")
+        if not isinstance(key_envs, list):
+            key_envs = [p["key_env"]] if p.get("key_env") else []
+        for k in key_envs:
+            if isinstance(k, str) and k.strip():
+                spec = dict(p)
+                spec.pop("key_envs", None)
+                spec.pop("key_env", None)
+                spec["key_env"] = k.strip()
+                out.append(spec)
+    return out
+
+
+def _pool_specs():
+    """REPAIR_KEY_POOL: a pool of (model, url, key_env) endpoints, expanded per call."""
+    return parse_key_pool(os.environ.get("REPAIR_KEY_POOL", ""))
+
+
+def _int_or(value, default):
+    """int(value) when it parses, else default: a hand-edited chain value ("max_tokens": "1200")
+    must not raise out of the endpoints list."""
+    try:
+        return int(value or default)
+    except (TypeError, ValueError):
+        return int(default)
+
+
 def _endpoint(spec, model, default_extra):
     extra = spec.get("extra_body")
     return {
         "url": spec.get("url") or OPENAI_URL,
         "model": spec.get("model") or (model or MODEL),
         "key_env": spec.get("key_env") or OPENAI_KEY_ENV,
-        "max_tokens": int(spec.get("max_tokens") or OPENAI_MAX_TOKENS),
+        "max_tokens": _int_or(spec.get("max_tokens"), OPENAI_MAX_TOKENS),
         "extra": extra if isinstance(extra, dict) else default_extra,
     }
 
@@ -461,6 +512,7 @@ def _ask_endpoint(prompt, ep, raw=False):
                 answer = _post_with_transport_retries(ep["url"], body, headers, retries + 1 - posts)
             finally:
                 posts += _last_posts
+                quota_ledger.record_attempt(ep.get("key_env"), _last_posts)
             choice = answer["choices"][0]
             out = (choice["message"].get("content") or "").strip()
             if not out and choice.get("finish_reason") == "length":
@@ -471,6 +523,9 @@ def _ask_endpoint(prompt, ep, raw=False):
                 return "fail", "truncated"
             return "ok", out if raw else (out.splitlines()[0].strip().strip('"') if out else "")
         except _HttpError as e:
+            if e.status == 429 and not e.retry_after:
+                # No Retry-After: the provider is saying the day's cap is gone, not "slow down".
+                quota_ledger.mark_exhausted(ep.get("key_env"))
             if _client_rejection(e):
                 return "denied", ""
             if (e.status == 429 or e.status >= 500) and attempt < retries and posts < retries + 1:
@@ -520,7 +575,12 @@ def llm_openai(prompt, model, raw=False):
             "extra": extra,
         }
     ]
+    endpoints += [_endpoint(spec, model, extra) for spec in _pool_specs()]
     endpoints += [_endpoint(spec, model, extra) for spec in _fallback_specs()]
+    alive = [ep for ep in endpoints if not quota_ledger.is_exhausted(ep.get("key_env"))]
+    if alive and len(alive) < len(endpoints):
+        log(f"  quota: {len(endpoints) - len(alive)} endpoint(s) skipped (key exhausted today)")
+        endpoints = alive
     for i, ep in enumerate(endpoints):
         kind, text = _ask_endpoint(prompt, ep, raw=raw)
         if kind == "ok":

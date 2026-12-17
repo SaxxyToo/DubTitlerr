@@ -1,4 +1,8 @@
-# Key pools and rotation (design sketch)
+# Key pools and rotation
+
+**Status (2026-12-16):** implemented. `REPAIR_KEY_POOL` (repair chain) and `LLM_KEY_POOL`
+(chat stages, after the primary) expand the same way; `dubtitlerr/pipeline/quota_ledger.py` keeps
+the per-day ledger at `/config/quota.json`. The sections below are the design this implements.
 
 The free lane's ceiling is not quality — the measured matrix shows free models doing the same
 work as the paid one — it is **quota**. Every free bucket is per key (500/day on the Gemini free

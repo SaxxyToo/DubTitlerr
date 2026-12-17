@@ -392,6 +392,24 @@ def test_a_true_transport_failure_keeps_its_own_wording(monkeypatch):
     assert out["aborted"] == "the model returned nothing (transport failure or empty answer): retried next pass"
 
 
+def test_a_partial_episode_with_nothing_from_the_model_counts_toward_the_abort(monkeypatch):
+    """A quota-exhausted model answers nothing, but an episode that restored some cards
+    first comes back ``partial``, not ``llm-unavailable``. The sweep counted only the
+    latter, so with every free endpoint on 429 it ground through all 454 stale episodes
+    on every pass instead of stopping after two (live 2026-12-15)."""
+    out = _sweep_with(
+        monkeypatch,
+        {
+            "Show S01E01": {"outcome": "partial", "cards_deficient": 2, "llm_empty": 3},
+            "Show S01E02": {"outcome": "partial", "cards_deficient": 1, "llm_empty": 2},
+            "Show S01E03": {"outcome": "restored"},
+        },
+    )
+    assert "aborted" in out
+    assert out["aborted"] == "the model returned nothing (transport failure or empty answer): retried next pass"
+    assert [r["stem"] for r in out["results"]] == ["Show S01E01", "Show S01E02"]  # the sweep stopped before E03
+
+
 def test_one_recovered_episode_resets_the_abort_counter(monkeypatch):
     out = _sweep_with(
         monkeypatch,

@@ -135,6 +135,72 @@ def test_wiki_candidates_from_messy_title():
     assert all(c.endswith("/api.php") for c in cands)
 
 
+def test_wiki_candidates_try_the_tail_of_a_multiword_title():
+    """A long title's tail is where the fandom subdomain lives: "Demon Slayer Kimetsu no Yaiba"
+    -> kimetsu-no-yaiba, "Neon Genesis Evangelion" -> evangelion, "Samurai Champloo" -> champloo
+    (live 2026-12-15: all three unresolved without the tail). The longer tail is tried first so
+    "kimetsu-no-yaiba" beats the single-word "yaiba"."""
+    demon = gv.wiki_candidates("Demon Slayer Kimetsu no Yaiba (2019) [tvdbid-348545]")
+    assert "https://kimetsu-no-yaiba.fandom.com/api.php" in demon
+    assert demon.index("https://kimetsu-no-yaiba.fandom.com/api.php") < demon.index("https://yaiba.fandom.com/api.php")
+    assert "https://evangelion.fandom.com/api.php" in gv.wiki_candidates("Neon Genesis Evangelion (1995) [tvdbid-70350]")
+    assert "https://champloo.fandom.com/api.php" in gv.wiki_candidates("Samurai Champloo (2004) [tvdbid-79089]")
+
+
+def test_wiki_candidates_strip_the_tvdbid_bracket_suffix():
+    """The library names shows "Show Name (Year) [tvdbid-389597]"; the bracketed id must not
+    reach the fandom subdomain. Live 2026-12-15: 17 of 28 show glossaries had no resolved
+    wiki, every one with a "[tvdbid-...]" suffix ("wiki unresolved (set a 'wiki' override)")."""
+    cands = gv.wiki_candidates("Solo Leveling (2024) [tvdbid-389597]")
+    assert "https://solo-leveling.fandom.com/api.php" in cands
+    assert not any("tvdbid" in c for c in cands)
+
+
+def test_resolve_wiki_skips_a_hostname_collision(monkeypatch):
+    """the.fandom.com / demon.fandom.com / neon.fandom.com answer siteinfo, so resolve_wiki
+    stopped there (live 2026-12-15: The Apothecary Diaries -> the.fandom.com, Demon Slayer ->
+    demon.fandom.com, Neon Genesis Evangelion -> neon.fandom.com). The wiki's own search is
+    the tell: a real show wiki has a hit for the title, the collision has none."""
+
+    def fake(url):
+        if url.startswith("https://theapothecarydiaries.") or url.startswith("https://the-apothecary-diaries."):
+            raise ValueError("404")
+        if "siteinfo" in url:
+            return {"query": {"general": {"sitename": "The Wiki"}}}
+        if "srsearch" in url:
+            return {"query": {"search": []}}
+        raise AssertionError("unexpected " + url)
+
+    monkeypatch.setattr(gv, "_http_json", fake)
+    assert gv.resolve_wiki("The Apothecary Diaries (2023) [tvdbid-431162]") is None
+
+
+def test_resolve_wiki_accepts_a_wiki_that_knows_the_title(monkeypatch):
+    def fake(url):
+        if "siteinfo" in url:
+            return {"query": {"general": {"sitename": "Solo Leveling Wiki"}}}
+        if "srsearch" in url:
+            return {"query": {"search": [{"title": "Solo Leveling"}]}}
+        raise AssertionError("unexpected " + url)
+
+    monkeypatch.setattr(gv, "_http_json", fake)
+    assert gv.resolve_wiki("Solo Leveling (2024) [tvdbid-389597]") == "https://sololeveling.fandom.com/api.php"
+
+
+def test_resolve_wiki_keeps_a_candidate_when_the_search_probe_fails(monkeypatch):
+    """A failed search (network) must not drop a candidate the siteinfo check accepted."""
+
+    def fake(url):
+        if "siteinfo" in url:
+            return {"query": {"general": {"sitename": "Solo Leveling Wiki"}}}
+        if "srsearch" in url:
+            raise ValueError("timeout")
+        raise AssertionError("unexpected " + url)
+
+    monkeypatch.setattr(gv, "_http_json", fake)
+    assert gv.resolve_wiki("Solo Leveling (2024) [tvdbid-389597]") == "https://sololeveling.fandom.com/api.php"
+
+
 def test_normalize_api_handles_bases_and_paths():
     assert gv.normalize_api("https://onepiece.fandom.com") == "https://onepiece.fandom.com/api.php"
     assert gv.normalize_api("https://onepiece.fandom.com/api.php").endswith("/api.php")
