@@ -1233,11 +1233,15 @@ def _llm_chat_endpoint(prompt, ep, first_line):
     if key is None:
         log(f"  llm fail: the key in env var {key_name} contains spaces or control characters (CRLF .env?)")
         return "fail", "bad key"
-    try:
-        extra = repair_http._parse_extra_body(ep["extra_body"] or "")
-    except ValueError:
-        log("  llm fail: VERIFY_OPENAI_EXTRA_BODY is not a valid JSON object")  # the name only, never the content
-        return "fail", "bad extra body"
+    raw_extra = ep["extra_body"]
+    if isinstance(raw_extra, dict):
+        extra = raw_extra  # a chain spec carries extra_body as an object; the primary as a JSON string
+    else:
+        try:
+            extra = repair_http._parse_extra_body(raw_extra or "")
+        except ValueError:
+            log("  llm fail: VERIFY_OPENAI_EXTRA_BODY is not a valid JSON object")  # the name only, never the content
+            return "fail", "bad extra body"
     body = {
         "temperature": 0,
         "max_tokens": ep["max_tokens"],
