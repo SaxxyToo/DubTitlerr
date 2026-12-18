@@ -571,6 +571,36 @@ test('a connection is created, picked for the repair stage, saved and tested wit
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('fixture-local');
 });
 
+test('Probe finds the field that switches thinking off, shows it, and the next save still goes through', async ({
+  page,
+}) => {
+  await openSignedIn(page, '#/settings/connections');
+  const card = await addConnection(page, {
+    name: 'fixture-hosted',
+    kind: 'openai',
+    url: HOSTED_URL,
+    model: 'qwen3-8b',
+    key: 'sk-conn-key-0123456789abcdef', // gitleaks:allow -- test fixture, not a real credential
+  });
+  const probe = card.getByRole('button', { name: 'Probe connection fixture-hosted' });
+  await expect(probe).toBeDisabled();
+  await page.getByRole('button', { name: 'Save Changes' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+  await expect(card.locator('#conn-0-probe')).toContainText('Not probed yet');
+  await probe.click();
+  await expect(card.locator('#conn-0-result')).toContainText(
+    'Probed. Thinking switched off (reasoning: {enabled: false})',
+  );
+  await expect(card.locator('#conn-0-probe')).toContainText('Last probe: Thinking switched off');
+  await expect(card.locator('#conn-0-probe')).toContainText('One-line replies: clean');
+  // The probe saved on the server; the page reloaded that revision, so an unrelated edit still saves.
+  await page.getByLabel('Repair connection', { exact: true }).selectOption('fixture-hosted');
+  await page.getByRole('button', { name: 'Save Changes' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+  await page.reload();
+  await expect(page.locator('#conn-0-probe')).toContainText('Last probe: Thinking switched off');
+});
+
 test('Fetch models fills the model field from the server and nothing saves until Save', async ({ page }) => {
   await openSignedIn(page, '#/settings/connections');
   const card = await addConnection(page, {
