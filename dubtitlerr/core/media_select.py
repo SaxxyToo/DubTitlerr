@@ -198,7 +198,10 @@ def english_original(streams) -> bool:
     tracks = audio_streams(streams)
     if not tracks:
         return False
-    return all(stream_lang(t) == "eng" for t in tracks)
+    # ENGLISH_TAGS, not just "eng": hand-remuxed files tag the language `en`, and this check
+    # exists for exactly those releases (the dubtitle sidecars that were written for English
+    # originals came from files nothing else had normalised).
+    return all(stream_lang(t) in ENGLISH_TAGS for t in tracks)
 
 
 def stream_title(stream: dict) -> str:

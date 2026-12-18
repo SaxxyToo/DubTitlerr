@@ -160,3 +160,20 @@ def test_preview_reports_a_probe_failure_as_502_not_422(clip, monkeypatch):
     status, body = rs.preview_audio(clip)
     assert status == 502
     assert "unavailable" in body["error"]
+
+
+def test_english_original_reads_the_same_tag_list_as_the_selector():
+    """The refusal that stops dubtitles being made for an English-original show has to read the
+    same tag list as the selector: `ENGLISH_TAGS` holds `en` because hand-remuxed files tag the
+    language that way, and those are the releases the refusal exists for."""
+
+    def audio(lang):
+        return {"index": 0, "codec_type": "audio", "tags": {"language": lang}}
+
+    assert media_select.english_original([audio("eng")]) is True
+    assert media_select.english_original([audio("en")]) is True
+    assert media_select.english_original([audio("eng"), audio("en")]) is True
+    assert media_select.english_original([audio("eng"), audio("jpn")]) is False
+    assert media_select.english_original([audio("und")]) is False
+    assert media_select.english_original([audio("")]) is False
+    assert media_select.english_original([]) is False, "no audio track proves nothing"
