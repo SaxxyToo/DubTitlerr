@@ -191,10 +191,10 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - run: sudo apt-get update && sudo apt-get install -y shellcheck
       - name: shellcheck
-        run: shellcheck -S warning *.sh scripts/*.sh shell/*.sh tools/*.sh
+        run: shellcheck -S warning *.sh scripts/*.sh shell/*.sh tools/*.sh deploy/*.sh
       - name: POSIX syntax check
         run: |
-          for f in *.sh scripts/*.sh shell/*.sh tools/*.sh; do
+          for f in *.sh scripts/*.sh shell/*.sh tools/*.sh deploy/*.sh; do
             sh -n "$f"
           done
 

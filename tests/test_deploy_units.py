@@ -58,3 +58,36 @@ def test_publish_units_have_no_bare_percent_in_exec_start():
         for entry in parse_unit(unit_path)["exec_start"]:
             rest = entry["value"].replace("%%", "")
             assert "%" not in rest, f"{unit_path.name}: bare % in ExecStart (write %%): {entry['value']!r}"
+
+
+def _exec_block(text):
+    """ExecStart and its backslash continuations, joined into one string."""
+    out, capture = [], False
+    for line in text.splitlines():
+        if line.startswith("ExecStart="):
+            capture, line = True, line[len("ExecStart=") :]
+        if capture:
+            out.append(line[:-1] if line.endswith("\\") else line)
+            capture = line.endswith("\\")
+    return " ".join(part.strip() for part in out)
+
+
+def test_the_publish_unit_carries_no_host_specific_paths():
+    """The unit ships in a public repository, so it must not pin one machine's layout: every
+    mount source and the image come from variables the deployment writes into
+    /etc/default/dubtitlerr-publish. A literal /home/... or /mnt/... is both a leak of the
+    author's host layout and useless to anyone else installing the timer."""
+    text = PUBLISH_SERVICE.read_text()
+    block = _exec_block(text)
+    for expected in (
+        "${APP_DIR}:/app",
+        "${MEDIA_ROOT}:/media/Anime Library",
+        "${CONFIG_DIR}:/config",
+        "${SUBS_REPO}:/subs",
+        "${DUBTITLERR_IMAGE}",
+    ):
+        assert expected in block, f"the unit must mount/reference {expected}, not a literal path"
+    for literal in ("/home/", "/Users/", "/mnt/"):
+        assert literal not in block, f"the unit hard-codes {literal!r}; pass it through the env file"
+    assert "EnvironmentFile=-/etc/default/dubtitlerr-publish" in text
+    assert 'MEDIA_ROOT=/media/Anime Library"' in block, "the container still needs its own path"

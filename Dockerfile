@@ -37,7 +37,10 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # jellyfish: glossary.py's phonetic name tier switches itself off when the import fails.
-RUN pip install --no-cache-dir pysubs2 jellyfish
+# Pinned to the versions uv.lock resolves for this image's interpreter (python 3.11), because an
+# unpinned install makes the image a different artifact from the one the lockfile and the OSV
+# dependency review are about. tests/test_dockerfile_pins.py fails if these drift from uv.lock.
+RUN pip install --no-cache-dir pysubs2==1.8.1 jellyfish==1.2.1
 
 EXPOSE 8842
 # OCI labels: what a `docker inspect` answers without starting the container. The version is
