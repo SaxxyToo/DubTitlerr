@@ -308,7 +308,16 @@ def apply_policy(gloss: dict, gloss_path: str | None = None, titles=None, now=No
 
         prior = rulings.get(key)
         if isinstance(prior, dict) and prior.get("decision") in (DISMISS, APPLY):
-            if prior["decision"] == APPLY and canon and _fold(canon) not in _known_canonicals(gloss):
+            # Re-apply only the SAME canonical the ruling was made for, and only when no
+            # person owns a fix for the term: a later re-flag carrying a different canonical
+            # must not silently replace an earlier (possibly hand-curated) fix.
+            if (
+                prior["decision"] == APPLY
+                and canon
+                and _fold(canon) == _fold(str(prior.get("canonical") or ""))
+                and _curated_value(gloss, term) is None
+                and _fold(canon) not in _known_canonicals(gloss)
+            ):
                 _apply_hard_fix(gloss, term, canon, record)
             flagged.pop(term, None)
             tiers["ruled"] += 1
