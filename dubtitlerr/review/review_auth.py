@@ -213,6 +213,37 @@ def setup_required() -> bool:
         return False
 
 
+def is_loopback(address) -> bool:
+    """True for a peer on this machine: 127.0.0.0/8, ::1, or their IPv4-mapped forms."""
+    text = address if isinstance(address, str) else ""
+    if not text:
+        return False  # an unknown peer is not local; route()'s in-process default is ""
+    host = text.split("%", 1)[0]  # drop an IPv6 zone id (fe80::1%eth0)
+    if host.startswith("::ffff:"):
+        host = host[len("::ffff:") :]
+    if host in ("::1", "0:0:0:0:0:0:0:1"):
+        return True
+    octets = host.split(".")
+    if len(octets) != 4 or not all(part.isdigit() and 0 <= int(part) <= 255 for part in octets):
+        return False
+    return octets[0] == "127"
+
+
+def setup_allowed(client, headers=None) -> bool:
+    """May this peer create the first admin account?
+
+    /api/setup has to work before any account exists, and that is what made it a land grab:
+    whoever reaches the port first owns the install. The container prints an API key at first
+    boot, so the rule is: loopback may set up freely (the operator is at the machine), and
+    every other peer must present that key. A reverse proxy connects from its own address, so
+    a proxied first run needs the key -- which is in the container log.
+    """
+    if is_loopback(client):
+        return True
+    presented = header(headers, API_KEY_HEADER)
+    return bool(presented) and key_matches(presented)
+
+
 def find_user(users: list, name) -> dict | None:
     if not isinstance(name, str):
         return None

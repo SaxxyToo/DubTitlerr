@@ -1410,7 +1410,7 @@ Access is controlled by `ROUTE_ROLES`. Every route requires a specific role: `pu
 | GET    | `/healthz`                | `public`  | Health probe: 200/503 from the builder heartbeat (see Heartbeat and health) |
 | GET    | `/api/auth-mode`          | `public`  | Return setup_required and accounts_ok status                             |
 | POST   | `/api/login`              | `public`  | Authenticate with username and password; sets session cookie             |
-| POST   | `/api/setup`              | `public`  | Create initial administrator account (409 if already set up)             |
+| POST   | `/api/setup`              | `public`  | Create initial administrator account (409 if already set up); loopback only, or with the `X-Api-Key` printed at first boot |
 | GET    | `/review`, `/review/*`    | `public`  | Single-page application assets and review workspace                      |
 | POST   | `/api/webhook/sonarr`     | `public`* | Sonarr webhook receiver (*requires `WEBHOOK_TOKEN` header or query)      |
 | POST   | `/api/webhook/radarr`     | `public`* | Radarr webhook receiver (*requires `WEBHOOK_TOKEN` header or query)      |
