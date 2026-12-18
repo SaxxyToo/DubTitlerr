@@ -1,6 +1,6 @@
 # Repair demand vs free supply — measured from production artifacts
 
-Source: `artifacts.db` (saxserver), all 970 `repair-summary` records written between 2026-11-23
+Source: a production `artifacts.db`, all 970 `repair-summary` records written between 2026-11-23
 and 2026-12-08. One record per episode that ran the repair stage.
 
 ## Demand

@@ -207,7 +207,7 @@ prep_show() {
 		# stage that never once completed still looked like a normal sweep.
 		# `&& rc=0 || rc=$?` (the generate.py pattern; rc is reassigned before every other use, so sharing the name is safe) so a `timeout`-killed
 		# verify -- exit 124 -- does not trip `set -e` and exit the container before the
-		# rc-classified message below ever runs. Verified on vm102 2026-09-05: every restart
+		# rc-classified message below ever runs. Verified on a deployment 2026-09-05: every restart
 		# over the prior 14h exited with code 124, journal-confirmed, with VERIFY_TIMEOUT
 		# (1200s) firing on One Pace within ~2s of the restart in every measured instance.
 		timeout "${VERIFY_TIMEOUT:-1200}" python3 -m dubtitlerr.glossary.glossary_verify "$_ps_gloss" </dev/null 2>&1 && rc=0 || rc=$?

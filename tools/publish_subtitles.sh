@@ -51,7 +51,7 @@ command -v git >/dev/null 2>&1 || {
 # The checkout is a bind mount into a container that runs as root, so the repository is
 # owned by the HOST user and git refuses it as "dubious ownership". That default is right
 # in general and wrong here: this mount is precisely the repository we were told to
-# publish. Verified on vm102 -- without this line every scheduled run dies at `git status`.
+# publish. Verified on a deployment -- without this line every scheduled run dies at `git status`.
 git config --global --add safe.directory "$SUBS_REPO" >/dev/null 2>&1 || true
 
 shows="${SHOWS:-}"

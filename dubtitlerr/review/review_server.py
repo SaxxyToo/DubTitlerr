@@ -1269,7 +1269,7 @@ def _js(value: str) -> str:
 # Mobile Safari lays out at 980px and scales the result down to fit unless the page declares a
 # viewport, so a page without one renders at roughly a third scale on a phone and reads as
 # broken -- which is how these pages were reported on 2026-11-21 (adjudicated from a phone
-# against omarchy's :8842). Desktop stays the shape of this tool; this only stops the shrink.
+# against a deployment's :8842). Desktop stays the shape of this tool; this only stops the shrink.
 _VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
 
 

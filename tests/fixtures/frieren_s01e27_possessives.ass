@@ -1,7 +1,7 @@
 [Script Info]
 ; The three Frieren S01E27 dialogue lines the glossary's exact-token fix missed,
 ; copied byte-for-byte from the live sidecar
-; "... S01E27 - 027 - An Era of Humans ... -PMR.eng.dubtitles.ass" on omarchy
+; "... S01E27 - 027 - An Era of Humans ... -PMR.eng.dubtitles.ass" on a deployment
 ; (2026-11-20, library campaign). Every survivor is a possessive: the apostrophe
 ; sits INTERNAL to the token, so the exact-token hard_fix never matched.
 ScriptType: v4.00+
