@@ -171,3 +171,17 @@ def test_check_describe_is_json_safe():
     payload = subtitle_fit.check(witness, duration=1440.0, witness=witness).describe()
     assert payload["ok"] is True
     assert payload["fit"]["share"] == 1.0
+
+
+def test_check_refuses_a_candidate_it_can_neither_time_nor_witness():
+    """No duration and no witness: the structural tests cannot run and there is nothing
+    to agree with, so an arbitrary track would be admitted unseen. Refuse it by name."""
+    verdict = subtitle_fit.check(_cues("csm_s01e01_dubtitles.ass"), duration=None, witness=None)
+    assert not verdict.ok
+    assert "duration-unknown" in verdict.reasons
+
+
+def test_check_with_a_witness_needs_no_duration():
+    witness = _cues("csm_s01e01_dubtitles.ass")
+    verdict = subtitle_fit.check(subtitle_fit.shift(witness, 4.0), duration=None, witness=witness)
+    assert verdict.ok
