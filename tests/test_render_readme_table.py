@@ -319,7 +319,7 @@ def test_publish_calls_the_renderer_before_the_porcelain_check_and_non_fatally()
     script = open(os.path.join(ROOT, "tools", "publish_subtitles.sh"), encoding="utf-8").read()
     call = script.index("$APP/tools/render_readme_table.py")
     assert call < script.index("git status --porcelain")
-    assert call > script.index("\ndone\n")  # after the per-show loop
+    assert call > script.index("\ndone <<EOF\n")  # after the per-show loop
     line = script[call : script.index("\n", call)]
     assert '"$SUBS_REPO/manifest"' in script[call - 200 : call + 200]
     assert "README table not updated" in script[call : call + 400]
