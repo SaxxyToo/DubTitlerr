@@ -32,6 +32,10 @@ services:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
+    # Give SIGTERM time to drain the unit in flight (a transcription can run 30+ min):
+    # container_run.sh lets it finish and records where it stopped, while Docker's 10 s
+    # default would SIGKILL it and mark the episode failed for good.
+    stop_grace_period: 15m
     ports:
       - "8842:8842" # repair-review web UI
     environment:
