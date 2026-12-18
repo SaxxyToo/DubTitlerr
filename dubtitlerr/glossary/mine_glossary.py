@@ -371,8 +371,11 @@ def mine_text(text, bare, poss, midsentence, forms=None, lower=None):
     ("Like") from a name ("Zoro", which the text never writes lowercase). Observational
     only, and off by default."""
     for sent in re.split(r"[.!?…]+|\n", text):
-        words = re.findall(r"[A-Za-z][A-Za-z'’\-]{2,}", sent)
-        for i, w in enumerate(words):
+        # Position is judged from the match span in `sent`, not from an index over the
+        # >=3-char matches: a name preceded only by short words ("My Zoro", "Oh Zoro") had
+        # i == 0 and was never admitted. An opening quote is not a preceding word.
+        for m in re.finditer(r"[A-Za-z][A-Za-z'’\-]{2,}", sent):
+            w = m.group(0)
             core = w.strip("'’-")
             folded = _fold(core)
             if not re.match(r"^[A-Z][a-z]{3,}$", folded):
@@ -386,7 +389,7 @@ def mine_text(text, bare, poss, midsentence, forms=None, lower=None):
                 poss[folded] = poss.get(folded, 0) + 1
                 continue
             bare[core] = bare.get(core, 0) + 1
-            if i > 0:  # not the first word of the sentence
+            if re.search(r"[A-Za-z0-9]", sent[: m.start()]):  # not the first word of the sentence
                 midsentence.add(core)
 
 
