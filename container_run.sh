@@ -194,11 +194,14 @@ run_review_server() {
 }
 # <<< stored server secrets
 (
+	# The trap is installed BEFORE the fork: a TERM landing between `&` and `trap` would exit
+	# this subshell and leave the review server orphaned through the shutdown drain.
+	c=
+	trap 'kill $c 2>/dev/null; exit 0' TERM
 	while :; do
 		if stop_requested; then break; fi
 		run_review_server &
 		c=$!
-		trap 'kill $c 2>/dev/null; exit 0' TERM
 		wait "$c" || echo "review_server exited (restarting in ${REVIEW_RESTART}s)"
 		if stop_requested; then break; fi
 		sleep_unless_stopped "$REVIEW_RESTART"
@@ -211,21 +214,37 @@ sh "$APP_DIR/gen_loop.sh" &
 gen_pid=$!
 
 # PID 1 only: the signal becomes a flag. Nothing here ever signals gen_loop/merge/generate/mux.
-trap 'touch "$STOP_FLAG"; echo "soft stop requested $(date)"; kill -TERM "$review_pid" 2>/dev/null' TERM INT
+# _sig records that the trap fired so the wait loop can tell an interrupted wait (the child
+# is still draining) from the child's own exit status -- a `kill -0` probe after `wait` cannot:
+# the pid has been reaped, and a recycled pid reads as alive.
+_sig=0
+trap 'touch "$STOP_FLAG"; _sig=1; echo "soft stop requested $(date)"; kill -TERM "$review_pid" 2>/dev/null' TERM INT
 
-# `wait` returns early when a trapped signal arrives; loop until the child is really gone.
+# `wait` returns early (128+sig) when the trapped signal arrives; loop until the child has
+# really exited. The trap sets _sig, which is what separates "interrupted, child still
+# draining" from "child exited because of a signal": no `kill -0` probe on a pid that wait
+# has already reaped (a recycled pid would read as alive and the loop would spin).
 rc=0
 while :; do
 	wait "$gen_pid"
 	rc=$?
-	kill -0 "$gen_pid" 2>/dev/null || break
+	if [ "$_sig" = 1 ] && [ "$rc" -gt 128 ]; then
+		_sig=0
+		continue
+	fi
+	break
 done
 
 if stop_requested; then
 	# soft stop: gen_loop exited because of the flag; let the merge pass in flight finish
 	while :; do
 		wait "$merge_pid"
-		kill -0 "$merge_pid" 2>/dev/null || break
+		st=$?
+		if [ "$_sig" = 1 ] && [ "$st" -gt 128 ]; then
+			_sig=0
+			continue
+		fi
+		break
 	done
 	echo "soft stop complete $(date)"
 	exit 0
