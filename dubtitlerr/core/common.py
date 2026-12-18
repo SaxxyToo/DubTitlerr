@@ -13,8 +13,10 @@ import http.client
 import json
 import os
 import re
+import socket
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.parse
 import uuid
@@ -1165,19 +1167,49 @@ LLM_TIMEOUT_CONNECT = float(os.environ.get("LLM_TIMEOUT_CONNECT", "10"))
 LLM_TIMEOUT_READ = float(os.environ.get("LLM_TIMEOUT_READ", "120"))
 
 
+LLM_REQUEST_DEADLINE = 300.0  # wall-clock seconds one llm_chat request may take in total
+
+
+def _llm_request_deadline():
+    """LLM_REQUEST_DEADLINE: wall-clock seconds one request may take in total (default 300,
+    min 1). Read at call time so a test can shrink it. LLM_TIMEOUT_READ is per socket read:
+    a server that trickles a byte every few seconds never trips it."""
+    try:
+        return max(1.0, float(os.environ.get("LLM_REQUEST_DEADLINE", "") or LLM_REQUEST_DEADLINE))
+    except ValueError:
+        return LLM_REQUEST_DEADLINE
+
+
 def _post_json(url, body, timeout=None):
-    """POST ``body`` as JSON with SEPARATE connect and read timeouts.
+    """POST ``body`` as JSON with SEPARATE connect and read timeouts, and a wall-clock deadline.
 
     urlopen() exposes one timeout covering connect plus every read, so a server that
     accepts the connection and then streams nothing is indistinguishable from an
     unreachable host. Going one layer lower via http.client lets the connect timeout stay
-    short while a slow model still gets its full read budget."""
+    short while a slow model still gets its full read budget. The read timeout alone is per
+    socket read -- a trickling server defeats it -- so a watchdog shuts the socket down when
+    ``LLM_REQUEST_DEADLINE`` passes (the same shape as repair_http._post_json)."""
     parsed = urllib.parse.urlsplit(url)
     cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
     conn = cls(parsed.hostname, parsed.port, timeout=LLM_TIMEOUT_CONNECT)
+    deadline = _llm_request_deadline()
+    expired = threading.Event()
+    sock = []  # conn.sock is reset to None as soon as a will-close response arrives
+
+    def _expire():  # shuts the socket down under whatever read is blocked on it
+        expired.set()
+        try:
+            sock[0].shutdown(socket.SHUT_RDWR)
+        except Exception:
+            pass
+
+    watchdog = threading.Timer(deadline, _expire)
+    watchdog.daemon = True
     try:
         conn.connect()
         conn.sock.settimeout(timeout or LLM_TIMEOUT_READ)
+        sock.append(conn.sock)
+        watchdog.start()
         path = (parsed.path or "/") + (("?" + parsed.query) if parsed.query else "")
         conn.request("POST", path, body=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
         resp = conn.getresponse()
@@ -1185,7 +1217,12 @@ def _post_json(url, body, timeout=None):
         if resp.status >= 400:
             raise RuntimeError(f"HTTP {resp.status}: {data[:200]!r}")
         return json.loads(data)
+    except Exception:
+        if expired.is_set():
+            raise TimeoutError(f"request deadline of {deadline}s exceeded") from None
+        raise
     finally:
+        watchdog.cancel()
         conn.close()
 
 

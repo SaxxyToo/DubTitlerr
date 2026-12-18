@@ -353,6 +353,7 @@ RESTORE_MAX_TOKENS^repair^int^2048^gen,merge^next_show^-^Restore token budget^La
 RESTORE_MIN_RUN^repair^int^2^gen,merge^next_show^-^Restore minimum run^Shortest unpunctuated run that is restored.
 LLM_TIMEOUT_CONNECT^connections^float^10^gen,merge^next_show^-^LLM connect timeout (s)^Connect timeout for the shared LLM client.
 LLM_TIMEOUT_READ^connections^float^120^gen,merge^next_show^-^LLM read timeout (s)^Read timeout for the shared LLM client.
+LLM_REQUEST_DEADLINE^connections^float^300^gen,merge^next_show^-^LLM request deadline (s)^Wall-clock limit for one shared LLM request; the read timeout alone is per socket read.
 REPAIR_BACKEND^connections^enum^"llamacpp"^merge^next_merge_pass^connections^Repair backend^Derived from the repair Connection.
 REPAIR_LLAMACPP_URL^connections^url^"http://127.0.0.1:8090/v1/chat/completions"^merge^next_merge_pass^connections^Repair llama.cpp URL^Derived from the repair Connection.
 REPAIR_OPENAI_URL^connections^url^""^merge^next_merge_pass^connections^Repair hosted URL^Derived from the repair Connection.
