@@ -169,10 +169,10 @@ jobs:
             --lockfile=./uv.lock
 
   # The release workflow publishes this image, but nothing built it before a tag. A broken
-  # Dockerfile now fails on the PR that broke it, not during a release. PR-only: a release
+  # Dockerfile fails on the PR that broke it, and on `main` too: a squash merge creates a tree
+  # no PR ever built, and two green PRs can combine into one that does not build. The release
   # calls this workflow and then builds the same image again in its own `image` job.
   docker:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
