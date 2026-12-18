@@ -825,11 +825,20 @@ def write_stage(stem: str, stage: str, outcome: str, detail: str = "") -> None:
     """
     if outcome not in STAGE_OUTCOMES:
         raise ValueError(f"unknown outcome {outcome!r} for stage {stage!r}")
-    data = _read_stages_doc_for_write(stem)
-    data[stage] = {"outcome": outcome, "at": time.time()}
-    if detail:
-        data[stage]["detail"] = detail
-    _store.put_json(stem, "stages", data)
+
+    def _set(data):
+        data = {} if data is None else data
+        if not isinstance(data, dict):
+            raise ValueError(f"the stages artifact for {stem} is a {type(data).__name__}, not an object")
+        data[stage] = {"outcome": outcome, "at": time.time()}
+        if detail:
+            data[stage]["detail"] = detail
+        return data
+
+    try:
+        _store.update_json(stem, "stages", _set)
+    except (ValueError, OSError) as e:
+        raise StageStoreUnreadable(f"the stages artifact for {stem} could not be updated ({e})") from e
 
 
 def read_stages(stem: str) -> dict:
@@ -845,15 +854,21 @@ def clear_stage(stem: str, *stages: str) -> None:
     unreadable row is left untouched (deleting what cannot be read is the same data loss as
     clobbering it), and raises ``StageStoreUnreadable`` so the caller knows it did nothing.
     """
-    data = _read_stages_doc_for_write(stem)
-    if not any(st in data for st in stages):
-        return
-    for st in stages:
-        data.pop(st, None)
-    if data:
-        _store.put_json(stem, "stages", data)
-    else:
-        _store.delete(stem, "stages")
+    def _clear(data):
+        if data is None:
+            return _store.UNCHANGED
+        if not isinstance(data, dict):
+            raise ValueError(f"the stages artifact for {stem} is a {type(data).__name__}, not an object")
+        if not any(st in data for st in stages):
+            return _store.UNCHANGED
+        for st in stages:
+            data.pop(st, None)
+        return data or None
+
+    try:
+        _store.update_json(stem, "stages", _clear)
+    except (ValueError, OSError) as e:
+        raise StageStoreUnreadable(f"the stages artifact for {stem} could not be read ({e})") from e
 
 
 def failed_stage(stem: str, only=None) -> str | None:
