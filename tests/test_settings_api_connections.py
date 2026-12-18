@@ -404,6 +404,20 @@ def test_a_hand_edited_key_variable_name_is_dropped_before_it_can_be_read(env):
     assert key == "" and "not a transcription provider key" in why
 
 
+def test_the_05_keyless_spelling_still_means_keyless(env):
+    """0.5.x stored ASR_KEY_ENV=ASR_KEYLESS; 0.6 must read that as "" (keyless) instead of
+    dropping the setting and falling back to the OPENROUTER_API_KEY default (issue #254)."""
+    from dubtitlerr.settings import settings_registry as reg
+
+    assert reg.validate("ASR_KEY_ENV", "ASR_KEYLESS") == ""
+    settings_json = env["CONFIG_DIR"] + "/settings.json"
+    with open(settings_json, "w", encoding="utf-8") as f:
+        json.dump({"version": 1, "rev": 1, "values": {"ASR_KEY_ENV": "ASR_KEYLESS"}}, f)
+    reloaded = store.load(env)
+    assert reloaded.values["ASR_KEY_ENV"] == ""
+    assert not any("ASR_KEY_ENV" in note for note in reloaded.notes)
+
+
 def test_the_fetch_models_action_is_an_admin_route():
     assert api.ROLE_ENTRIES[("POST", "/api/settings/models")] == "admin"
 
