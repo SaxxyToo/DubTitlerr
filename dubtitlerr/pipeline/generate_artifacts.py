@@ -211,7 +211,7 @@ def force_park_sidecars(stem, keep_words=False):
     Store rows (conf/qc/words) park into the store; the .ass/.srt deliverables rename to
     ``.stale`` beside the media because that is where a deliverable must be to be delivered.
     """
-    prefix = os.environ.get("SIDECAR_SUFFIX", ".dub.en")
+    prefix = os.environ.get("SIDECAR_SUFFIX", ".eng.dubtitles") or ".eng.dubtitles"
     # keep_words: a text-tier replay READS the words row, so parking it would turn a cheap
     # replay into a re-transcription -- the opposite of what force means (see
     # _forced_partition).
