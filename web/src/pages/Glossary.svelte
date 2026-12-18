@@ -96,14 +96,17 @@
 
   // `quiet` re-reads the lists without swapping the form out for "Loading…" (a save is in progress and the operator is
   // still looking at it); `clearForm: false` keeps the typed text, which a refused save must not throw away.
+  let loadSeq = 0;
   async function loadDetail({ quiet = false, clearForm = true } = {}) {
     if (!show) return;
+    const seq = ++loadSeq;
+    const requested = show;
     if (!quiet) {
       loading = true;
       errorMsg = '';
     }
     try {
-      const data = (await api('/api/glossary?show=' + encodeURIComponent(show))) as {
+      const data = (await api('/api/glossary?show=' + encodeURIComponent(requested))) as {
         version: string;
         names: string[];
         phrases: string[];
@@ -114,6 +117,7 @@
         unanchored?: { episodes?: number; targets?: number; last_episode?: string; last_at?: string };
         unanchored_repair?: boolean;
       };
+      if (seq !== loadSeq) return;
       version = data.version;
       names = data.names;
       phrases = data.phrases;
@@ -131,9 +135,10 @@
         newValue = '';
       }
     } catch (exc) {
+      if (seq !== loadSeq) return;
       errorMsg = exc instanceof Error ? exc.message : 'Could not load this glossary.';
     } finally {
-      if (!quiet) loading = false;
+      if (seq === loadSeq && !quiet) loading = false;
     }
   }
 
