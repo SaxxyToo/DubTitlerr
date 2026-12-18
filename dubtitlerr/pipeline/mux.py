@@ -861,7 +861,13 @@ def process(orig, apply):
         except OSError as e:
             log(f"  WARNING: muxed and stamped, but post-stamp cleanup failed ({e})")
         log(f"  muxed ({ext}->mkv); dropped {len(dropped)} foreign track(s)")
-        write_stage(stem, "mux", "ok")
+        try:
+            write_stage(stem, "mux", "ok")
+        except Exception as e:  # noqa: BLE001 -- delivered + stamped: a store error must not mark it crashed
+            # The rename is done and the stamp is valid: the next sweep returns already-muxed
+            # at the stamp check before any write_stage could clear the record, so letting
+            # this reach the crashed handler below would report the episode incomplete forever.
+            log(f"  WARNING: muxed and stamped, but the mux 'ok' stage record could not be written ({e})")
         return "muxed"
     except Exception as e:
         if stamped:

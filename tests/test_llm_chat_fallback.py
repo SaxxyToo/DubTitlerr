@@ -235,3 +235,21 @@ def test_a_chat_429_without_retry_after_marks_the_key_exhausted(monkeypatch, tmp
     finally:
         bad.close()
     assert quota_ledger.is_exhausted("POOL_KEY_A") is True
+
+
+def test_a_fallback_spec_may_carry_extra_body_as_an_object(monkeypatch):
+    """Chain specs carry extra_body as a JSON object (the live nemotron spec has
+    {"reasoning": {"enabled": false}}). The chat path handed that dict to
+    repair_http._parse_extra_body (expects a string) -> AttributeError: 'dict' object has
+    no attribute 'strip'. Live 2026-12-17: verify failed rc=1."""
+    _no_sleep(monkeypatch)
+    bad = FakeServer(lambda r: (500, {}))
+    good = FakeServer(_ok("ok"))
+    spec = [{"model": "backup", "url": good.url, "extra_body": {"reasoning": {"enabled": False}}}]
+    try:
+        out = _chat(bad.url, json.dumps(spec))
+    finally:
+        bad.close()
+        good.close()
+    assert out == "ok"
+    assert good.requests[0]["body"].get("reasoning") == {"enabled": False}
