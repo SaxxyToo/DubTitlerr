@@ -85,3 +85,8 @@ docs/asr-bakeoff/*-report.json
 .impeccable/direction/
 .impeccable/questions/
 web/.probe-*.mjs
+
+# compose.yaml's default config volume (CONFIG_ROOT=./dubtitlerr-config). It holds secrets.json,
+# users.json, apikey and artifacts.db -- live credentials, never project files. Kept out of the
+# image too (.dockerignore); tests/test_config_folder_ignored.py fails if either rule goes missing.
+dubtitlerr-config/
