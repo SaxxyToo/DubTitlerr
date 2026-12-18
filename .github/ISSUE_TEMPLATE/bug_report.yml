@@ -15,7 +15,7 @@ body:
       label: What happened
       description: What you expected, and what you got instead.
       placeholder: |
-        Expected: the episode got a .dub.en.ass sidecar.
+        Expected: the episode got a .eng.dubtitles.ass sidecar.
         Actual: the merge pass stopped at "repair failed" and the episode was parked.
     validations:
       required: true

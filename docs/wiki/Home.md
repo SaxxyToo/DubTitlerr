@@ -47,7 +47,7 @@ It runs as one container, per episode, incrementally.
    real typeface.
 
 The last step is a choice. By default the track is muxed into the episode; `OUTPUT_MODE=sidecar`
-writes `<episode>.dub.en.ass` beside the video instead and never opens the video for writing, which
+writes `<episode><SIDECAR_SUFFIX>.ass` beside the video instead (default `.eng.dubtitles`) and never opens the video for writing, which
 is the safe mode for seeded or hardlinked files.
 
 Then it stops and waits for you. The lines it was unsure about are queued at

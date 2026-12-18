@@ -27,7 +27,7 @@ Upstream DubTitlerr bakes a Whisper model into a ~13 GB image, needs an NVIDIA G
 | --- | --- | --- |
 | **Endpoint ASR backend** (`ASR_BACKEND=endpoint`) | Transcribe through any OpenAI-compatible `/audio/transcriptions` — OpenRouter, a llama-swap whisper, a Nous gateway — so a node needs no model, no torch, no GPU and no CUDA | `dubtitlerr/pipeline/generate.py` |
 | **One under-1 GB image** (`Dockerfile`) | Instead of ~13 GB: no torch, no ctranslate2, no baked model. The pipeline, the merge tooling and the review UI, with ASR at an endpoint | `Dockerfile` |
-| **Sidecar delivery and adoption** (`OUTPUT_MODE=sidecar`, `ADOPT_DUB_EN=1`) | Publish `<episode>.dub.en.ass` beside the video instead of rewriting it, and run an existing sidecar from another pipeline through repair + signs merge | `merge_pass.sh`, `dubtitlerr/pipeline/mux.py`, `dubtitlerr/pipeline/publish_gate.py` |
+| **Sidecar delivery and adoption** (`OUTPUT_MODE=sidecar`, `ADOPT_DUB_EN=1`) | Publish `<episode><SIDECAR_SUFFIX>.ass` beside the video instead of rewriting it (default suffix `.eng.dubtitles`), and run an existing sidecar from another pipeline through repair + signs merge | `merge_pass.sh`, `dubtitlerr/pipeline/mux.py`, `dubtitlerr/pipeline/publish_gate.py` |
 | **Outbound notifications** | Send Discord, ntfy or generic-webhook messages when a sweep or merge pass ends or fails, configured in Settings > Connect with a per-provider triggers list and Test button | `dubtitlerr/core/notify.py`, `web/src/pages/settings/NotificationsPanel.svelte` |
 | **Agent-facing `/api/v1`** | A versioned, additive REST surface with a served OpenAPI document, so an agent or script can read status, queue, history and library and issue `run.request` / `system.restart` / `notification.test` with `X-Api-Key` | `dubtitlerr/review/review_api_v1.py`, `dubtitlerr/review/openapi.json` |
 
@@ -52,8 +52,8 @@ flowchart LR
 - Repair low-confidence and name-suspect lines with an LLM over any OpenAI-compatible endpoint, anchored on the embedded fansub dialogue when present.
 - Drop hallucinated music, silence, and blocklist lines, collapse runaway repeats, and flag the uncertain for review.
 - Merge the on-screen signs and song lyrics into the same subtitle.
-- Publish `<episode>.dub.en.ass` beside the video (sidecar mode) or mux it in as a default Dubtitles track with the MKV fonts.
-- Re-run safely: a version-stamped `.dubtitles.done` sidecar makes the pipeline idempotent and incremental.
+- Publish `<episode><SIDECAR_SUFFIX>.ass` beside the video (sidecar mode; default suffix `.eng.dubtitles`) or mux it in as a default Dubtitles track with the MKV fonts.
+- Re-run safely: a versioned `done` stamp in the artifact store (`$CONFIG_DIR/artifacts.db`, matched to the file's size and mtime) makes the pipeline idempotent and incremental.
 
 ## ASR backends
 
@@ -119,7 +119,7 @@ docker run -d --name dubtitlerr -p 8842:8842 --add-host=host.docker.internal:hos
   -e ANIME_ROOT=/media/anime-tv -e MERGE_ROOTS=/media/anime-tv \
   -e ASR_BACKEND=endpoint -e ASR_URL=https://openrouter.ai/api/v1/audio/transcriptions \
   -e ASR_MODEL=openai/whisper-1 -e OPENROUTER_API_KEY=sk-or-v1-... \
-  -e OUTPUT_MODE=sidecar -e SIDECAR_SUFFIX=.dub.en \
+  -e OUTPUT_MODE=sidecar \
   dubtitlerr
 ```
 

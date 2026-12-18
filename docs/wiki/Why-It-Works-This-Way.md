@@ -81,7 +81,7 @@ The preference is a ranking, not a verdict: the audio still decides.
 
 ### Our own output is never a reference
 
-The pipeline writes `.dub.en.*` sidecars and muxes a track titled `"Dubtitles"`. Neither is ever
+The pipeline writes `<stem><SIDECAR_SUFFIX>.*` sidecars (default `.eng.dubtitles`) and muxes a track titled `"Dubtitles"`. Neither is ever
 a reference, and neither is ever a verification oracle.
 
 They are the artifact. Judging a line against the copy this pipeline produced last time would
