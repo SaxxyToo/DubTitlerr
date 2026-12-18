@@ -963,12 +963,23 @@ def _process_episode(target):
         )
         write_stage(stem, "repair", "backend-unreachable")
         return "refused"
-    if targets and fixed == 0 and skipped_no_ref == len(targets) and prior_repairs(stem) > 0:
+    # A zero-repair pass over an episode whose last run shipped repairs would rebuild the
+    # srt from raw-ASR conf and overwrite them. skipped_no_ref is only one of the buckets
+    # that leave fixed == 0: the model can echo every line back after a swap, answer
+    # empty, or have everything guard-rejected. Every one of them is the same silent loss,
+    # so the refusal is on the outcome, not on the bucket.
+    if targets and fixed == 0 and prior_repairs(stem) > 0:
         log(
-            f"  REFUSED {os.path.basename(stem)}: every one of {len(targets)} targets was skipped for want of a"
-            f" fansub anchor, but the last run shipped {prior_repairs(stem)} repairs. Rebuilding the srt would"
-            " overwrite them with raw ASR. Declare `unanchored_repair` in this show's glossary if its copies"
-            " carry no English subtitles for the Japanese audio."
+            f"  REFUSED {os.path.basename(stem)}: none of {len(targets)} targets was repaired"
+            f" (skipped_no_ref={skipped_no_ref}, unchanged={unchanged}, llm_empty={llm_empty},"
+            f" rejected_guard={rejected}), but the last run shipped {prior_repairs(stem)} repairs."
+            " Rebuilding the srt would overwrite them with raw ASR."
+            + (
+                " Declare `unanchored_repair` in this show's glossary if its copies carry no English"
+                " subtitles for the Japanese audio."
+                if skipped_no_ref == len(targets)
+                else ""
+            )
         )
         write_stage(stem, "repair", "refused", "prior-repairs")
         return "refused"

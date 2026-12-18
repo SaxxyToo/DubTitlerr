@@ -2604,6 +2604,33 @@ def test_a_pass_that_would_skip_every_target_refuses_to_overwrite_prior_repairs(
     assert artifact_store.get(stem, "repair-summary") == old_file_bytes, "the stored row changed"
 
 
+def test_a_zero_repair_pass_refuses_to_overwrite_prior_repairs_when_the_model_echoes(tmp_path, monkeypatch):
+    """The guard fired only when every target was skipped for want of a reference. A re-run
+    in which the model echoes every line back ('unchanged'), or answers empty, also rebuilds
+    the srt from raw-ASR conf over repairs the last run shipped -- the same silent loss, by a
+    different bucket. Any pass that repairs nothing over shipped repairs must refuse."""
+    stem = str(tmp_path / "ep_prior_echo")
+    conf_path = stem + repair.CONF_SUFFIX
+    srt_path = stem + repair.SRT_SUFFIX
+    _write_conf(
+        conf_path,
+        srt_path,
+        [{"start": 0.0, "end": 1.0, "text": "garbled line", "avg_logprob": -0.6, "no_speech_prob": 0.1}],
+    )
+    shipped = "1\n00:00:00,000 --> 00:00:01,000\nA repaired line.\n\n"
+    open(srt_path, "w").write(shipped)
+    artifact_store.put_json(stem, "repair-summary", {"targets": 1, "repaired": 3, "skipped_no_ref": 0})
+
+    monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_prior_echo.mkv"))
+    monkeypatch.setattr(repair, "glossary_for", lambda video: gl())
+    monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, 1.0, "the official sub")]))
+    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: "garbled line")  # verbatim echo -> fixed == 0
+
+    assert repair.process(conf_path) == "refused"
+    assert open(srt_path).read() == shipped, "the shipped repairs were overwritten with raw ASR"
+    assert _repair_summary(stem)["repaired"] == 3, "the prior summary was clobbered"
+
+
 def test_refusing_to_overwrite_prior_repairs_records_a_failure_not_no_reference(tmp_path, monkeypatch):
     """The refusal leaves RAW ASR on disk (the shipped repairs live only in the old muxed
     track). Recording it as the passing 'no-reference' let merge_pass.sh mux that raw srt
@@ -2727,14 +2754,12 @@ def test_repair_outputs_have_the_sidecar_mode_and_unchanged_rendering(tmp_path, 
     assert artifact_store.get_text(stem, "repair-summary").startswith('{\n  "targets"')
 
 
-def test_the_refusal_is_narrow_and_a_quiet_episode_still_rewrites(tmp_path, monkeypatch):
-    """A2 guard (c), mutation check. The guard must fire only when EVERY target was skipped
-    for want of an anchor. Loosened to `skipped_no_ref > 0` it would refuse any episode that
-    happened to repair nothing while one card lacked a reference -- a normal, harmless
-    outcome -- and stall the pipeline on it.
-
-    Here card 1 is anchored and the model proposes nothing; card 2 is unanchored and skipped.
-    fixed == 0 and prior repairs exist, so only the `== len(targets)` clause holds it back."""
+def test_a_quiet_episode_with_prior_repairs_also_refuses(tmp_path, monkeypatch):
+    """The refusal is on the OUTCOME (fixed == 0 over shipped repairs), not on which bucket
+    made it zero. Card 1 is anchored and the model proposes nothing; card 2 is unanchored and
+    skipped. Rebuilding the srt would still overwrite the last run's 3 repairs with raw ASR,
+    so this must refuse too -- the old narrow `skipped_no_ref == len(targets)` clause let it
+    through and destroyed them."""
     stem = str(tmp_path / "ep_quiet")
     conf_path = stem + repair.CONF_SUFFIX
     srt_path = stem + repair.SRT_SUFFIX
@@ -2746,6 +2771,8 @@ def test_the_refusal_is_narrow_and_a_quiet_episode_still_rewrites(tmp_path, monk
             {"start": 10.0, "end": 12.0, "text": "unanchored line", "avg_logprob": -0.9, "no_speech_prob": 0.1},
         ],
     )
+    shipped = "1\n00:00:00,000 --> 00:00:02,000\nAnchored line, repaired.\n\n"
+    open(srt_path, "w").write(shipped)
     artifact_store.put_json(stem, "repair-summary", {"targets": 2, "repaired": 3})
 
     g = glossary.load_dict({"show": "One Pace"})
@@ -2755,9 +2782,8 @@ def test_the_refusal_is_narrow_and_a_quiet_episode_still_rewrites(tmp_path, monk
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, 2.0, "the official sub")]))
     monkeypatch.setattr(repair, "llm", lambda prompt, model=None: "anchored line")  # nothing to fix
 
-    assert repair.process(conf_path) == "repaired"
-    summary = _repair_summary(stem)
-    assert summary["repaired"] == 0 and summary["skipped_no_ref"] == 1
+    assert repair.process(conf_path) == "refused"
+    assert open(srt_path).read() == shipped, "the shipped repairs were overwritten with raw ASR"
 
 
 def test_an_unanchored_episode_records_the_show_for_the_ui(tmp_path, monkeypatch):
