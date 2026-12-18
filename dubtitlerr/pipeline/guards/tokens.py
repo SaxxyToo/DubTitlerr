@@ -73,16 +73,22 @@ def _letters(word):
     return re.sub(r"[^a-z]", "", (word or "").lower())
 
 
-def _absorbed(word, new_words):
+def _absorbed(word, new_words, orig_words=()):
     """True when ``word`` vanished into words that remain: a respelling or apostrophe restore ("thats" -> "that's"), a
     fragment of a joined word ("shoun" + "en" -> "shounen", "Infrast ructure" -> "Infrastructures"), or a word
     re-spaced into several ("Grandline" -> "Grand Line"). Those are the split/join repairs this stage exists to make,
-    so they are not the drop the guard refuses."""
+    so they are not the drop the guard refuses.
+
+    A substring is only absorption when the word containing it is NEW (``orig_words`` did not have it): a deleted
+    "son" is not excused by a "person" that was already on the line, which is the coincidence that used to hide a
+    one-for-one content deletion."""
     core = _letters(word)
     if not core:
         return True
+    orig_letters = {_letters(w) for w in orig_words}
     for w in new_words:
-        if core in _letters(w):  # a fragment of the word it was joined into
+        letters = _letters(w)
+        if letters == core or (core in letters and letters not in orig_letters):  # restore, or joined into a new word
             return True
     for i in range(len(new_words)):
         joined = ""
