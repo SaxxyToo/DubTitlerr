@@ -1,24 +1,32 @@
 """Per-day quota ledger for free-tier keys (REPAIR_KEY_POOL).
 
-A free-tier key answers until its daily cap, then 429s every request. Retrying it costs a
-round trip per line, and on the free lane there are thousands of lines. This records what we
-have spent: (key_env, UTC day) -> POST count, plus whether a 429 without Retry-After marked
-the key exhausted for that day. The ledger is our own bookkeeping, not a scrape of the
-provider's counter -- it can only be optimistic, and that is fine: an over-optimistic ledger
-degrades to 429s, which the chain already handles (docs/free-lane/KEY-POOLS.md).
+A free-tier key answers until its cap, then 429s every request. Retrying it costs a round trip per
+line, and on the free lane there are thousands of lines. This records what we have spent:
+(key_env, model, UTC day) -> POST count, plus whether a 429 without Retry-After marked that
+bucket exhausted, and until when.
+
+A bucket is one (key variable, model) pair: the Google free tier meters per model on one key
+(gemini-3.5-flash-lite has 500/day, gemini-3.1-flash-lite another 500), so one key holds several
+independent buckets. When the 429 body carries a retry hint ("Please retry in 16h36m",
+X-RateLimit-Reset) the exhausted flag expires at that time; otherwise it lasts the UTC day.
+
+The ledger is our own bookkeeping, not a scrape of the provider's counter -- it can only be
+optimistic, and that is fine: an over-optimistic ledger degrades to 429s, which the chain
+handles (docs/free-lane/KEY-POOLS.md).
 
 Rules:
 1. Increment on every POST attempt, transport retries included (the provider counts them).
-2. Mark a key exhausted for the day on the first 429 that carries no Retry-After, so a
-   starved key is skipped until tomorrow instead of costing a round trip per line.
+2. Mark a bucket exhausted on the first 429 that carries no Retry-After, so a starved key is
+   skipped until its quota comes back instead of costing a round trip per line.
 3. Never store or log key values: keys are named by the env variable that holds them.
-4. A new UTC day resets everything: the file holds one day.
+4. A new UTC day resets the counts (and any flag that has no expiry hint).
 """
 
 import datetime
 import json
 import os
 import threading
+import time
 
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write
 from dubtitlerr.core.processing_state import config_dir
@@ -72,20 +80,47 @@ def _update(key_env, mutate, path=None, day=None):
             pass
 
 
-def record_attempt(key_env, posts=1, path=None, day=None):
-    """Count the POSTs just sent for this key (transport retries included: the provider counts them)."""
+def bucket(key_env, model=None):
+    """The ledger key for one quota bucket: the key variable and the model it is spent on.
+
+    A key with no model (a local backend, a pool row that names no model) is its own bucket.
+    """
+    if not key_env:
+        return ""
+    return f"{key_env}|{model}" if model else key_env
+
+
+def record_attempt(key_env, posts=1, path=None, day=None, model=None):
+    """Count the POSTs just sent for this bucket (transport retries included: the provider counts them)."""
     if not key_env or posts <= 0:
         return
-    _update(key_env, lambda e: e.__setitem__("count", int(e.get("count", 0)) + int(posts)), path, day)
+    _update(
+        bucket(key_env, model),
+        lambda e: e.__setitem__("count", int(e.get("count", 0)) + int(posts)),
+        path,
+        day,
+    )
 
 
-def mark_exhausted(key_env, path=None, day=None):
-    """The day's cap for this key: skip it until the UTC day rolls over."""
+def mark_exhausted(key_env, path=None, day=None, model=None, retry_in=None, now=None):
+    """Mark this bucket spent. ``retry_in`` (seconds, the provider's own hint from a 429 body) sets
+    when it comes back; without a hint the flag lasts until the UTC day rolls over."""
     if not key_env:
         return
-    _update(key_env, lambda e: e.__setitem__("exhausted", True), path, day)
+
+    def mutate(entry):
+        entry["exhausted"] = True
+        entry["exhausted_until"] = None if retry_in is None else float(now if now is not None else time.time()) + float(retry_in)
+
+    _update(bucket(key_env, model), mutate, path, day)
 
 
-def is_exhausted(key_env, path=None, day=None):
-    entry = load(path, day).get(key_env) if key_env else None
-    return bool(isinstance(entry, dict) and entry.get("exhausted"))
+def is_exhausted(key_env, path=None, day=None, model=None, now=None):
+    """True while this bucket is marked spent -- until its hint expires, or the end of the UTC day."""
+    entry = load(path, day).get(bucket(key_env, model)) if key_env else None
+    if not isinstance(entry, dict) or not entry.get("exhausted"):
+        return False
+    until = entry.get("exhausted_until")
+    if until is None:
+        return True
+    return float(now if now is not None else time.time()) < float(until)

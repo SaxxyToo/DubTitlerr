@@ -108,12 +108,14 @@ def test_an_endpoint_inherits_every_field_its_spec_leaves_out():
     assert ep == {"url": "u", "model": "n", "key_env": "K", "max_tokens": 50, "extra": {"b": 2}}
 
 
-def test_skip_exhausted_keeps_every_endpoint_when_all_keys_are_spent():
-    eps = [{"key_env": "A"}, {"key_env": "B"}]
+def test_skip_exhausted_drops_exhausted_buckets_and_stops_when_all_are_spent():
+    eps = [{"key_env": "A", "model": "m1"}, {"key_env": "B", "model": "m1"}]
     logged = []
-    assert llm_transport.skip_exhausted(eps, lambda k: k == "A", logged.append) == [{"key_env": "B"}]
+    assert llm_transport.skip_exhausted(eps, lambda ep: ep["key_env"] == "A", logged.append) == [eps[1]]
     assert logged == ["  quota: 1 endpoint(s) skipped (key exhausted today)"]
-    assert llm_transport.skip_exhausted(eps, lambda k: True, logged.append) == eps
+    assert llm_transport.skip_exhausted(eps, lambda ep: True, logged.append) == []
+    assert logged[-1] == "  quota: every endpoint is exhausted today - skipping this call"
+    assert llm_transport.skip_exhausted([], lambda ep: True, logged.append) == []
 
 
 @pytest.mark.parametrize(

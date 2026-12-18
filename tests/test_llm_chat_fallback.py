@@ -205,7 +205,7 @@ def test_an_exhausted_chat_key_is_skipped(monkeypatch, tmp_path):
 
     monkeypatch.setenv("REPAIR_QUOTA_LEDGER", str(tmp_path / "quota.json"))
     monkeypatch.setenv("POOL_KEY_A", KEY)
-    quota_ledger.mark_exhausted("TEST_PROVIDER_KEY")  # the primary key is spent for today
+    quota_ledger.mark_exhausted("TEST_PROVIDER_KEY", model="primary-model")  # the primary key is spent for today
     good = FakeServer(_ok("from the pool"))
     monkeypatch.setenv(
         "LLM_KEY_POOL",
@@ -234,7 +234,7 @@ def test_a_chat_429_without_retry_after_marks_the_key_exhausted(monkeypatch, tmp
         _chat("http://127.0.0.1:1/unused")
     finally:
         bad.close()
-    assert quota_ledger.is_exhausted("POOL_KEY_A") is True
+    assert quota_ledger.is_exhausted("POOL_KEY_A", model="pool-model") is True
 
 
 def test_a_fallback_spec_may_carry_extra_body_as_an_object(monkeypatch):
