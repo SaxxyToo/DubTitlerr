@@ -9,6 +9,7 @@ model that follows it is not later refused for something it was never told.
 import os
 
 from dubtitlerr.glossary import glossary
+from dubtitlerr.pipeline import repair_candidates
 from dubtitlerr.pipeline.guards.names import _keep_name_parts
 
 GLOSSARY_DIR = os.environ.get("GLOSSARY_DIR", "/config/glossaries")
@@ -59,33 +60,7 @@ def _glossary_terms(gloss, arc=None, episode=None):
     still applies its own untagged-defaults-IN rule. This is what keeps `episode=None`
     byte-identical to today's 2-tier behaviour: with no episode tier ever populated, the
     rest of the function runs exactly as it did before this parameter existed."""
-    terms = list(gloss["names"]) + list(gloss["phrases"])
-    terms += list(gloss["token_fixes"].values()) + list(gloss["phrase_fixes"].values())
-    seen, out = set(), []
-    for t in terms:  # de-dup, preserve order
-        if t not in seen:
-            seen.add(t)
-            out.append(t)
-    episode_tags = gloss.get("episode_tags") or {}
-    episode_first = []
-    if episode and episode_tags:
-        episode_first = [t for t in out if episode in (episode_tags.get(t.lower()) or ())]
-    episode_first_set = set(episode_first)
-    remaining = [t for t in out if t not in episode_first_set]
-    tags = gloss.get("arc_tags") or {}
-    if arc and tags:
-        # stable partition: in-arc terms keep their relative order, then the rest
-        # An UNTAGGED name defaults IN. The 92 names already in the library predate
-        # tagging; reading "no tags" as "not this arc" would demote the whole existing
-        # glossary behind a handful of newly tagged ones, making the first weighted run a
-        # strict subset of what the model already had. Only a name KNOWN to belong to other
-        # arcs is demoted.
-        in_arc = [t for t in remaining if arc in (tags.get(t.lower()) or (arc,))]
-        arc_first = in_arc
-    else:
-        arc_first = []
-    arc_first_set = set(arc_first)
-    out = episode_first + arc_first + [t for t in remaining if t not in arc_first_set]
+    out = repair_candidates.ordered_terms(gloss, arc, episode)
     # C12: cap the prompt size on WHOLE-TERM boundaries -- a raw [:1000] slice can cut a
     # name in half mid-word, which would feed the model a garbled "canonical spelling".
     result = ""
