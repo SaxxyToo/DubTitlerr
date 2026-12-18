@@ -307,7 +307,17 @@ def check(candidate, *, duration=None, witness=None, forced=False):
     is the point of asking. A recovered delay is reported but does not block: the caller
     can either undo it (``align``) or use the track's absolute times as they are.
     """
-    failures = defects(candidate, duration, forced) if duration else ([] if candidate else ["empty"])
+    if not candidate:
+        failures = ["empty"]
+    elif duration:
+        failures = defects(candidate, duration, forced)
+    elif witness is None:
+        # Neither structural test can run nor agreement: nothing vouches for it. The
+        # docstring's promise -- "admitted with no witness only when its structure is clean
+        # and duration is known" -- means refuse, not fall through to an empty failures list.
+        failures = ["duration-unknown"]
+    else:
+        failures = []
     fit = agreement(witness, candidate) if witness is not None and candidate else None
     reasons = list(failures)
     blocking = list(failures)
