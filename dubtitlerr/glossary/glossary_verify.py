@@ -1328,16 +1328,22 @@ def fetch_titles(wiki_api: str, show_key: str) -> list[str]:
         pass
     titles: list[str] = []
     cont = None
+    complete = True
     for _ in range(40):  # page cap (40 * 500 = 20k titles)
         try:
             resp = _http_json(allpages_url(wiki_api, cont))
         except Exception:
+            complete = False
             break
         ts, cont = parse_allpages(resp)
         titles += ts
         if not cont:
             break
-    if titles:
+    else:
+        complete = False  # the page cap: still more to list
+    # Cache only a complete listing: a page error mid-read used to poison title
+    # verification with half the wiki for the whole 30-day TTL.
+    if titles and complete:
         json.dump({"api": wiki_api, "fetched_at": time.time(), "titles": titles}, open(cache, "w"))  # noqa: SIM115
     return titles
 
