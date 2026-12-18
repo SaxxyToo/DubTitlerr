@@ -53,7 +53,7 @@ flowchart LR
 - Drop hallucinated music, silence, and blocklist lines, collapse runaway repeats, and flag the uncertain for review.
 - Merge the on-screen signs and song lyrics into the same subtitle.
 - Publish `<episode><SIDECAR_SUFFIX>.ass` beside the video (sidecar mode; default suffix `.eng.dubtitles`) or mux it in as a default Dubtitles track with the MKV fonts.
-- Re-run safely: a version-stamped `.dubtitles.done` sidecar makes the pipeline idempotent and incremental.
+- Re-run safely: a versioned `done` stamp in the artifact store (`$CONFIG_DIR/artifacts.db`, matched to the file's size and mtime) makes the pipeline idempotent and incremental.
 
 ## ASR backends
 
