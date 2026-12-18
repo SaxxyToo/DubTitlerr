@@ -16,3 +16,7 @@ web/playwright-report
 # lite image build context
 tests/
 docs/
+
+# The local config volume when a build runs from a checkout that already started the stack:
+# COPY . /app/ would bake secrets.json, users.json, apikey and artifacts.db into the image.
+dubtitlerr-config/
