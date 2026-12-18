@@ -40,7 +40,7 @@ its own auth in front:
   state-changing request from a session must also carry `X-DubTitlerr-Request: 1` and an
   `Origin` matching the host it was sent to; that header is what stops a cross-site form.
 - **API key** — `/config/apikey` (`0600`), sent as `X-Api-Key`; generated at first boot and
-  printed once to the container log, and recoverable with
+  never written to the log — read it with
   `docker compose exec dubtitlerr cat /config/apikey` (the compose service name). `REVIEW_TOKEN` seeds it on an upgrade from
   the 0.2.x token login; once a key file exists, `REVIEW_TOKEN` is ignored (the server says so
   once at startup). Scripts and the Sonarr/Radarr webhooks use the key, not a password.

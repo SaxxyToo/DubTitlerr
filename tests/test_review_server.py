@@ -790,7 +790,8 @@ def test_every_start_says_where_the_token_is_even_when_it_is_not_new(tmp_path, m
     monkeypatch.setattr(review_server, "_GENERATED", None)
     first = review_server.resolve_token(str(tmp_path))
     out_new = capsys.readouterr().out
-    assert first in out_new, "a newly generated token is shown once, or nobody can ever use it"
+    assert first not in out_new, "the token value must never reach a log: it becomes the admin API key"
+    assert "review_token" in out_new, "the operator is told where it is, and how to read it"
 
     monkeypatch.setattr(review_server, "_GENERATED", None)
     review_server.announce_token(str(tmp_path))
