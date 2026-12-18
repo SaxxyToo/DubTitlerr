@@ -331,3 +331,13 @@ def test_fix_skips_ass(tmp_path):
     target.write_bytes((ARTIFACTS / "jjk_s03e01_credit_header.ass").read_bytes())
     res = run_tool("fix", str(target))
     assert "SKIP" in res.stdout
+
+
+def test_scan_admits_the_default_eng_dubtitles_ass_name(tmp_path):
+    """OUTPUT_MODE=sidecar with the default SIDECAR_SUFFIX publishes <stem>.eng.dubtitles.ass.
+    The sweep's suffix list had the .srt name but not the .ass one, so a library of the
+    default-named ass sidecars scanned as zero hits and the credits stayed shipped."""
+    (tmp_path / "jjk-s03e01.eng.dubtitles.ass").write_bytes((ARTIFACTS / "jjk_s03e01_credit_header.ass").read_bytes())
+    res = run_tool("scan", str(tmp_path))
+    assert res.returncode == 0, res.stderr
+    assert "jjk-s03e01.eng.dubtitles.ass" in res.stdout

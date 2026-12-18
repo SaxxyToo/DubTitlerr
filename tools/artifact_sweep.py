@@ -37,7 +37,7 @@ from dubtitlerr.pipeline import boilerplate  # noqa: E402
 
 # The delivered sidecar names this pipeline writes. Backups and parked copies are skipped
 # by name, so a sweep over a directory that already holds one cannot re-report it.
-SIDECAR_SUFFIXES = (".dub.en.srt", ".dub.en.ass", ".eng.dubtitles.srt")
+SIDECAR_SUFFIXES = (".dub.en.srt", ".dub.en.ass", ".eng.dubtitles.srt", ".eng.dubtitles.ass")
 
 DEFAULT_AUDIT = "/tmp/artifact-fix-audit.jsonl"
 
