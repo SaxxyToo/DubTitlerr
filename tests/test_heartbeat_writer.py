@@ -208,3 +208,33 @@ def test_document_is_plain_json_the_readers_can_parse(tmp_path, monkeypatch):
     doc = json.loads(path.read_text())
     for key in ("last_sweep_start", "last_sweep_end", "last_beat"):
         assert isinstance(doc[key], int | float)
+
+
+def test_two_writers_of_different_fields_do_not_drop_each_other(tmp_path, monkeypatch):
+    """The docstring promises merge-not-replace across processes: gen_loop.sh and merge_pass.sh
+    call this CLI independently. An unlocked read-modify-write lets both read the same document
+    before either writes, and the later writer drops the earlier writer's fields."""
+    path = str(tmp_path / "heartbeat.json")
+    heartbeat.write(path, first=1)
+
+    orig = heartbeat.atomic_write
+
+    def slow(target, render, **kw):
+        time.sleep(0.08)  # widen the window between the read and the replace
+        return orig(target, render, **kw)
+
+    monkeypatch.setattr(heartbeat, "atomic_write", slow)
+    import threading
+
+    threads = [
+        threading.Thread(target=heartbeat.write, args=(path,), kwargs={"from_generate": 1}),
+        threading.Thread(target=heartbeat.write, args=(path,), kwargs={"from_merge": 2}),
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    doc = heartbeat.read(path)
+    assert doc.get("first") == 1
+    assert doc.get("from_generate") == 1, "the generate writer's field was lost"
+    assert doc.get("from_merge") == 2, "the merge writer's field was lost"
