@@ -144,7 +144,7 @@ line of any single-line configuration, at the cost of a third of its name fixes.
 borrow 27 → 16 (−41%), name 21 → 17, word 50 → 35. When lines are batched, batching has
 already cut most of that borrowing (3.5: 27 → 15), so scoping adds only 15 → 12.
 
-**Live-pipeline check (debiantop, 50-line episode, `REPAIR_BATCH_SIZE=5`,
+**Live-pipeline check (test host, 50-line episode, `REPAIR_BATCH_SIZE=5`,
 `REPAIR_REF_SCOPE=1`, free endpoint).** Wrapping the transport around a real
 `python -m dubtitlerr.pipeline.repair` run: 50 targets, 6 repaired, **14 HTTP calls — 9
 batched, 5 single-line**. One group hit a 429 and its five lines fell back to per-line

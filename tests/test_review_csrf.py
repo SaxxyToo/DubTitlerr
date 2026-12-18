@@ -82,17 +82,17 @@ def test_the_scheme_is_not_compared_so_a_missing_forwarded_proto_is_fine(server)
 
 
 def test_a_rewritten_host_is_fine_when_the_proxy_forwards_the_public_host(server):
-    proxy = {"Host": "vm102:8080", "X-Forwarded-Host": "dub.example.com"}
+    proxy = {"Host": "media-host:8080", "X-Forwarded-Host": "dub.example.com"}
     assert post(server, {**cookie(), **CSRF, **proxy, "Origin": "https://dub.example.com"})[0] == 200
     assert post(server, {**cookie(), **CSRF, **proxy, "Origin": "https://evil.example"})[0] == 403
-    assert post(server, {**cookie(), **CSRF, "Host": "vm102:8080", "Origin": "https://dub.example.com"})[0] == 403, (
+    assert post(server, {**cookie(), **CSRF, "Host": "media-host:8080", "Origin": "https://dub.example.com"})[0] == 403, (
         "no forwarded host: only the real Host counts"
     )
 
 
 def test_a_non_default_public_port_is_fine_with_or_without_the_port_in_the_forwarded_host(server):
     for forwarded in ("dub.example.com:8443", "dub.example.com"):
-        headers = {**cookie(), **CSRF, "Host": "vm102:8080", "X-Forwarded-Host": forwarded}
+        headers = {**cookie(), **CSRF, "Host": "media-host:8080", "X-Forwarded-Host": forwarded}
         assert post(server, {**headers, "Origin": "https://dub.example.com:8443"})[0] == 200
         assert post(server, {**headers, "Origin": "https://evil.example:8443"})[0] == 403
 

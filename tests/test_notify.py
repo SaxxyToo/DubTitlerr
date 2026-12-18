@@ -168,7 +168,7 @@ def test_discord_embed_turns_the_counts_into_inline_fields(tmp_path, monkeypatch
         "merge pass: 3 delivered, 1 failed, 2 parked, 12 total done",
         counts={"delivered": 3, "failed": 1, "parked": 2, "total_done": 12},
         loop="merge",
-        host="omarchy",
+        host="media-host",
         config_dir=tmp_path,
     )
     embed = json.loads(transport.calls[0].data)["embeds"][0]
@@ -179,7 +179,7 @@ def test_discord_embed_turns_the_counts_into_inline_fields(tmp_path, monkeypatch
         {"name": "Parked", "value": "2", "inline": True},
         {"name": "Total done", "value": "12", "inline": True},
     ]
-    assert embed["footer"] == {"text": "DubTitlerr · merge · omarchy"}
+    assert embed["footer"] == {"text": "DubTitlerr · merge · media-host"}
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", embed["timestamp"])
 
 
@@ -287,14 +287,14 @@ def test_webhook_posts_the_envelope_and_no_version(tmp_path, monkeypatch):
         "12 delivered, 3 skipped",
         counts={"delivered": 12, "skipped": 3},
         loop="merge",
-        host="omarchy",
+        host="media-host",
         detail={"plex": True},
         config_dir=tmp_path,
     )
     envelope = json.loads(transport.calls[0].data)
     assert envelope["event"] == "merge.completed"
     assert isinstance(envelope["at"], float)
-    assert envelope["host"] == "omarchy"
+    assert envelope["host"] == "media-host"
     assert envelope["loop"] == "merge"
     assert envelope["summary"] == "12 delivered, 3 skipped"
     assert envelope["counts"] == {"delivered": 12, "skipped": 3}
