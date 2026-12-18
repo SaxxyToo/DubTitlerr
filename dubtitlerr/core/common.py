@@ -9,14 +9,11 @@ the pipeline, so any stage can import this without dragging the pipeline in and 
 risking a circular import.
 """
 
-import http.client
 import json
 import os
 import re
-import socket
 import subprocess
 import tempfile
-import threading
 import time
 import urllib.parse
 import uuid
@@ -26,7 +23,7 @@ import pysubs2
 # The per-episode internal artifacts (words, conf, qc, cuts, stamps, stages ...) live in ONE
 # SQLite store in the config volume, not beside the media (P39). stdlib-only, and it imports
 # nothing from here, so this is a leaf import like atomic_file.
-from dubtitlerr.core import artifact_store, llm_reply
+from dubtitlerr.core import artifact_store, llm_reply, llm_transport
 
 # The heartbeat document (readers here, writers in the shell loops) is stdlib-only for the same
 # reason atomic_file is: the loops' CLI must import it from an app dir with no pysubs2.
@@ -1181,49 +1178,11 @@ def _llm_request_deadline():
 
 
 def _post_json(url, body, timeout=None):
-    """POST ``body`` as JSON with SEPARATE connect and read timeouts, and a wall-clock deadline.
-
-    urlopen() exposes one timeout covering connect plus every read, so a server that
-    accepts the connection and then streams nothing is indistinguishable from an
-    unreachable host. Going one layer lower via http.client lets the connect timeout stay
-    short while a slow model still gets its full read budget. The read timeout alone is per
-    socket read -- a trickling server defeats it -- so a watchdog shuts the socket down when
-    ``LLM_REQUEST_DEADLINE`` passes (the same shape as repair_http._post_json)."""
-    parsed = urllib.parse.urlsplit(url)
-    cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
-    conn = cls(parsed.hostname, parsed.port, timeout=LLM_TIMEOUT_CONNECT)
-    deadline = _llm_request_deadline()
-    expired = threading.Event()
-    sock = []  # conn.sock is reset to None as soon as a will-close response arrives
-
-    def _expire():  # shuts the socket down under whatever read is blocked on it
-        expired.set()
-        try:
-            sock[0].shutdown(socket.SHUT_RDWR)
-        except Exception:
-            pass
-
-    watchdog = threading.Timer(deadline, _expire)
-    watchdog.daemon = True
-    try:
-        conn.connect()
-        conn.sock.settimeout(timeout or LLM_TIMEOUT_READ)
-        sock.append(conn.sock)
-        watchdog.start()
-        path = (parsed.path or "/") + (("?" + parsed.query) if parsed.query else "")
-        conn.request("POST", path, body=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
-        resp = conn.getresponse()
-        data = resp.read()
-        if resp.status >= 400:
-            raise RuntimeError(f"HTTP {resp.status}: {data[:200]!r}")
-        return json.loads(data)
-    except Exception:
-        if expired.is_set():
-            raise TimeoutError(f"request deadline of {deadline}s exceeded") from None
-        raise
-    finally:
-        watchdog.cancel()
-        conn.close()
+    """llm_transport.post_json with the chat stages' knobs: LLM_TIMEOUT_CONNECT, LLM_TIMEOUT_READ (or ``timeout``) and
+    LLM_REQUEST_DEADLINE. No auth header: this is the local-server path; hosted calls go through repair_http._post_json."""
+    return llm_transport.post_json(
+        url, body, connect=LLM_TIMEOUT_CONNECT, read=timeout or LLM_TIMEOUT_READ, deadline=_llm_request_deadline()
+    )
 
 
 LEGACY_BACKENDS = ("llamacpp", "ollama")  # the local servers a stage may inherit from REPAIR_BACKEND
@@ -1275,31 +1234,13 @@ def _llm_chat_openai(prompt, *, url, key_env, extra_body, model, max_tokens, fir
     from dubtitlerr.pipeline import quota_ledger, repair_http  # at call time: repair_http imports this module
 
     raw = os.environ.get("LLM_FALLBACK_MODELS", "") if fallback is None else fallback
-    endpoints = [{"url": url, "model": model, "key_env": key_env, "max_tokens": max_tokens, "extra_body": extra_body}]
-    pool = repair_http.parse_key_pool(os.environ.get("LLM_KEY_POOL", ""))
-    for spec in pool + repair_http.parse_fallback_specs(raw, "LLM_FALLBACK_MODELS"):
-        endpoints.append(
-            {
-                "url": spec.get("url") or url,
-                "model": spec.get("model") or model,
-                "key_env": spec.get("key_env") or key_env,
-                "max_tokens": repair_http._int_or(spec.get("max_tokens"), max_tokens),
-                "extra_body": spec.get("extra_body") if isinstance(spec.get("extra_body"), dict) else extra_body,
-            }
-        )
-    alive = [ep for ep in endpoints if not quota_ledger.is_exhausted(ep.get("key_env"))]
-    if alive and len(alive) < len(endpoints):
-        log(f"  quota: {len(endpoints) - len(alive)} endpoint(s) skipped (key exhausted today)")
-        endpoints = alive
-    for i, ep in enumerate(endpoints):
-        kind, text = _llm_chat_endpoint(prompt, ep, first_line)
-        if kind == "ok":
-            return text
-        if kind == "denied":
-            return ""
-        if i < len(endpoints) - 1:
-            log(f"  llm fallback {i + 2}/{len(endpoints)} ({ep['model']}, after {text})")
-    return ""
+    primary = {"url": url, "model": model, "key_env": key_env, "max_tokens": max_tokens, "extra": extra_body}
+    specs = repair_http.parse_key_pool(os.environ.get("LLM_KEY_POOL", ""))
+    specs += repair_http.parse_fallback_specs(raw, "LLM_FALLBACK_MODELS")
+    endpoints = [primary] + [llm_transport.endpoint(spec, **primary) for spec in specs]
+    endpoints = llm_transport.skip_exhausted(endpoints, quota_ledger.is_exhausted, log)
+    kind, text = llm_transport.run_chain(prompt, endpoints, lambda p, ep: _llm_chat_endpoint(p, ep, first_line), log)
+    return text if kind == "ok" else ""
 
 
 def _llm_chat_endpoint(prompt, ep, first_line):
@@ -1319,7 +1260,7 @@ def _llm_chat_endpoint(prompt, ep, first_line):
     if key is None:
         log(f"  llm fail: the key in env var {key_name} contains spaces or control characters (CRLF .env?)")
         return "fail", "bad key"
-    raw_extra = ep["extra_body"]
+    raw_extra = ep["extra"]
     if isinstance(raw_extra, dict):
         extra = raw_extra  # a chain spec carries extra_body as an object; the primary as a JSON string
     else:
@@ -1328,13 +1269,7 @@ def _llm_chat_endpoint(prompt, ep, first_line):
         except ValueError:
             log("  llm fail: VERIFY_OPENAI_EXTRA_BODY is not a valid JSON object")  # the name only, never the content
             return "fail", "bad extra body"
-    body = {
-        "temperature": 0,
-        "max_tokens": ep["max_tokens"],
-        **extra,
-        "model": ep["model"],
-        "messages": [{"role": "user", "content": prompt}],
-    }
+    body = llm_transport.chat_body(prompt, model=ep["model"], max_tokens=ep["max_tokens"], extra=extra)
     headers = {"Authorization": f"Bearer {key}", "User-Agent": "DubTitlerr/glossary"}
     for attempt in range(OPENAI_RETRIES + 1):
         try:
@@ -1342,8 +1277,7 @@ def _llm_chat_endpoint(prompt, ep, first_line):
                 answer = repair_http._post_json(ep["url"], body, headers=headers)
             finally:
                 quota_ledger.record_attempt(ep.get("key_env"))
-            choice = answer["choices"][0]
-            content = choice["message"].get("content")
+            content, finish = llm_transport.chat_choice(answer)
             out = llm_reply.subtitle_line(content) if first_line else llm_reply.strip_reasoning(content)
         except repair_http._HttpError as e:
             if e.status == 429 and not e.retry_after:
@@ -1361,7 +1295,7 @@ def _llm_chat_endpoint(prompt, ep, first_line):
         except Exception as e:  # noqa: BLE001 -- the class only: the text may quote a header
             log(f"  llm fail: {type(e).__name__}")
             return "fail", type(e).__name__
-        if not out and choice.get("finish_reason") == "length":
+        if not out and finish == "length":
             log("  llm fail: truncated (finish_reason=length)")
             return "fail", "truncated"
         if not out:
@@ -1387,14 +1321,8 @@ def llm_chat(
     """One prompt in, the model's text out. ``""`` means "no answer" — never raises, since
     a transport error must not abort a whole show mid-sweep.
 
-    llamacpp posts to ``/v1/chat/completions``, NOT ``/completion``: the latter applies no
-    chat template, and a templated instruct model answers it with nothing but newlines.
-    ``chat_template_kwargs.enable_thinking=false`` is required by this fork — with the
-    template applied but thinking still on, the model spends its entire budget on
-    ``reasoning_content`` and returns an empty message. The model id is sent when one is
-    configured: a single-model llama.cpp server ignores it, but a multi-model
-    OpenAI-compatible proxy (llama-swap) routes BY model id and 404s a model-less request,
-    so omitting it breaks the restore/glossary stages on such a host.
+    The local request shapes (llama.cpp chat, Ollama generate) are llm_transport's; see
+    llamacpp_body for why llama.cpp goes through /v1/chat/completions with thinking off.
 
     ``first_line`` suits a subtitle (one line, often quoted by the model). Adjudication
     returns a multi-line JSON object and must pass ``first_line=False`` or it is truncated
@@ -1408,23 +1336,12 @@ def llm_chat(
             max_tokens=max_tokens, first_line=first_line, fallback=openai_fallback,
         )  # fmt: skip
     if backend == "llamacpp":
-        url = llamacpp_url
-        body = {
-            "messages": [{"role": "user", "content": prompt}],
-            "temperature": 0,
-            "max_tokens": max_tokens,
-            "chat_template_kwargs": {"enable_thinking": False},
-        }
-        if model:
-            # llama-swap routes by model id; a model-less request is a 404 there. Omitted
-            # only when nothing is configured, which is the single-server shape.
-            body["model"] = model
+        url, body = llamacpp_url, llm_transport.llamacpp_body(prompt, model=model, max_tokens=max_tokens)
     else:
-        url = ollama_url
-        body = {"model": model, "prompt": prompt, "stream": False, "think": False, "options": {"temperature": 0}}
+        url, body = ollama_url, llm_transport.ollama_body(prompt, model=model)
     try:
         data = _post_json(url, body)
-        out = (data["choices"][0]["message"].get("content") if backend == "llamacpp" else data.get("response", "")) or ""
+        out = (llm_transport.chat_choice(data)[0] if backend == "llamacpp" else data.get("response", "")) or ""
     except Exception as e:
         log("  llm fail:", e)
         return ""
