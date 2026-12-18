@@ -49,6 +49,16 @@ METADATA_ADDRESSES = {
 }
 FIELDS = ("name", "kind", "url", "model", "model_secondary", "extra_body", "timeout_connect", "timeout_read")
 
+# Known request fields that switch a model's thinking off, in the order a probe tries them. A probe profile names one of
+# these keys and nothing else, so a stored profile can never put free-form JSON into a request.
+THINKING_OFF = {
+    "reasoning.enabled": {"reasoning": {"enabled": False}},  # OpenRouter's unified switch
+    "chat_template_kwargs": {"chat_template_kwargs": {"enable_thinking": False}},  # vLLM, SGLang, llama.cpp and the like
+    "reasoning_effort:none": {"reasoning_effort": "none"},  # OpenAI-style, newer models
+    "reasoning_effort:minimal": {"reasoning_effort": "minimal"},  # OpenAI-style, models that predate "none"
+}
+PROFILE_FIELDS = ("kind", "url", "model", "thinking", "flag", "json_mode", "contract", "requests", "probed_at")
+
 
 def allowed_decision_hosts():
     """The hosts decision_client.py will call. Imported on demand: decision_client pulls in the whole repair stage, which the
@@ -271,11 +281,26 @@ def validate_stages(stages, connections):
 # --- the environment a stage choice stands for -----------------------------------------------------------------------------
 
 
-def _body(conn):
-    return json.dumps(conn["extra_body"], sort_keys=True, separators=(",", ":")) if conn.get("extra_body") else ""
+def profile_problem(profile, conn):
+    """Why a stored probe profile cannot apply to ``conn``, or "". It must name a known flag and still describe this
+    Connection: a changed kind, URL or model makes it stale."""
+    if not isinstance(profile, dict) or set(profile) - set(PROFILE_FIELDS):
+        return "is not a probe profile"
+    if any(profile.get(f) != conn.get(f) for f in ("kind", "url", "model")):
+        return "describes an earlier URL or model"
+    if profile.get("flag") is not None and profile.get("flag") not in THINKING_OFF:
+        return "names an unknown flag"
+    return ""
 
 
-def _stage_env(stage, conn, key, stages):
+def _body(conn, profile=None):
+    """The extra body a stage sends: the probe's "thinking off" fields underneath the operator's own, which win."""
+    flag = (profile or {}).get("flag")
+    merged = {**THINKING_OFF.get(flag, {}), **(conn.get("extra_body") or {})}
+    return json.dumps(merged, sort_keys=True, separators=(",", ":")) if merged else ""
+
+
+def _stage_env(stage, conn, key, stages, profile=None):
     kind = conn["kind"]
     if stage == "repair":
         url_var = {"llamacpp": "REPAIR_LLAMACPP_URL", "openai": "REPAIR_OPENAI_URL", "ollama": "OLLAMA_URL"}[kind]
@@ -286,7 +311,7 @@ def _stage_env(stage, conn, key, stages):
         env.append(("REPAIR_MODEL_SECONDARY", conn.get("model_secondary", "")))
         # Always set, empty when unused: the previous provider's routing flags and key pointer must not carry over.
         env += [
-            ("REPAIR_EXTRA_BODY", _body(conn) if kind == "openai" else ""),
+            ("REPAIR_EXTRA_BODY", _body(conn, profile) if kind == "openai" else ""),
             ("REPAIR_OPENAI_KEY_ENV", KEY_ENV["repair"] if key else ""),
         ]
         if key:
@@ -302,7 +327,7 @@ def _stage_env(stage, conn, key, stages):
         # must not outlive the choice (punctuation defaults RESTORE_OPENAI_KEY_ENV to REPAIR_OPENAI_KEY_ENV).
         env.append(("RESTORE_OPENAI_KEY_ENV", KEY_ENV["restore"] if key else ""))
         # Always set, empty when unused: a local backend takes no provider flags, and repair's must not leak in.
-        env.append(("RESTORE_OPENAI_EXTRA_BODY", _body(conn) if kind == "openai" else ""))
+        env.append(("RESTORE_OPENAI_EXTRA_BODY", _body(conn, profile) if kind == "openai" else ""))
         if key:
             env.append((KEY_ENV["restore"], key))
         return env
@@ -313,7 +338,8 @@ def _stage_env(stage, conn, key, stages):
         if conn["model"]:
             env.append(("VERIFY_MODEL", conn["model"]))
         if kind == "openai":
-            env += [("VERIFY_OPENAI_EXTRA_BODY", _body(conn)), ("VERIFY_OPENAI_KEY_ENV", KEY_ENV["verify"] if key else "")]
+            env.append(("VERIFY_OPENAI_EXTRA_BODY", _body(conn, profile)))
+            env.append(("VERIFY_OPENAI_KEY_ENV", KEY_ENV["verify"] if key else ""))
             if key:
                 env.append((KEY_ENV["verify"], key))
         return env
@@ -357,7 +383,10 @@ def expand(state, scope):
         conn = by_name.get(choice)
         if conn is None:
             continue
-        env = _stage_env(stage, conn, state.conn_keys.get(choice, ""), state.stages)
+        profile = getattr(state, "probes", {}).get(choice)
+        if profile is not None and profile_problem(profile, conn):
+            profile = None
+        env = _stage_env(stage, conn, state.conn_keys.get(choice, ""), state.stages, profile)
         if stage == "acquire":
             env = [("ACQUIRE_BACKEND", conn["kind"])] + env
         out.extend((name, value) for name, value in env if name in allowed)

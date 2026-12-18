@@ -34,6 +34,7 @@ class State:
         self.stages = {}  # stage -> connection name
         self.secret_values = {}  # KEY -> string
         self.conn_keys = {}  # connection name -> API key
+        self.probes = {}  # connection name -> probe profile (settings_probe), bound to the Connection's kind, URL, model
         self.notifications = []  # [{name, kind, enabled, triggers, <kind fields>}]
         self.notif_secrets = {}  # notification name -> {url|token: secret}
         self.error = ""  # settings.json is unusable: why (saving is refused)
@@ -153,6 +154,16 @@ def _load_connections(state, items):
             state.connections.append(conn)
 
 
+def _load_profiles(state, profiles):
+    """Keep each probe profile that still describes its Connection. A stale one (the URL or model changed since the probe)
+    is dropped without a note: it is simply no longer true, and the page shows the Connection as not probed."""
+    by_name = {c["name"]: c for c in state.connections}
+    for name, profile in profiles.items():
+        conn = by_name.get(name)
+        if conn is not None and not conns.profile_problem(profile, conn):
+            state.probes[name] = dict(profile)
+
+
 def _load_stages(state, stages):
     """Keep the stage choices validate_stages accepts, dropping the refused ones until the rest agree."""
     while True:
@@ -206,6 +217,8 @@ def load(environ=None):
             _load_connections(state, data["connections"])
         if isinstance(data.get("stages"), dict):
             _load_stages(state, {k: v for k, v in data["stages"].items() if isinstance(k, str) and isinstance(v, str)})
+        if isinstance(data.get("probes"), dict):
+            _load_profiles(state, data["probes"])
         if isinstance(data.get("notifications"), list):
             _load_notifications(state, data["notifications"])
     state.secrets_error = ensure_secret_perms(secrets_path(environ))
@@ -303,6 +316,7 @@ def save(state, environ=None):
         "rev": new_rev,
         "values": {**state.unknown, **state.values},
         "connections": state.connections,
+        "probes": state.probes,
         "stages": state.stages,
         "notifications": state.notifications,
     }

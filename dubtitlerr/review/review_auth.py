@@ -642,6 +642,7 @@ register_routes(
         ("POST", "/api/settings/reset"): "admin",
         ("POST", "/api/settings/test"): "admin",
         ("POST", "/api/settings/models"): "admin",
+        ("POST", "/api/settings/probe"): "admin",
         ("POST", "/api/system/restart"): "admin",
         ("GET", "/api/apikey"): "admin",
         ("POST", "/api/apikey/reset"): "admin",
