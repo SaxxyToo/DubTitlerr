@@ -18,12 +18,9 @@ import http.client
 import json
 import math
 import os
-import socket
-import threading
 import time
-import urllib.parse
 
-from dubtitlerr.core import llm_reply
+from dubtitlerr.core import llm_reply, llm_transport
 from dubtitlerr.core.common import REPAIR_DEFAULT_MODEL, stop_requested
 from dubtitlerr.pipeline import quota_ledger
 from dubtitlerr.pipeline import repair_runtime as rt
@@ -100,14 +97,7 @@ _TRANSPORT_RETRIES_TOTAL = 0  # retries made by _post_with_transport_retries ove
 _last_posts = 0  # POSTs made by the last _post_with_transport_retries call
 
 
-class _HttpError(RuntimeError):
-    """HTTP >= 400 from _post_json. Same text as before; ``status`` lets a caller log the code
-    alone and ``retry_after`` is the raw Retry-After header (or None) for a caller that retries."""
-
-    def __init__(self, status, message, retry_after=None):
-        super().__init__(message)
-        self.status = status
-        self.retry_after = retry_after
+_HttpError = llm_transport.HttpError  # the name tests and the decision client use
 
 
 def _openai_retries():
@@ -208,65 +198,17 @@ def _pace():
 
 
 def _post_json(url, body, headers=None):
-    """POST body (dict) as JSON to url with separate connect (TIMEOUT_CONNECT) and read
-    (TIMEOUT_READ) timeouts (V2 A2). stdlib's urllib.request.urlopen only exposes a single
-    timeout for the whole call (connect + every read), so we go one layer lower via
-    http.client: the connect timeout is set on the connection itself (used for connect()),
-    then the read timeout is set on the underlying socket right after connecting.
-    ``headers`` are added to the default Content-Type (used by the openai backend)."""
-    _pace()  # REPAIR_MIN_INTERVAL_MS: client-side pacing, before the connection is built
-    parsed = urllib.parse.urlsplit(url)
-    conn_cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
-    conn = conn_cls(parsed.hostname, parsed.port, timeout=TIMEOUT_CONNECT)
-    deadline = _request_deadline()
-    expired = threading.Event()
-    sock = []  # the connected socket; conn.sock is reset to None as soon as a will-close response arrives
-
-    def _expire():  # shuts the socket down under whatever read is blocked on it
-        expired.set()
-        try:
-            sock[0].shutdown(socket.SHUT_RDWR)
-        except Exception:
-            # The socket may never have connected, or is already shut down; the blocked read still wakes on `expired`.
-            pass
-
-    watchdog = threading.Timer(deadline, _expire)
-    watchdog.daemon = True
-    request_out = False  # set BEFORE conn.request() starts sending: from then on the server may have the request (and bill it)
-    try:
-        conn.connect()
-        conn.sock.settimeout(TIMEOUT_READ)
-        sock.append(conn.sock)
-        watchdog.start()
-        path = parsed.path or "/"
-        if parsed.query:
-            path += "?" + parsed.query
-        hdrs = {"Content-Type": "application/json", **(headers or {})}
-        payload = json.dumps(body).encode()  # serialised first: a body that cannot be encoded fails before any byte is sent
-        request_out = True
-        conn.request("POST", path, body=payload, headers=hdrs)
-        resp = conn.getresponse()
-        data = resp.read()
-        if resp.status >= 300:  # http.client never follows redirects; a 3xx body is not a JSON answer
-            getheader = getattr(resp, "getheader", None)
-            retry_after = getheader("Retry-After") if getheader else None
-            raise _HttpError(resp.status, f"HTTP {resp.status}: {data[:200]!r}", retry_after)
-        return json.loads(data)
-    except Exception as e:
-        if expired.is_set():
-            raise TimeoutError(f"request deadline of {deadline}s exceeded") from None
-        e.not_sent = not request_out  # read by _is_transport_error: only a failure before transmission started may be re-sent
-        raise
-    finally:
-        watchdog.cancel()
-        conn.close()
+    """llm_transport.post_json with the repair stage's knobs: REPAIR_TIMEOUT_CONNECT/READ, REPAIR_REQUEST_DEADLINE and
+    REPAIR_MIN_INTERVAL_MS pacing. Read at call time so a test (or a settings change) takes effect."""
+    return llm_transport.post_json(
+        url, body, headers, connect=TIMEOUT_CONNECT, read=TIMEOUT_READ, deadline=_request_deadline(), pace=_pace
+    )
 
 
 def llm_ollama(prompt, model=None):
     """Ollama /api/generate backend (the original/default path — byte-for-byte the same
     request shape and response parsing as before A1's dispatch refactor)."""
-    # think=False keeps qwen3/qwen3.5 from emitting <think> blocks (ignored by qwen2.5)
-    body = {"model": model or MODEL, "prompt": prompt, "stream": False, "think": False, "options": {"temperature": 0}}
+    body = llm_transport.ollama_body(prompt, model=model or MODEL)
     try:
         return llm_reply.subtitle_line(_post_json(OLLAMA, body).get("response", ""))
     except Exception as e:
@@ -277,35 +219,13 @@ def llm_ollama(prompt, model=None):
 
 
 def llm_llamacpp(prompt, model):
-    """llama.cpp backend, via the OpenAI-compatible /v1/chat/completions endpoint.
-
-    This previously posted a RAW prompt to /completion, which applies NO chat template.
-    Verified against a live Nanbeige 4.2-3B server, that path returns nothing but newlines
-    -- 200 tokens of "\n" -- because a templated instruct model never sees its template.
-    It could only ever have worked for a base/completion model, so REPAIR_BACKEND=llamacpp
-    was effectively broken for the models anyone would actually use.
-
-    ``chat_template_kwargs.enable_thinking=false`` is required by this fork: with the
-    template applied but thinking still on, the model spends its whole budget on
-    reasoning_content and returns an empty message (measured empty after 114s at
-    max_tokens=512; correct output in 4.3s with thinking off). An empty reply is treated as
-    "no repair" -- never as text to embed, which would put the model's monologue in a
-    subtitle.
-
-    ``model`` is sent like llm_ollama/llm_openai do. A single-model llama.cpp server
-    ignores the value, but a multi-model OpenAI-compatible proxy (llama-swap) routes BY
-    model id and answers a model-less request with 404 "no model id could be identified";
-    the configured REPAIR_MODEL is what makes that sweep work."""
-    body = {
-        "model": model or MODEL,
-        "messages": [{"role": "user", "content": prompt}],
-        "temperature": 0,
-        "max_tokens": 80,
-        "chat_template_kwargs": {"enable_thinking": False},
-    }
+    """llama.cpp (or a llama-swap proxy) over /v1/chat/completions; see llm_transport.llamacpp_body for why that endpoint
+    and why thinking is off. An empty reply is "no repair", never text to embed: with thinking left on the model's
+    monologue would otherwise land in a subtitle."""
+    body = llm_transport.llamacpp_body(prompt, model=model or MODEL, max_tokens=80)
     try:
-        msg = _post_json(LLAMACPP_URL, body)["choices"][0]["message"]
-        return llm_reply.subtitle_line(msg.get("content"))
+        content, _ = llm_transport.chat_choice(_post_json(LLAMACPP_URL, body))
+        return llm_reply.subtitle_line(content)
     except Exception as e:
         if _client_rejection(e):
             return ""
@@ -455,24 +375,13 @@ def _pool_specs():
     return parse_key_pool(os.environ.get("REPAIR_KEY_POOL", ""))
 
 
-def _int_or(value, default):
-    """int(value) when it parses, else default: a hand-edited chain value ("max_tokens": "1200")
-    must not raise out of the endpoints list."""
-    try:
-        return int(value or default)
-    except (TypeError, ValueError):
-        return int(default)
+_int_or = llm_transport.int_or
 
 
 def _endpoint(spec, model, default_extra):
-    extra = spec.get("extra_body")
-    return {
-        "url": spec.get("url") or OPENAI_URL,
-        "model": spec.get("model") or (model or MODEL),
-        "key_env": spec.get("key_env") or OPENAI_KEY_ENV,
-        "max_tokens": _int_or(spec.get("max_tokens"), OPENAI_MAX_TOKENS),
-        "extra": extra if isinstance(extra, dict) else default_extra,
-    }
+    return llm_transport.endpoint(
+        spec, url=OPENAI_URL, model=model or MODEL, key_env=OPENAI_KEY_ENV, max_tokens=OPENAI_MAX_TOKENS, extra=default_extra
+    )
 
 
 def _ask_endpoint(prompt, ep, raw=False):
@@ -493,13 +402,7 @@ def _ask_endpoint(prompt, ep, raw=False):
     if key is None:
         log(f"  llm fail: key {key_name} contains spaces or control characters (CRLF .env?)")
         return "fail", "bad key"
-    body = {
-        "temperature": 0,
-        "max_tokens": ep["max_tokens"],
-        **ep["extra"],
-        "model": ep["model"],
-        "messages": [{"role": "user", "content": prompt}],
-    }
+    body = llm_transport.chat_body(prompt, model=ep["model"], max_tokens=ep["max_tokens"], extra=ep["extra"])
     headers = {"Authorization": f"Bearer {key}", "User-Agent": "DubTitlerr/repair"}
     retries = _openai_retries()
     posts = 0  # POSTs sent for this line, transport retries included: never more than retries + 1
@@ -512,10 +415,9 @@ def _ask_endpoint(prompt, ep, raw=False):
             finally:
                 posts += _last_posts
                 quota_ledger.record_attempt(ep.get("key_env"), _last_posts)
-            choice = answer["choices"][0]
-            content = choice["message"].get("content")
+            content, finish = llm_transport.chat_choice(answer)
             out = llm_reply.strip_reasoning(content) if raw else llm_reply.subtitle_line(content)
-            if not out and choice.get("finish_reason") == "length":
+            if not out and finish == "length":
                 log(
                     "  llm fail: truncated (finish_reason=length): raise REPAIR_MAX_TOKENS"
                     " or disable reasoning via REPAIR_EXTRA_BODY"
@@ -577,19 +479,11 @@ def llm_openai(prompt, model, raw=False):
     ]
     endpoints += [_endpoint(spec, model, extra) for spec in _pool_specs()]
     endpoints += [_endpoint(spec, model, extra) for spec in _fallback_specs()]
-    alive = [ep for ep in endpoints if not quota_ledger.is_exhausted(ep.get("key_env"))]
-    if alive and len(alive) < len(endpoints):
-        log(f"  quota: {len(endpoints) - len(alive)} endpoint(s) skipped (key exhausted today)")
-        endpoints = alive
-    for i, ep in enumerate(endpoints):
-        kind, text = _ask_endpoint(prompt, ep, raw=raw)
-        if kind == "ok":
-            return text
-        if kind == "denied":
-            return ""
-        if i < len(endpoints) - 1:
-            log(f"  llm fallback {i + 2}/{len(endpoints)} ({ep['model']}, after {text})")
-    return LLM_UNREACHABLE
+    endpoints = llm_transport.skip_exhausted(endpoints, quota_ledger.is_exhausted, log)
+    kind, text = llm_transport.run_chain(prompt, endpoints, lambda p, ep: _ask_endpoint(p, ep, raw=raw), log)
+    if kind == "ok":
+        return text
+    return "" if kind == "denied" else LLM_UNREACHABLE
 
 
 def llm(prompt, model=None):
