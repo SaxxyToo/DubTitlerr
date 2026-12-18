@@ -42,6 +42,25 @@ import urllib.parse
 URL_RE = re.compile(r"https?://[A-Za-z0-9._~:/?#\[\]@!&*+,=%-]{1,512}")
 MODEL_RE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}")
 
+# The only names `ASR_KEY_ENV` may hold. `ASR_URL` and `ASR_KEY_ENV` are both admin-writable,
+# and the fetch-models probe reads *whatever* variable the second one names and sends its value
+# to the host in the first -- so an unrestricted name is a way to read any secret in the
+# process environment and post it elsewhere (ASR_KEY_ENV=WEBHOOK_TOKEN plus a URL you control).
+# The allow-list lives in code, not in a setting, so only whoever edits the deployment can
+# widen it; a provider that needs another key adds it here.
+ASR_KEY_NAMES = (
+    "OPENROUTER_API_KEY",
+    "OPENAI_API_KEY",
+    "GROQ_API_KEY",
+    "DEEPGRAM_API_KEY",
+    "ASSEMBLYAI_API_KEY",
+    "ELEVENLABS_API_KEY",
+    "FIREWORKS_API_KEY",
+    "TOGETHER_API_KEY",
+    "ASR_API_KEY",
+)
+ASR_KEY_ENV_PATTERN = f"(?:{'|'.join(ASR_KEY_NAMES)})?"  # the empty alternative is "keyless endpoint"
+
 CATEGORIES = [
     {"id": "general", "label": "General", "summary": "Web server, sign-in and the bootstrap values the container needs first."},
     {"id": "library", "label": "Library", "summary": "Which episodes and languages the builder works on."},
@@ -159,7 +178,7 @@ _wave('ASR_DEVICE', 'transcription', 'Transcription device', 'Device faster-whis
 _wave('ASR_BACKEND', 'transcription', 'Transcription backend', 'local runs Whisper inside this container; endpoint posts the audio to an OpenAI-compatible /audio/transcriptions URL and needs no local model.', 'enum', 'local', 'gen', 'next_show', enum=['local', 'endpoint'])
 _wave('ASR_URL', 'transcription', 'Endpoint URL', 'Full /audio/transcriptions URL used when the transcription backend is endpoint.', 'url', 'https://openrouter.ai/api/v1/audio/transcriptions', 'gen', 'next_show')
 _wave('ASR_MODEL', 'transcription', 'Endpoint model', 'Model name sent to the endpoint, such as openai/whisper-1 or whisper-large-v3-turbo.', 'string', 'openai/whisper-1', 'gen', 'next_show', pattern=r"[A-Za-z0-9][A-Za-z0-9._/\-]{0,127}", pattern_help='must be a model name')
-_wave('ASR_KEY_ENV', 'transcription', 'Endpoint key variable', 'Name of the environment variable that holds the endpoint API key, and the only one read; empty means no key is sent. A key is only sent over https or to loopback.', 'string', 'OPENROUTER_API_KEY', 'gen', 'next_show', pattern=r"[A-Z][A-Z0-9_]{0,63}", pattern_help='must be an environment variable name')
+_wave('ASR_KEY_ENV', 'transcription', 'Endpoint key variable', 'Which environment variable holds the endpoint API key; only a transcription provider key may be named here, and empty means no key is sent. A key is only sent over https or to loopback, and only to the host the container was started with.', 'string', 'OPENROUTER_API_KEY', 'gen', 'next_show', pattern=ASR_KEY_ENV_PATTERN, pattern_help='must be one of ' + ", ".join(ASR_KEY_NAMES) + ', or empty for a keyless endpoint')
 _wave('ASR_TIMEOUT', 'transcription', 'Endpoint timeout (s)', 'Per-request timeout for the endpoint transcription call.', 'int', 900, 'gen', 'next_show', min=30, max=7200)
 _wave('ENDPOINT_MAX_ATTEMPTS', 'transcription', 'Endpoint retry limit', 'Consecutive endpoint failures before an episode is marked no-speech and stops retrying.', 'int', 3, 'gen', 'next_show', min=1, max=20)
 _wave('ASR_REFERER', 'transcription', 'Endpoint referer', 'HTTP-Referer sent to OpenRouter only; other endpoints ignore it.', 'url', 'https://github.com/SaxxyToo/dubtitlerr', 'gen', 'next_show')

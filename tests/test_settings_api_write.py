@@ -415,3 +415,38 @@ def test_the_audit_line_names_the_calling_principal(env, monkeypatch, tmp_path, 
     monkeypatch.setattr(review_auth, "decide", lambda *a, **k: decision)
     status, _ = rs.route("PUT", "/api/settings", {"values": {"WHISPER_BEAM_SIZE": 5}, "revision": 0}, None)
     assert status == 200 and "settings saved by session:alice" in capsys.readouterr().out
+
+
+def test_a_new_endpoint_url_drops_the_token_it_was_saved_with(env):
+    """The pre-Connections credential pairs are two independent fields, so nothing used to stop
+    a save from repointing PLEX_URL at another host while the stored token stayed behind. A URL
+    that really changed now clears its secret unless the same save supplies a new one -- the
+    rule _apply_connections already applies to a Connection."""
+    assert put(env, {"PLEX_URL": "http://plex.example:32400", "PLEX_TOKEN": SECRET})[0] == 200
+    assert entry(env, "PLEX_TOKEN")["set"] is True
+
+    status, payload = put(env, {"PLEX_URL": "http://evil.example.test:32400"})
+    assert status == 200
+    assert "PLEX_TOKEN" in payload["changed"], "the token must be reported as cleared, not silently kept"
+    assert entry(env, "PLEX_TOKEN")["set"] is False
+    assert entry(env, "PLEX_URL")["value"] == "http://evil.example.test:32400"
+
+    # re-entering the URL the token was saved for is also a change: a stolen session must not be
+    # able to swing the URL back and forward to keep a credential alive
+    assert put(env, {"PLEX_URL": "http://plex.example:32400"})[1]["changed"] == ["PLEX_URL"]
+    assert entry(env, "PLEX_TOKEN")["set"] is False
+
+
+def test_a_key_supplied_with_the_new_url_is_kept(env):
+    assert put(env, {"JELLYFIN_URL": "http://jf.example:8096", "JELLYFIN_API_KEY": SECRET})[0] == 200
+    status, _payload = put(env, {"JELLYFIN_URL": "http://jf2.example:8096", "JELLYFIN_API_KEY": "second-key-2222"})
+    assert status == 200
+    assert entry(env, "JELLYFIN_API_KEY")["set"] is True, "a key sent with the new URL is the intended way to move a server"
+
+
+def test_an_unchanged_url_never_touches_the_token(env):
+    assert put(env, {"WATCHSTATE_URL": "http://ws.example:8080", "WATCHSTATE_API_KEY": SECRET})[0] == 200
+    status, payload = put(env, {"WATCHSTATE_URL": "http://ws.example:8080", "REVIEW_STEMS_TTL": 45})
+    assert status == 200
+    assert "WATCHSTATE_API_KEY" not in payload["changed"]
+    assert entry(env, "WATCHSTATE_API_KEY")["set"] is True

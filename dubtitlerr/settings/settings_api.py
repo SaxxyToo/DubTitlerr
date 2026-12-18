@@ -249,9 +249,23 @@ def _validate_values(values):
     return plan, errors
 
 
+# A saved credential belongs to the server it was saved for. These are the pre-Connections
+# settings, kept as two independent fields, so nothing used to stop a save from pointing
+# PLEX_URL at another host while the token stayed behind -- the same hazard
+# _apply_connections closes for a Connection ("a stolen session cannot point a saved key at
+# another host"). A URL that really changed clears its stored secret unless the same save
+# supplies a new one.
+CREDENTIAL_PAIRS = (
+    ("PLEX_URL", "PLEX_TOKEN"),
+    ("JELLYFIN_URL", "JELLYFIN_API_KEY"),
+    ("WATCHSTATE_URL", "WATCHSTATE_API_KEY"),
+)
+
+
 def _apply(state, plan):
     """Apply a validated plan to state; the keys that really changed, and the names of the secrets touched."""
     changed, secret_keys = [], []
+    url_before = {url: state.values.get(url) for url, _ in CREDENTIAL_PAIRS}
     for key, (action, value) in plan.items():
         if action == "set" and state.values.get(key, object()) != value:
             state.values[key] = value
@@ -267,6 +281,16 @@ def _apply(state, plan):
             del state.secret_values[key]
             changed.append(key)
             secret_keys.append(key)
+    for url_key, secret_key in CREDENTIAL_PAIRS:
+        if state.values.get(url_key) == url_before[url_key]:
+            continue
+        if plan.get(secret_key, ("", None))[0] == "secret_set":
+            continue  # re-entered in the same save: that is the intended way to move a server
+        if state.secret_values.pop(secret_key, None) is not None:
+            if secret_key not in changed:
+                changed.append(secret_key)
+            if secret_key not in secret_keys:
+                secret_keys.append(secret_key)
     return changed, secret_keys
 
 
@@ -786,6 +810,51 @@ def _keyless_transport_ok(url):
     return parts.scheme == "https" or parts.hostname in ("127.0.0.1", "localhost", "::1")
 
 
+def _endpoint_host(url):
+    try:
+        return (urllib.parse.urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _asr_key_for(asr_url, state, environ):
+    """(key, withheld_reason) for the transcription endpoint probe.
+
+    The key is the container owner's, so it only travels where the container owner pointed
+    ASR_URL -- the stored setting may override the host (that is the whole risk: the setting is
+    admin-writable and the value is a secret) but it may not *redirect* the key. Two rules:
+
+    * the name must be one of ``reg.ASR_KEY_NAMES``. A settings file edited by hand past the
+      registry pattern must not be able to name WEBHOOK_TOKEN and have its value posted out.
+    * the host must be the container's ASR_URL host. Path or model changes on the same server
+      still probe normally; another host gets no Authorization header at all.
+
+    A withheld key comes back as a reason rather than as an empty probe, because "no key" and
+    "key refused" produce different endpoint errors and only one of them is actionable.
+    """
+    key_name = _effective("ASR_KEY_ENV", state, environ)
+    if not isinstance(key_name, str) or not key_name:
+        return "", ""
+    if key_name not in reg.ASR_KEY_NAMES:
+        return "", (
+            f"${key_name} is not a transcription provider key, so it was not sent; ASR_KEY_ENV must name one of "
+            + ", ".join(reg.ASR_KEY_NAMES)
+            + " (or be empty for a keyless endpoint)"
+        )
+    key = (environ.get(key_name) or "").strip()
+    if not key:
+        return "", ""
+    container_url, _ = reg.from_env("ASR_URL", _container_raw("ASR_URL", environ))
+    container_url = container_url or reg.REGISTRY["ASR_URL"]["default"]
+    if _endpoint_host(asr_url) != _endpoint_host(container_url):
+        return "", (
+            f"ASR_URL points at {_endpoint_host(asr_url) or 'an unknown host'} but the container runs against "
+            f"{_endpoint_host(container_url) or 'an unknown host'}, so ${key_name} was not sent; "
+            "restart the container with the new ASR_URL to send it there"
+        )
+    return key, ""
+
+
 def fetch_models(target, environ=None, opener=None, context=None):
     """List the models a saved Connection, or the Transcription endpoint, offers. Always 200 with
     {ok, models, latency_ms, error} once the target is known; the stored key is read here and travels in the Authorization
@@ -794,8 +863,9 @@ def fetch_models(target, environ=None, opener=None, context=None):
     state = store.load(environ)
     if isinstance(target, dict) and target.get("endpoint") == "transcription":
         asr_url = _effective("ASR_URL", state, environ)
-        key_name = _effective("ASR_KEY_ENV", state, environ)
-        key = (environ.get(key_name) or "") if isinstance(key_name, str) and key_name else ""
+        key, withheld = _asr_key_for(asr_url, state, environ)
+        if withheld:
+            return 200, {"ok": False, "models": [], "latency_ms": 0, "error": withheld}
         headers = {"Authorization": f"Bearer {key}"} if key and _keyless_transport_ok(asr_url) else {}
         kind, timeout = "openai", 10.0
         url = conns.models_probe_url(kind, asr_url)

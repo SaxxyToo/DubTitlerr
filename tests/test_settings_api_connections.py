@@ -321,8 +321,11 @@ def test_fetch_models_refuses_a_target_that_resolves_to_link_local(env, monkeypa
 
 def test_fetch_models_probes_the_transcription_endpoint_with_its_key_variable(env, tmp_path):
     server = ModelServer("/v1/models", b'{"data":[{"id":"openai/whisper-1"},{"id":"whisper-large-v3-turbo"}]}')
-    secret = "sk-or-test-fixture-key"  # gitleaks:allow -- test fixture, not a real credential
+    secret = "sk-or-...-key"  # gitleaks:allow -- test fixture, not a real credential
     try:
+        # The container's ASR_URL is the authority the key travels to; the stored value may
+        # refine the path on that same host (here, the retry-safe /v1/audio/transcriptions).
+        env["ASR_URL"] = server.url + "/v1/audio/transcriptions"
         put(env, values={"ASR_URL": server.url + "/v1/audio/transcriptions"}, revision=store.load(env).rev)
         env["OPENROUTER_API_KEY"] = secret
         status, payload = api.handle("POST", "/api/settings/models", {"endpoint": "transcription"}, environ=env)
@@ -335,6 +338,70 @@ def test_fetch_models_probes_the_transcription_endpoint_with_its_key_variable(en
     assert server.seen == [("/v1/models", f"Bearer {secret}")]
     assert secret not in json.dumps(payload)
     assert not (tmp_path / "settings.json").read_text().count(secret)
+
+
+def test_fetch_models_will_not_redirect_the_key_to_another_host(env):
+    """ASR_URL is admin-writable and the key is not: a stored URL that names a different host
+    than the container's must not receive the key at all. This is the exfiltration path --
+    set ASR_URL to a host you control, press Fetch models, read $OPENROUTER_API_KEY out of the
+    Authorization header. Nothing is probed, and the error says why."""
+    server = ModelServer("/v1/models", b'{"data":[{"id":"whatever"}]}')
+    secret = "sk-or-...-key"  # gitleaks:allow -- test fixture, not a real credential
+    try:
+        env["ASR_URL"] = "https://openrouter.ai/api/v1/audio/transcriptions"
+        put(env, values={"ASR_URL": server.url + "/v1/audio/transcriptions"}, revision=store.load(env).rev)
+        env["OPENROUTER_API_KEY"] = secret
+        status, payload = api.handle("POST", "/api/settings/models", {"endpoint": "transcription"}, environ=env)
+    finally:
+        server.close()
+        env.pop("OPENROUTER_API_KEY", None)
+    assert status == 200 and payload["ok"] is False
+    assert server.seen == [], "the probe must not even be sent: no key, no request"
+    assert "127.0.0.1" in payload["error"] and "openrouter.ai" in payload["error"]
+    assert secret not in json.dumps(payload)
+
+
+def test_a_hand_edited_key_variable_name_is_dropped_before_it_can_be_read(env):
+    """`ASR_KEY_ENV` is a name that selects which secret to read, so it is validated on the way
+    IN and on the way OUT. A settings.json edited by hand to name WEBHOOK_TOKEN loses the value
+    at load (validate(ctx) drops it with a note), and `_asr_key_for` refuses the name even if a
+    caller hands it a state that skipped that gate. Either layer alone closes it; both is the
+    point, because rolling one back should not open the hole."""
+    from dubtitlerr.settings import settings_registry as reg
+
+    assert reg.validate("ASR_KEY_ENV", "OPENROUTER_API_KEY") == "OPENROUTER_API_KEY"
+    assert reg.validate("ASR_KEY_ENV", "") == ""
+    with pytest.raises(reg.Invalid):
+        reg.validate("ASR_KEY_ENV", "WEBHOOK_TOKEN")
+
+    server = ModelServer("/v1/models", b'{"data":[{"id":"whatever"}]}')
+    webhook = "super-secret-webhook-token"
+    try:
+        env["ASR_URL"] = server.url + "/v1/audio/transcriptions"
+        put(env, values={"ASR_URL": server.url + "/v1/audio/transcriptions"}, revision=store.load(env).rev)
+        settings_json = env["CONFIG_DIR"] + "/settings.json"
+        with open(settings_json, encoding="utf-8") as f:
+            doc = json.load(f)
+        doc.setdefault("values", {})["ASR_KEY_ENV"] = "WEBHOOK_TOKEN"
+        with open(settings_json, "w", encoding="utf-8") as f:
+            json.dump(doc, f)
+        reloaded = store.load(env)
+        assert "ASR_KEY_ENV" not in reloaded.values, "the store must drop a name its own rules reject"
+        assert any("ASR_KEY_ENV" in note for note in reloaded.notes)
+        env["WEBHOOK_TOKEN"] = webhook
+        status, payload = api.handle("POST", "/api/settings/models", {"endpoint": "transcription"}, environ=env)
+    finally:
+        server.close()
+        env.pop("WEBHOOK_TOKEN", None)
+    assert status == 200 and payload["ok"] is True  # the default provider key is not set here, so the probe is keyless
+    assert server.seen == [("/v1/models", None)], "no Authorization header at all"
+    assert webhook not in json.dumps(payload)
+
+    # second layer: the reader refuses the name even when the state did not come through load()
+    state = store.load(env)
+    state.values["ASR_KEY_ENV"] = "WEBHOOK_TOKEN"
+    key, why = api._asr_key_for(server.url + "/v1/audio/transcriptions", state, {**env, "WEBHOOK_TOKEN": webhook})
+    assert key == "" and "not a transcription provider key" in why
 
 
 def test_the_fetch_models_action_is_an_admin_route():
