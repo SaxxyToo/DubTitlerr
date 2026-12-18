@@ -60,6 +60,9 @@ ASR_KEY_NAMES = (
     "ASR_API_KEY",
 )
 ASR_KEY_ENV_PATTERN = f"(?:{'|'.join(ASR_KEY_NAMES)})?"  # the empty alternative is "keyless endpoint"
+# 0.5.x stored this literal for a keyless endpoint before "" was accepted; kept so an upgrade does
+# not drop the setting and let ASR_KEY_ENV fall back to its OPENROUTER_API_KEY default (issue #254).
+ASR_KEY_ENV_LEGACY = "ASR_KEYLESS"
 
 CATEGORIES = [
     {"id": "general", "label": "General", "summary": "Web server, sign-in and the bootstrap values the container needs first."},
@@ -550,6 +553,8 @@ def validate(key, value):
             raise Invalid(why)
     if kind == "path_list" and text and not all(part.startswith("/") for part in text.split(":")):
         raise Invalid("must be absolute paths separated by colons")
+    if key == "ASR_KEY_ENV" and text == ASR_KEY_ENV_LEGACY:
+        return ""  # the 0.5.x spelling of a keyless endpoint: an upgrade keeps it keyless
     pattern = entry.get("pattern")
     if pattern and not re.fullmatch(pattern, text):
         raise Invalid(entry.get("pattern_help") or "has the wrong format")
