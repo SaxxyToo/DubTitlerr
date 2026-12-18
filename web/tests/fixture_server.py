@@ -242,6 +242,8 @@ def main():
                 return super().do_GET()
 
             def do_POST(self):
+                if self.path == "/v1/chat/completions":
+                    return self._send(200, self._fake_chat())
                 if self.path == "/__test/reset" and self.headers.get("X-Api-Key") == "browser-fixture-token":
                     for file in ddir.glob("*.json"):
                         file.unlink()
@@ -262,6 +264,26 @@ def main():
                         (glossary_dir / f"{show}.json").write_text(json.dumps(GLOSSARIES[show]))
                     return self._send(200, {"ok": True})
                 return super().do_POST()
+
+            def _fake_chat(self):
+                """A thinking model for the Probe button, served unauthenticated like /v1/models: it reasons unless sent
+                reasoning.enabled=false, answers the JSON check in JSON, and the repair prompt with the repaired line."""
+                length = int(self.headers.get("Content-Length") or 0)
+                try:
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                except ValueError:
+                    body = {}
+                prompt = ((body.get("messages") or [{}])[0] or {}).get("content", "")
+                if "response_format" in body:
+                    answer = '{"ok": true}'
+                elif "ASR line:" in prompt:
+                    answer = "It worked. Now we run."
+                else:
+                    answer = "OK"
+                message = {"role": "assistant", "content": answer}
+                if (body.get("reasoning") or {}).get("enabled") is not False:
+                    message["reasoning"] = "Thinking it over."
+                return {"choices": [{"message": message, "finish_reason": "stop"}]}
 
         class FixtureServer(rs.BoundedHTTPServer):
             """The review server, quiet about clients that hang up mid-response.

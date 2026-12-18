@@ -378,6 +378,8 @@
         {errors}
         {secretsWritable}
         {canEdit}
+        probes={loaded.probes ?? {}}
+        onprobed={() => load(true)}
         {api}
       />
     {/if}

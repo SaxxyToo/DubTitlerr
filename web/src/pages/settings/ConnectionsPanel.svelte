@@ -2,6 +2,8 @@
   import {
     CLEAR,
     blankConnection,
+    describeProbe,
+    describeProbeResult,
     describeTestResult,
     parseExtraBody,
     stageChoices,
@@ -17,6 +19,8 @@
     errors = {},
     secretsWritable,
     canEdit = true,
+    probes = {},
+    onprobed,
     api,
   }: {
     /** `connections` from GET /api/settings/schema: the kinds and what each stage accepts. */
@@ -30,6 +34,10 @@
     secretsWritable: boolean;
     /** False for a reviewer: the page shows the connections and stage picks but changes nothing. */
     canEdit?: boolean;
+    /** `probes` from GET /api/settings: what the last Probe of each saved connection found. */
+    probes?: Record<string, any>;
+    /** Called after a probe is stored, so the page reloads the newer settings revision before the next save. */
+    onprobed?: () => void | Promise<void>;
     api: (path: string, options?: { method?: string; body?: object }) => Promise<any>;
   } = $props();
 
@@ -104,6 +112,24 @@
   }
   function pick(stage: string, value: string) {
     picks = { ...picks, [stage]: value };
+  }
+
+  async function probe(name: string) {
+    const slot = `probe:${name}`;
+    if (testing[slot]) return;
+    testing[slot] = true;
+    try {
+      const res = await api('/api/settings/probe', { method: 'POST', body: { connection: name } });
+      results[`conn:${name}`] = { ok: res?.ok === true, text: describeProbeResult(res) };
+      if (res?.ok === true) await onprobed?.();
+    } catch (exc) {
+      results[`conn:${name}`] = {
+        ok: false,
+        text: exc instanceof Error ? exc.message : 'The probe could not run.',
+      };
+    } finally {
+      testing[slot] = false;
+    }
   }
 
   async function run(slot: string, body: object) {
@@ -283,6 +309,16 @@
           <button
             class="secondary"
             type="button"
+            disabled={!testable(c) || testing[`probe:${c.name}`]}
+            title={testable(c)
+              ? 'Ask the model a few short questions to learn what it needs'
+              : 'Save this connection first'}
+            onclick={() => void probe(c.name)}
+            >{testing[`probe:${c.name}`] ? 'Probing…' : `Probe connection ${c.name}`}</button
+          >
+          <button
+            class="secondary"
+            type="button"
             aria-label={`Remove connection ${c.name || 'new'}`}
             onclick={() => remove(i)}>Remove</button
           >
@@ -295,6 +331,13 @@
           role={results[`conn:${c.name}`].ok ? 'status' : 'alert'}
         >
           {results[`conn:${c.name}`].text}
+        </p>
+      {/if}
+      {#if savedCopy(c) && probes[c.name]}
+        <p id={`conn-${i}-probe`} class="hint">Last probe: {describeProbe(probes[c.name])}</p>
+      {:else if savedCopy(c) && c.kind === 'openai'}
+        <p id={`conn-${i}-probe`} class="hint">
+          Not probed yet. Probe checks whether this model needs thinking switched off.
         </p>
       {/if}
     </fieldset>

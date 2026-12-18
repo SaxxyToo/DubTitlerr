@@ -412,6 +412,66 @@ export function describeTestResult(result) {
   return err;
 }
 
+/** @type {Record<string, string>} */
+const PROBE_FLAGS = {
+  'reasoning.enabled': 'reasoning: {enabled: false}',
+  chat_template_kwargs: 'chat_template_kwargs: {enable_thinking: false}',
+  'reasoning_effort:none': 'reasoning_effort: none',
+  'reasoning_effort:minimal': 'reasoning_effort: minimal',
+};
+/** @type {Record<string, (flag: unknown) => string>} */
+const PROBE_THINKING = {
+  not_needed: () => 'No thinking to switch off',
+  off: (flag) => {
+    const shown = typeof flag === 'string' ? PROBE_FLAGS[flag] : undefined;
+    return shown ? `Thinking switched off (${shown})` : 'Thinking switched off';
+  },
+  cannot_disable: () =>
+    'Thinking cannot be switched off (raise the stage token limit if replies come back empty)',
+  on_despite_flag: () => "Thinking stays on even with the server's off switch",
+};
+/** @type {Record<string, string>} */
+const PROBE_CONTRACT = {
+  ok: 'One-line replies: clean',
+  wrapped: 'One-line replies: wrapped, cleaned up automatically',
+  failed: 'One-line replies: failed',
+};
+
+/**
+ * One line for what a Connection probe found. Only known values are rendered; anything else is left out.
+ * @param {{ thinking?: unknown, flag?: unknown, json_mode?: unknown, contract?: unknown, requests?: unknown, probed_at?: unknown } | null | undefined} profile
+ * @returns {string}
+ */
+export function describeProbe(profile) {
+  if (!profile || typeof profile !== 'object') return '';
+  const parts = [];
+  const thinking = PROBE_THINKING[/** @type {string} */ (profile.thinking)];
+  if (thinking) parts.push(thinking(profile.flag));
+  if (profile.json_mode === true) parts.push('JSON mode: yes');
+  if (profile.json_mode === false) parts.push('JSON mode: no');
+  const contract = PROBE_CONTRACT[/** @type {string} */ (profile.contract)];
+  if (contract) parts.push(contract);
+  if (typeof profile.requests === 'number') {
+    const day =
+      typeof profile.probed_at === 'string' && /^\d{4}-\d{2}-\d{2}/.test(profile.probed_at)
+        ? profile.probed_at.slice(0, 10)
+        : '';
+    parts.push(`${profile.requests} request${profile.requests === 1 ? '' : 's'}${day ? ` on ${day}` : ''}`);
+  }
+  return parts.join(' · ');
+}
+
+/**
+ * One sentence for a Probe click.
+ * @param {{ ok?: unknown, error?: unknown, profile?: unknown } | null | undefined} result
+ * @returns {string}
+ */
+export function describeProbeResult(result) {
+  if (result?.ok === true) return `Probed. ${describeProbe(/** @type {any} */ (result.profile))}`;
+  const err = typeof result?.error === 'string' ? result.error.trim().replace(/\.$/, '') : '';
+  return err ? `The probe failed: ${err}.` : 'The probe failed.';
+}
+
 /**
  * One plain sentence for a model-list fetch. A carried HTTP status is mapped, never shown raw.
  * @param {{ ok?: unknown, models?: unknown, error?: unknown }} result
