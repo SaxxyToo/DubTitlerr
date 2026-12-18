@@ -39,6 +39,16 @@ def test_utf16_with_bom_is_trusted():
     assert got.text.strip() == "Hello."
 
 
+def test_utf32_bom_is_not_read_as_utf16():
+    """A UTF-32LE file starts `FF FE 00 00`, which is also the UTF-16LE BOM: with the shorter
+    BOM tested first the file decodes as UTF-16 and comes back NUL-mangled while still scoring
+    as clean, so nothing downstream can tell it went wrong."""
+    for bom, encoding in ((codecs.BOM_UTF32_LE, "utf-32-le"), (codecs.BOM_UTF32_BE, "utf-32-be")):
+        got = subtitle_encoding.decode(_bytes("Hello.", encoding, bom))
+        assert got.encoding == "utf-32", f"{bom!r} read as {got.encoding}"
+        assert got.text.strip() == "Hello.", f"NUL-mangled: {got.text!r}"
+
+
 def test_plain_utf8_wins_outright():
     got = subtitle_encoding.decode(_bytes("Hello.", "utf-8"))
     assert got.encoding == "utf-8"

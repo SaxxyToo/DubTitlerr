@@ -41,11 +41,14 @@ import re
 from dataclasses import dataclass, field
 
 _BOMS = (
+    # Longest first: every UTF-32 BOM starts with a UTF-16 BOM (`FF FE 00 00` starts `FF FE`,
+    # `00 00 FE FF` starts `00 00`), so a shorter-first list decodes a UTF-32 file as UTF-16 and
+    # returns NUL-mangled text that still scores as clean.
+    (codecs.BOM_UTF32_LE, "utf-32"),
+    (codecs.BOM_UTF32_BE, "utf-32"),
     (codecs.BOM_UTF8, "utf-8-sig"),
     (codecs.BOM_UTF16_LE, "utf-16"),
     (codecs.BOM_UTF16_BE, "utf-16"),
-    (codecs.BOM_UTF32_LE, "utf-32"),
-    (codecs.BOM_UTF32_BE, "utf-32"),
 )
 
 LANGUAGE_CODECS = {
