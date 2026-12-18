@@ -1,4 +1,4 @@
-"""Regression for the 2026-09-05 vm102 finding: a standalone `timeout ...; rc=$?`
+"""Regression for the 2026-09-05 deployment finding: a standalone `timeout ...; rc=$?`
 under `set -e` exits the shell with 124 the moment the timeout fires, instead of
 running the rc-classified "verify TIMED OUT ... (continuing)" message that was
 already written to handle exactly that case.

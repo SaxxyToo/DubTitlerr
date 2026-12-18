@@ -1457,7 +1457,7 @@ def test_unresolved_count_cli_prints_the_integer(tmp_path):
 #
 # generate.py skips a poison-marked episode on every pass, so a request that scopes it in
 # fails as a whole. Restarts and deploys mint markers routinely (2026-11-22/23: four episodes
-# on omarchy), and before this surface the only recovery was archiving the marker by hand.
+# on one deployment), and before this surface the only recovery was archiving the marker by hand.
 
 
 def _library(tmp_path):

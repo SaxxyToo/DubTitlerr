@@ -16,7 +16,7 @@ import tempfile
 # Sidecars must be GROUP-WRITABLE. 2026-08-21: every sidecar shipped 0644, so only the
 # creating uid could ever overwrite one. That is invisible while the container runs as root
 # (root bypasses the check) and breaks the moment any other member of the media group writes
-# -- the 3200g node reaches the library over CIFS as r520smb (uid 1001, gid 100 users), hit
+# -- a second node reaching the library over CIFS as a different uid in the media group hit
 # "Permission denied" re-writing an existing .dubtitles.done, and re-muxed the same episode
 # on every sweep because the stamp could never land. 8,701 sidecars library-wide were 0644.
 SIDECAR_MODE = 0o664
