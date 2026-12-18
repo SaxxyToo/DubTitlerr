@@ -64,7 +64,7 @@ flowchart LR
 | `ASR_BACKEND` | `local` | `local` uses in-process faster-whisper; `endpoint` posts to an OpenAI-compatible transcription API |
 | `ASR_URL` | `https://openrouter.ai/api/v1/audio/transcriptions` | Endpoint URL. Must be the full `/audio/transcriptions` path |
 | `ASR_MODEL` | `openai/whisper-1` | Model name sent to the endpoint (`whisper-large-v3-turbo` for llama-swap) |
-| `ASR_KEY_ENV` | `OPENROUTER_API_KEY` | Name of the environment variable holding the key; only that variable is read. Set it empty for a keyless endpoint. A key is only sent over https, or plain http to loopback: any other URL refuses the run before an episode is touched |
+| `ASR_KEY_ENV` | `OPENROUTER_API_KEY` | Which environment variable holds the endpoint key; it must name a transcription provider key (the setting page lists them), and empty means keyless. A key is sent only over https or to loopback, and only to the host the container's own `ASR_URL` names, so a stored `ASR_URL` cannot redirect it |
 | `ASR_TIMEOUT` | `900` | Per-request timeout in seconds |
 | `ASR_REFERER` | fork repo URL | Sent as `HTTP-Referer` to OpenRouter only |
 
