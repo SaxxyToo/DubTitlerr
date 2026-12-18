@@ -24,7 +24,8 @@
 #   SUBS_REPO      checkout of the public subtitle repo (required)
 #   MEDIA_ROOT     library root (default /media/Anime Library)
 #   DECISIONS_DIR  decision stores, for the reviewed/unreviewed status field
-#   SHOWS          newline- or space-separated show directory names (default: all)
+#   SHOWS          newline-separated show directory names (default: all). Names may contain
+#                  spaces ("One Pace"), so a space is NOT a separator.
 #   PUBLISH_APPLY  set to 1 to commit and push; unset = dry run
 set -eu
 
@@ -59,8 +60,17 @@ if [ -z "$shows" ]; then
 	shows=$(find "$MEDIA_ROOT" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
 fi
 
-echo "$shows" | while IFS= read -r show; do
+failed=0
+# A here-doc, not a pipe: the loop body must run in THIS shell so the failure count
+# survives it. Newline-separated only -- a show directory name can contain a space
+# ("One Pace"), which is why a space-separated list cannot be parsed back.
+while IFS= read -r show; do
 	[ -n "$show" ] || continue
+	if [ ! -d "$MEDIA_ROOT/$show" ]; then
+		echo "publish: no show directory named '$show' under $MEDIA_ROOT (SHOWS is newline-separated; names may contain spaces)" >&2
+		failed=$((failed + 1))
+		continue
+	fi
 	out=$(python3 "$APP/tools/export_subtitles.py" \
 		--show "$show" \
 		--media-root "$MEDIA_ROOT" \
@@ -69,10 +79,17 @@ echo "$shows" | while IFS= read -r show; do
 		--decisions-dir "$DECISIONS_DIR" 2>&1) || {
 		# One unreadable show must not abandon the rest of the library.
 		echo "publish: FAILED for $show — $out" >&2
+		failed=$((failed + 1))
 		continue
 	}
 	echo "$show: $(echo "$out" | tail -1)"
-done
+done <<EOF
+$shows
+EOF
+
+if [ "$failed" -gt 0 ]; then
+	echo "publish: $failed show(s) failed" >&2
+fi
 
 # The README's shows table is generated from the manifests just written. Non-fatal: a stale
 # table must never block publishing the subtitles themselves. A README without the
@@ -85,6 +102,7 @@ cd "$SUBS_REPO"
 
 if [ -z "$(git status --porcelain)" ]; then
 	echo "publish: nothing changed — no commit"
+	[ "$failed" -eq 0 ] || exit 1
 	exit 0
 fi
 
@@ -94,6 +112,7 @@ if [ "${PUBLISH_APPLY:-}" != "1" ]; then
 	echo "publish: DRY RUN — $n file(s) would be committed and pushed"
 	git diff --cached --stat | tail -20
 	git reset -q
+	[ "$failed" -eq 0 ] || exit 1
 	exit 0
 fi
 
@@ -112,3 +131,4 @@ else
 	git push -q
 fi
 echo "publish: pushed $n file(s)"
+[ "$failed" -eq 0 ] || exit 1
