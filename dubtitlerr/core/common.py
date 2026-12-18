@@ -785,15 +785,47 @@ def _read_stages_doc(stem: str) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+class StageStoreUnreadable(RuntimeError):
+    """The episode's ``stages`` artifact exists but cannot be read as a stage document.
+
+    Readers fail open (``read_stages``/``failed_stage``: they only ask whether a stage ran).
+    Writers must NOT, and that is the whole reason this class exists. ``write_stage`` is a
+    read-modify-write: with a fail-open read it would see ``{}`` and rewrite the row with one
+    stage, silently dropping the siblings -- and ``failed_stage`` would then report the
+    episode clean, so mux could embed a subtitle that a ``repair: refused`` record exists to
+    hold back. Measured before the fix: ``{repair: refused, signs: ok}`` + one ``mux: ok``
+    write -> ``{mux: ok}`` -> ``failed_stage()`` is None. Losing a stage writer's own record
+    is a fault worth reporting; losing its siblings is a gate bypass.
+    """
+
+
+def _read_stages_doc_for_write(stem: str) -> dict:
+    """The document ``write_stage``/``clear_stage`` may rewrite: absent reads as ``{}``, and
+    anything that exists but cannot be understood raises instead of being replaced."""
+    try:
+        data = _store.get_json_strict(stem, "stages")
+    except ValueError as e:
+        raise StageStoreUnreadable(f"the stages artifact for {stem} is not JSON ({e})") from e
+    except OSError as e:  # sqlite lock/permission: unreadable now, not empty
+        raise StageStoreUnreadable(f"the stages artifact for {stem} could not be read ({e})") from e
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        raise StageStoreUnreadable(f"the stages artifact for {stem} is a {type(data).__name__}, not an object")
+    return data
+
+
 def write_stage(stem: str, stage: str, outcome: str, detail: str = "") -> None:
     """Write/replace one stage's record in the episode's ``stages`` artifact.
 
     Existing stages are preserved so the full history of the episode is always available;
     the store's read-modify-write is one transaction, so a reader never sees a partial doc.
+    Raises ``StageStoreUnreadable`` rather than replacing a record this cannot read -- a
+    writer that fails open drops its siblings and un-blocks a stage that was held back.
     """
     if outcome not in STAGE_OUTCOMES:
         raise ValueError(f"unknown outcome {outcome!r} for stage {stage!r}")
-    data = _read_stages_doc(stem)
+    data = _read_stages_doc_for_write(stem)
     data[stage] = {"outcome": outcome, "at": time.time()}
     if detail:
         data[stage]["detail"] = detail
@@ -809,9 +841,11 @@ def clear_stage(stem: str, *stages: str) -> None:
     """Remove these stages' records from the episode's ``stages`` artifact.
 
     A no-op when the record or a key is missing; never creates one. The row is deleted
-    once its last stage is cleared, so an empty record cannot outlive its content.
+    once its last stage is cleared, so an empty record cannot outlive its content. An
+    unreadable row is left untouched (deleting what cannot be read is the same data loss as
+    clobbering it), and raises ``StageStoreUnreadable`` so the caller knows it did nothing.
     """
-    data = _read_stages_doc(stem)
+    data = _read_stages_doc_for_write(stem)
     if not any(st in data for st in stages):
         return
     for st in stages:
@@ -1233,11 +1267,15 @@ def _llm_chat_endpoint(prompt, ep, first_line):
     if key is None:
         log(f"  llm fail: the key in env var {key_name} contains spaces or control characters (CRLF .env?)")
         return "fail", "bad key"
-    try:
-        extra = repair_http._parse_extra_body(ep["extra_body"] or "")
-    except ValueError:
-        log("  llm fail: VERIFY_OPENAI_EXTRA_BODY is not a valid JSON object")  # the name only, never the content
-        return "fail", "bad extra body"
+    raw_extra = ep["extra_body"]
+    if isinstance(raw_extra, dict):
+        extra = raw_extra  # a chain spec carries extra_body as an object; the primary as a JSON string
+    else:
+        try:
+            extra = repair_http._parse_extra_body(raw_extra or "")
+        except ValueError:
+            log("  llm fail: VERIFY_OPENAI_EXTRA_BODY is not a valid JSON object")  # the name only, never the content
+            return "fail", "bad extra body"
     body = {
         "temperature": 0,
         "max_tokens": ep["max_tokens"],

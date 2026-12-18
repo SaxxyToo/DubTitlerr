@@ -400,6 +400,21 @@ def get_json(stem: str, kind: str, path: str | None = None):
         return None
 
 
+def get_json_strict(stem: str, kind: str, path: str | None = None):
+    """Parsed payload, or None only when the row is ABSENT. A row that exists but holds bytes
+    that are not JSON raises ValueError.
+
+    ``get_json`` deliberately reads a corrupt payload as absent: its callers only ask whether a
+    stage ran and must fail open. A read-modify-write WRITER cannot use that answer -- it would
+    rewrite the row from an empty document and drop every sibling record -- so it needs
+    "absent" and "unreadable" told apart.
+    """
+    raw = get(stem, kind, path=path)
+    if raw is None:
+        return None
+    return json.loads(raw)
+
+
 def read_jsonl(stem: str, kind: str, path: str | None = None) -> list:
     """Every well-formed object line, in order. A corrupt line is skipped, like the file
     reader it replaces -- a torn append costs the last entry, not the queue."""
