@@ -1133,6 +1133,14 @@ def _route(method: str, path: str, bare: str, body: dict, decision, client: str,
             },
         )
     if method == "POST" and bare == "/api/setup":
+        # First-run setup creates the first admin, so it runs before any account exists. Local
+        # peers may do it; anyone else must already hold the API key the container printed at
+        # boot, or whoever reaches the port first owns the install.
+        if not review_auth.setup_allowed(client, headers):
+            return 403, {
+                "error": "first-run setup is local-only; from another host, send the API key printed at first boot",
+                "setup_remote": True,
+            }
         return review_auth.handle_setup(body)
     if method == "POST" and bare == "/api/login":
         return review_auth.handle_login(body, client, _THROTTLE, headers)
