@@ -78,6 +78,10 @@ per minute per real client on `/api/login` (nginx `limit_req`, Caddy `rate_limit
   that calls a model (transcription, repair, punctuation restore, glossary verify and acquire)
   refuses any other URL before the request is built; the glossary decision stage is stricter and
   sends its key only to its own provider's host.
+- A Connection probe (`POST /api/settings/probe`, admin only) sends its few synthetic requests only to
+  that Connection's own address, pinned and checked like the Test button's, with the key in the header.
+  What it stores names a field from a fixed list, never free-form JSON, and is forgotten when the
+  Connection's URL, kind or model changes.
 - No secret is logged, returned in an error, or written to the audit trail: audit lines carry
   key *names*. The Plex refresh sends its token as a header, never in the URL.
 - `WEBHOOK_TOKEN` is the credential for `POST /api/webhook/{sonarr,radarr}`; unset, the routes

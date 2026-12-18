@@ -1096,6 +1096,12 @@ Rules a saved Connection obeys:
 - Changing a URL or a kind clears the stored key unless you enter the key in the same save.
 - The decision stage accepts only the hosts the decision client calls: openrouter.ai, api.commandcode.ai, or loopback.
 - **Test** asks the server to probe a saved Connection with its own timeouts.
+- **Probe** asks a saved Connection's model a few questions and remembers the answers. It sends at most seven small synthetic requests (admin-only `POST /api/settings/probe` with `{"connection": "<name>"}`), to that Connection's own address only, the same way **Test** does, with the key in the header. It finds out:
+  - whether the model thinks before answering, and if so which known request field turns that off. It tries `reasoning: {enabled: false}` (OpenRouter), `chat_template_kwargs: {enable_thinking: false}` (vLLM, SGLang, llama.cpp), then `reasoning_effort` `none` and `minimal` (OpenAI-style), and keeps the first that gets a plain answer. A llama.cpp or Ollama Connection already sends its own off switch, so a probe only reports whether the model still thinks;
+  - whether JSON mode (`response_format: json_object`) works;
+  - whether the model answers a repair prompt with one clean line (ok), with a wrapper the pipeline strips (wrapped), or not usefully (failed).
+
+  The stage settings then send the field that worked, underneath the Connection's own extra request body, which always wins. A probe never changes a token limit. Changing the Connection's URL, kind or model forgets the probe. `GET /api/settings` shows each probe under `probes` (what it found and when, never the URL or the key).
 - **Fetch models** asks the server what it offers and fills the Model field from the answer. The probe is one admin-only `POST /api/settings/models` with `{"connection": "<name>"}`; the server reads the stored key, never returns it, and never follows a redirect. An OpenAI-compatible or llama.cpp Connection is asked at its base `/v1/models`, Ollama at `/api/tags`, and the two operations are stripped from the stored URL first (`/chat/completions`, `/audio/transcriptions`, `/api/generate`). A server that needs no key (a llama-swap on loopback) answers fine; a server that does not answer at all leaves the free-text field as the fallback. Picking an id only fills the field: nothing is saved until **Save Changes**, like every other edit.
 
 Model choice, in short (the pages linked below argue it): repair tolerates a small 3–4B instruct model, restore runs the same family as repair, and verify, decision and acquire reason over names and need a capable model. The Connections page carries these hints under each stage picker and links [Choosing a repair model](Choosing-a-repair-model.md).
@@ -1442,6 +1448,7 @@ Access is controlled by `ROUTE_ROLES`. Every route requires a specific role: `pu
 | POST   | `/api/settings/reset`     | `admin`   | Reset settings to environment or built-in defaults                       |
 | POST   | `/api/settings/test`      | `admin`   | Test an LLM connection endpoint                                          |
 | POST   | `/api/settings/models`    | `admin`   | List the models a saved Connection or the transcription endpoint offers  |
+| POST   | `/api/settings/probe`     | `admin`   | Probe a saved Connection's model and store what it found                 |
 | POST   | `/api/system/restart`     | `admin`   | Trigger a soft stop and restart of the builder container                 |
 | GET    | `/api/system/processing`  | `user`    | Read the persisted processing state, who changed it and when            |
 | POST   | `/api/system/start`       | `admin`   | Start processing: persist `running` and clear a stale stop flag          |

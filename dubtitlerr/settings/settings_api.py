@@ -31,6 +31,7 @@ ROLE_ENTRIES = {
     ("POST", "/api/settings/reset"): "admin",
     ("POST", "/api/settings/test"): "admin",
     ("POST", "/api/settings/models"): "admin",
+    ("POST", "/api/settings/probe"): "admin",
     ("POST", "/api/system/restart"): "admin",
     ("GET", "/api/system/processing"): "user",
     ("POST", "/api/system/start"): "admin",
@@ -145,6 +146,11 @@ def public_connection(conn, state):
     return out
 
 
+def public_profile(profile):
+    """A probe profile as the page sees it: what was found, never the URL it was bound to."""
+    return {f: profile.get(f) for f in ("thinking", "flag", "json_mode", "contract", "requests", "probed_at")}
+
+
 def public_notification(prov, state):
     """A notification as the page sees it: its visible fields, its triggers, and whether each secret is stored. Never a
     secret. A Discord or webhook URL is credential-bearing, so it is reported as set or not set like the others."""
@@ -173,6 +179,7 @@ def get_settings(environ=None):
     return 200, {
         "values": values,
         "connections": [public_connection(c, state) for c in state.connections],
+        "probes": {name: public_profile(p) for name, p in sorted(state.probes.items())},
         "notifications": [public_notification(n, state) for n in state.notifications],
         "stages": dict(state.stages),
         "processing": processing_state.describe(environ),
@@ -394,6 +401,12 @@ def _apply_connections(state, clean, actions):
     for name in sorted(set(old) - {c["name"] for c in clean}):
         touch(name, state.conn_keys.pop(name, None) is not None)
     state.connections = clean
+    by_name = {c["name"]: c for c in clean}
+    for name in sorted(state.probes):  # a probe describes one kind, URL and model; any change makes it stale
+        if name not in by_name or conns.profile_problem(state.probes[name], by_name[name]):
+            del state.probes[name]
+            if name in by_name:
+                touch(name)
     return changed, secret_keys, urls
 
 
@@ -747,6 +760,90 @@ def test_connection(name, environ=None, opener=None, context=None):
     return 200, {**result, "error": store.scrub(result["error"], state)}
 
 
+PROBE_MAX_BYTES = 1_000_000
+PROBE_TIMEOUT_CAP = 60.0  # seconds per probe request; seven of them must still answer the page in reasonable time
+
+
+def _probe_sender(url, headers, timeout, opener):
+    """A ``post(body)`` for settings_probe.run: (status, decoded reply | None, error). The error is a status, a fixed phrase
+    or an exception's class name, never text that could carry the key or the URL."""
+
+    def post(body):
+        request = urllib.request.Request(
+            url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **headers}, method="POST"
+        )
+        try:
+            with opener(request, timeout=timeout) as response:
+                status = getattr(response, "status", 200)
+                raw = response.read(PROBE_MAX_BYTES + 1)
+        except urllib.error.HTTPError as e:
+            return e.code, None, f"HTTP {e.code}"
+        except TimeoutError:
+            return 0, None, "timed out"
+        except urllib.error.URLError as e:
+            return 0, None, "timed out" if isinstance(e.reason, TimeoutError) else "connection failed"
+        except Exception as e:  # a fake opener may raise anything; never let text through raw
+            return 0, None, type(e).__name__
+        if not 200 <= status < 300:
+            return status, None, f"HTTP {status}"
+        if len(raw) > PROBE_MAX_BYTES:
+            return status, None, "the reply is too large"
+        try:
+            return status, json.loads(raw.decode("utf-8", "replace")), ""
+        except ValueError:
+            return status, None, "the reply is not JSON"
+
+    return post
+
+
+def probe_connection(name, environ=None, opener=None, context=None, who="admin"):
+    """Probe one saved Connection (settings_probe.run) and store what it found as that Connection's profile. The requests
+    go only to the Connection's own address, pinned like the Test button's, with the key in the header only. Always 200
+    with {ok, error, profile}, except an unknown Connection (400) or a save that fails."""
+    from dubtitlerr.settings import settings_probe
+
+    environ = _env(environ)
+    state = store.load(environ)
+    conn = next((c for c in state.connections if c["name"] == name), None) if isinstance(name, str) else None
+    if conn is None:
+        return 400, {"error": "unknown connection"}
+    key = state.conn_keys.get(conn["name"], "")
+    headers = {"User-Agent": "DubTitlerr/probe"}
+    if conn["kind"] == "openai":
+        if not key:
+            return 200, {"ok": False, "error": "API key not configured", "profile": None}
+        headers["Authorization"] = f"Bearer {key}"
+    if not conn["model"] and conn["kind"] != "llamacpp":
+        return 200, {"ok": False, "error": "the Connection names no model", "profile": None}
+    target_url, checked_ips, problem = conns.check_test_target(conn["url"])
+    if problem:
+        return 200, {"ok": False, "error": problem, "profile": None}
+    if opener is None:
+        opener = _pinned_opener(checked_ips, context=context)
+    timeout = min(float(conn["timeout_read"]), PROBE_TIMEOUT_CAP)
+    post = _probe_sender(target_url, headers, timeout, opener)
+    found = settings_probe.run(conn["kind"], conn["model"], conn.get("extra_body"), post)
+    if not found["ok"]:
+        return 200, {"ok": False, "error": store.scrub(found["error"], state), "profile": None, "requests": found["requests"]}
+    profile = {
+        "kind": conn["kind"], "url": conn["url"], "model": conn["model"],
+        **{f: found[f] for f in ("thinking", "flag", "json_mode", "contract", "requests")},
+        "probed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }  # fmt: skip
+
+    def build(fresh):
+        current = next((c for c in fresh.connections if c["name"] == name), None)
+        if current is None or conns.profile_problem(profile, current):
+            return 409, {"error": "the Connection changed while it was being probed; probe it again"}
+        fresh.probes[name] = profile
+        return [f"connection:{name}"], [], {}
+
+    status, saved = _commit(environ, who, build)
+    if status != 200:
+        return status, saved
+    return 200, {"ok": True, "error": "", "profile": public_profile(profile), "revision": saved.get("revision")}
+
+
 MODELS_MAX_BYTES = 1_000_000
 
 
@@ -950,6 +1047,9 @@ def handle(method, path, body=None, environ=None, who="admin", opener=None, cont
         return review_settings.handle(method, route, body, environ=environ, opener=opener)
     if method == "POST" and route == "/api/settings/models":
         return fetch_models(body if isinstance(body, dict) else {}, environ, opener, context=context)
+    if method == "POST" and route == "/api/settings/probe":
+        name = body.get("connection") if isinstance(body, dict) else None
+        return probe_connection(name, environ, opener, context=context, who=who)
     if method == "POST" and route == "/api/system/restart":
         return request_restart(environ, who)
     if method == "GET" and route == "/api/system/processing":
