@@ -1679,6 +1679,16 @@ def test_invents_name_rejects_garnus_to_garnel(monkeypatch):
     assert repair.invents_name("Garnus charged forward.", "Garnel charged forward.", g)
 
 
+def test_invents_name_accepts_an_apostrophe_restoration(monkeypatch):
+    """``Shes`` -> ``She's`` and ``thats`` -> ``That's`` add no name: the letters are the
+    original's. Contractions can never be vouched by the wordlist (every entry with an
+    apostrophe is dropped), so the gained core has to be matched on its letters."""
+    _pin_words(monkeypatch)
+    g = gl()
+    assert not repair.invents_name("Shes here", "She's here", g)
+    assert not repair.invents_name("thats it", "That's it", g)
+
+
 def test_invents_name_accepts_zolo_to_zoro(monkeypatch):
     """zolo -> Zoro: the lowercase original is not itself proper-noun-ish (it never had a
     capitalised core to lose), and the gained Zoro IS a known glossary name -- both halves
