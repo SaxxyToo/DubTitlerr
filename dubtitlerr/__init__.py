@@ -13,4 +13,4 @@ a bare literal (no import, no computation) both for the import-free rule above a
 setuptools reads it statically.
 """
 
-__version__ = "0.5.7"
+__version__ = "0.6.0"
