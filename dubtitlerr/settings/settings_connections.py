@@ -301,6 +301,8 @@ def _stage_env(stage, conn, key, stages):
         # Always set, empty when unused: a hosted key pointer inherited from the container environment
         # must not outlive the choice (punctuation defaults RESTORE_OPENAI_KEY_ENV to REPAIR_OPENAI_KEY_ENV).
         env.append(("RESTORE_OPENAI_KEY_ENV", KEY_ENV["restore"] if key else ""))
+        # Always set, empty when unused: a local backend takes no provider flags, and repair's must not leak in.
+        env.append(("RESTORE_OPENAI_EXTRA_BODY", _body(conn) if kind == "openai" else ""))
         if key:
             env.append((KEY_ENV["restore"], key))
         return env

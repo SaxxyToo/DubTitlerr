@@ -21,7 +21,7 @@ import os
 import time
 
 from dubtitlerr.core import llm_reply, llm_transport
-from dubtitlerr.core.common import REPAIR_DEFAULT_MODEL, stop_requested
+from dubtitlerr.core.common import REPAIR_DEFAULT_MODEL, openai_endpoint_problem, stop_requested
 from dubtitlerr.pipeline import quota_ledger
 from dubtitlerr.pipeline import repair_runtime as rt
 from dubtitlerr.pipeline.repair_common import env_int, log, log_once
@@ -74,10 +74,9 @@ TIMEOUT_CONNECT = float(os.environ.get("REPAIR_TIMEOUT_CONNECT", "10"))
 TIMEOUT_READ = float(os.environ.get("REPAIR_TIMEOUT_READ", "120"))
 
 
-# HTTP statuses that are about THIS request (bad payload, unknown model, too large, a content filter),
-# not about the backend: the line gets no repair and the episode carries on. Everything else that fails
-# (401/403 bad key, 408, 429, 5xx, transport) is outage-like: it must never silently ship zero repairs.
-_REJECTED_STATUSES = frozenset({400, 404, 409, 413, 422})
+# A rejected request gets no repair and the episode carries on; everything else that fails is outage-like and must never
+# silently ship zero repairs. The list is llm_transport's, shared with the chat stages.
+_REJECTED_STATUSES = llm_transport.REJECTED_STATUSES
 
 
 _last_reject = None  # status of the last request-scoped rejection from llm_openai; read via _take_reject()
@@ -222,7 +221,8 @@ def llm_llamacpp(prompt, model):
     """llama.cpp (or a llama-swap proxy) over /v1/chat/completions; see llm_transport.llamacpp_body for why that endpoint
     and why thinking is off. An empty reply is "no repair", never text to embed: with thinking left on the model's
     monologue would otherwise land in a subtitle."""
-    body = llm_transport.llamacpp_body(prompt, model=model or MODEL, max_tokens=80)
+    # 80 unless REPAIR_MAX_TOKENS is set: one subtitle line, with thinking off, fits easily.
+    body = llm_transport.llamacpp_body(prompt, model=model or MODEL, max_tokens=env_int("REPAIR_MAX_TOKENS", 80, lo=1))
     try:
         content, _ = llm_transport.chat_choice(_post_json(LLAMACPP_URL, body))
         return llm_reply.subtitle_line(content)
@@ -402,6 +402,10 @@ def _ask_endpoint(prompt, ep, raw=False):
     if key is None:
         log(f"  llm fail: key {key_name} contains spaces or control characters (CRLF .env?)")
         return "fail", "bad key"
+    problem = openai_endpoint_problem(ep["url"])  # the rule every other stage already applies before sending a key
+    if problem:
+        log(f"  llm fail: the repair endpoint is refused: {problem}")
+        return "fail", "refused endpoint"
     body = llm_transport.chat_body(prompt, model=ep["model"], max_tokens=ep["max_tokens"], extra=ep["extra"])
     headers = {"Authorization": f"Bearer {key}", "User-Agent": "DubTitlerr/repair"}
     retries = _openai_retries()
@@ -423,7 +427,7 @@ def _ask_endpoint(prompt, ep, raw=False):
                     " or disable reasoning via REPAIR_EXTRA_BODY"
                 )
                 return "fail", "truncated"
-            return "ok", out
+            return ("ok", out) if out else ("empty", "")
         except _HttpError as e:
             if e.status == 429 and not e.retry_after:
                 # No Retry-After: the provider is saying the day's cap is gone, not "slow down".
@@ -483,7 +487,7 @@ def llm_openai(prompt, model, raw=False):
     kind, text = llm_transport.run_chain(prompt, endpoints, lambda p, ep: _ask_endpoint(p, ep, raw=raw), log)
     if kind == "ok":
         return text
-    return "" if kind == "denied" else LLM_UNREACHABLE
+    return LLM_UNREACHABLE if kind == "fail" else ""  # denied or empty: a model was reached and had no repair
 
 
 def llm(prompt, model=None):

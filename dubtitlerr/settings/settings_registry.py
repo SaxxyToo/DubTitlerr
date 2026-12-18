@@ -375,6 +375,7 @@ RESTORE_MODEL^connections^string^""^gen,merge^next_show^connections^Restore mode
 RESTORE_LLAMACPP_URL^connections^url^""^gen,merge^next_show^connections^Restore llama.cpp URL^Derived from the restore Connection.
 RESTORE_OPENAI_URL^connections^url^""^gen,merge^next_show^connections^Restore hosted URL^Derived from the restore Connection.
 RESTORE_OPENAI_KEY_ENV^connections^string^""^gen,merge^next_show^connections^Restore key variable^Name of the variable holding the restore key.
+RESTORE_OPENAI_EXTRA_BODY^connections^string^""^gen,merge^next_show^connections^Restore extra body^JSON merged into hosted restore requests.
 VERIFY_BACKEND^connections^enum^""^gen,merge^next_show^connections^Verify backend^Derived from the verify Connection.
 VERIFY_MODEL^connections^string^"qwen3:8b"^gen,merge^next_show^connections^Verify model^Derived from the verify Connection.
 VERIFY_LLAMACPP_URL^connections^url^""^gen,merge^next_show^connections^Verify llama.cpp URL^Derived from the verify Connection.

@@ -26,6 +26,7 @@ Env:
   RESTORE_PUNCTUATION   default "1"; "0" disables the pass entirely
   RESTORE_MIN_RUN       default "2" -- consecutive unpunctuated segments needed for a call
   RESTORE_BACKEND / RESTORE_MODEL / RESTORE_LLAMACPP_URL / OLLAMA_URL / RESTORE_OPENAI_URL / RESTORE_OPENAI_KEY_ENV
+  / RESTORE_OPENAI_EXTRA_BODY
                         default to the REPAIR_* values, as glossary_verify.py does
   RESTORE_MAX_TOKENS    default "2048" -- ceiling on the per-run answer budget
 Built with help of Claude (Anthropic).
@@ -88,6 +89,15 @@ RESTORE_LLAMACPP_URL = os.environ.get(
 RESTORE_MAX_TOKENS = int(os.environ.get("RESTORE_MAX_TOKENS", "2048"))
 RESTORE_OPENAI_URL = os.environ.get("RESTORE_OPENAI_URL", os.environ.get("REPAIR_OPENAI_URL", ""))
 RESTORE_OPENAI_KEY_ENV = os.environ.get("RESTORE_OPENAI_KEY_ENV", os.environ.get("REPAIR_OPENAI_KEY_ENV", ""))
+
+
+def restore_extra_body():
+    """RESTORE_OPENAI_EXTRA_BODY, else REPAIR_EXTRA_BODY (restore follows repair's provider, like its URL and key). Set but
+    empty means deliberately none: the restore Connection always exports it."""
+    return os.environ.get("RESTORE_OPENAI_EXTRA_BODY", os.environ.get("REPAIR_EXTRA_BODY", ""))
+
+
+RESTORE_OPENAI_EXTRA_BODY = restore_extra_body()
 MAX_REJECT_EVENTS = 20  # a systematic rejection pattern shows in the first few; the rest
 # would only crowd the shared event budget (see qc.Recorder.event)
 
@@ -243,6 +253,7 @@ def _ask(prompt: str, n_words: int) -> str:
             llamacpp_url=RESTORE_LLAMACPP_URL,
             openai_url=RESTORE_OPENAI_URL,
             openai_key_env=RESTORE_OPENAI_KEY_ENV,
+            openai_extra_body=RESTORE_OPENAI_EXTRA_BODY,
             openai_fallback=(
                 os.environ.get("RESTORE_FALLBACK_MODELS", "").strip() or os.environ.get("LLM_FALLBACK_MODELS", "").strip() or None
             ),
