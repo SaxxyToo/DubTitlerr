@@ -221,8 +221,10 @@ fi
 # and stamps the epoch. A no-op or a refused rebuild stamps too, so nothing churns; one
 # unreadable episode is reported and the pass carries on. PRESENTATION_REPASS=0 disables
 # just this pass.
+# sed -u: line-buffer the two-space indent. Without a tty sed buffers 4K blocks and flushes
+# them in one write(), which interleaves mid-line with the generate loop's output (#259).
 if [ "${PRESENTATION_REPASS:-1}" != "0" ]; then
-	python3 -m dubtitlerr.pipeline.presentation --sweep "$@" </dev/null 2>&1 | sed 's/^/  /' || true
+	python3 -m dubtitlerr.pipeline.presentation --sweep "$@" </dev/null 2>&1 | sed -u 's/^/  /' || true
 fi
 # P31 presentation restoration: the P29 sweep fixes STRUCTURE; this pass fixes the TEXT
 # those sentence units show -- terminal punctuation, sentence-initial capitals, spacing and
@@ -232,7 +234,7 @@ fi
 # unreachable is left unstamped and retried next pass; the sweep stops after two in a row.
 # RESTORATION_REPASS=0 disables just this pass.
 if [ "${RESTORATION_REPASS:-1}" != "0" ]; then
-	python3 -m dubtitlerr.pipeline.restoration --sweep "$@" </dev/null 2>&1 | sed 's/^/  /' || true
+	python3 -m dubtitlerr.pipeline.restoration --sweep "$@" </dev/null 2>&1 | sed -u 's/^/  /' || true
 fi
 
 # episodes with a sidecar (srt or ass) -> dedup to the stem
@@ -336,7 +338,7 @@ find "$@" -type f \( -name "*.eng.dubtitles.srt" -o -name "*.eng.dubtitles.ass" 
 	# and house style before the gate reads it. The stamp makes it once per epoch; the gate
 	# below is still the authority on whether the result ships.
 	if [ "${RESTORATION_REPASS:-1}" != "0" ]; then
-		python3 -m dubtitlerr.pipeline.restoration "$stem" </dev/null 2>&1 | sed 's/^/  /' || true
+		python3 -m dubtitlerr.pipeline.restoration "$stem" </dev/null 2>&1 | sed -u 's/^/  /' || true
 	fi
 	if stop_requested; then
 		echo "skip mux: soft stop (the assembled sidecar waits for the next pass)"
