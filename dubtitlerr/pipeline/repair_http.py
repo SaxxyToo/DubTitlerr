@@ -418,7 +418,7 @@ def _ask_endpoint(prompt, ep, raw=False):
                 answer = _post_with_transport_retries(ep["url"], body, headers, retries + 1 - posts)
             finally:
                 posts += _last_posts
-                quota_ledger.record_attempt(ep.get("key_env"), _last_posts)
+                quota_ledger.record_attempt(ep.get("key_env"), _last_posts, model=ep.get("model"))
             content, finish = llm_transport.chat_choice(answer)
             out = llm_reply.strip_reasoning(content) if raw else llm_reply.subtitle_line(content)
             if not out and finish == "length":
@@ -430,8 +430,9 @@ def _ask_endpoint(prompt, ep, raw=False):
             return ("ok", out) if out else ("empty", "")
         except _HttpError as e:
             if e.status == 429 and not e.retry_after:
-                # No Retry-After: the provider is saying the day's cap is gone, not "slow down".
-                quota_ledger.mark_exhausted(ep.get("key_env"))
+                # No Retry-After: the provider is saying the bucket's cap is gone, not "slow down".
+                # The hint in the body (when there is one) says when the bucket comes back.
+                quota_ledger.mark_exhausted(ep.get("key_env"), model=ep.get("model"), retry_in=getattr(e, "retry_in", None))
             if _client_rejection(e):
                 return "denied", ""
             if (e.status == 429 or e.status >= 500) and attempt < retries and posts < retries + 1:
@@ -483,7 +484,9 @@ def llm_openai(prompt, model, raw=False):
     ]
     endpoints += [_endpoint(spec, model, extra) for spec in _pool_specs()]
     endpoints += [_endpoint(spec, model, extra) for spec in _fallback_specs()]
-    endpoints = llm_transport.skip_exhausted(endpoints, quota_ledger.is_exhausted, log)
+    endpoints = llm_transport.skip_exhausted(
+        endpoints, lambda ep: quota_ledger.is_exhausted(ep.get("key_env"), model=ep.get("model")), log
+    )
     kind, text = llm_transport.run_chain(prompt, endpoints, lambda p, ep: _ask_endpoint(p, ep, raw=raw), log)
     if kind == "ok":
         return text

@@ -853,6 +853,7 @@ def clear_stage(stem: str, *stages: str) -> None:
     unreadable row is left untouched (deleting what cannot be read is the same data loss as
     clobbering it), and raises ``StageStoreUnreadable`` so the caller knows it did nothing.
     """
+
     def _clear(data):
         if data is None:
             return _store.UNCHANGED
@@ -1238,7 +1239,9 @@ def _llm_chat_openai(prompt, *, url, key_env, extra_body, model, max_tokens, fir
     specs = repair_http.parse_key_pool(os.environ.get("LLM_KEY_POOL", ""))
     specs += repair_http.parse_fallback_specs(raw, "LLM_FALLBACK_MODELS")
     endpoints = [primary] + [llm_transport.endpoint(spec, **primary) for spec in specs]
-    endpoints = llm_transport.skip_exhausted(endpoints, quota_ledger.is_exhausted, log)
+    endpoints = llm_transport.skip_exhausted(
+        endpoints, lambda ep: quota_ledger.is_exhausted(ep.get("key_env"), model=ep.get("model")), log
+    )
     kind, text = llm_transport.run_chain(prompt, endpoints, lambda p, ep: _llm_chat_endpoint(p, ep, first_line), log)
     return text if kind == "ok" else ""
 
@@ -1276,13 +1279,14 @@ def _llm_chat_endpoint(prompt, ep, first_line):
             try:
                 answer = repair_http._post_json(ep["url"], body, headers=headers)
             finally:
-                quota_ledger.record_attempt(ep.get("key_env"))
+                quota_ledger.record_attempt(ep.get("key_env"), model=ep.get("model"))
             content, finish = llm_transport.chat_choice(answer)
             out = llm_reply.subtitle_line(content) if first_line else llm_reply.strip_reasoning(content)
         except repair_http._HttpError as e:
             if e.status == 429 and not e.retry_after:
-                # No Retry-After: the day's cap is gone, not "slow down".
-                quota_ledger.mark_exhausted(ep.get("key_env"))
+                # No Retry-After: the bucket's cap is gone, not "slow down". The hint in the body
+                # (when there is one) says when the bucket comes back.
+                quota_ledger.mark_exhausted(ep.get("key_env"), model=ep.get("model"), retry_in=getattr(e, "retry_in", None))
             if e.status == 429 or e.status >= 500:
                 if attempt < OPENAI_RETRIES and not stop_requested():
                     log(f"  llm retry {attempt + 1}/{OPENAI_RETRIES} after HTTP {e.status}")

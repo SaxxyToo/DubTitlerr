@@ -13,19 +13,55 @@ stdlib only, and nothing from the pipeline: ``common`` imports this at module lo
 
 import http.client
 import json
+import re
 import socket
 import threading
+import time
 import urllib.parse
 
 
 class HttpError(RuntimeError):
     """HTTP >= 300 from ``post_json``. ``status`` lets a caller log the code alone; ``retry_after`` is the raw
-    Retry-After header (or None) for a caller that retries. The message carries at most 200 bytes of the body."""
+    Retry-After header (or None) for a caller that retries. The message carries at most 200 bytes of the body.
+    ``retry_in`` is the provider's own "come back in N seconds" hint from the body (see ``retry_hint``), or None."""
 
-    def __init__(self, status, message, retry_after=None):
+    def __init__(self, status, message, retry_after=None, retry_in=None):
         super().__init__(message)
         self.status = status
         self.retry_after = retry_after
+        self.retry_in = retry_in
+
+
+# "Please retry in 16h36m48.4s" (Google), "retryDelay": "57s" (google.rpc.RetryInfo), and OpenRouter's
+# X-RateLimit-Reset (epoch milliseconds) are the three shapes seen in a 429 body so far.
+_RETRY_TEXT_RE = re.compile(rb"retry in\s+(?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?", re.I)
+_RETRY_DELAY_RE = re.compile(rb'"retryDelay"\s*:\s*"([\d.]+)s"')
+_RESET_MS_RE = re.compile(rb'"X-RateLimit-Reset"\s*:\s*"?(\d{10,})"?')
+
+
+def retry_hint(data, now=None):
+    """Seconds until the provider says the quota comes back, from a 429 body; None when it does not say.
+
+    This is a hint for the quota ledger (an exhausted bucket expires when the provider says it does,
+    not at UTC midnight). Anything unparseable is None -- the caller then keeps the day-scoped rule.
+    """
+    if not data:
+        return None
+    text = data if isinstance(data, (bytes, bytearray)) else str(data).encode("utf-8", "replace")
+    m = _RETRY_TEXT_RE.search(bytes(text))
+    if m and any(m.groups()):
+        hours = int(m.group(1) or 0)
+        minutes = int(m.group(2) or 0)
+        seconds = float(m.group(3) or 0.0)
+        return float(hours * 3600 + minutes * 60 + seconds)
+    m = _RETRY_DELAY_RE.search(bytes(text))
+    if m:
+        return float(m.group(1))
+    m = _RESET_MS_RE.search(bytes(text))
+    if m:
+        now = time.time() if now is None else now
+        return max(0.0, int(m.group(1)) / 1000.0 - now)
+    return None
 
 
 def post_json(url, body, headers=None, *, connect, read, deadline, pace=None):
@@ -76,7 +112,7 @@ def post_json(url, body, headers=None, *, connect, read, deadline, pace=None):
         if resp.status >= 300:
             getheader = getattr(resp, "getheader", None)
             retry_after = getheader("Retry-After") if getheader else None
-            raise HttpError(resp.status, f"HTTP {resp.status}: {data[:200]!r}", retry_after)
+            raise HttpError(resp.status, f"HTTP {resp.status}: {data[:200]!r}", retry_after, retry_hint(data))
         return json.loads(data)
     except Exception as e:
         if expired.is_set():
@@ -158,12 +194,21 @@ def endpoint(spec, *, url, model, key_env, max_tokens, extra):
 
 
 def skip_exhausted(endpoints, is_exhausted, log):
-    """The endpoints whose key still has quota today. If every key is spent, all of them: trying beats certain silence."""
-    alive = [ep for ep in endpoints if not is_exhausted(ep.get("key_env"))]
-    if alive and len(alive) < len(endpoints):
+    """The endpoints whose (key, model) bucket still has quota; ``is_exhausted(ep)`` answers for one endpoint.
+
+    When every bucket is spent the answer is an empty list and the caller fails fast: retrying a
+    full chain of 429s per line is the cost the ledger exists to avoid (#256). Only buckets the
+    ledger does not know (local backends, a key with no model) are passed through.
+    """
+    if not endpoints:
+        return []
+    alive = [ep for ep in endpoints if not is_exhausted(ep)]
+    if not alive:
+        log("  quota: every endpoint is exhausted today - skipping this call")
+        return []
+    if len(alive) < len(endpoints):
         log(f"  quota: {len(endpoints) - len(alive)} endpoint(s) skipped (key exhausted today)")
-        return alive
-    return endpoints
+    return alive
 
 
 # HTTP statuses about THIS request (bad payload, unknown model, too large, a content filter), not about the endpoint. Every
