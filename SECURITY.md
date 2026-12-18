@@ -74,6 +74,10 @@ per minute per real client on `/api/login` (nginx `limit_req`, Caddy `rate_limit
   rules exist because the setting is admin-writable while the value is not: without them,
   naming any environment variable and pointing the URL at your own host would read out
   any secret the container holds.
+- A model provider key is only sent over https, or over plain http to loopback. Every stage
+  that calls a model (transcription, repair, punctuation restore, glossary verify and acquire)
+  refuses any other URL before the request is built; the glossary decision stage is stricter and
+  sends its key only to its own provider's host.
 - No secret is logged, returned in an error, or written to the audit trail: audit lines carry
   key *names*. The Plex refresh sends its token as a header, never in the URL.
 - `WEBHOOK_TOKEN` is the credential for `POST /api/webhook/{sonarr,radarr}`; unset, the routes

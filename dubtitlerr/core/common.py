@@ -1291,7 +1291,9 @@ def _llm_chat_endpoint(prompt, ep, first_line):
                 log(f"  llm fail: HTTP {e.status}")
                 return "fail", f"HTTP {e.status}"
             log(f"  llm fail: HTTP {e.status}")
-            return "denied", ""  # the endpoint heard us and refused the request: an answer, not a fault
+            if e.status in llm_transport.REJECTED_STATUSES:
+                return "denied", ""  # refused this request: an answer for this prompt, not a fault
+            return "fail", f"HTTP {e.status}"  # a dead key (401/403) or the like: the next endpoint may still work
         except Exception as e:  # noqa: BLE001 -- the class only: the text may quote a header
             log(f"  llm fail: {type(e).__name__}")
             return "fail", type(e).__name__
@@ -1299,7 +1301,7 @@ def _llm_chat_endpoint(prompt, ep, first_line):
             log("  llm fail: truncated (finish_reason=length)")
             return "fail", "truncated"
         if not out:
-            return "fail", "empty"
+            return "empty", ""
         return "ok", out
     return "fail", "retries exhausted"
 
