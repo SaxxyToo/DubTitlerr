@@ -309,7 +309,13 @@ def _apt_packages(body):
 def _pip_packages(body):
     out = set()
     for m in re.finditer(r"pip install\s+(.*?)(?:&&|\|\||\)|$)", body, re.M):
-        out.update(t for t in m.group(1).split() if not t.startswith("-"))
+        for token in m.group(1).split():
+            if token.startswith("-"):
+                continue
+            # A pinned install (`pysubs2==1.8.1`) is the same package as a bare one: what this
+            # test checks is that the image HAS it. The name is recorded so the assertion stays
+            # about the package set; tests/test_dockerfile_pins.py checks the pin itself.
+            out.add(re.split(r"[=<>!~\[]", token, maxsplit=1)[0])
     return out
 
 
