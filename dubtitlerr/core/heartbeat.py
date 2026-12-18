@@ -34,6 +34,7 @@ always exits 0.
 """
 
 import argparse
+import fcntl
 import json
 import os
 import sys
@@ -78,9 +79,25 @@ def write(path=None, **fields):
     intact -- never raises OSError, so no caller has to defend against it.
     """
     target = heartbeat_path(path)
-    doc = read(target) or {}
-    doc.update(fields)
-    return atomic_write(target, lambda f: json.dump(doc, f, sort_keys=True), mode=0o600, quiet=True)
+    # flock on a sidecar: the gen loop and the merge pass are separate processes writing the
+    # same document, and an unlocked read-modify-write drops whichever writer read first.
+    # Sidecar, not the document itself -- atomic_write replaces the inode on every write.
+    lock_fd = None
+    try:
+        lock_fd = os.open(os.fspath(target) + ".lock", os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+    except OSError:
+        lock_fd = None  # no writable directory: atomic_write below reports the failure
+    try:
+        doc = read(target) or {}
+        doc.update(fields)
+        return atomic_write(target, lambda f: json.dump(doc, f, sort_keys=True), mode=0o600, quiet=True)
+    finally:
+        if lock_fd is not None:
+            try:
+                fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            finally:
+                os.close(lock_fd)
 
 
 def stale_after_seconds(rescan_interval=None):
