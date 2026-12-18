@@ -114,7 +114,7 @@ docker compose up -d --build
 
 # or build and run it directly
 docker build -t dubtitlerr .
-docker run -d --name dubtitlerr -p 8842:8842 --add-host=host.docker.internal:host-gateway \
+docker run -d --name dubtitlerr --stop-timeout 900 -p 8842:8842 --add-host=host.docker.internal:host-gateway \
   -v /path/to/anime:/media/anime-tv -v /path/to/config:/config \
   -e ANIME_ROOT=/media/anime-tv -e MERGE_ROOTS=/media/anime-tv \
   -e ASR_BACKEND=endpoint -e ASR_URL=https://openrouter.ai/api/v1/audio/transcriptions \
