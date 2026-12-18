@@ -28,6 +28,7 @@ from __future__ import annotations
 import calendar
 import json
 import os
+import tempfile
 import time
 
 POLICY_VERSION = "p33-v1"
@@ -251,12 +252,23 @@ def audit_append(path: str, records, max_records: int = AUDIT_MAX) -> bool:
         lines.extend(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in records)
         if len(lines) > max_records:
             lines = lines[-max_records:]
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.writelines(lines)
-        os.replace(tmp, path)
+        # A private name per writer: a fixed ".tmp" is shared by the review server and
+        # the hygiene sweep (separate processes), which can interleave on it.
+        fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp", dir=os.path.dirname(path) or ".")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.writelines(lines)
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
         return True
-    except OSError:
+    except (OSError, TypeError, ValueError):
+        # The docstring says "Never raises: observability" -- a record json.dumps cannot
+        # serialise is a caller bug, not a reason to take the caller down.
         return False
 
 

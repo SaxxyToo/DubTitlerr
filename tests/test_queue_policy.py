@@ -126,3 +126,18 @@ def test_digest_is_one_summary_with_exception_classes_called_out():
     assert d["counts"] == {"expired": 12, "queued": 4, "bounded": 0}
     assert [c["class"] for c in d["detail"]["classes"]] == ["repair/verdict_owed"]
     assert d["detail"]["classes"][0]["escalate"] is True
+
+
+def test_audit_append_uses_a_private_temp_name_and_never_clobbers_a_shared_one(tmp_path):
+    """A fixed ``path + '.tmp'`` is shared by every writer of the audit (review server and
+    the hygiene sweep are different processes): two can interleave and os.replace a
+    truncated body over the audit. The temp file must be unique, and the old fixed name left
+    alone. Also the docstring says "Never raises" -- a non-serialisable record must return
+    False, not escape as TypeError."""
+    path = str(tmp_path / "audit.jsonl")
+    sentinel = tmp_path / "audit.jsonl.tmp"
+    sentinel.write_text("foreign temp file")
+    assert qp.audit_append(path, [{"at": 1}]) is True
+    assert sentinel.read_text() == "foreign temp file", "the shared .tmp name was used and clobbered"
+    assert [p.name for p in tmp_path.iterdir() if p.name not in ("audit.jsonl", "audit.jsonl.tmp")] == []
+    assert qp.audit_append(path, [{"at": object()}]) is False, "a non-serialisable record must not raise"
