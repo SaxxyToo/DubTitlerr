@@ -15,7 +15,7 @@ SECURITY. `container_run.sh` runs as root so `generate.py` can chown into the me
 force re-muxes. A downstream user on host networking would therefore be exposing an
 unauthenticated root-owned endpoint, so:
 
-  REVIEW_TOKEN unset       -> a token is GENERATED, persisted 0600, and printed once.
+  REVIEW_TOKEN unset       -> a token is GENERATED and persisted 0600; its path is logged, never the value.
   REVIEW_TOKEN= (empty)    -> treated exactly like unset: a token is still generated.
   REVIEW_TOKEN=<value>     -> that token, and it wins over any persisted one.
   REVIEW_AUTH=off          -> the ONLY way to disable auth. It is the operator's decision
@@ -203,10 +203,11 @@ def resolve_token(token_dir: str = "") -> str:
         # regenerates a second token that only one of the two writers will keep.
         common.atomic_write(path, lambda f: f.write(tok + "\n"), mode=0o600)
         log(f"review server: generated an access token, stored {path} (0600)")
-        log(f"review server: token = {tok}")  # printed ONCE, at startup, to the operator's own log
     except OSError as e:
         log(f"review server: could not persist a token ({e}); it holds for this process only")
-        log(f"review server: token = {tok}")
+    # The value is never logged: this token becomes the admin API key on upgrade, and a
+    # container log is shipped to log aggregators. announce_token() names the file and the
+    # command that reads it; the operator never needs the value in the log.
     return tok
 
 
@@ -214,11 +215,11 @@ review_auth.set_token_fallback(lambda: resolve_token())  # until a key file exis
 
 
 def announce_token(token_dir: str = "", bind: str = "") -> None:
-    """Say WHERE the token is on every start; say what it IS only when it is new.
+    """Say WHERE the token is on every start; never what it is.
 
-    resolve_token prints the value at the moment it generates one, and never again -- so an
-    operator returning after the container log had rotated had no way to find it short of
-    knowing the docker exec incantation. A path and a command are not a credential.
+    The value becomes the admin API key on upgrade, so it must not enter a log a log
+    aggregator can read. A path and a command are not a credential -- the operator reads the
+    file; the value is never printed.
 
     Also warns, loudly, on the one combination the module docstring calls "the operator's
     decision about their own network" but the README never mentions: REVIEW_AUTH=off on
