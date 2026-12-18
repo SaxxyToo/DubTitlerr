@@ -16,6 +16,7 @@ import re
 from dubtitlerr.core import reftracks
 from dubtitlerr.glossary import glossary
 from dubtitlerr.pipeline.guards.tokens import (
+    _letters,
     _name_tokens,
     _phrase_tokens_in,
     _proper_cores,
@@ -157,11 +158,15 @@ def invents_name(orig, new, gloss, exempt=None):
     # (`that's` is doubly exposed: _read_words drops every wordlist entry containing an
     # apostrophe, so is_english() can never be True for a contraction.)
     proper_cores = _proper_cores
-    orig_all = {m.group(2).lower() for m in (glossary._TOKEN_RE.match(t) for t in (orig or "").split()) if m}
-    known = {n.lower() for n in gloss["names"]} | {v.lower() for v in gloss["token_fixes"].values()}
-    known |= _phrase_tokens_in(new, gloss.get("phrases") or [])
-    exempt = {w.lower() for w in (exempt or ())}
-    return any(c.lower() not in orig_all and c.lower() not in known and c.lower() not in exempt for c in proper_cores(new))
+    # Compared on letters, so an apostrophe restoration (Shes -> She's, thats -> That's) reads
+    # as the same word: _read_words drops every wordlist entry with an apostrophe, so
+    # is_english() can never vouch for a contraction and a literal comparison treats the
+    # gained "She's" as a fabricated name.
+    orig_all = {_letters(m.group(2)) for m in (glossary._TOKEN_RE.match(t) for t in (orig or "").split()) if m}
+    known = {_letters(n) for n in gloss["names"]} | {_letters(v) for v in gloss["token_fixes"].values()}
+    known |= {_letters(w) for w in _phrase_tokens_in(new, gloss.get("phrases") or [])}
+    exempt = {_letters(w) for w in (exempt or ())}
+    return any(_letters(c) not in orig_all and _letters(c) not in known and _letters(c) not in exempt for c in proper_cores(new))
 
 
 def substitutes_a_vouched_name(orig, new, gloss):
