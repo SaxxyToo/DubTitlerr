@@ -50,7 +50,7 @@ def test_the_spa_document_is_served_for_the_setup_and_login_urls(env, monkeypatc
 
 
 def test_setup_creates_the_first_admin_with_a_0600_scrypt_file_and_no_password(env):
-    assert rs.route("POST", "/api/setup", FIRST, None) == (200, {"username": "Admin", "role": "admin"})
+    assert rs.route("POST", "/api/setup", FIRST, None, client="127.0.0.1") == (200, {"username": "Admin", "role": "admin"})
     path = env / "config" / "users.json"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     raw = path.read_text()
@@ -59,8 +59,8 @@ def test_setup_creates_the_first_admin_with_a_0600_scrypt_file_and_no_password(e
 
 
 def test_a_second_setup_is_409_already_set_up(env):
-    rs.route("POST", "/api/setup", FIRST, None)
-    assert rs.route("POST", "/api/setup", {"username": "other", "password": "another-long-pass"}, None) == (
+    rs.route("POST", "/api/setup", FIRST, None, client="127.0.0.1")
+    assert rs.route("POST", "/api/setup", {"username": "other", "password": "another-long-pass"}, None, client="127.0.0.1") == (
         409,
         {"error": "already set up"},
     )
@@ -72,7 +72,8 @@ def test_two_browsers_racing_setup_one_wins_and_the_other_gets_409(env):
 
     def go(name):
         barrier.wait()
-        results.append(rs.route("POST", "/api/setup", {"username": name, "password": "racing-password"}, None)[0])
+        body = {"username": name, "password": "racing-password"}
+        results.append(rs.route("POST", "/api/setup", body, None, client="127.0.0.1")[0])
 
     threads = [threading.Thread(target=go, args=(n,)) for n in ("one", "two")]
     [t.start() for t in threads]
@@ -91,7 +92,7 @@ def test_two_browsers_racing_setup_one_wins_and_the_other_gets_409(env):
     ],
 )
 def test_setup_validates_its_input(env, body):
-    status, payload = rs.route("POST", "/api/setup", body, None)
+    status, payload = rs.route("POST", "/api/setup", body, None, client="127.0.0.1")
     assert status == 400 and payload["error"]
     assert not (env / "config" / "users.json").exists()
 
@@ -191,10 +192,10 @@ def test_setup_accepts_only_small_json_over_http(env):
 
 
 def test_setup_after_accounts_exist_is_409_without_hashing_anything(env, monkeypatch):
-    rs.route("POST", "/api/setup", FIRST, None)
+    rs.route("POST", "/api/setup", FIRST, None, client="127.0.0.1")
     calls, real = [], review_auth.hashlib.scrypt
     monkeypatch.setattr(review_auth.hashlib, "scrypt", lambda *a, **k: calls.append(1) or real(*a, **k))
-    assert rs.route("POST", "/api/setup", {"username": "other", "password": "another-long-pass"}, None) == (
+    assert rs.route("POST", "/api/setup", {"username": "other", "password": "another-long-pass"}, None, client="127.0.0.1") == (
         409,
         {"error": "already set up"},
     )
@@ -206,7 +207,7 @@ def test_setup_with_an_unreadable_accounts_file_is_503_without_hashing(env, monk
     (env / "config" / "users.json").write_text("{not json")
     calls, real = [], review_auth.hashlib.scrypt
     monkeypatch.setattr(review_auth.hashlib, "scrypt", lambda *a, **k: calls.append(1) or real(*a, **k))
-    status, payload = rs.route("POST", "/api/setup", FIRST, None)
+    status, payload = rs.route("POST", "/api/setup", FIRST, None, client="127.0.0.1")
     assert status == 503 and "unreadable" in payload["error"] and calls == []
 
 
@@ -242,3 +243,36 @@ def test_startup_with_auth_off_says_loudly_once_that_admin_writes_are_open(env, 
 def test_startup_with_auth_on_does_not_say_it(env, capsys):
     rs.startup_auth()
     assert "auth is off" not in capsys.readouterr().out
+
+
+def test_setup_from_another_host_without_the_boot_key_is_refused(env, monkeypatch):
+    """The first-run window is a land grab: whoever reaches the port first owns the install.
+    A peer that is not on this machine must present the API key the container printed at boot,
+    and the refusal must be cheap -- the route is public and unthrottled, so it must not hash."""
+    calls, real = [], review_auth.hashlib.scrypt
+    monkeypatch.setattr(review_auth.hashlib, "scrypt", lambda *a, **k: calls.append(1) or real(*a, **k))
+    status, payload = rs.route("POST", "/api/setup", FIRST, None, client="203.0.113.9")
+    assert status == 403 and payload["setup_remote"] is True
+    assert "first boot" in payload["error"]
+    assert calls == [], "a refused setup must not spend a scrypt"
+    assert not (env / "config" / "users.json").exists()
+
+
+def test_setup_from_another_host_with_the_boot_key_is_accepted(env):
+    status, payload = rs.route("POST", "/api/setup", FIRST, None, client="203.0.113.9", headers={"X-Api-Key": KEY})
+    assert status == 200 and payload == {"username": "Admin", "role": "admin"}
+    assert rs.route("GET", "/api/episodes", {}, None) == (401, {"error": "login required"}), "setup is over"
+
+
+def test_the_legacy_review_token_also_completes_a_remote_setup(env):
+    """Before a key file exists the review token IS the API key (set_token_fallback), so a
+    deployment that already carries REVIEW_TOKEN behaves exactly as before."""
+    status, _payload = rs.route("POST", "/api/setup", FIRST, KEY, client="198.51.100.9")
+    assert status == 200
+
+
+def test_loopback_detection_accepts_the_loopback_forms_and_nothing_else():
+    for address in ("127.0.0.1", "127.5.6.7", "::1", "0:0:0:0:0:0:0:1", "::ffff:127.0.0.1", "fe80::1%eth0"):
+        assert review_auth.is_loopback(address) is (address != "fe80::1%eth0"), address
+    for address in ("", None, "192.168.1.1", "10.0.0.1", "::2", "203.0.113.7", "not-an-ip", "127.0.0.1.example.test"):
+        assert review_auth.is_loopback(address) is False, address
