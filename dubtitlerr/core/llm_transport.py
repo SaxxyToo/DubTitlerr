@@ -166,15 +166,26 @@ def skip_exhausted(endpoints, is_exhausted, log):
     return endpoints
 
 
+# HTTP statuses about THIS request (bad payload, unknown model, too large, a content filter), not about the endpoint. Every
+# other failure -- a 401/403 dead key, 408, 429, 5xx, a transport error -- is about the endpoint and moves to the next one.
+REJECTED_STATUSES = frozenset({400, 404, 409, 413, 422})
+
+
 def run_chain(prompt, endpoints, ask_one, log):
-    """Ask each endpoint in turn until one answers. ``ask_one(prompt, ep)`` returns ("ok", text), ("denied", "") or
-    ("fail", reason). "ok" and "denied" end the chain (a client rejection is an answer for this prompt, and another model
-    would be asked the same rejected thing); "fail" moves on. Returns the deciding (kind, text), or ("fail", last reason)."""
-    kind, text = "fail", "no endpoint"
+    """Ask each endpoint in turn until one answers. ``ask_one(prompt, ep)`` returns ("ok", text), ("denied", ""),
+    ("empty", "") or ("fail", reason).
+
+    "ok" and "denied" end the chain: a client rejection is an answer for this prompt, and another model would be asked the
+    same rejected thing. "empty" (the model answered with nothing usable) and "fail" move on. With no "ok", the result is
+    ("empty", "") if any endpoint answered empty -- a model was reached, so this is not an outage -- else ("fail", the last
+    reason)."""
+    text, answered_empty = "no endpoint", False
     for i, ep in enumerate(endpoints):
         kind, text = ask_one(prompt, ep)
         if kind in ("ok", "denied"):
             return kind, text
+        if kind == "empty":
+            answered_empty, text = True, "empty reply"
         if i < len(endpoints) - 1:
             log(f"  llm fallback {i + 2}/{len(endpoints)} ({ep['model']}, after {text})")
-    return "fail", text
+    return ("empty", "") if answered_empty else ("fail", text)
