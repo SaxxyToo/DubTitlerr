@@ -1744,9 +1744,50 @@ def test_ask_openai_total_deadline_cuts_off_a_trickling_server_and_is_opt_in(mon
 
 
 def test_ask_openai_without_a_deadline_calls_post_json_exactly_as_before(monkeypatch):
-    """GUARD: passes on the old code."""
+    """GUARD: post_json gets headers and deadline=None (the _post_json wrapper applies the production default)."""
     monkeypatch.setenv("TEST_BAKE_KEY", _KEY)
     seen = {}
     monkeypatch.setattr(bo, "_post_json", lambda u, b, timeout=180, headers=None, **kw: seen.update(kw) or _ok("x"))
     bo.ask_openai("u", "m", "P", "TEST_BAKE_KEY")
-    assert seen == {"follow_redirects": False}
+    assert seen == {"deadline": None}
+
+
+def test_post_json_is_the_production_transport(monkeypatch):
+    """The bench sends through llm_transport.post_json instead of its own urllib call."""
+    seen = {}
+
+    def fake_post(url, body, headers=None, *, connect, read, deadline, pace=None):
+        seen.update(url=url, body=body, headers=headers, connect=connect, read=read, deadline=deadline)
+        return {"ok": 1}
+
+    monkeypatch.setattr(bo.llm_transport, "post_json", fake_post)
+    assert bo._post_json("https://x/y", {"a": 1}, timeout=30, headers={"H": "v"}) == {"ok": 1}
+    assert seen == {
+        "url": "https://x/y",
+        "body": {"a": 1},
+        "headers": {"H": "v"},
+        "connect": 30,
+        "read": 30,
+        "deadline": bo.DEADLINE_DEFAULT,
+    }
+
+
+def test_post_json_passes_an_explicit_deadline_through(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(
+        bo.llm_transport,
+        "post_json",
+        lambda url, body, headers=None, *, connect, read, deadline, pace=None: seen.update(deadline=deadline) or {"ok": 1},
+    )
+    bo._post_json("u", {}, deadline=12.5)
+    assert seen == {"deadline": 12.5}
+
+
+def test_error_helpers_accept_the_transport_error():
+    from dubtitlerr.core import llm_transport
+
+    e429 = llm_transport.HttpError(429, "HTTP 429: quota", retry_after="12")
+    assert bo._error_label(e429) == "HTTP 429"
+    assert bo._retry_after(e429) == 12.0
+    assert bo._retry_after(llm_transport.HttpError(429, "HTTP 429: quota")) == 5.0
+    assert bo._error_label(llm_transport.HttpError(302, "HTTP 302: moved")) == "HTTP 302 redirect refused"

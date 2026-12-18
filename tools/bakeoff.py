@@ -57,13 +57,11 @@ import json
 import math
 import os
 import sys
-import threading
 import time
 import urllib.error
-import urllib.request
 
 sys.path.insert(0, ".")
-from dubtitlerr.core import artifact_store, common  # noqa: E402
+from dubtitlerr.core import artifact_store, common, llm_transport  # noqa: E402
 from dubtitlerr.glossary import glossary  # noqa: E402
 from dubtitlerr.pipeline import (
     hallucination,  # noqa: E402
@@ -326,48 +324,28 @@ def parse_extra_body(raw):
     return extra
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """urllib would re-send a redirected POST (as a GET) with the Authorization header to
-    whatever host the Location names. Refuse: the 3xx surfaces as an HTTPError instead."""
+def _post_json(url, body, timeout=180, headers=None, deadline=None):
+    """POST JSON through the client production uses (``llm_transport.post_json``): separate connect and read
+    timeouts, a total wall-clock ``deadline``, no redirect following (a 3xx is an HttpError, never a re-POST
+    with the Authorization header), and an HttpError for any status >= 300.
 
-    def redirect_request(self, *a, **k):
-        return None
-
-
-_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirect)
-
-
-def _post_json(url, body, timeout=180, headers=None, follow_redirects=True, deadline=None):
-    """POST JSON. ``deadline`` (opt-in) bounds the TOTAL wall time: urllib's timeout is per socket read, so a server
-    that trickles a byte at a time would hold the call. The request runs in a daemon thread that is abandoned
-    (it dies on its own at the next read timeout) when the deadline passes."""
-    req = urllib.request.Request(
-        url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **(headers or {})}
+    ``timeout`` is the bench's single knob for both the connect and the read timeout; production uses
+    REPAIR_TIMEOUT_CONNECT / REPAIR_TIMEOUT_READ (10 / 120 s by default). ``deadline`` bounds the TOTAL wall
+    time of one request: a server that trickles a byte at a time cannot hold the call past it (the watchdog
+    shuts the socket down and TimeoutError is raised), where urllib's timeout is per socket read. When the
+    caller passes none, the production default (LLM_REQUEST_DEADLINE = 300 s) applies.
+    """
+    return llm_transport.post_json(
+        url,
+        body,
+        headers,
+        connect=timeout,
+        read=timeout,
+        deadline=DEADLINE_DEFAULT if deadline is None else deadline,
     )
-    opener = urllib.request.urlopen if follow_redirects else _NO_REDIRECT_OPENER.open
 
-    def call(read_timeout):
-        with opener(req, timeout=read_timeout) as r:
-            return json.loads(r.read())
 
-    if deadline is None:
-        return call(timeout)
-    box = {}
-
-    def worker():
-        try:
-            box["value"] = call(min(timeout, deadline))
-        except BaseException as e:  # noqa: BLE001 -- handed back to the caller's thread unchanged
-            box["error"] = e
-
-    t = threading.Thread(target=worker, daemon=True)
-    t.start()
-    t.join(deadline)
-    if t.is_alive():
-        raise TimeoutError(f"request deadline of {deadline}s exceeded")
-    if "error" in box:
-        raise box["error"]
-    return box["value"]
+DEADLINE_DEFAULT = float(os.environ.get("LLM_REQUEST_DEADLINE", "300"))
 
 
 def _first_line(out):
@@ -376,7 +354,7 @@ def _first_line(out):
 
 def ask_ollama(ollama, model, prompt):
     # think=False keeps qwen3/qwen3.5 from emitting <think> blocks (ignored by qwen2.5)
-    body = {"model": model, "prompt": prompt, "stream": False, "think": False, "options": {"temperature": 0}}
+    body = llm_transport.ollama_body(prompt, model=model)
     t0 = time.monotonic()
     try:
         out = _first_line(_post_json(ollama, body).get("response", "").strip())
@@ -408,12 +386,7 @@ def ask_llamacpp_chat(url, prompt):
     measured empty after 114 s at max_tokens=512, versus correct output in 4.3 s with
     thinking off. An empty reply is surfaced as <EMPTY ...> rather than "", because ""
     would score as "model correctly left the line alone" — a silent false pass."""
-    body = {
-        "messages": [{"role": "user", "content": prompt}],
-        "temperature": 0,
-        "max_tokens": 80,
-        "chat_template_kwargs": {"enable_thinking": False},
-    }
+    body = llm_transport.llamacpp_body(prompt, model=None, max_tokens=80)
     t0 = time.monotonic()
     try:
         msg = _post_json(url, body)["choices"][0]["message"]
@@ -429,10 +402,18 @@ def ask_llamacpp_chat(url, prompt):
 def _retry_after(err, default=5.0, cap=60.0):
     """Seconds to wait after a 429. Only a finite number of seconds in 0..cap is believed;
     nan, inf, negatives, an HTTP-date or garbage all fall back to ``default`` (the caller makes
-    that at least --delay, capped at ``cap`` too)."""
+    that at least --delay, capped at ``cap`` too). Reads llm_transport.HttpError.retry_after (the
+    raw header value) and urllib.error.HTTPError.headers alike, so a test that stubs the transport
+    with either shape works."""
+    raw = getattr(err, "retry_after", None)
+    if raw is None:
+        headers = getattr(err, "headers", None)
+        raw = headers.get("Retry-After") if headers is not None else None
+    if raw is None:
+        return default
     try:
-        wait = float(err.headers.get("Retry-After"))
-    except (TypeError, ValueError, AttributeError):
+        wait = float(raw)
+    except (TypeError, ValueError):
         return default
     return wait if math.isfinite(wait) and 0 <= wait <= cap else default
 
@@ -455,11 +436,21 @@ def _usage_of(resp):
     return usage
 
 
+def _status(e):
+    """The HTTP status of either error type the bench's transport can raise: llm_transport.HttpError
+    (.status) and urllib.error.HTTPError (.code, what a monkeypatched transport in tests raises)."""
+    status = getattr(e, "status", None)
+    return getattr(e, "code", None) if status is None else status
+
+
 def _error_label(e):
     """What may be printed about a failure. Never str(e): http.client's ValueError quotes the
     Authorization header value, and a provider's error body may echo the key."""
-    if isinstance(e, urllib.error.HTTPError):
-        return f"HTTP {e.code} redirect refused" if 300 <= e.code < 400 else f"HTTP {e.code}"
+    if isinstance(e, (llm_transport.HttpError, urllib.error.HTTPError)):
+        code = _status(e)
+        if code is not None and 300 <= code < 400:
+            return f"HTTP {code} redirect refused"
+        return f"HTTP {code}"
     name = type(e).__name__
     if isinstance(e, urllib.error.URLError):
         name += f"({type(e.reason).__name__})"
@@ -479,7 +470,8 @@ def ask_openai(
     ``<ERROR truncated ...>``. Redirects are refused.
 
     The returned latency covers the last attempt only: a Retry-After sleep is not model time.
-    ``deadline`` (opt-in, seconds) bounds the total wall time of each request; the default is no total bound.
+    ``deadline`` (seconds) bounds the total wall time of each request (default: the production
+    LLM_REQUEST_DEADLINE, 300 s).
     ``first_line=False`` keeps a multi-line reply whole (the glossary bake-off asks for JSON; repair wants one line).
     ``delay`` (--delay) is the floor of the 429 wait when the provider sends no usable Retry-After.
     ``usage_sink`` (a list) gets exactly one entry per call: the token counts from ``usage``
@@ -493,20 +485,13 @@ def ask_openai(
     if not key:
         out = f"<ERROR env var {key_env} is not set>"
     else:
-        body = {
-            "temperature": 0,
-            "max_tokens": max_tokens,
-            **(extra_body or {}),
-            "model": model,
-            "messages": [{"role": "user", "content": prompt}],
-        }
+        body = llm_transport.chat_body(prompt, model=model, max_tokens=max_tokens, extra=extra_body)
         headers = {"Authorization": f"Bearer {key}", "User-Agent": "DubTitlerr/repair"}
         out = None
         for attempt in (0, 1):
             t0 = time.monotonic()
             try:
-                extra = {} if deadline is None else {"deadline": deadline}
-                resp = _post_json(url, body, headers=headers, follow_redirects=False, **extra)
+                resp = _post_json(url, body, headers=headers, deadline=deadline)
                 choice = resp["choices"][0]
                 content = (choice["message"].get("content") or "").strip()
                 out = _first_line(content) if first_line else content
@@ -515,8 +500,8 @@ def ask_openai(
                     out = "<ERROR truncated (finish_reason=length)>" if truncated else "<EMPTY no content>"
                 usage = _usage_of(resp)
                 break
-            except urllib.error.HTTPError as e:
-                if e.code == 429:
+            except (llm_transport.HttpError, urllib.error.HTTPError) as e:
+                if _status(e) == 429:
                     if attempt == 0:
                         time.sleep(_retry_after(e, default=min(max(5.0, delay), 60.0)))
                         continue
@@ -962,7 +947,7 @@ def main():
     ap.add_argument(
         "--openai-url",
         default="",
-        help="send the --models names (as the request's \"model\") to this OpenAI-compatible "
+        help='send the --models names (as the request\'s "model") to this OpenAI-compatible '
         "chat/completions URL instead of Ollama (OpenRouter, Kilo, CommandCode, NVIDIA, ...); "
         "names also listed in --llamacpp / --llamacpp-chat go there instead. Needs --models and --key-env",
     )
@@ -1090,9 +1075,7 @@ def main():
                 f"{len(entries) - len(targets)} target(s) skipped: no fansub reference, and production skips those "
                 "(--include-unanchored, or unanchored_repair in the glossary, judges them)"
             )
-        prompts = [
-            build_prompt(t["text"], t["_ref"], gloss, t["_prev"], t["_next"], t["_arc"], t["_episode"]) for t in targets
-        ]
+        prompts = [build_prompt(t["text"], t["_ref"], gloss, t["_prev"], t["_next"], t["_arc"], t["_episode"]) for t in targets]
         print(
             f"cards={len(cards)} targets={len(targets)} of {len(entries)} in {a.refs} "
             f"({len(entries) - len(targets)} skipped for no ref)  models={a.models}{variant_note}\n"
