@@ -299,6 +299,57 @@ def append_jsonl(stem: str, kind: str, obj, path: str | None = None) -> None:
         raise
 
 
+# Sentinel a ``update_json`` callback returns to say "nothing to change": the row is left
+# exactly as it was (and a missing row is NOT created).
+UNCHANGED = object()
+
+
+def update_json(stem: str, kind: str, fn, path: str | None = None):
+    """Read-modify-write one JSON artifact inside a single ``BEGIN IMMEDIATE`` transaction.
+
+    ``fn(current)`` receives the parsed document (``None`` when the row is absent) and returns
+    the new document, or :data:`UNCHANGED` to leave the row alone. Raising from ``fn`` -- or a
+    payload that is not JSON -- rolls the transaction back and propagates, so a refusal leaves
+    the stored record byte-identical. This is the writer-side twin of :func:`append_jsonl`:
+    two processes writing different keys of the same document can no longer drop each other's
+    keys the way a separate get_json + put_json pair does.
+    """
+    _require_kind(kind)
+    conn = _connect(path)
+    key = _norm(stem)
+    try:
+        conn.execute("BEGIN IMMEDIATE")  # the read-modify-write must not interleave with another writer
+        row = conn.execute("SELECT payload, meta FROM artifacts WHERE stem=? AND kind=?", (key, kind)).fetchone()
+        current = json.loads(row[0]) if row is not None else None
+        new = fn(current)
+        if new is UNCHANGED:
+            conn.commit()
+            return current
+        if new is None:  # an empty document removes the row, as clear_stage always did
+            conn.execute("DELETE FROM artifacts WHERE stem=? AND kind=?", (key, kind))
+            conn.commit()
+            return None
+        meta = {}
+        if row is not None:
+            try:
+                meta = json.loads(row[1])
+            except ValueError:
+                meta = {}
+            if not isinstance(meta, dict):
+                meta = {}
+        conn.execute(
+            "INSERT INTO artifacts (stem, kind, payload, meta, updated_at) VALUES (?,?,?,?,?) "
+            "ON CONFLICT(stem, kind) DO UPDATE SET payload=excluded.payload, meta=excluded.meta, "
+            "updated_at=excluded.updated_at",
+            (key, kind, _encode(json.dumps(new)), json.dumps(meta, sort_keys=True), time.time()),
+        )
+        conn.commit()
+        return new
+    except Exception:
+        conn.rollback()
+        raise
+
+
 def write_jsonl(stem: str, kind: str, rows, path: str | None = None) -> None:
     """Replace one artifact with ``rows`` as JSONL: one object per line, in order.
 
