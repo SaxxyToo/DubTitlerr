@@ -41,6 +41,45 @@ def test_write_stage_merges_and_stamps_at(tmp_path, monkeypatch):
     assert merged["signs"]["outcome"] == "ok" and merged["signs"]["detail"] == "no-signs"
 
 
+def test_write_stage_refuses_to_clobber_a_record_it_cannot_read(tmp_path, monkeypatch):
+    """A corrupt `stages` payload used to be read as `{}` and then REWRITTEN, dropping every
+    sibling record -- and failed_stage() then called the episode clean, which is a gate
+    bypass: `repair: refused` exists to keep a raw-ASR srt out of a mux. The writer must
+    raise and leave the row alone; readers keep failing open (they only ask whether a stage
+    ran)."""
+    monkeypatch.setattr(common, "OUTPUT_ROOT", "")
+    stem = str(tmp_path / "ep01")
+    common.write_stage(stem, "repair", "refused", "prior repairs")
+    common.write_stage(stem, "signs", "ok")
+    common._store.put(stem, "stages", "{not json")  # a foreign/legacy writer, or a torn row
+
+    with pytest.raises(common.StageStoreUnreadable):
+        common.write_stage(stem, "mux", "ok")
+    assert common._store.get(stem, "stages") == b"{not json", "the unreadable row must be left byte-identical"
+
+    with pytest.raises(common.StageStoreUnreadable):
+        common.clear_stage(stem, "repair")
+    assert common._store.get(stem, "stages") == b"{not json"
+
+    # the readers still fail open: a reader must never raise because a record is corrupt
+    assert common.read_stages(stem) == {}
+    assert common.failed_stage(stem) is None
+
+
+def test_write_stage_refuses_a_non_object_record_too(tmp_path, monkeypatch):
+    """JSON that is not an object (a list, a bare string) is the same hazard as a parse
+    failure: the read-modify-write has nowhere to merge into."""
+    monkeypatch.setattr(common, "OUTPUT_ROOT", "")
+    stem = str(tmp_path / "ep02")
+    common._store.put(stem, "stages", "[1, 2]")
+    with pytest.raises(common.StageStoreUnreadable):
+        common.write_stage(stem, "mux", "ok")
+    assert common._store.get_json(stem, "stages") == [1, 2]
+    # absent is still plain "no records": the ordinary first write must not raise
+    common.write_stage(str(tmp_path / "ep03"), "mux", "ok")
+    assert common.read_stages(str(tmp_path / "ep03"))["mux"]["outcome"] == "ok"
+
+
 def test_failed_stage_none_when_all_pass_else_first_offender(tmp_path, monkeypatch):
     """[S-6] common.failed_stage(stem) returns None when every recorded outcome is in
     {"ok", "no-reference", "no-video"}, and returns the first offending stage name
