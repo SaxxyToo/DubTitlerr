@@ -287,6 +287,21 @@ def test_repass_stamps_a_delivered_episode_once(tmp_path, monkeypatch):
     assert open(stem + ".eng.dubtitles.ass", encoding="utf-8").read() == delivered
 
 
+def test_a_garbled_model_reply_also_leaves_the_pass_unstamped(tmp_path, monkeypatch):
+    """F12: only llm_empty produced partial. A model that answers garbage (llm_missing), or
+    an edit the guard/layout refuses, left remaining>0 with outcome restored -> stamped and
+    never retried."""
+    stem = _stem(tmp_path)
+    shutil.copy(E86_ASS, stem + ".eng.dubtitles.ass")
+    store_seed.words(stem + ".dubtitles.words.json", json.load(open(E86_WORDS)))
+
+    monkeypatch.setattr(restoration, "_ask", lambda p, n: "no parseable numbered lines here")
+    report = restoration.apply_episode(stem, force=True)
+    assert report["llm_missing"] > 0, report
+    assert report["outcome"] == "partial", report
+    assert not artifact_store.exists(stem, "restoration")
+
+
 def test_an_unreachable_model_keeps_the_bytes_safe_and_leaves_the_pass_unstamped(tmp_path, monkeypatch):
     stem = _stem(tmp_path)
     shutil.copy(E86_ASS, stem + ".eng.dubtitles.ass")
