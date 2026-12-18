@@ -30,12 +30,15 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
-      - name: Require a semver tag on a main commit
+      - name: Require a release semver tag on a main commit
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
-          if ! printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$'; then
-            echo "::error::tag '$tag' is not a semver tag such as v0.4.18"
+          # A prerelease must not publish: the job below tags the image `:latest` as well as its
+          # version, so `v0.6.0-rc.1` would move every `:latest` deployment onto a candidate.
+          # Candidates are tested by pinning a commit's image digest, not by tagging here.
+          if ! printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::tag '$tag' is not a release tag (vX.Y.Z with no pre-release suffix)"
             exit 1
           fi
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then

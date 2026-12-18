@@ -1,10 +1,23 @@
 [Unit]
-# One publish of the subtitle export to the public repository.
+# Publish one run of the subtitle export.
 #
-# Type=oneshot, driven by dubtitlerr-publish.timer. NOT wired into merge_pass.sh: publishing
-# is outward-facing and effectively irreversible once anyone has cloned, so it is decoupled
+# Triggered by dubtitlerr-publish.timer. It is NOT wired into merge_pass.sh: publishing is
+# outward-facing and effectively irreversible once anyone has cloned, so it stays decoupled
 # from the pipeline. A bad sweep gets a window to be noticed before it ships, and a
 # TEXT_VERSION bump lands as one batch rather than hundreds of pushes.
+#
+# This unit is a TEMPLATE, not one machine's wiring: every path and the image come from
+# /etc/default/dubtitlerr-publish, so a deployment installs it without editing the repository
+# and no host layout is published here. Copy it to /etc/systemd/system/ and write that file:
+#
+#   # /etc/default/dubtitlerr-publish
+#   APP_DIR=/opt/DubTitlerr                    # a checkout that carries tools/
+#   MEDIA_ROOT=/media/Anime Library            # the library, read-only
+#   CONFIG_DIR=/path/to/config                 # the volume the builder runs with
+#   SUBS_REPO=/path/to/subtitles               # the publish checkout
+#   DUBTITLERR_IMAGE=ghcr.io/saxxytoo/dubtitlerr:vX.Y.Z
+#   # GITHUB_USER / GITHUB_PAT also belong there (or in the ambient environment)
+#
 Description=Publish DubTitlerr subtitle exports to the public repository
 After=docker.service
 Requires=docker.service
@@ -15,11 +28,17 @@ Type=oneshot
 # episodes -- and the 08:00 run may have a night's worth of new episodes to extract.
 TimeoutStartSec=3h
 Environment=PUBLISH_APPLY=1
+# Defaults; the environment file above overrides every one of them.
+Environment=APP_DIR=/app
+Environment=MEDIA_ROOT=/media/Anime Library
+Environment=CONFIG_DIR=/config
+Environment=SUBS_REPO=/subs
+Environment=DUBTITLERR_IMAGE=ghcr.io/saxxytoo/dubtitlerr:latest
 # GITHUB_USER/GITHUB_PAT for the push live here, not in the repository and not in the
 # checkout's remote URL. Optional: unset, they arrive empty and publish_subtitles.sh falls
 # back to whatever credentials the environment already carries.
-# They reach the container as `-e GITHUB_USER -e GITHUB_PAT` (NO value): docker then copies
-# them from its own environment, which is what these lines fill. Writing
+# They reach the container as `-e GITHUB_USER -e GITHUB_PAT` (NO value): docker copies them
+# from its own environment, which is what these lines fill. Writing
 # `-e GITHUB_PAT=${GITHUB_PAT}` would expand the token into docker's argv, where `ps`, the
 # journal and `systemctl status` all show it. An empty value stays empty.
 Environment=GITHUB_USER=
@@ -34,12 +53,12 @@ ExecStart=/usr/bin/docker run --rm \
     -e PUBLISH_APPLY=${PUBLISH_APPLY} \
     -e GITHUB_USER \
     -e GITHUB_PAT \
-    -v /home/claude/DubTitlerr:/app \
-    -v "/mnt/r520-media-full/Anime Library:/media/Anime Library:ro" \
-    -v /home/claude/dubtitle-config:/config:ro \
-    -v /home/claude/DubTitlerr-subtitles:/subs \
+    -v "${APP_DIR}:/app:ro" \
+    -v "${MEDIA_ROOT}:/media/Anime Library:ro" \
+    -v "${CONFIG_DIR}:/config:ro" \
+    -v "${SUBS_REPO}:/subs" \
     --entrypoint /bin/sh \
-    dubtitle-builder:0.1.0 /app/tools/publish_subtitles.sh
+    "${DUBTITLERR_IMAGE}" /app/tools/publish_subtitles.sh
 
 [Install]
 WantedBy=multi-user.target

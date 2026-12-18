@@ -12,19 +12,15 @@
 
 ## Where this deployment is today
 
-- **App:** v0.4.23 live on saxserver (`ghcr.io/saxxytoo/dubtitlerr:v0.4.23-lite`),
-  healthy, routed at `dubtitlerr.nalasden.cc` / `.saxlab.dev`, config + library store
-  migrated (358 MB artifacts.db, 881 processed stems).
-- **Pipeline:** the generation wave over the library is complete; sweeps run clean.
-  Parked: two restoration-stale episodes (Eighty Six S01E09, Afro Samurai S01E02 —
-  fixed by the unreleased scope fix below); the AoT S01E11/E16 pair (audio-gap,
-  owner verdict pending).
-- **Gaps in coverage:** Apothecary Diaries S03E06 (fillable now; dual-audio release
-  exists) and S03E07 (dub not aired yet).
-- **Review:** 753 episodes carry flagged triage items on the review surface
-  (heaviest: Cyberpunk S02E01, Hell's Paradise S02, FMA:B S01E41, DDD S58-59).
-- **LLM stack:** llama-swap on omarchy is the single LLM host for all stages
-  (`qwen3.5:4b` repair/restore/verify, context tightened to fit the shared 8 GB card).
+- **App:** the current release tag, running healthy; the config volume and the artifact store
+  are on the deployment's own disk, not in this repository.
+- **Pipeline:** the generation wave over the library is complete and sweeps run clean. The
+  park classes that remain are the ones the open items below name.
+- **Review:** the review surface carries flagged triage items; how many is a property of one
+  library, not of the code.
+- **LLM stack:** one OpenAI-compatible endpoint serves every stage (a local llama-swap
+  instance is one option; a hosted endpoint another), so the model choice is a setting, not a
+  repository fact.
 
 ---
 
@@ -47,11 +43,10 @@
    `RESCAN_INTERVAL`, `GLOSSARY_LOCK_WAIT`, `WIKI_ALLOW_HTTP`, `WIKI_HOST_ALLOW`,
    `ACQUIRE_NO_CACHE`, `VERIFY_NO_JOURNAL`. Each needs per-key rationale before it
    graduates from read-only, exactly like wave 2.
-2. **Review-queue triage program** — work the 753 flagged items to zero, heaviest shows
-   first; the queue is the product's honest edge, and clearing it retires the
-   "not sure" surface.
-3. **Ops retirement** — decommission the stopped omarchy rollback container (keep image),
-   retire/repoint omarchy's config-backup timer to the saxserver instance.
+2. **Review-queue triage program** — work the flagged items to zero, heaviest shows first;
+   the queue is the product's honest edge, and clearing it retires the "not sure" surface.
+3. **Ops retirement** — decommission the stopped rollback container on the previous host
+   (keep the image), and retire or repoint its config-backup timer at the live instance.
 4. **Upstream ports with a live need** — season ranges in requests and request removal
    (see table below); both are cheap ports whenever the Runs page next gets attention.
 5. **Community glossaries** — adopt the upstream `DubTitlerr-glossaries` repo into
