@@ -23,6 +23,7 @@ import threading
 import time
 import urllib.parse
 
+from dubtitlerr.core import llm_reply
 from dubtitlerr.core.common import REPAIR_DEFAULT_MODEL, stop_requested
 from dubtitlerr.pipeline import quota_ledger
 from dubtitlerr.pipeline import repair_runtime as rt
@@ -267,8 +268,7 @@ def llm_ollama(prompt, model=None):
     # think=False keeps qwen3/qwen3.5 from emitting <think> blocks (ignored by qwen2.5)
     body = {"model": model or MODEL, "prompt": prompt, "stream": False, "think": False, "options": {"temperature": 0}}
     try:
-        out = _post_json(OLLAMA, body).get("response", "").strip()
-        return out.splitlines()[0].strip().strip('"').strip() if out else ""
+        return llm_reply.subtitle_line(_post_json(OLLAMA, body).get("response", ""))
     except Exception as e:
         if _client_rejection(e):
             return ""
@@ -305,8 +305,7 @@ def llm_llamacpp(prompt, model):
     }
     try:
         msg = _post_json(LLAMACPP_URL, body)["choices"][0]["message"]
-        out = (msg.get("content") or "").strip()
-        return out.splitlines()[0].strip().strip('"').strip() if out else ""
+        return llm_reply.subtitle_line(msg.get("content"))
     except Exception as e:
         if _client_rejection(e):
             return ""
@@ -514,14 +513,15 @@ def _ask_endpoint(prompt, ep, raw=False):
                 posts += _last_posts
                 quota_ledger.record_attempt(ep.get("key_env"), _last_posts)
             choice = answer["choices"][0]
-            out = (choice["message"].get("content") or "").strip()
+            content = choice["message"].get("content")
+            out = llm_reply.strip_reasoning(content) if raw else llm_reply.subtitle_line(content)
             if not out and choice.get("finish_reason") == "length":
                 log(
                     "  llm fail: truncated (finish_reason=length): raise REPAIR_MAX_TOKENS"
                     " or disable reasoning via REPAIR_EXTRA_BODY"
                 )
                 return "fail", "truncated"
-            return "ok", out if raw else (out.splitlines()[0].strip().strip('"') if out else "")
+            return "ok", out
         except _HttpError as e:
             if e.status == 429 and not e.retry_after:
                 # No Retry-After: the provider is saying the day's cap is gone, not "slow down".

@@ -15,6 +15,7 @@ import json
 import os
 import re
 
+from dubtitlerr.core import llm_reply
 from dubtitlerr.pipeline import repair_http as rh
 
 RULES = """You repair numbered speech-recognition (ASR) lines from one episode of an English dub.
@@ -66,6 +67,7 @@ def parse(text, n):
     """{1-based index: cleaned line} or None when the reply is not complete and valid."""
     if not text or text == rh.LLM_UNREACHABLE:
         return None
+    text = llm_reply.strip_reasoning(text)
     m = _FENCE.search(text)
     if m:
         raw = m.group(1)
@@ -91,7 +93,7 @@ def parse(text, n):
         line = row.get("line")
         if not isinstance(line, str) or not 1 <= i <= n or i in out:
             return None
-        out[i] = re.sub(r"^\s*\d+\s*R?\s*\|\s*", "", row.get("line", "").strip()).strip('"').strip()
+        out[i] = llm_reply.clean_line(re.sub(r"^\s*\d+\s*R?\s*\|\s*", "", row.get("line", "").strip()))
     return out if len(out) == n else None
 
 
