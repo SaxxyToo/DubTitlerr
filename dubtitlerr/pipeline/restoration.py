@@ -745,7 +745,10 @@ def apply_file(path: str, stem: str | None = None, dry_run: bool = False, ask=No
     atomic_write(path, lambda f: f.write(text), mode=MODE_KEEP)
     # Deterministic spacing/style fixes are safe to keep; model work still outstanding
     # means the caller must not stamp this as done.
-    report["outcome"] = "partial" if (remaining and report["llm_empty"]) else "restored"
+    # Any outstanding model work — an empty reply, an unparsable reply, an edit the guard
+    # or the layout refused — means the caller must not stamp this as done and retried.
+    outstanding = any(report.get(k) for k in ("llm_empty", "llm_missing", "rejected_guard", "layout_rejected", "llm_renumbered"))
+    report["outcome"] = "partial" if (remaining and outstanding) else "restored"
     return report, True
 
 
@@ -900,10 +903,12 @@ def sweep(roots: list[str], dry_run: bool = False, limit: int | None = None, ask
         else:
             out["skipped"] += 1
         entry = {"stem": os.path.basename(stem), "outcome": oc, "counters": rep}
-        if oc in ("llm-unavailable", "partial"):
-            # "partial" is the same stall: some cards were restored, the model then
-            # returned nothing (quota, transport). Counting only llm-unavailable let a
-            # 429-exhausted sweep walk every stale episode instead of stopping.
+        if oc == "llm-unavailable" or (oc == "partial" and rep.get("llm_empty")):
+            # "partial" with an empty model reply is the same stall: some cards were
+            # restored, the model then returned nothing (quota, transport). Counting only
+            # llm-unavailable let a 429-exhausted sweep walk every stale episode instead of
+            # stopping. A partial for any other reason (guard/layout refusal, garbled
+            # reply) is not a transport stall and must not abort the sweep.
             cause = stall_cause(rep)
             entry["stall"] = cause
             unreachable += 1
