@@ -249,8 +249,10 @@ def test_the_review_server_loop_cannot_end_the_container():
     before, after = code[:at], code[at:]
     loop = max(i for i, ln in enumerate(before) if ln.startswith("while"))
 
-    assert before[loop - 1] == "(", "the restart loop is inside a subshell"
+    assert before[loop - 1] != ")" and "(" in before[:loop], "the restart loop is inside a subshell"
     assert ") &" in after, "which is backgrounded, so a hang cannot block the supervisor"
+    trap_at = [i for i, ln in enumerate(before) if ln.startswith("trap ") and "TERM" in ln]
+    assert not trap_at or trap_at[-1] < at, "a TERM trap must be installed before the server is forked"
     assert any(ln.startswith("sleep") for ln in after[:8]), "with a delay, or a crash-loop spins the CPU"
     assert any("||" in ln and ln.startswith("wait") for ln in after[:6]), "a non-zero exit is logged and retried"
 

@@ -453,3 +453,15 @@ def test_sleep_unless_stopped_integer_still_returns_early_on_flag(tmp_path):
     t0 = time.monotonic()
     assert _sh("sleep_unless_stopped 30", STOP_FLAG=str(flag)).returncode == 0
     assert time.monotonic() - t0 < 5
+
+
+def test_the_supervisor_never_probes_a_reaped_pid_and_traps_before_forking():
+    """A `kill -0` after `wait` tests a pid that has been reaped: a recycled pid reads as
+    alive and the loop spins. The loop now keys on the trap-set flag plus `wait`'s own
+    128+sig answer. And the review-server subshell must install its TERM trap BEFORE the
+    fork, or a TERM in between orphans the server through the shutdown drain."""
+    script = open(CONTAINER_RUN, encoding="utf-8").read()
+    assert 'kill -0 "$gen_pid"' not in script
+    assert 'kill -0 "$merge_pid"' not in script
+    subshell = script[script.index("(\n\t# The trap is installed BEFORE the fork") :]
+    assert subshell.index("trap 'kill") < subshell.index("run_review_server &")
