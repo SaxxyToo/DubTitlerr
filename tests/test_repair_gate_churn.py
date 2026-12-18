@@ -607,3 +607,10 @@ def test_a_refused_reply_without_a_name_fix_stays_refused(tmp_path, monkeypatch)
     summary = artifact_store.get_json(stem, "repair-summary")
     assert summary["repaired"] == 0 and summary["salvaged"] == 0 and summary["rejected_guard"] == 1
     assert "Meowie" in open(stem + repair.SRT_SUFFIX).read()
+
+
+def test_a_deleted_word_that_is_a_substring_of_an_unrelated_surviving_word_is_a_drop():
+    """``son`` is not absorbed into ``person`` that was already there: the word survived whole
+    before the edit, so the deletion has to be counted, not excused by a coincidental substring."""
+    assert repair.dropped_content_words("The son and the person left.", "The and the person left.", "") == ["son"]
+    assert repair.dropped_content_words("A red car sat in a hundred slots.", "A car sat in a hundred slots.", "") == ["red"]

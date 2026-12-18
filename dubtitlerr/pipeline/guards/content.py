@@ -130,7 +130,7 @@ def dropped_content_words(orig, new, ref):
         else:
             gained.append(word)
     ref_letters = {_letters(w) for w in _words(ref)}
-    dropped = [w for w in _content_tokens(gone, ref_letters) if not _absorbed(w, dst)]
+    dropped = [w for w in _content_tokens(gone, ref_letters) if not _absorbed(w, dst, src)]
     gained = [w for w in gained if len(_letters(w)) >= 2]  # any word-shaped gain compensates, function word or not
     # ...but a TRUNCATION is not a compensation. ``drunker`` -> ``drunk`` sheds the ending and hands
     # a head of the same word back: what returns is not a substitute for what left, so the drop
@@ -170,7 +170,8 @@ def kept_content_words(orig, new):
     """
     import collections
 
-    content = collections.Counter(_content_tokens(_words(orig)))
+    orig_words = _words(orig)
+    content = collections.Counter(_content_tokens(orig_words))
     new_words = _words(new)
     have = collections.Counter(new_words)
     kept = collections.Counter()
@@ -179,7 +180,7 @@ def kept_content_words(orig, new):
         # The absorbed fallback is for a word that did NOT survive as a whole word at all -- the
         # fragments of 'th warted' -> 'thwarted'. It must not top up a word that survived SOME of
         # its occurrences: 'You've You've' -> 'You've' has one of the pair gone, not both kept.
-        if not have[word] and _absorbed(word, new_words):
+        if not have[word] and _absorbed(word, new_words, orig_words):
             kept[word] = count
     return kept
 
