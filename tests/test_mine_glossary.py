@@ -783,6 +783,25 @@ def _bootstrap_tree(tmp_path, monkeypatch, episodes=3, delivered=True, glossary=
     return show, gpath, read
 
 
+def test_a_failed_glossary_write_leaves_no_truncated_file(tmp_path, monkeypatch):
+    """F10: mine_glossary wrote with open(gpath,"w") + json.dump -- a failure mid-write
+    truncated the curated glossary. The write must go through the atomic helper instead."""
+    show, gpath, read = _bootstrap_tree(tmp_path, monkeypatch, episodes=2, delivered=False)
+    real_dump = json.dump
+
+    def boom(obj, f, *a, **kw):
+        if isinstance(obj, dict) and obj.get("show") == "Some Show":
+            f.write('{"show": "Some Show", "names": [')
+            raise ValueError("disk full")
+        return real_dump(obj, f, *a, **kw)
+
+    monkeypatch.setattr(mine_glossary.json, "dump", boom)
+    monkeypatch.setattr(sys, "argv", ["mine_glossary.py", str(show)])
+    with pytest.raises(ValueError):
+        mine_glossary.main()
+    assert not gpath.exists(), "a failed write must not leave a truncated glossary behind"
+
+
 def test_bootstrap_refuses_when_the_show_already_has_a_glossary(tmp_path, monkeypatch, capsys):
     """Bootstrap creates the FIRST glossary. On a show that already has one it must refuse --
     that is the gate that keeps it from becoming a way to re-mine delivered episodes."""

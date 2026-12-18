@@ -637,9 +637,9 @@ def _mine(show_dir, show, gpath, bootstrap=False, bootstrap_limit=DEFAULT_BOOTST
             f"({len(cfg.get('names') or [])} names, {len(cfg['initial_prompt'])} chars)"
         )
     os.makedirs(GLOSS_DIR, exist_ok=True)
-    with open(gpath, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, indent=2, ensure_ascii=False)
-        f.write("\n")  # POSIX line: prettier flags a glossary without it
+    from dubtitlerr.glossary import glossary_acquire  # local: glossary_acquire imports this module
+
+    glossary_acquire._write_json(gpath, cfg)  # atomic: a failed write leaves the curated glossary intact
     review = f" | {len(queued)} queued for review: {queued[:5]}" if queued else ""
     print(f"mine[{show}]: +{len(new)} terms from {mined_eps} new ep(s) -> {new[:15]}{review}")
 

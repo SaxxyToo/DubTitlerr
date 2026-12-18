@@ -445,3 +445,19 @@ def test_expand_skips_sidecar_json_files(tmp_path):
 
     got = sorted(os.path.basename(p) for p in rp._expand(A()))
     assert got == ["Show A [tvdbid-1].json"]
+
+
+def test_a_prior_apply_ruling_does_not_apply_a_different_canonical(tmp_path):
+    """F9: a prior APPLY ruling short-circuited every guardrail and applied whatever canonical
+    the NEW record carried. A later re-flag of the same term with a different canonical must
+    not silently overwrite the earlier fix."""
+    g = base(
+        hard_fixes={"Zolo": "Zoro"},
+        acquired={"Zolo": {"canonical": "Zoro", "run": "review"}},
+        review_rulings={"zolo": {"decision": "apply", "canonical": "Zoro", "by": "operator"}},
+        flagged={"Zolo": {"reason": "respelling-needs-review", "canonical": "Zorro"}},
+    )
+
+    rp.apply_policy(g, str(tmp_path / "g.json"), titles=TITLES)
+
+    assert g["hard_fixes"]["Zolo"] == "Zoro"
