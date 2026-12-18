@@ -26,7 +26,7 @@ import pysubs2
 # The per-episode internal artifacts (words, conf, qc, cuts, stamps, stages ...) live in ONE
 # SQLite store in the config volume, not beside the media (P39). stdlib-only, and it imports
 # nothing from here, so this is a leaf import like atomic_file.
-from dubtitlerr.core import artifact_store
+from dubtitlerr.core import artifact_store, llm_reply
 
 # The heartbeat document (readers here, writers in the shell loops) is stdlib-only for the same
 # reason atomic_file is: the loops' CLI must import it from an app dir with no pysubs2.
@@ -1343,7 +1343,8 @@ def _llm_chat_endpoint(prompt, ep, first_line):
             finally:
                 quota_ledger.record_attempt(ep.get("key_env"))
             choice = answer["choices"][0]
-            out = (choice["message"].get("content") or "").strip()
+            content = choice["message"].get("content")
+            out = llm_reply.subtitle_line(content) if first_line else llm_reply.strip_reasoning(content)
         except repair_http._HttpError as e:
             if e.status == 429 and not e.retry_after:
                 # No Retry-After: the day's cap is gone, not "slow down".
@@ -1365,7 +1366,7 @@ def _llm_chat_endpoint(prompt, ep, first_line):
             return "fail", "truncated"
         if not out:
             return "fail", "empty"
-        return "ok", out.splitlines()[0].strip().strip('"').strip() if first_line else out
+        return "ok", out
     return "fail", "retries exhausted"
 
 
@@ -1424,13 +1425,10 @@ def llm_chat(
     try:
         data = _post_json(url, body)
         out = (data["choices"][0]["message"].get("content") if backend == "llamacpp" else data.get("response", "")) or ""
-        out = out.strip()
     except Exception as e:
         log("  llm fail:", e)
         return ""
-    if not out:
-        return ""
-    return out.splitlines()[0].strip().strip('"').strip() if first_line else out
+    return llm_reply.subtitle_line(out) if first_line else llm_reply.strip_reasoning(out)
 
 
 def within_window(spec: str, hour: int, minute: int) -> bool:
