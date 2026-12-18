@@ -598,6 +598,36 @@ def test_fetch_episode_titles_expires_past_the_ttl(monkeypatch, tmp_path):
     assert len(calls) == 4
 
 
+def test_a_failed_allpages_page_is_not_cached_as_the_title_list(monkeypatch, tmp_path):
+    """F8: a page error mid-listing cached the half list for WIKI_TTL (30 days).
+    fetch_titles returns what it read, but caches only a complete listing."""
+    monkeypatch.setattr(gv, "CACHE_DIR", str(tmp_path))
+    pages = [
+        {"query": {"allpages": [{"title": "A"}, {"title": "B"}]}, "continue": {"apcontinue": "B"}},
+        OSError("transient 502"),
+    ]
+    calls = []
+
+    def fake(url):
+        calls.append(url)
+        p = pages[len(calls) - 1]
+        if isinstance(p, Exception):
+            raise p
+        return p
+
+    monkeypatch.setattr(gv, "_http_json", fake)
+    assert gv.fetch_titles("https://x.fandom.com/api.php", "Show") == ["A", "B"]
+    assert len(calls) == 2
+    assert list(tmp_path.iterdir()) == []  # nothing cached from an aborted read
+
+    calls.clear()
+    monkeypatch.setattr(gv, "_http_json", lambda url: (calls.append(url), {"query": {"allpages": [{"title": "A"}]}})[1])
+    assert gv.fetch_titles("https://x.fandom.com/api.php", "Show") == ["A"]
+    assert len(calls) == 1
+    assert gv.fetch_titles("https://x.fandom.com/api.php", "Show") == ["A"]
+    assert len(calls) == 1  # the complete listing is cached and reused
+
+
 def test_episode_page_titles_splits_resolved_and_failed(monkeypatch, tmp_path):
     monkeypatch.setattr(gv, "CACHE_DIR", str(tmp_path))
 
