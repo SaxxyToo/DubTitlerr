@@ -325,9 +325,10 @@ def test_a_reword_that_touches_no_proper_noun_is_not_a_name_edit():
 
 def test_a_fabricated_name_still_counts_as_a_name_edit():
     """Name-edit count measures how often the model TOUCHES a name -- including badly.
-    `Zolo` -> `Zorro` is an edit the owner needs to see, and accept_repair rejects it,
-    so the two columns together separate "edits names well" from "edits names at all"."""
-    s = bo.score_model("m", [_card(ORIG)], ["Zorro drew his blade."], 1.0, _gloss())
+    `Zolo` -> `Zeppo` is an edit the owner needs to see, and accept_repair rejects it,
+    so the two columns together separate "edits names well" from "edits names at all".
+    (Not `Zorro`: one letter from `Zoro`, the glossary snaps it to the right name.)"""
+    s = bo.score_model("m", [_card(ORIG)], ["Zeppo drew his blade."], 1.0, _gloss())
     assert s["name_edits"] == 1
     assert s["admitted"] == 0  # invents_name refuses a fabricated proper noun
 
