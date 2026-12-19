@@ -444,7 +444,7 @@ def _locked(path: str):
     parent = os.path.dirname(os.path.abspath(lock_path))
     if parent:
         os.makedirs(parent, exist_ok=True)
-    fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o664)
+    fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         yield
