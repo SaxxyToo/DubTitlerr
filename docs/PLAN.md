@@ -199,4 +199,6 @@ same file, the issue says who goes first.
 | 2026-12-19 | The listening check is done: the dub captions hold up as the answer key (#288). |
 | 2026-12-19 | GitHub is on for agents, within their lanes; the owner merges. |
 | 2026-12-19 | From Codex's review: calibration moves ahead of the model comparison; the library re-run waits for Phase 4's safeguards and starts with a representative batch; two gold shows are a final holdout; omissions at the transcription input become Phase 5. |
+| 2026-12-19 | Songs and signs stay in the dubtitle track as the release draws them (#299). Scorers and QC read only our dialogue style. |
+| 2026-12-19 | #278 (reference offset sync) merged on reference-quality evidence; its word-error effect is measured on the holdout before #291. |
 | 2026-12-18 | The step-3 "reachability" numbers are retracted (seeded verdicts, not human review). |
