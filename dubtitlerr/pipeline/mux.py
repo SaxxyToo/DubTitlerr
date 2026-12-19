@@ -59,6 +59,7 @@ from dubtitlerr.core import artifact_store, media_select, unresolved
 from dubtitlerr.core.common import (
     MEDIA_GID,
     MEDIA_UID,
+    SIDECAR_MODE,
     STAMP_SUFFIX,
     TRACK_NAME,
     is_our_track,
@@ -594,6 +595,14 @@ def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
     if not apply:
         log(f"  PLAN sidecar {os.path.basename(src)} -> {os.path.basename(dest)}")
         return "plan"
+    # Same free-space rule as mux mode: never start a publication that cannot finish.
+    try:
+        needed = os.path.getsize(src) if os.path.exists(src) else 0
+    except OSError:
+        needed = 0
+    if not has_room(_free_bytes(orig), needed):
+        log("  skip (low disk):", os.path.basename(orig))
+        return "skip-no-room"
     if dest.endswith(gc.SOURCED_SUFFIXES):
         # .dub.en.<ass|srt> is the sourced dubtitle lane's name; our files are always
         # <stem>.eng.dubtitles.<ext>. Never write our subtitle over the sourced slot.
@@ -618,10 +627,19 @@ def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
                 log(f"  REFUSED: {os.path.basename(dest)} exists and was not written by this pipeline; leaving it untouched")
                 write_stage(stem, "mux", "refused", "foreign-file")
                 return "refused"
-            try:
-                os.chown(src, st.st_uid or MEDIA_UID, st.st_gid or MEDIA_GID)
-            except OSError as e:
-                log(f"  WARNING: could not set ownership on {os.path.basename(src)} ({e})")
+        # Ownership and mode belong to the delivered sidecar in BOTH layouts: with the
+        # default suffix src == dest, so a rename-only chown/mode left the artifact's owner
+        # and permissions to chance (e.g. a 0600 file from a temp writer). Metadata failures
+        # warn rather than lose the delivery; the write/stamp failures below stay fatal.
+        try:
+            os.chown(src, st.st_uid or MEDIA_UID, st.st_gid or MEDIA_GID)
+        except OSError as e:
+            log(f"  WARNING: could not set ownership on {os.path.basename(src)} ({e})")
+        try:
+            os.chmod(src, SIDECAR_MODE)
+        except OSError as e:
+            log(f"  WARNING: could not set mode on {os.path.basename(src)} ({e})")
+        if renamed:
             os.replace(src, dest)  # same directory, so the swap is atomic
         write_stamp(stamp, orig, stages=stages, mode="sidecar")
         write_stage(stem, "mux", "ok")

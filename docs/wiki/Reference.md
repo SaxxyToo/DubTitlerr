@@ -217,7 +217,11 @@ Only three things belong beside the video: the media itself, the delivered subti
 override by default), and nothing else. A sourced dubtitle beside the video
 (`<stem>.dub.en.<ass|srt>`) belongs to another lane: the pipeline never writes, renames,
 parks, adopts or counts it as ours, and sidecar delivery refuses rather than replace a
-foreign file already at its destination (keeping our assembled artifact for a retry). Everything else in the table below is an **internal artifact**: it is moving to
+foreign file already at its destination (keeping our assembled artifact for a retry).
+Sidecar publication applies the same `has_room` low-disk preflight as mux mode (returns
+`skip-no-room`, keeping our assembled artifact for a later pass), installs the video's owner
+and the group-writable `0664` mode even when the house suffix means no rename happens, and
+rolls the rename back if the stamp write fails.
 the central store described under [Internal artifact store](#internal-artifact-store-p39), and
 a kind stays in this table only until its writer and every reader are migrated in the same
 change. The merged `.ass` keeps the same `...eng.dubtitles.*` name, so it still shows up as the Dubtitles track with signs included. If the sidecar came from subgen with `SKIP_IF_EXTERNAL_SUBTITLES_EXIST`, replacing the `.srt` with the merged `.ass` does not trigger a re-transcribe loop.

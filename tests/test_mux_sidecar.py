@@ -201,3 +201,87 @@ def test_stamp_without_a_mode_reads_as_mux():
     assert common.stamp_mode({"muxed": True}) == "mux"
     assert common.stamp_mode({}) == "mux"
     assert common.stamp_mode(None) == "mux"
+
+
+def test_sidecar_skips_when_the_disk_is_low(tmp_path, monkeypatch):
+    monkeypatch.setattr(common, "OUTPUT_ROOT", "")
+    monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
+    monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".custom")
+    monkeypatch.setattr(mux, "_free_bytes", lambda _path: 1)  # below MIN_FREE_GB margin
+    v = _video(tmp_path)
+    stem = os.path.splitext(v)[0]
+    src = stem + mux.SRT_SUFFIX
+    with open(src, "w", encoding="utf-8") as f:
+        f.write(SRT)
+
+    assert mux.process(v, apply=True) == "skip-no-room"
+    assert os.path.exists(src), "our assembled artifact stays for a later pass"
+    assert not os.path.exists(stem + ".custom.srt")
+    assert not artifact_store.exists(stem, "done")
+
+
+def test_sidecar_delivery_keeps_media_owner_and_group_writable_mode(tmp_path, monkeypatch):
+    """Even with the default suffix (src == dest, no rename), the delivered sidecar gets
+    the video's owner and the group-writable SIDECAR_MODE."""
+    monkeypatch.setattr(common, "OUTPUT_ROOT", "")
+    monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
+    v = _video(tmp_path)
+    stem = os.path.splitext(v)[0]
+    src = stem + mux.SRT_SUFFIX
+    with open(src, "w", encoding="utf-8") as f:
+        f.write(SRT)
+    os.chmod(src, 0o600)
+    chowns = []
+    monkeypatch.setattr(mux.os, "chown", lambda path, uid, gid: chowns.append((path, uid, gid)))
+
+    assert mux.process(v, apply=True) == "sidecar"
+    st = os.stat(v)
+    assert chowns and os.path.abspath(chowns[0][0]) == os.path.abspath(src)
+    assert chowns[0][1] == (st.st_uid or mux.MEDIA_UID)
+    assert chowns[0][2] == (st.st_gid or mux.MEDIA_GID)
+    assert os.stat(src).st_mode & 0o777 == common.SIDECAR_MODE
+
+
+def test_sidecar_replace_failure_leaves_the_source_and_no_stamp(tmp_path, monkeypatch):
+    monkeypatch.setattr(common, "OUTPUT_ROOT", "")
+    monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
+    monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".custom")
+    v = _video(tmp_path)
+    stem = os.path.splitext(v)[0]
+    src = stem + mux.SRT_SUFFIX
+    dest = stem + ".custom.srt"
+    with open(src, "w", encoding="utf-8") as f:
+        f.write(SRT)
+    real_replace = os.replace
+
+    def failing_replace(a, b):
+        if os.path.abspath(str(b)) == os.path.abspath(dest):
+            raise OSError(28, "No space left on device")
+        return real_replace(a, b)
+
+    monkeypatch.setattr(mux.os, "replace", failing_replace)
+    assert mux.process(v, apply=True) == "sidecar-write-failed"
+    assert os.path.exists(src) and not os.path.exists(dest)
+    assert not artifact_store.exists(stem, "done")
+    assert common.read_stages(stem)["mux"]["outcome"] == "unwritable"
+
+
+def test_sidecar_stamp_failure_rolls_the_rename_back(tmp_path, monkeypatch):
+    monkeypatch.setattr(common, "OUTPUT_ROOT", "")
+    monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
+    monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".custom")
+    v = _video(tmp_path)
+    stem = os.path.splitext(v)[0]
+    src = stem + mux.SRT_SUFFIX
+    dest = stem + ".custom.srt"
+    with open(src, "w", encoding="utf-8") as f:
+        f.write(SRT)
+
+    def failing_stamp(*_a, **_k):
+        raise OSError(5, "I/O error")
+
+    monkeypatch.setattr(mux, "write_stamp", failing_stamp)
+    assert mux.process(v, apply=True) == "sidecar-write-failed"
+    assert os.path.exists(src) and not os.path.exists(dest), "rollback restores our assembled artifact"
+    assert not artifact_store.exists(stem, "done")
+    assert common.read_stages(stem)["mux"]["outcome"] == "unwritable"
