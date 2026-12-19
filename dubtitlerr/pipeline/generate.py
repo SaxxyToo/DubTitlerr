@@ -166,17 +166,13 @@ class EndpointConfigError(Exception):
     episode or count toward retiring one as no-speech."""
 
 
-class BudgetHoldError(Exception):
+class BudgetHoldError(budget.BudgetHoldError):
     """A paid ASR dispatch was refused by the local budget ledger (hard caps).
 
-    Carries the ledger's result dict (reason, cap, next_eligible) so the loop can log
-    why and when the budget reopens. Not a RuntimeError and not an EndpointAsrError: a
+    Same type as the shared budget.BudgetHoldError; this alias keeps the stage-local name
+    the generate loop and its tests use. Not a RuntimeError and not an EndpointAsrError: a
     hold is neither a GPU failure nor an episode fault, and must never poison an episode
     or count toward retiring it as no-speech."""
-
-    def __init__(self, result):
-        self.result = dict(result or {})
-        super().__init__(f"budget hold: {self.result.get('reason')}")
 
 
 class EndpointNoSpeech(Exception):
