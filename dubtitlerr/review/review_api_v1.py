@@ -524,7 +524,8 @@ def _quality_summary(identity, source, updated_at):
     from dubtitlerr.pipeline import episode_quality
 
     state = source.get("report_state")
-    if state != "error" and source.get("policy_revision") and source.get("policy_revision") != episode_quality.policy_revision():
+    stale, _reason = episode_quality.report_staleness(source)
+    if state != "error" and stale:
         state = "stale"
     uncertain = source.get("uncertain_cues")
     if isinstance(uncertain, dict):
