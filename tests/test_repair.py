@@ -402,13 +402,13 @@ def test_process_writes_latency_ms_column(tmp_path, monkeypatch):
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: g)
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, 1.0, "the official sub")]))
-    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: "a fixed line")
+    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: "fixed line")
 
     assert repair.process(conf_path) == "repaired"
     rows = list(csv.reader(io.StringIO(_repair_csv(stem), newline="")))
     assert rows[0] == ["orig", "repaired", "ref", "latency_ms"]
     assert len(rows) == 2
-    assert rows[1][0] == "garbled line" and rows[1][1] == "a fixed line"
+    assert rows[1][0] == "garbled line" and rows[1][1] == "fixed line"
     assert int(rows[1][3]) >= 0  # latency recorded (mocked llm -> ~0ms, never negative)
 
 
@@ -592,7 +592,7 @@ def test_process_writes_repair_summary_json(tmp_path, monkeypatch):
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_summary.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: g)
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, 1.0, "the official sub")]))
-    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: "a fixed line")
+    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: "fixed line")
 
     assert repair.process(conf_path) == "repaired"
     summary = _repair_summary(stem)
@@ -603,7 +603,7 @@ def test_process_writes_repair_summary_json(tmp_path, monkeypatch):
     assert summary["model_secondary"] == repair.MODEL_SECONDARY
     assert summary["mean_latency_ms"] >= 0 and summary["p95_latency_ms"] >= 0
     assert summary["repaired_lines"] == [
-        {"orig": "garbled line", "repaired": "a fixed line", "ref": "the official sub", "latency_ms": summary["mean_latency_ms"]}
+        {"orig": "garbled line", "repaired": "fixed line", "ref": "the official sub", "latency_ms": summary["mean_latency_ms"]}
     ]
 
 
@@ -672,7 +672,7 @@ def test_process_logs_chown_failure_instead_of_swallowing(tmp_path, monkeypatch,
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_chown.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: g)
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, 1.0, "the official sub")]))
-    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: "a fixed line")
+    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: "fixed line")
 
     def _boom(*a, **kw):
         raise OSError("Operation not permitted")
@@ -1052,9 +1052,10 @@ def test_accept_rejects_a_repair_that_breaches_cps_for_this_cards_duration():
     orig, new = "We need to get back to the ship.", "We really need to get back to the ship now."
     assert repair.LEN_RATIO_MIN <= len(new) / len(orig) <= repair.LEN_RATIO_MAX  # ratio 1.34: in band
     assert reflow.card_cps(new, 2.0) > reflow.MAX_CPS  # 21.5 cps -- unreadable
-    assert not repair.accept_repair(orig, new, "", dur=2.0, gloss=gl())
+    ref = "We really have to return to the ship now."  # attests the added words (#293)
+    assert not repair.accept_repair(orig, new, ref, dur=2.0, gloss=gl())
     assert reflow.card_cps(new, 3.0) < reflow.MAX_CPS  # 14.3 cps -- fine
-    assert repair.accept_repair(orig, new, "", dur=3.0, gloss=gl())
+    assert repair.accept_repair(orig, new, ref, dur=3.0, gloss=gl())
 
 
 def test_accept_rejects_the_fifty_percent_growth_the_ratio_band_allows():
@@ -1123,7 +1124,7 @@ def _repair_env(tmp_path, monkeypatch, stem, rows, out, g=None):
     _write_conf(conf_path, stem + repair.SRT_SUFFIX, rows)
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: g or gl())
-    monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, 30.0, "the official sub")]))
+    monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, 30.0, "a line of the official sub")]))
     monkeypatch.setattr(repair, "llm", out if callable(out) else (lambda prompt, model=None: out))
     return conf_path
 
@@ -1247,7 +1248,7 @@ def test_process_selects_the_reference_by_the_source_window(tmp_path, monkeypatc
     monkeypatch.setattr(
         repair, "reference_tracks", repair_ref_stub.stub([(10.0, 10.9, "the right line"), (11.9, 13.0, "the neighbour's line")])
     )
-    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: "a fixed line")
+    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: "fixed line")
 
     assert repair.process(conf_path) == "repaired"
     rows = list(csv.reader(io.StringIO(_repair_csv(stem), newline="")))
@@ -1269,7 +1270,7 @@ def test_process_still_uses_display_timing_for_a_pre_c6_sidecar(tmp_path, monkey
     monkeypatch.setattr(
         repair, "reference_tracks", repair_ref_stub.stub([(10.0, 10.9, "the right line"), (11.9, 13.0, "the neighbour's line")])
     )
-    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: "a fixed line")
+    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: "fixed line")
 
     assert repair.process(conf_path) == "repaired"
     rows = list(csv.reader(io.StringIO(_repair_csv(stem), newline="")))
@@ -1331,7 +1332,7 @@ def test_anchor_mode_summarises_the_roles_actually_used():
     assert repair.anchor_mode([None]) == "none"
 
 
-def _r2_episode(tmp_path, monkeypatch, stem, tracks, out="a repaired line"):
+def _r2_episode(tmp_path, monkeypatch, stem, tracks, out="repaired line"):
     """process() over one card with ``tracks`` as the episode's classified references."""
     conf_path = stem + repair.CONF_SUFFIX
     _write_conf(conf_path, stem + repair.SRT_SUFFIX, [_conf_row(0.0, 2.0, "garbled line")])
@@ -1422,7 +1423,7 @@ def test_ref_classic_restores_the_legacy_merged_pool(tmp_path, monkeypatch):
         repair, "reference_tracks", lambda *a, **k: (_ for _ in ()).throw(AssertionError("classifier must not run"))
     )
     prompts = []
-    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: prompts.append(prompt) or "a repaired line")
+    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: prompts.append(prompt) or "repaired line")
 
     assert repair.process(conf_path) == "repaired"
     assert "dub caption wording" in prompts[0] and "translation wording" in prompts[0]  # the old joined string
@@ -1590,7 +1591,7 @@ def test_process_still_anchors_a_plausible_window(tmp_path, monkeypatch):
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_okwin.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: g)
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(12.0, 12.9, "the right line")]))
-    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: "a fixed line")
+    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: "fixed line")
 
     repair.process(conf_path)
 
@@ -3595,7 +3596,7 @@ def _many_target_episode(tmp_path, monkeypatch, n, with_ref, llm_fn):
     _write_conf(conf_path, stem + repair.SRT_SUFFIX, rows)
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_many.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda v: gl())
-    monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, with_ref * 3.0, "the official sub")]))
+    monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, with_ref * 3.0, "a line of the official sub")]))
     monkeypatch.setattr(repair, "llm", llm_fn)
     return stem, conf_path
 
