@@ -179,6 +179,8 @@ def _stage():
             del sys.modules[_k]
         from dubtitlerr.pipeline import mux as _real_mux
         sys.exit(0 if _real_mux.delivered(sys.argv[sys.argv.index("--delivered") + 1]) else 1)
+    if "--english-original" in sys.argv:  # the probe needs a real video; tests choose the answer
+        sys.exit(0 if os.environ.get("STUB_ENGLISH_ORIGINAL") == "1" else 1)
     name = {name!r}
     arg = sys.argv[-1]
     stem = arg
@@ -848,3 +850,13 @@ def test_restoration_repass_is_off_when_disabled(tmp_path, monkeypatch):
     res = _run(tmp_path, root, extra_env={"RESTORATION_REPASS": "0", "RESTORE_BACKEND": "bogus"})
     assert "restoration: scanned=" not in res.stdout, res.stdout + res.stderr
     assert not artifact_store.exists(stem, "restoration"), res.stdout
+
+
+def test_an_english_original_episode_is_skipped_before_repair(tmp_path):
+    """A sidecar written before generate refused English-original shows must not be repaired
+    (LLM calls) or muxed on every pass (Blue Eye Samurai / Afro Samurai, 2026-12-17)."""
+    root, stem = _episode(tmp_path)
+    res, calls = _gated_run(tmp_path, root, english_original="1")
+    assert calls == [], (calls, res.stdout, res.stderr)
+    assert "skip: english-original" in res.stdout
+    assert "MERGE PASS COMPLETE" in res.stdout
