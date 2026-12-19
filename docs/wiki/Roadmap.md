@@ -1,5 +1,8 @@
 # Roadmap
 
+> **Current direction lives in [`../PLAN.md`](../PLAN.md)** (approved 2026-12-19). Where this
+> page's "Now" and "Next" sections disagree with it, the plan wins.
+
 > The fork's plan, deliberately deeper than the upstream wiki roadmap: every upstream
 > item appears here with a status line for this fork, and everything else is
 > accumulated from the program ledger, the running deployment, and the review queue.
