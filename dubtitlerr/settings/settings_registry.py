@@ -412,6 +412,24 @@ PLEX_PATH^connect^string^""^gen,merge^next_show^-^Plex path prefix^Path prefix P
 WATCH_QUEUE_TIMEOUT^connect^int^30^gen^next_sweep^-^Watch queue timeout (s)^Limit for one watch-history request.
 TIMING_COMPARE_MIN_CUES^output^int^^container^restart^-^Timing compare minimum cues^Tool only: fewest cues a timing comparison needs.
 TIMING_COMPARE_MIN_PLAIN_SHARE^output^float^^container^restart^-^Timing compare plain share^Tool only: smallest plain-dialogue share a timing comparison needs.
+ASR_PRICE_PER_MINUTE^transcription^string^""^gen,merge^next_show^-^ASR price per minute^Configured endpoint price per audio minute, e.g. 0.006; empty means unknown (never assumed free). Only the rate you enter is used.
+ASR_PRICE_CURRENCY^transcription^string^"USD"^gen,merge^next_show^-^ASR price currency^Currency code for the configured ASR rate; estimates refuse to add prices in another currency without an explicit conversion.
+ASR_PRICE_ROUNDING_S^transcription^int^1^gen,merge^next_show^-^ASR billable rounding (s)^Each transcription request's audio duration rounds UP to this many seconds before pricing (provider billing granularity).
+ASR_PRICE_REVISION^transcription^string^""^gen,merge^next_show^-^ASR price revision^Identifier for the configured rate (e.g. pricing-2026-12-18), recorded on every estimate.
+ASR_PRICE_EFFECTIVE^transcription^string^""^gen,merge^next_show^-^ASR price date^Date the configured rate was checked (YYYY-MM-DD), shown with every estimate.
+ASR_PRICE_SOURCE^transcription^string^""^gen,merge^next_show^-^ASR price source^Where the rate came from (provider pricing page or contract); shown with every estimate.
+REPAIR_PRICE_IN_PER_MTOK^repair^string^""^gen,merge^next_show^-^Repair input price per Mtok^Token price per million input tokens for repair; empty means unknown (never assumed free).
+REPAIR_PRICE_OUT_PER_MTOK^repair^string^""^gen,merge^next_show^-^Repair output price per Mtok^Token price per million output tokens for repair; empty means unknown.
+REPAIR_PRICE_CURRENCY^repair^string^"USD"^gen,merge^next_show^-^Repair price currency^Currency code for the configured repair token prices.
+REPAIR_PRICE_REVISION^repair^string^""^gen,merge^next_show^-^Repair price revision^Identifier for the configured repair rate, recorded on every estimate.
+REPAIR_PRICE_EFFECTIVE^repair^string^""^gen,merge^next_show^-^Repair price date^Date the configured repair rate was checked (YYYY-MM-DD).
+REPAIR_PRICE_SOURCE^repair^string^""^gen,merge^next_show^-^Repair price source^Where the repair rate came from.
+BUDGET_CAP_EPISODE^general^string^""^gen,merge^next_show^-^Episode budget cap^Maximum spend per episode in BUDGET_CAP_CURRENCY; empty means no per-episode cap.
+BUDGET_CAP_DAY^general^string^""^gen,merge^next_show^-^Daily budget cap^Maximum spend per calendar day (BUDGET_TIMEZONE) in BUDGET_CAP_CURRENCY; empty means no daily cap.
+BUDGET_CAP_MONTH^general^string^""^gen,merge^next_show^-^Monthly budget cap^Maximum spend per calendar month (BUDGET_TIMEZONE) in BUDGET_CAP_CURRENCY; empty means no monthly cap.
+BUDGET_CAP_CURRENCY^general^string^"USD"^gen,merge^next_show^-^Budget cap currency^Currency the caps are expressed in; a reservation in another currency is refused.
+BUDGET_TIMEZONE^general^string^"UTC"^gen,merge^next_show^-^Budget period timezone^IANA timezone whose calendar day and month boundaries the caps use; persisted in the budget ledger.
+BUDGET_STRICT^general^bool^false^gen,merge^next_show^-^Strict budget holds^When caps are set, hold a paid dispatch whose cost upper bound is unknown instead of allowing it.
 """
 
 
