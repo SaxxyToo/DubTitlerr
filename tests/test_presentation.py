@@ -251,16 +251,16 @@ def test_a_sourced_track_keeps_its_own_markers_verbatim_and_gets_no_new_ones():
 def test_dashes_land_in_the_file_and_survive_the_gate(tmp_path):
     stem = str(tmp_path / "Show" / "ep01")
     os.makedirs(os.path.dirname(stem), exist_ok=True)
-    shutil.copy(TORA_ASS, stem + ".dub.en.ass")
+    shutil.copy(TORA_ASS, stem + ".eng.dubtitles.ass")
     store_seed.words(stem + ".dubtitles.words.json", json.load(open(TORA_WORDS)))
 
-    report, changed = presentation.restructure_file(stem + ".dub.en.ass", {"words": _words(TORA_WORDS)}, None)
+    report, changed = presentation.restructure_file(stem + ".eng.dubtitles.ass", {"words": _words(TORA_WORDS)}, None)
     assert changed is True and report["turn_dashes"] == 6
-    text = open(stem + ".dub.en.ass", encoding="utf-8-sig").read()
+    text = open(stem + ".eng.dubtitles.ass", encoding="utf-8-sig").read()
     assert "\\N- " in text
     assert publish_gate.evaluate(publish_gate.parse_ass(text, style="Dubtitles"), None) == []
     # A second pass sees the markers as authorship: it preserves them and adds none.
-    again, _ = presentation.restructure_file(stem + ".dub.en.ass", {"words": _words(TORA_WORDS)}, None)
+    again, _ = presentation.restructure_file(stem + ".eng.dubtitles.ass", {"words": _words(TORA_WORDS)}, None)
     assert again["sourced_turn_cards"] == 6 and again["turn_dashes"] == 0
 
 
@@ -304,7 +304,7 @@ def test_a_rebuild_that_would_change_words_is_refused(monkeypatch):
 def test_file_rewrite_touches_only_the_dialogue_cards(tmp_path):
     stem = str(tmp_path / "Show" / "ep01")
     os.makedirs(os.path.dirname(stem), exist_ok=True)
-    ass = stem + ".dub.en.ass"
+    ass = stem + ".eng.dubtitles.ass"
     shutil.copy(E86_ASS, ass)
     store_seed.words(stem + ".dubtitles.words.json", json.load(open(E86_WORDS)))
 
@@ -339,7 +339,7 @@ def test_file_rewrite_touches_only_the_dialogue_cards(tmp_path):
 def test_epoch_stamp_makes_the_repass_exactly_once(tmp_path):
     stem = str(tmp_path / "Show" / "ep01")
     os.makedirs(os.path.dirname(stem), exist_ok=True)
-    shutil.copy(TORA_ASS, stem + ".dub.en.ass")
+    shutil.copy(TORA_ASS, stem + ".eng.dubtitles.ass")
     store_seed.words(stem + ".dubtitles.words.json", json.load(open(TORA_WORDS)))
     artifact_store.put_json(stem, "done", {})
 
@@ -361,7 +361,7 @@ def test_a_newer_text_build_makes_the_epoch_pass_stale(tmp_path):
     loop against restoration, which edits the file after this pass."""
     stem = str(tmp_path / "Show" / "ep01")
     os.makedirs(os.path.dirname(stem), exist_ok=True)
-    shutil.copy(TORA_ASS, stem + ".dub.en.ass")
+    shutil.copy(TORA_ASS, stem + ".eng.dubtitles.ass")
     store_seed.words(stem + ".dubtitles.words.json", json.load(open(TORA_WORDS)))
     artifact_store.put_json(stem, "done", {})
 
@@ -374,9 +374,9 @@ def test_a_newer_text_build_makes_the_epoch_pass_stale(tmp_path):
 def test_a_gate_refusal_restores_the_original_bytes(tmp_path, monkeypatch):
     stem = str(tmp_path / "Show" / "ep01")
     os.makedirs(os.path.dirname(stem), exist_ok=True)
-    shutil.copy(TORA_ASS, stem + ".dub.en.ass")
+    shutil.copy(TORA_ASS, stem + ".eng.dubtitles.ass")
     store_seed.words(stem + ".dubtitles.words.json", json.load(open(TORA_WORDS)))
-    original = open(stem + ".dub.en.ass", encoding="utf-8").read()
+    original = open(stem + ".eng.dubtitles.ass", encoding="utf-8").read()
 
     # A refusal the rebuild INTRODUCES (the input was clean): the bytes must go back.
     calls = []
@@ -388,7 +388,7 @@ def test_a_gate_refusal_restores_the_original_bytes(tmp_path, monkeypatch):
     monkeypatch.setattr(publish_gate, "evaluate", fake_evaluate)
     report = presentation.apply_episode(stem)
     assert report["outcome"] == "regressed"
-    assert open(stem + ".dub.en.ass", encoding="utf-8").read() == original
+    assert open(stem + ".eng.dubtitles.ass", encoding="utf-8").read() == original
     assert artifact_store.get_json(stem, "presentation")["outcome"] == "regressed"
     assert presentation.is_stale(stem) is False  # a deterministic refusal does not churn
 
@@ -403,9 +403,9 @@ def test_a_refusal_the_input_already_carried_keeps_the_rebuild(tmp_path):
     belongs to the stage downstream."""
     stem = str(tmp_path / "Show" / "ep12")
     os.makedirs(os.path.dirname(stem), exist_ok=True)
-    shutil.copy(JJK_E12_ASS, stem + ".dub.en.ass")
+    shutil.copy(JJK_E12_ASS, stem + ".eng.dubtitles.ass")
     store_seed.words(stem + ".dubtitles.words.json", json.load(open(JJK_E12_WORDS)))
-    original = open(stem + ".dub.en.ass", encoding="utf-8").read()
+    original = open(stem + ".eng.dubtitles.ass", encoding="utf-8").read()
     cues_before = publish_gate.load_cues(stem)[1]
     fails_before = publish_gate.evaluate(cues_before)
     assert fails_before == ["line of 57 chars (max 46)"], fails_before
@@ -415,7 +415,7 @@ def test_a_refusal_the_input_already_carried_keeps_the_rebuild(tmp_path):
     assert report["cards_after"] < report["cards_before"]
     assert report["pre_existing_fails"] == fails_before
     # the kept bytes are the rebuilt ones, and they still refuse for the same, inherited reason
-    kept = open(stem + ".dub.en.ass", encoding="utf-8").read()
+    kept = open(stem + ".eng.dubtitles.ass", encoding="utf-8").read()
     assert kept != original
     assert publish_gate.evaluate(publish_gate.load_cues(stem)[1]) == fails_before
     assert artifact_store.get_json(stem, "presentation")["outcome"] == "rebuilt"
@@ -479,3 +479,14 @@ def test_continuation_policy_preserves_the_word_sequence():
     before = words(cards)
     presentation.apply_continuation_policy(cards, {})
     assert words(cards) == before
+
+
+def test_episode_path_never_selects_a_sourced_dub_en_sidecar(tmp_path):
+    """Presentation rewrites its own subtitle only; the sourced .dub.en lane is read-only."""
+    from dubtitlerr.pipeline import presentation
+
+    stem = str(tmp_path / "ep")
+    (tmp_path / "ep.dub.en.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nHi\n", encoding="utf-8")
+    assert presentation.episode_path(stem) is None
+    (tmp_path / "ep.eng.dubtitles.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nHi\n", encoding="utf-8")
+    assert presentation.episode_path(stem) == stem + ".eng.dubtitles.srt"
