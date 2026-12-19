@@ -1501,6 +1501,14 @@ the thresholds in `DEFAULT_POLICY`, pinned to `reflow` by a test), `evaluator_ve
 same logical report, and a threshold change marks the stored report `stale` (visible in the
 API) instead of silently reusing old verdicts.
 
+`provenance` records what produced the subtitle from rows already on hand (never guessed;
+missing rows stay null): code revision (`version`, tier versions from the done stamp, the
+evaluator version), ASR decoder identity from the `words` row (backend, model, model version,
+local compute type/beam size, initial prompt, transcribe version), the repair model pair from
+`repair-summary`, configuration (delivery mode, stages that ran, show glossary fingerprint),
+and input fingerprints (video size/mtime from the done stamp, audio duration). It is stored
+in both the report and the `quality.evidence` snapshot, so recompute keeps it.
+
 Metrics: `dialogue_cues`, `invalid_duration`, `reading_speed` (over_limit/eligible),
 `line_overflow`, `dialogue_overlap` (adjacent endpoints do not overlap; signs never count),
 `uncertain_cues` (distinct cue ids, all reasons kept), `name_conflicts` (null without a

@@ -583,13 +583,19 @@ def evaluate(cues, *, policy=None, evidence=None) -> dict:
     }
 
 
-def build_report(episode_id, artifact_revision, evaluation, *, policy=None, source="unknown", report_state=None) -> dict:
+def build_report(
+    episode_id, artifact_revision, evaluation, *, policy=None, source="unknown", report_state=None, provenance=None
+) -> dict:
     """Wrap an :func:`evaluate` result in the versioned, content-addressed report envelope."""
     pol = {**DEFAULT_POLICY, **(policy or {})}
     doc = {
         "schema_version": SCHEMA_VERSION,
         "episode_id": episode_id,
         "artifact_revision": artifact_revision,
+        # What produced this subtitle: model(s), configuration, code revision and input
+        # fingerprints recorded per episode (issue #287). All values come from store rows
+        # already written by the pipeline; missing rows stay null, never guessed.
+        "provenance": provenance,
         "policy_revision": policy_revision(pol),
         "policy": {
             "max_cps": round(float(pol["max_cps"]), 6),
@@ -707,11 +713,13 @@ def collect_evidence(stem, cues) -> dict:
             uncertain.append({"cue_id": cid, "reasons": [str(entry.get("reason") or "unresolved")]})
 
     glossary_mishears = None
+    glossary_path = None
     try:
         from dubtitlerr.pipeline import publish_gate
 
         gp = publish_gate.glossary_for(stem)
         if gp and os.path.exists(gp):
+            glossary_path = gp
             glossary_mishears = publish_gate.glossary_mishears(gp)
     except Exception:  # noqa: BLE001 - a broken glossary is unavailable evidence
         glossary_mishears = None
@@ -740,6 +748,10 @@ def collect_evidence(stem, cues) -> dict:
         "retained": sign_song if status in ("succeeded", "partial", "no_source") else 0,
     }
 
+    repair_doc = artifact_store.get_json(stem, "repair-summary")
+    repair_doc = repair_doc if isinstance(repair_doc, dict) else None
+    done = artifact_store.get_json(stem, "done")
+    done = done if isinstance(done, dict) else None
     ev.update(
         {
             "source": source,
@@ -751,9 +763,87 @@ def collect_evidence(stem, cues) -> dict:
             "merge": merge,
             "unresolved": uncertain,
             "review": review,
+            "provenance": _provenance(
+                words if isinstance(words, dict) else {}, transcript_present, done, repair_doc, glossary_path
+            ),
         }
     )
     return ev
+
+
+def _file_fingerprint(path):
+    """First 16 hex of a file's SHA-256, or None when unreadable."""
+    try:
+        with open(path, "rb") as fh:
+            return hashlib.sha256(fh.read()).hexdigest()[:16]
+    except Exception:  # noqa: BLE001 - a missing glossary is missing evidence, not a failed report
+        return None
+
+
+def _provenance(words_doc, transcript_present, done, repair_doc, glossary_path):
+    """Per-episode provenance from the rows already on hand: model(s), configuration,
+    code revision, input fingerprints. Path-free; anything unknown stays null.
+
+    - code: the fork version, the tier versions that produced the sidecar (from the done
+      stamp; text_version is the build version that built the cards, see common.write_stamp)
+      and the evaluator version.
+    - asr: the decoder identity recorded in the words row (backend/model/model_version,
+      local compute_type/beam_size, initial_prompt, transcribe_version).
+    - repair: the model pair recorded in the repair-summary row.
+    - config: delivery mode and which stages ran (done stamp) + show glossary fingerprint.
+    - inputs: the video's stat fingerprint from the done stamp (size + mtime) and the audio
+      duration the decoder saw.
+    """
+    try:
+        from dubtitlerr import __version__ as app_version
+    except Exception:  # noqa: BLE001
+        app_version = None
+    try:
+        from dubtitlerr.core.common import TRANSCRIBE_VERSION
+    except Exception:  # noqa: BLE001
+        TRANSCRIBE_VERSION = None
+    asr = None
+    if transcript_present:
+        asr = {
+            "backend": words_doc.get("backend"),
+            "model": words_doc.get("model"),
+            "model_version": words_doc.get("model_version"),
+            "compute_type": words_doc.get("compute_type"),
+            "beam_size": words_doc.get("beam_size"),
+            "initial_prompt": words_doc.get("initial_prompt"),
+            "transcribe_version": words_doc.get("transcribe_version"),
+        }
+    repair = None
+    if repair_doc:
+        repair = {
+            "model": repair_doc.get("model"),
+            "model_secondary": repair_doc.get("model_secondary"),
+        }
+    if done:
+        output_mode = done.get("mode")
+        stages = done.get("stages")
+    else:
+        output_mode = stages = None
+    return {
+        "code": {
+            "version": app_version,
+            "transcribe_version": TRANSCRIBE_VERSION,
+            "text_version": (done or {}).get("text_version", (done or {}).get("version")),
+            "evaluator_version": EVALUATOR_VERSION,
+        },
+        "asr": asr,
+        "repair": repair,
+        "config": {
+            "output_mode": output_mode,
+            "stages": stages,
+            "glossary_fingerprint": _file_fingerprint(glossary_path) if glossary_path else None,
+        },
+        "inputs": {
+            "video_size": (done or {}).get("size"),
+            "video_mtime": (done or {}).get("mtime"),
+            "audio_duration": words_doc.get("audio_duration") if transcript_present else None,
+        },
+    }
 
 
 # --- persistence ---------------------------------------------------------------------
@@ -832,6 +922,7 @@ def _error_report(identity, reason) -> dict:
         "evaluator_version": EVALUATOR_VERSION,
         "report_state": "error",
         "source": "unknown",
+        "provenance": None,
         "error": reason,
         "dialogue_cues": None,
         "unavailable_reasons": ["report_computation_failed"],
@@ -865,6 +956,7 @@ def record_episode_quality(stem, artifact_path=None):
             evaluation,
             policy=None,
             source=str(evidence.get("source") or "unknown"),
+            provenance=evidence.get("provenance"),
         )
     except Exception as e:  # noqa: BLE001 - reporting is observability, never publication
         _log(f"  quality report failed for {os.path.basename(stem)}: {type(e).__name__}")
@@ -902,6 +994,7 @@ def recompute_quality(stem):
             evaluation,
             policy=None,
             source=str(evidence.get("source") or "unknown"),
+            provenance=(evidence or {}).get("provenance"),
         )
         return _persist_report(stem, report, identity)
     except Exception as e:  # noqa: BLE001 - recomputation is advisory

@@ -1644,6 +1644,11 @@
             "type": "string",
             "nullable": true
           },
+          "provenance": {
+            "type": "object",
+            "nullable": true,
+            "description": "What produced the subtitle: code revision, ASR and repair models, configuration (delivery mode, stages, glossary fingerprint) and input fingerprints (video size/mtime, audio duration). Nullable; missing rows stay null."
+          },
           "policy_revision": {
             "type": "string"
           },

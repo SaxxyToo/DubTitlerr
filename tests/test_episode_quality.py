@@ -489,6 +489,55 @@ def test_collect_evidence_reads_unresolved_and_stage_evidence(tmp_path):
     assert report["review_state"] == {"open": 1, "resolved": 1, "stale": 0}
 
 
+def test_report_records_model_config_code_and_input_provenance(tmp_path):
+    stem, path = fixture_show(tmp_path)
+    artifact_store.put_json(stem, "repair-summary", {"model": "gpt-oss-120b", "model_secondary": "gpt-oss-120b"})
+    artifact_store.put_json(
+        stem,
+        "done",
+        {
+            "size": 12345,
+            "mtime": 1700000000.0,
+            "mode": "sidecar",
+            "stages": {"repair": True},
+            "text_version": 21,
+            "transcribe_version": 4,
+            "version": 21,
+            "asr_backend": "endpoint",
+            "asr_model": "openai/whisper-1",
+        },
+    )
+    report = eq.record_episode_quality(stem, artifact_path=path)
+    assert report is not None
+    prov = report["provenance"]
+    assert prov["asr"]["backend"] == "endpoint"
+    assert prov["asr"]["model"] == "openai/whisper-1"
+    assert prov["repair"] == {"model": "gpt-oss-120b", "model_secondary": "gpt-oss-120b"}
+    assert prov["config"]["output_mode"] == "sidecar"
+    assert prov["config"]["stages"] == {"repair": True}
+    assert prov["config"]["glossary_fingerprint"] is None
+    assert prov["inputs"]["video_size"] == 12345 and prov["inputs"]["audio_duration"] == 24.0
+    from dubtitlerr import __version__
+
+    assert prov["code"]["version"] == __version__
+    assert prov["code"]["text_version"] == 21 and prov["code"]["transcribe_version"] == 4
+    stored = artifact_store.get_json(stem, eq.QUALITY_KIND)
+    assert stored["provenance"] == prov
+    assert artifact_store.get_json(stem, eq.EVIDENCE_KIND)["evidence"]["provenance"] == prov
+    assert eq.recompute_quality(stem)["provenance"] == prov
+
+
+def test_provenance_stays_null_when_rows_are_missing(tmp_path):
+    stem, path = fixture_show(tmp_path, extra_rows=False)
+    report = eq.record_episode_quality(stem, artifact_path=path)
+    assert report is not None
+    prov = report["provenance"]
+    assert prov["asr"] is None and prov["repair"] is None
+    assert prov["inputs"]["video_size"] is None and prov["inputs"]["audio_duration"] is None
+    assert prov["config"]["output_mode"] is None
+    assert prov["code"]["version"]
+
+
 def test_episode_identity_is_derived_from_the_logical_path_not_the_mount_prefix(tmp_path):
     a = eq.episode_identity("/media/Show A/Season 1/E01")
     b = eq.episode_identity("/other/mount/Show A/Season 1/E01")
