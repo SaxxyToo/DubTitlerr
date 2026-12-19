@@ -72,7 +72,7 @@ def test_target_rule_unchanged_without_second_opinion(monkeypatch):
 def test_second_opinions_store_words_and_restore_primary(monkeypatch):
     calls = []
 
-    def fake(wav):
+    def fake(wav, *a, **k):
         calls.append(gc.ASR_MODEL)
         if gc.ASR_MODEL == "broken":
             raise RuntimeError("down")
