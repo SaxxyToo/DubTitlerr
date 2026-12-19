@@ -30,12 +30,46 @@ def test_an_exhausted_bucket_expires_at_the_provider_hint(tmp_path):
     assert quota_ledger.is_exhausted("K", path=p, day="2026-12-18", model="m", now=9999.0) is False
 
 
-def test_without_a_hint_the_flag_lasts_the_utc_day(tmp_path):
+def test_without_a_hint_the_flag_is_a_short_escalating_cooldown(tmp_path):
     p = str(tmp_path / "q.json")
-    quota_ledger.mark_exhausted("K", path=p, day="2026-12-18", model="m")
-    assert quota_ledger.load(p, day="2026-12-18")["K|m"]["exhausted_until"] is None
-    assert quota_ledger.is_exhausted("K", path=p, day="2026-12-18", model="m", now=99999.0) is True
-    assert quota_ledger.is_exhausted("K", path=p, day="2026-12-19", model="m") is False
+    quota_ledger.mark_exhausted("K", path=p, day="2026-12-18", model="m", now=1000.0)
+    assert quota_ledger.is_exhausted("K", path=p, day="2026-12-18", model="m", now=1001.0) is True
+    assert quota_ledger.is_exhausted("K", path=p, day="2026-12-18", model="m", now=1059.0) is True
+    assert quota_ledger.is_exhausted("K", path=p, day="2026-12-18", model="m", now=1060.0) is False
+    # a second consecutive 429 doubles the cooldown (60 s -> 120 s)
+    quota_ledger.mark_exhausted("K", path=p, day="2026-12-18", model="m", now=1060.0)
+    assert quota_ledger.is_exhausted("K", path=p, day="2026-12-18", model="m", now=1179.0) is True
+    assert quota_ledger.is_exhausted("K", path=p, day="2026-12-18", model="m", now=1180.0) is False
+    # a successful response clears the flag and resets the counter
+    quota_ledger.record_success("K", path=p, day="2026-12-18", model="m", now=1180.0)
+    quota_ledger.mark_exhausted("K", path=p, day="2026-12-18", model="m", now=1180.0)
+    assert quota_ledger.is_exhausted("K", path=p, day="2026-12-18", model="m", now=1239.0) is True
+    assert quota_ledger.is_exhausted("K", path=p, day="2026-12-18", model="m", now=1240.0) is False
+
+
+def test_a_provider_hint_survives_utc_midnight(tmp_path):
+    """Google's reset is 08:00 UTC, not UTC midnight: an absolute hint carries over the day roll."""
+    p = str(tmp_path / "q.json")
+    quota_ledger.mark_exhausted("K", path=p, day="2026-12-18", model="m", retry_in=7200.0, now=1000.0)
+    assert quota_ledger.is_exhausted("K", path=p, day="2026-12-18", model="m", now=1001.0) is True
+    assert quota_ledger.is_exhausted("K", path=p, day="2026-12-19", model="m", now=1100.0) is True
+    assert quota_ledger.is_exhausted("K", path=p, day="2026-12-19", model="m", now=8199.0) is True
+    assert quota_ledger.is_exhausted("K", path=p, day="2026-12-19", model="m", now=8200.0) is False
+    assert quota_ledger.load(p, day="2026-12-19", now=1100.0)["K|m"]["count"] == 0
+
+
+def test_env_aliases_of_one_key_share_a_bucket(tmp_path, monkeypatch):
+    """Four env names holding the same physical key must not count as four buckets."""
+    p = str(tmp_path / "q.json")
+    monkeypatch.setenv("QUOTA_ALIAS_B", "same-key-value")
+    monkeypatch.setenv("QUOTA_ALIAS_A", "same-key-value")
+    quota_ledger.record_attempt("QUOTA_ALIAS_B", 2, path=p, day="2026-12-18", model="m")
+    quota_ledger.mark_exhausted("QUOTA_ALIAS_B", path=p, day="2026-12-18", model="m", retry_in=30, now=1000.0)
+    assert quota_ledger.is_exhausted("QUOTA_ALIAS_A", path=p, day="2026-12-18", model="m", now=1001.0) is True
+    keys = quota_ledger.load(p, day="2026-12-18")
+    assert list(keys) == ["QUOTA_ALIAS_A|m"]
+    assert keys["QUOTA_ALIAS_A|m"]["count"] == 2
+    assert "same-key-value" not in open(p, encoding="utf-8").read()
 
 
 def test_bucket_without_a_model_is_the_bare_key():

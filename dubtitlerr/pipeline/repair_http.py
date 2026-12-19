@@ -511,6 +511,7 @@ def _ask_endpoint(prompt, ep, raw=False, episode_id=None):
             finally:
                 posts += _last_posts
                 quota_ledger.record_attempt(ep.get("key_env"), _last_posts, model=ep.get("model"))
+            quota_ledger.record_success(ep.get("key_env"), model=ep.get("model"))
             content, finish = llm_transport.chat_choice(answer)
             out = llm_reply.strip_reasoning(content) if raw else llm_reply.subtitle_line(content)
             if not out and finish == "length":
