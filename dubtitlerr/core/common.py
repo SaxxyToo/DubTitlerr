@@ -570,7 +570,7 @@ def _stamp_stem(path: str) -> str:
     return path[: -len(STAMP_SUFFIX)] if path.endswith(STAMP_SUFFIX) else path
 
 
-def write_stamp(path: str, video: str, stages: dict | None = None, mode: str | None = None) -> None:
+def write_stamp(path: str, video: str, stages: dict | None = None, mode: str | None = None, output: dict | None = None) -> None:
     """Write the ``done`` artifact recording the delivered file's size+mtime
     and the tier versions that produced it (stamp_valid rejects a stamp behind either
     tier, so a version bump marks every prior-version file stale).
@@ -635,6 +635,10 @@ def write_stamp(path: str, video: str, stages: dict | None = None, mode: str | N
         doc["mode"] = mode
     if stages:
         doc["stages"] = stages
+    if output:
+        # Sidecar deliveries record which file they published and its size+sha256, so a
+        # later suffix change cannot let this stamp authorize overwriting a different path.
+        doc["output"] = output
     # The idempotency stamp is an internal artifact, not a delivery file: the media tree
     # carries the video and its subtitles only. `stamp_valid` still answers "does this
     # describe THIS file?" from the recorded size+mtime.

@@ -44,6 +44,7 @@ Requires mkvtoolnix (mkvmerge) + ffprobe.  Built with help of Claude (Anthropic)
 
 import argparse
 import errno
+import hashlib
 import json
 import math
 import os
@@ -620,9 +621,16 @@ def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
             # A previous SIDECAR delivery of ours is recognised by its stamp (a
             # stale-version stamp is still ours) and may be replaced in place.
             prev = read_stamp(stamp)
-            ours = bool(
-                prev and stamp_mode(prev) == "sidecar" and prev.get("size") == st.st_size and prev.get("mtime") == st.st_mtime
-            )
+            ours = False
+            if prev and stamp_mode(prev) == "sidecar" and prev.get("size") == st.st_size and prev.get("mtime") == st.st_mtime:
+                recorded = prev.get("output")
+                if isinstance(recorded, dict) and recorded.get("file") == os.path.basename(dest) and os.path.exists(dest):
+                    try:
+                        ours = int(recorded.get("size", -1)) == os.path.getsize(dest) and recorded.get("sha256") == _file_sha256(
+                            dest
+                        )
+                    except OSError:
+                        ours = False
             if os.path.exists(dest) and not ours:
                 log(f"  REFUSED: {os.path.basename(dest)} exists and was not written by this pipeline; leaving it untouched")
                 write_stage(stem, "mux", "refused", "foreign-file")
@@ -641,7 +649,12 @@ def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
             log(f"  WARNING: could not set mode on {os.path.basename(src)} ({e})")
         if renamed:
             os.replace(src, dest)  # same directory, so the swap is atomic
-        write_stamp(stamp, orig, stages=stages, mode="sidecar")
+        output = {
+            "file": os.path.basename(dest),
+            "size": os.path.getsize(dest),
+            "sha256": _file_sha256(dest),
+        }
+        write_stamp(stamp, orig, stages=stages, mode="sidecar", output=output)
         write_stage(stem, "mux", "ok")
         # Capture AFTER the stamp exists: on a first delivery the report must see the new
         # mode/size/mtime, and on re-delivery it must not carry the previous stamp's values.
@@ -663,6 +676,14 @@ def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
             # Advisory stage note: a failed write must not mask the sidecar-finalize error being reported.
             pass
         return "sidecar-write-failed"
+
+
+def _file_sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _free_bytes(path):
