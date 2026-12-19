@@ -90,9 +90,25 @@ def test_correct_guarded_fuzzy_fires_on_non_english_substitution_misspelling():
     assert glossary.correct("bound for Arabasta", g)[0] == "bound for Alabasta"
 
 
-def test_correct_guarded_fuzzy_refuses_one_char_indel():
+def test_correct_guarded_fuzzy_refuses_one_char_indel_when_switched_off(monkeypatch):
+    monkeypatch.setattr(glossary, "GLOSSARY_ONE_INDEL", False)
     g = gloss(names=["Spandam"])
     assert glossary.correct("it was Spandm", g) == ("it was Spandm", 0)  # left for the LLM
+
+
+def test_correct_fixes_a_one_char_indel_by_default():
+    g = gloss(names=["Spandam"])
+    assert glossary.correct("it was Spandm", g) == ("it was Spandam", 1)
+
+
+def test_one_char_indel_still_stops_at_an_ordinary_english_word():
+    g = gloss(names=["Arlong"])
+    assert glossary.correct("come along now", g)[0] == "come along now"
+
+
+def test_short_phonetic_code_only_for_a_capitalised_token():
+    g = gloss(names=["Sabo"])
+    assert glossary.correct("a bowl of soba", g)[0] == "a bowl of soba"
 
 
 def test_correct_phrase_runs_before_token_and_noop_without_glossary():

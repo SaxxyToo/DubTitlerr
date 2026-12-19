@@ -336,6 +336,8 @@ WIKI_CACHE_TTL^glossary^int^2592000^gen^next_show^-^Wiki cache lifetime (s)^How 
 WIKI_HOST_ALLOW^glossary^string^""^gen^next_show^-^Allowed wiki hosts^Comma-separated extra wiki hosts.
 WIKI_HTTP_TIMEOUT^glossary^int^20^gen^next_show^-^Wiki request timeout (s)^Limit for one wiki request.
 WORDLIST_PATH^glossary^string^"/usr/share/dict/american-english"^gen,merge^next_show^-^Word list file^Dictionary used to spot ordinary words.
+GLOSSARY_ONE_INDEL^glossary^bool^true^gen,merge^next_show^-^Fix one-letter name slips^Correct a word one letter added or missing from a glossary name (ordinary English words are never touched).
+GLOSSARY_MIN_PHONETIC_CODE_LEN_NAMELIKE^glossary^int^2^gen,merge^next_show^-^Sound-alike length for capitalised words^Shortest sound code used to match a capitalised word to a glossary name by sound.
 LEN_RATIO_MAX^repair^float^1.5^merge^next_merge_pass^-^Longest repair ratio^Longest allowed repaired line relative to the original.
 LEN_RATIO_MIN^repair^float^0.6^merge^next_merge_pass^-^Shortest repair ratio^Shortest allowed repaired line relative to the original.
 LOGPROB_MIN^repair^float^-0.4^merge^next_merge_pass^-^Confidence floor^Average log probability below which a line is repaired.
@@ -351,6 +353,8 @@ REPAIR_REF_SYNC^repair^bool^true^merge^next_merge_pass^-^Sync offset references^
 REPAIR_TARGET_DISAGREE^repair^bool^true^merge^next_merge_pass^-^Second-opinion targeting^On cards that carry a second ASR opinion, repair the ones another decoder heard differently or with a weak word, instead of the confidence rule.
 REPAIR_ASR_ALTS^repair^bool^true^merge^next_merge_pass^-^Show other ASR passes^Give the repair model what the second-opinion decoders heard for the line, and refuse added words no pass or reference supports.
 REPAIR_ALT_ANCHOR^repair^bool^false^merge^next_merge_pass^-^Repair from ASR passes alone^Let a line with no reference track be repaired when another ASR pass heard it differently; the change must come from those passes.
+REPAIR_TARGET_SCORE^repair^bool^true^merge^next_merge_pass^-^Scored targeting^Pick lines to repair with the fitted single-pass score instead of the confidence rule.
+REPAIR_TARGET_SCORE_MIN^repair^float^-1.177^merge^next_merge_pass^-^Targeting score cut-off^Lower sends more lines to repair; the default picks about as many as the confidence rule.
 REPAIR_MAX_CONSECUTIVE_UNREACHABLE^repair^int^5^merge^next_merge_pass^-^Unreachable streak limit^Consecutive unreachable calls before repair stops.
 REPAIR_MAX_TOKENS^repair^int^1024^merge^next_merge_pass^-^Repair token budget^Largest reply repair asks for.
 REPAIR_OPENAI_RETRIES^repair^int^2^merge^next_merge_pass^-^Hosted retries^Retries per request on a hosted backend.

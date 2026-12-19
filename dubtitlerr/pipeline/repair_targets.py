@@ -7,6 +7,7 @@ on some backends, so the guard cannot exclude anything and the caller is told so
 silently treating music as dialogue.
 """
 
+import math
 import os
 
 from dubtitlerr.core import unanchored
@@ -88,6 +89,142 @@ def is_target(c, gloss):
             or c.get("avg_logprob", 0.0) < LOGPROB_MIN
         )
     return c.get("avg_logprob", 0.0) < LOGPROB_MIN or has_low_prob_word(c) or glossary.name_suspect(c.get("text", ""), gloss)
+
+
+# Single-pass targeting score (REPAIR_TARGET_SCORE, default on). A logistic model over what one
+# ASR pass provides, fitted on 101,824 cards from 257 episodes scored against their dub captions:
+# label = the card holds a wrong or extra word (what repair can fix). Validated holding out one
+# show at a time: at the same 21% of cards the confidence rule selects, 41.5% of picked cards
+# are wrong (rule: 30.4%) and 55% of fixable-wrong cards are caught (rule: 41%); better on all
+# 13 shows. Feature order matches _TARGET_WEIGHTS; the scaler is folded into the weights.
+_TARGET_WEIGHTS = (
+    -6.05029,
+    -1.97718,
+    4.69975,
+    0.253311,
+    0.0264082,
+    0.00758288,
+    -0.175364,
+    -0.000533387,
+    -0.807316,
+    0.447203,
+    0.610771,
+    0.974735,
+    -0.276131,
+    -0.509922,
+    -0.0511796,
+    0.596882,
+    -0.78868,
+    -0.00897868,
+    0.0131837,
+    0.00801201,
+    1.18643,
+    0.716502,
+    0.18488,
+    0.51363,
+    -0.310054,
+    -0.344984,
+    -0.0062269,
+    0.0352196,
+    -0.0122149,
+    -0.00880956,
+    -1.59475,
+)
+_TARGET_BIAS = -6.26771
+TARGET_SCORE_MIN = float(os.environ.get("REPAIR_TARGET_SCORE_MIN", "-1.177"))
+
+
+def _target_score_on() -> bool:
+    return os.environ.get("REPAIR_TARGET_SCORE", "1") != "0"
+
+
+def _probs(c):
+    return [float(p) for p in (c.get("word_probs") or []) if p is not None] or [1.0]
+
+
+def _logit(p):
+    p = min(max(p, 1e-4), 1 - 1e-4)
+    return math.log(p / (1 - p))
+
+
+def _unknown_cap(text, names_lower):
+    for k, tok in enumerate(text.split()):
+        m = glossary._TOKEN_RE.match(tok)
+        if not m or k == 0:
+            continue
+        core = m.group(2)
+        if core[:1].isupper() and len(core) >= 4 and not glossary.is_english(core.lower()) and core.lower() not in names_lower:
+            return 1.0
+    return 0.0
+
+
+def target_features(conf, i, gloss, names_lower=None):
+    """The scoring features of card ``i`` (needs its neighbours, so the whole list)."""
+    c = conf[i]
+    if names_lower is None:
+        names_lower = {n.lower() for n in gloss["names"]}
+    wp = _probs(c)
+    text = c.get("text", "")
+    dur = max(float(c["end"]) - float(c["start"]), 0.1)
+    n = len(text.split())
+    mn, mean = min(wp), sum(wp) / len(wp)
+    prev_mn = min(_probs(conf[i - 1])) if i else 1.0
+    next_mn = min(_probs(conf[i + 1])) if i + 1 < len(conf) else 1.0
+    gap = min(abs(float(c["start"]) - float(conf[i - 1]["end"])), 9.0) if i else 9.0
+    lp = float(c.get("avg_logprob", 0.0))
+    cps = len(text) / dur
+    base = [
+        lp,
+        mn,
+        mean,
+        sum(p < 0.5 for p in wp),
+        sum(p < 0.25 for p in wp),
+        n,
+        dur,
+        cps,
+        1.0 if c.get("flag") else 0.0,
+        1.0 if glossary.name_suspect(text, gloss) else 0.0,
+        _unknown_cap(text, names_lower),
+        1.0 if any(ch.isdigit() for ch in text) else 0.0,
+        prev_mn,
+        next_mn,
+        gap,
+    ]
+    return (
+        base
+        + [
+            _logit(mn),
+            _logit(mean),
+            _logit(prev_mn),
+            _logit(next_mn),
+            min(n, 20),
+            math.log1p(n),
+            math.log1p(dur),
+            math.log1p(cps),
+        ]
+        + [1.0 if mn < t else 0.0 for t in (0.05, 0.1, 0.2, 0.3, 0.5, 0.7, 0.9)]
+        + [lp * lp]
+    )
+
+
+def target_score(conf, i, gloss, names_lower=None):
+    return _TARGET_BIAS + sum(w * x for w, x in zip(_TARGET_WEIGHTS, target_features(conf, i, gloss, names_lower)))
+
+
+def target_indices(conf, gloss):
+    """Indices of the cards to repair. Cards carrying ``asr_disagree`` keep that rule; the
+    rest use the single-pass score, or ``is_target`` with REPAIR_TARGET_SCORE=0."""
+    if not _target_score_on():
+        return [i for i, c in enumerate(conf) if is_target(c, gloss)]
+    names_lower = {n.lower() for n in gloss["names"]}
+    out = []
+    for i, c in enumerate(conf):
+        if ("asr_disagree" in c and _disagree_targeting()) or c.get("no_speech_prob", 1.0) > NSP_MAX:
+            if is_target(c, gloss):
+                out.append(i)
+        elif target_score(conf, i, gloss, names_lower) >= TARGET_SCORE_MIN:
+            out.append(i)
+    return out
 
 
 def skips_unanchored(ref, gloss=None):

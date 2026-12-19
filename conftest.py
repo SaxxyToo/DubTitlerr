@@ -23,6 +23,13 @@ def _fresh_word_list_cache(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _confidence_rule_targeting(monkeypatch):
+    """Suites build cards to hit or miss the confidence rule. The fitted single-pass score
+    (REPAIR_TARGET_SCORE) has its own tests in test_repair_target_score.py, which re-enable it."""
+    monkeypatch.setenv("REPAIR_TARGET_SCORE", "0")
+
+
+@pytest.fixture(autouse=True)
 def _isolated_wiki_cache(monkeypatch, tmp_path):
     """glossary_verify keeps its adjudication journal and wiki title cache under CACHE_DIR; no test may touch a real one."""
     from dubtitlerr.glossary import glossary_verify
