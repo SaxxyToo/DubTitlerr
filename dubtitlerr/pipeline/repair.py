@@ -362,9 +362,13 @@ def process(target):
     limit = env_int("REPAIR_EPISODE_DEADLINE", 3600, lo=0)  # 0 disables
     rt.episode_started_at, rt.episode_limit_s = rt.time.monotonic(), limit
     rt.episode_deadline_at = rt.episode_started_at + limit if limit else None
+    from dubtitlerr.pipeline import repair_http as rh
+
+    ep_token = rh.set_active_episode(_stem_for(target))
     try:
         return _process_episode(target)
     finally:
+        rh.reset_active_episode(ep_token)
         rt.retry_budget_left = None
         rt.episode_deadline_at = None
 
