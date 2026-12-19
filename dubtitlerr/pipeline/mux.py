@@ -55,7 +55,7 @@ import subprocess
 import sys
 import time
 
-from dubtitlerr.core import artifact_store, unresolved
+from dubtitlerr.core import artifact_store, media_select, unresolved
 from dubtitlerr.core.common import (
     MEDIA_GID,
     MEDIA_UID,
@@ -541,6 +541,28 @@ def delivered(stem: str) -> bool:
     return False
 
 
+def english_original(stem: str) -> bool:
+    """True when the episode's video has only English audio tracks: the show has no dub, so
+    there is nothing to deliver.
+
+    generate already refuses such an episode (``generate.english_original``, the same
+    ``media_select`` predicate), but only when it transcribes. Sidecars written before that
+    check existed kept flowing through repair, signs and mux on every pass: on the library
+    2026-12-17, Blue Eye Samurai (8) and Afro Samurai (5) were repaired and muxed again. Asking
+    here, at the publishing step, covers every way a sidecar can reach it. A probe failure
+    answers False, the same choice generate makes.
+    """
+    for ext in (".mkv", ".mp4", ".m4v"):
+        video = stem + ext
+        if os.path.exists(video):
+            try:
+                streams = media_select.probe_audio_streams(video, timeout=int(os.environ.get("FFPROBE_TIMEOUT", "60")))
+            except media_select.MediaProbeError:
+                return False
+            return bool(streams) and media_select.english_original(streams)
+    return False
+
+
 def sidecar_target(stem: str, src: str) -> str:
     """Where sidecar mode leaves the assembled subtitle: <stem><SIDECAR_SUFFIX>.<ext>.
 
@@ -729,6 +751,10 @@ def process(orig, apply):
                 # Nothing was executed here: a failed stage write only costs this pass its INCOMPLETE note.
                 pass
         return "recovery-pending"
+    if english_original(stem):
+        if apply:
+            write_stage(stem, "mux", "english-original")
+        return "english-original"
     if apply:
         cleanup_old_temps(stem)
     stamp = stem + STAMP_SUFFIX
@@ -925,10 +951,17 @@ def main(argv=None):
         help="exit 0 when this stem is already delivered for the running OUTPUT_MODE; "
              "merge_pass.sh uses it to skip a delivered episode instead of re-assembling it",
     )
+    ap.add_argument(
+        "--english-original",
+        metavar="STEM",
+        help="exit 0 when this stem's audio is all English (no dub); merge_pass.sh skips it before repair",
+    )
     ap.add_argument("paths", nargs="*", help="explicit video paths; else walk MUX_ROOTS")
     a = ap.parse_args(argv)
     if a.delivered:
         return 0 if delivered(a.delivered) else 1
+    if a.english_original:
+        return 0 if english_original(a.english_original) else 1
     if a.apply and os.geteuid() != 0:
         log("WARNING: not root — atomic replace may fail (mergerfs perms).")
     vids = list(a.paths)
