@@ -82,6 +82,91 @@ def truncates_tail(orig, new):
     return bool(nw) and 0 < len(nw) < len(ow) and ow[: len(nw)] == nw
 
 
+_EDIT_WORD = re.compile(r"[a-z0-9']+")
+_CONTRACTIONS = (
+    (re.compile(r"n't\b"), " not"),
+    (re.compile(r"'re\b"), " are"),
+    (re.compile(r"'ve\b"), " have"),
+    (re.compile(r"'ll\b"), " will"),
+    (re.compile(r"'m\b"), " am"),
+    (re.compile(r"'d\b"), " would"),
+    (re.compile(r"'s\b"), " is"),
+)
+
+
+def _edit_words(text, expand=False):
+    t = fold_glyphs(str(text or "")).lower()
+    if expand:
+        for pat, rep in _CONTRACTIONS:
+            t = pat.sub(rep, t)
+    return _EDIT_WORD.findall(t)
+
+
+def _deleted_words(short, long):
+    """The words of ``long`` that ``short`` drops, as indexes into ``long``, when ``short`` is
+    ``long`` with words removed (a pure deletion); None otherwise. Greedy left-to-right match."""
+    gone, j = [], 0
+    for i, w in enumerate(long):
+        if j < len(short) and short[j] == w:
+            j += 1
+        else:
+            gone.append(i)
+    return gone if j == len(short) else None
+
+
+def _asr_debris(words, i):
+    """``words[i]`` is a repeat of a neighbour ('you've you've') or a broken-off start of the next
+    word ('th warted', 'gi give'): ASR debris whose removal is the repetition filter's job, not a rewrite."""
+    w = words[i]
+    prev = words[i - 1] if i > 0 else None
+    nxt = words[i + 1] if i + 1 < len(words) else None
+    if w in (prev, nxt) or not re.search(r"[aeiouy]", w):
+        return True  # a repeat, or a vowelless fragment ('th', 'hm') no word is spelt as
+    return nxt is not None and len(w) < len(nxt) and nxt.startswith(w)
+
+
+def _glossary_words(gloss):
+    if not gloss:
+        return set()
+    out = set()
+    for entry in (gloss.get("names") or []) + (gloss.get("phrases") or []) + list((gloss.get("token_fixes") or {}).values()):
+        out.update(_edit_words(entry))
+    return out
+
+
+def unsupported_edit(orig, new, ref, gloss=None):
+    """True when ``new`` is the model's own deletion or addition, with nothing behind it.
+
+    The repair classes (tools/repair_standings.py): a proposal that changes only glyphs or
+    contractions, or adds a word the reference carries ('borrow'), is attested by something. The
+    rest ('edit') is the model's own rewrite. On the 212 tuning episodes (#293) the edit class was
+    net harmful, and two shapes inside it carried most of the harm: a pure deletion (``new`` is
+    ``orig`` with words removed) and a line that gains words. Reverting just those two removed
+    65 net word errors; same-length substitutions were left alone, because reverting them would
+    lose about as many fixes as they avoid.
+
+    Three things still count as support, so this guard does not undo decisions made elsewhere:
+    an added word from the show's glossary (a name the glossary vouches for), a re-spacing
+    (same letters, different word breaks: 'Vanderdecken' -> 'Van der Decken'), and a deletion
+    of ASR debris only -- a repeated word or a broken-off start of the next one.
+    """
+    o, n = _edit_words(orig), _edit_words(new)
+    if not o or not n or o == n:
+        return False
+    if _edit_words(orig, expand=True) == _edit_words(new, expand=True):
+        return False  # a contraction written out or folded up: "contra", not an edit
+    if "".join(o) == "".join(n):
+        return False  # re-spaced, not rewritten
+    had = set(o)
+    attested = set(_edit_words(ref)) | _glossary_words(gloss)
+    if any(w in attested for w in n if w not in had):
+        return False  # "borrow": an added word is attested by the reference or the glossary
+    if len(n) < len(o):
+        gone = _deleted_words(n, o)
+        return gone is not None and not all(_asr_debris(o, i) for i in gone)
+    return len(n) > len(o)  # grew with nothing behind the added words
+
+
 def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=None, ref_role=None, next_text=None):
     """The name of the FIRST guard that refuses ``new`` for ``orig``, or None when accept_repair admits it. accept_repair is
     exactly ``rejecting_guard(...) is None``; the name is what the review queue records (key 'guard') so a human, and later
@@ -89,7 +174,7 @@ def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=No
 
         empty, unchanged, style:continuation-cap, terminal_punct, style:continuation-break,
         style:tone-flattened, negation_flip, invents_name, name_part, vouched_name, length_ratio,
-        fits_card, tail_truncated, content_drop, replaced, ref_borrow
+        fits_card, tail_truncated, content_drop, replaced, ref_borrow, unsupported_edit
 
     ``unchanged`` ignores typographic glyph swaps: a proposal equal to the source after
     folding curly/straight quotes and apostrophes is not an edit (see ``fold_glyphs``).
@@ -127,6 +212,12 @@ def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=No
     that ``content_drop``'s drop-versus-gain count lets through (see ``replaced_line``).
     ``ref_borrow`` also fires on a short contiguous phrase lifted from the reference
     (see ``borrowed_phrase_from_ref``), which used to slip under MAX_REF_BORROW.
+
+    ``unsupported_edit`` refuses a rewrite that takes no word from the reference and either
+    only deletes words or makes the line longer (see ``unsupported_edit``, #293). Same-length
+    substitutions, contraction changes, re-spacings, ASR-debris deletions and anything that adds
+    a reference or glossary word pass. It runs after ``negation_flip``, so every more specific
+    refusal keeps its label.
 
     ``punct_case_ok`` (default: REPAIR_ACCEPT_PUNCT_CASE_ONLY=1) gives a proposal that changes only case and punctuation two
     allowances: it is not "unchanged" when the case differs (only for case changes that cannot change meaning: a sentence start,
@@ -193,6 +284,8 @@ def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=No
     # included) -- this guard only speaks when nothing else did.
     if _guard_negation() and flips_negation(orig, new):
         return "negation_flip"  # the line's truth conditions were reversed
+    if unsupported_edit(orig, new, ref, gloss):
+        return "unsupported_edit"  # the model's own deletion or addition, with nothing behind it (#293)
     return None
 
 
