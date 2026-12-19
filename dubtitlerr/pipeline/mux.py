@@ -59,6 +59,7 @@ from dubtitlerr.core import artifact_store, media_select, unresolved
 from dubtitlerr.core.common import (
     MEDIA_GID,
     MEDIA_UID,
+    SIDECAR_MODE,
     STAMP_SUFFIX,
     TRACK_NAME,
     is_our_track,
@@ -593,6 +594,14 @@ def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
     if not apply:
         log(f"  PLAN sidecar {os.path.basename(src)} -> {os.path.basename(dest)}")
         return "plan"
+    # Same free-space rule as mux mode: never start a publication that cannot finish.
+    try:
+        needed = os.path.getsize(src) if os.path.exists(src) else 0
+    except OSError:
+        needed = 0
+    if not has_room(_free_bytes(orig), needed):
+        log("  skip (low disk):", os.path.basename(orig))
+        return "skip-no-room"
     stages = _stages_ran(stem, src)  # before any rename: it keys off the source suffix
     renamed = os.path.abspath(dest) != os.path.abspath(src)
     try:
@@ -605,10 +614,7 @@ def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
             # ours is recognised by its stamp (a stale-version stamp is still ours).
             prev = read_stamp(stamp)
             ours = bool(
-                prev
-                and stamp_mode(prev) == "sidecar"
-                and prev.get("size") == st.st_size
-                and prev.get("mtime") == st.st_mtime
+                prev and stamp_mode(prev) == "sidecar" and prev.get("size") == st.st_size and prev.get("mtime") == st.st_mtime
             )
             if os.path.exists(dest) and not ours:
                 try:
@@ -616,10 +622,19 @@ def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
                     log(f"  NOTE: preserved an existing {os.path.basename(dest)} as .bak")
                 except OSError as e:
                     log(f"  WARNING: could not preserve the existing {os.path.basename(dest)} ({e})")
-            try:
-                os.chown(src, st.st_uid or MEDIA_UID, st.st_gid or MEDIA_GID)
-            except OSError as e:
-                log(f"  WARNING: could not set ownership on {os.path.basename(src)} ({e})")
+        # Ownership and mode belong to the delivered sidecar in BOTH layouts: with the
+        # default suffix src == dest, so a rename-only chown/mode left the artifact's owner
+        # and permissions to chance (e.g. a 0600 file from a temp writer). Metadata failures
+        # warn rather than lose the delivery; the write/stamp failures below stay fatal.
+        try:
+            os.chown(src, st.st_uid or MEDIA_UID, st.st_gid or MEDIA_GID)
+        except OSError as e:
+            log(f"  WARNING: could not set ownership on {os.path.basename(src)} ({e})")
+        try:
+            os.chmod(src, SIDECAR_MODE)
+        except OSError as e:
+            log(f"  WARNING: could not set mode on {os.path.basename(src)} ({e})")
+        if renamed:
             os.replace(src, dest)  # same directory, so the swap is atomic
         write_stamp(stamp, orig, stages=stages, mode="sidecar")
         write_stage(stem, "mux", "ok")
@@ -712,10 +727,7 @@ def _source_unchanged(orig: str, st: os.stat_result) -> bool:
         curr = os.stat(orig)
     except OSError:
         return False
-    return (
-        curr.st_size == st.st_size
-        and abs(curr.st_mtime - st.st_mtime) <= 1.0
-    )
+    return curr.st_size == st.st_size and abs(curr.st_mtime - st.st_mtime) <= 1.0
 
 
 def cleanup_old_temps(stem: str, now: float | None = None) -> None:
@@ -940,8 +952,7 @@ def process(orig, apply):
             except OSError:
                 kept = out
             damaged = (
-                f"the partial new {os.path.basename(final)} may be damaged and the original "
-                f"{os.path.basename(orig)} is intact"
+                f"the partial new {os.path.basename(final)} may be damaged and the original {os.path.basename(orig)} is intact"
                 if os.path.abspath(orig) != os.path.abspath(final)
                 else "the original may be damaged"
             )

@@ -214,7 +214,11 @@ control path.
 
 Only three things belong beside the video: the media itself, the delivered subtitle
 (`.eng.dubtitles.srt` / `.eng.dubtitles.ass`, and whatever `SIDECAR_SUFFIX` names), and
-nothing else. Everything else in the table below is an **internal artifact**: it is moving to
+nothing else.
+Sidecar publication applies the same `has_room` low-disk preflight as mux mode (returns
+`skip-no-room`, keeping our assembled artifact for a later pass), installs the video's owner
+and the group-writable `0664` mode even when the house suffix means no rename happens, and
+rolls the rename back if the stamp write fails. Everything else in the table below is an **internal artifact**: it is moving to
 the central store described under [Internal artifact store](#internal-artifact-store-p39), and
 a kind stays in this table only until its writer and every reader are migrated in the same
 change. The merged `.ass` keeps the same `...eng.dubtitles.*` name, so it still shows up as the Dubtitles track with signs included. If the sidecar came from subgen with `SKIP_IF_EXTERNAL_SUBTITLES_EXIST`, replacing the `.srt` with the merged `.ass` does not trigger a re-transcribe loop.
