@@ -19,7 +19,15 @@ def run_episode(tmp_path, monkeypatch, cards, answers, name="ep", dur=6.0):
     sub.mkdir()
     stem = str(sub / "ep")
     conf = [
-        {"start": k * dur, "end": (k + 1) * dur, "text": t, "avg_logprob": -0.6, "no_speech_prob": 0.1}
+        # doubtful words throughout, so the targeting score sends every card to the LLM
+        {
+            "start": k * dur,
+            "end": (k + 1) * dur,
+            "text": t,
+            "avg_logprob": -0.6,
+            "word_probs": [0.3] * len(t.split()),
+            "no_speech_prob": 0.1,
+        }
         for k, t in enumerate(cards)
     ]
     open(stem + repair.SRT_SUFFIX, "w").close()

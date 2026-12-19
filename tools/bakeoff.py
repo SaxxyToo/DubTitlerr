@@ -6,7 +6,7 @@ evidence on the actual hardware (not guessed).
 Pipeline: load cards -- either a captured raw whisper dump (--raw, reflowed here) or a
 production <stem>.dubtitles.conf.json (--conf, already reflowed; the same file repair.py
 consumes, so the models are judged on exactly the lines production sends them) --
--> apply the deterministic glossary correction -> pick the repair targets (is_target) ->
+-> apply the deterministic glossary correction -> pick the repair targets (target_indices) ->
 ask each model to repair each target -> print orig vs each model, then SCORE every model
 and suggest a shortlist to hand-judge. By default the prompt is glossary-only; production's
 normal path is ANCHORED (the line plus the overlapping line of the video's embedded English
@@ -143,7 +143,7 @@ def dump_refs(conf_path, cards, gloss, video, limit, sample, glossary_path=""):
     ``glossary_path`` is fingerprinted (sha256 of the file) so --refs can tell a changed glossary."""
     ivals = common.dialogue_intervals(video)
     rec = qc.Recorder()
-    picked = [(i, c) for i, c in enumerate(cards) if repair.is_target(c, gloss)]
+    picked = [(i, cards[i]) for i in repair.target_indices(cards, gloss)]
     out = []
     for i, c in sample_targets(picked, limit, sample):
         # Same two lines as repair.process: S-6 bad source window -> no reference, else the
@@ -1081,7 +1081,7 @@ def main():
             f"({len(entries) - len(targets)} skipped for no ref)  models={a.models}{variant_note}\n"
         )
     else:
-        all_targets = [c for c in cards if repair.is_target(c, gloss)]
+        all_targets = [cards[i] for i in repair.target_indices(cards, gloss)]
         targets = sample_targets(all_targets, a.limit, a.sample)
         prompts = [build_prompt(c["text"], "", gloss) for c in targets]  # glossary-only (mp4)
         print(
