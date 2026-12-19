@@ -1536,6 +1536,45 @@ policy/evaluator revision), `error` (computation failed; never a clean-looking z
 A report failure never blocks publication. No filesystem path is exposed as an identifier:
 the id is a hash of show/season/episode.
 
+### Budget forecast and caps
+
+`dubtitlerr/pipeline/budget.py` answers "what will this cost?" and enforces optional hard
+caps before a paid request is dispatched (handoff WP E, estimate + ledger slice). It is
+stdlib-only and off by default: with no `BUDGET_CAP_*` set, `reserve()` returns
+`{"ok": True, "enforced": False}` and never creates a ledger, so existing installs behave
+exactly as before.
+
+- **Rates are only what you configure** (`ASR_PRICE_PER_MINUTE` + currency, rounding,
+  revision, effective date and source; token prices `REPAIR_PRICE_IN_PER_MTOK` /
+  `REPAIR_PRICE_OUT_PER_MTOK`). An unset or partial price is *unknown*
+  (`{"known": false, "reason": "price_unknown"}`), never zero. Every estimate repeats the
+  price revision, effective date and source.
+- **Money is integer micro units** (1 unit = 1e-6 of the currency), parsed with exact
+  decimals; more than 6 decimal places is a config error. Audio and token-priced repair
+  are estimated separately and `combine_estimates` refuses mixed currencies unless an
+  explicit `fx` rate is passed.
+- **Billable rounding is per request, upward** (`ASR_PRICE_ROUNDING_S`); overlapping retry
+  windows are merged to their union and clamped to the media duration before costing.
+- **Reservations**: with caps set (`BUDGET_CAP_EPISODE`, `BUDGET_CAP_DAY`, `BUDGET_CAP_MONTH`
+  in `BUDGET_CAP_CURRENCY`), `reserve()` takes an exclusive `flock` on
+  `$CONFIG_DIR/budget.json.lock`, checks committed reservations plus the new upper bound
+  against all three caps, and records the reservation before the caller dispatches.
+  Periods are calendar days/months in `BUDGET_TIMEZONE`; the ledger persists the timezone and
+  boundary rule it was created with and refuses another. A hold reports a reason from
+  `BUDGET_HOLD_REASONS` and, for day/month caps, `next_eligible`.
+- **Settlement**: `settle(id, used_micro)` releases the unused headroom, records any overrun,
+  and is idempotent; `mark_uncertain(id)` keeps a sent-but-unanswered request fully charged
+  until reconciled; `release(id)` refuses an uncertain entry unless `reconciled=True`;
+  duplicate reservation ids never dispatch twice. `BUDGET_STRICT=1` holds a paid dispatch
+  whose upper bound is unknown.
+- Provider 429s remain `quota_ledger.py`'s concern, bad credentials the endpoint
+  preflight's — neither is reported as local budget exhaustion.
+
+Status / estimate from the CLI:
+
+    python3 -m dubtitlerr.pipeline.budget --status [--episode-id <ep>]
+    python3 -m dubtitlerr.pipeline.budget --estimate-audio <seconds>
+
 ### Heartbeat and health
 
 `/healthz`, `/api/v1/health`, `loop.state` in `/api/v1/system/status` and the Dashboard's
