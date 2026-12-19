@@ -1544,7 +1544,8 @@ def test_process_takes_no_reference_from_an_implausible_source_window(tmp_path, 
                 "source_start": 6.0,
                 "source_end": 14.0,  # 8.0s > MAX_DUR on a one-word card
                 "text": "it",
-                "avg_logprob": -0.6,
+                "avg_logprob": -1.2,
+                "word_probs": [0.1],  # a doubtful word: the targeting score picks this card
                 "no_speech_prob": 0.1,
             }
         ],
@@ -2194,7 +2195,16 @@ def test_a_correct_too_wide_for_one_line_but_splittable_ships_as_two_cues(tmp_pa
     _write_conf(
         conf_path,
         stem + repair.SRT_SUFFIX,
-        [{"start": 100.0, "end": 110.0, "text": "I saw spondum", "avg_logprob": -0.6, "no_speech_prob": 0.1}],
+        [
+            {
+                "start": 100.0,
+                "end": 110.0,
+                "text": "I saw spondum",
+                "avg_logprob": -0.6,
+                "word_probs": [0.9, 0.9, 0.2],  # the name is the doubtful word: a target
+                "no_speech_prob": 0.1,
+            }
+        ],
     )
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_split.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: gl(names=["Spandam"], hard_fixes={"Spandom": "Spandam"}))

@@ -7,6 +7,7 @@ on some backends, so the guard cannot exclude anything and the caller is told so
 silently treating music as dialogue.
 """
 
+import math
 import os
 
 from dubtitlerr.core import unanchored
@@ -67,6 +68,137 @@ def is_target(c, gloss):
     if c.get("no_speech_prob", 1.0) > NSP_MAX:
         return False
     return c.get("avg_logprob", 0.0) < LOGPROB_MIN or has_low_prob_word(c) or glossary.name_suspect(c.get("text", ""), gloss)
+
+
+# Scored targeting: a logistic model over what one ASR pass provides (31 features), fitted on
+# the tuning shows' cards against their dub captions; label = the card holds a wrong or extra word
+# (what repair can fix). See target_indices for the measurement. Feature order matches
+# _TARGET_WEIGHTS; the feature scaler is folded into the weights and bias.
+_TARGET_WEIGHTS = (
+    -6.25632,
+    -1.95126,
+    4.10943,
+    0.229308,
+    0.0435903,
+    0.011443,
+    -0.179678,
+    0.00336067,
+    -0.898591,
+    0.44389,
+    0.680714,
+    3.61093,
+    -0.296841,
+    -0.446309,
+    -0.0421078,
+    0.520132,
+    -0.695347,
+    -0.00201669,
+    0.0124459,
+    0.011443,
+    1.02784,
+    0.871338,
+    0.172038,
+    0.472502,
+    -0.393004,
+    -0.427984,
+    -0.0665403,
+    0.051684,
+    -0.0542175,
+    -0.0640324,
+    -1.71221,
+)
+_TARGET_BIAS = -5.98209
+TARGET_SCORE_MIN = -1.31097  # the previous rule's selection size on the tuning shows
+
+
+def _probs(c):
+    return [float(p) for p in (c.get("word_probs") or []) if p is not None] or [1.0]
+
+
+def _logit(p):
+    p = min(max(p, 1e-4), 1 - 1e-4)
+    return math.log(p / (1 - p))
+
+
+def _unknown_cap(text, names_lower):
+    """1.0 when a non-initial token is capitalised, 4+ letters, not English and not a known name."""
+    for k, tok in enumerate(text.split()):
+        m = glossary._TOKEN_RE.match(tok)
+        if not m or k == 0:
+            continue
+        core = m.group(2)
+        if core[:1].isupper() and len(core) >= 4 and not glossary.is_english(core.lower()) and core.lower() not in names_lower:
+            return 1.0
+    return 0.0
+
+
+def target_features(conf, i, gloss, names_lower=None):
+    """The 31 scoring features of card ``i`` (it needs its neighbours, so the whole list)."""
+    c = conf[i]
+    if names_lower is None:
+        names_lower = {n.lower() for n in gloss["names"]}
+    wp = _probs(c)
+    text = c.get("text", "")
+    dur = max(float(c["end"]) - float(c["start"]), 0.1)
+    n = len(text.split())
+    mn, mean = min(wp), sum(wp) / len(wp)
+    prev_mn = min(_probs(conf[i - 1])) if i else 1.0
+    next_mn = min(_probs(conf[i + 1])) if i + 1 < len(conf) else 1.0
+    gap = min(abs(float(c["start"]) - float(conf[i - 1]["end"])), 9.0) if i else 9.0
+    lp = float(c.get("avg_logprob", 0.0))
+    cps = len(text) / dur
+    return (
+        [
+            lp,
+            mn,
+            mean,
+            sum(p < 0.5 for p in wp),
+            sum(p < 0.25 for p in wp),
+            n,
+            dur,
+            cps,
+            1.0 if c.get("flag") else 0.0,
+            1.0 if glossary.name_suspect(text, gloss) else 0.0,
+            _unknown_cap(text, names_lower),
+            1.0 if any(ch.isdigit() for ch in text) else 0.0,
+            prev_mn,
+            next_mn,
+            gap,
+            _logit(mn),
+            _logit(mean),
+            _logit(prev_mn),
+            _logit(next_mn),
+            min(n, 20),
+            math.log1p(n),
+            math.log1p(dur),
+            math.log1p(cps),
+        ]
+        + [1.0 if mn < t else 0.0 for t in (0.05, 0.1, 0.2, 0.3, 0.5, 0.7, 0.9)]
+        + [lp * lp]
+    )
+
+
+def target_score(conf, i, gloss, names_lower=None):
+    return _TARGET_BIAS + sum(w * x for w, x in zip(_TARGET_WEIGHTS, target_features(conf, i, gloss, names_lower)))
+
+
+def target_indices(conf, gloss):
+    """Indices of the cards to send to repair: speech cards (no_speech_prob at most NSP_MAX)
+    whose score reaches TARGET_SCORE_MIN.
+
+    Measured against dub captions (#280, tools/gold), holding out one show at a time on the
+    tuning shows, at the 21.0% of cards the previous confidence rule selected: 40.3% of the
+    picked cards hold a wrong or extra word (rule: 28.7%), and 57.1% of such cards are picked
+    (rule: 40.6%); better on every show. On the two final-holdout shows, read once: precision
+    41.3% to 54.3%, recall 39.1% to 59.7%. ``is_target`` (the previous rule) stays for the
+    tools that report on it.
+    """
+    names_lower = {n.lower() for n in gloss["names"]}
+    return [
+        i
+        for i, c in enumerate(conf)
+        if c.get("no_speech_prob", 1.0) <= NSP_MAX and target_score(conf, i, gloss, names_lower) >= TARGET_SCORE_MIN
+    ]
 
 
 def skips_unanchored(ref, gloss=None):
