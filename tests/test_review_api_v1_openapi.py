@@ -6,6 +6,7 @@ operation's x-dubtitlerr-role makes test_each_operation_documents_its_registered
 """
 
 import json
+import re
 
 import pytest
 
@@ -30,13 +31,13 @@ def spec():
 
 
 def operations(document):
-    """{(METHOD, /api/v1/path with {name} -> *): operation} for every operation in the spec."""
+    """{(METHOD, /api/v1/path with any {param} -> *): operation} for every operation in the spec."""
     out = {}
     for path, item in document["paths"].items():
         for method, operation in item.items():
             if method.lower() not in HTTP_METHODS:
                 continue
-            out[(method.upper(), path.replace("{name}", "*"))] = operation
+            out[(method.upper(), re.sub(r"\{[^}]+\}", "*", path))] = operation
     return out
 
 
@@ -110,6 +111,17 @@ def test_history_paging_matches_the_modules_bounds():
 def test_a_path_parameter_is_declared_where_the_route_has_one():
     operation = spec()["paths"]["/api/v1/notification/{name}"]["get"]
     assert [p["name"] for p in operation["parameters"] if p["in"] == "path"] == ["name"]
+    quality = spec()["paths"]["/api/v1/quality/{id}"]["get"]
+    assert [p["name"] for p in quality["parameters"] if p["in"] == "path"] == ["id"]
+
+
+def test_quality_paging_matches_the_modules_bounds():
+    params = {p["name"]: p["schema"] for p in spec()["paths"]["/api/v1/quality"]["get"]["parameters"]}
+    assert params["limit"]["minimum"] == 1
+    assert params["limit"]["maximum"] == review_api_v1.MAX_QUALITY_LIMIT
+    assert params["limit"]["default"] == review_api_v1.DEFAULT_QUALITY_LIMIT
+    assert params["offset"]["minimum"] == 0
+    assert params["offset"]["default"] == 0
 
 
 def test_the_served_document_is_the_file():
