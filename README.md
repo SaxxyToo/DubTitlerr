@@ -61,7 +61,7 @@ flowchart LR
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `ASR_BACKEND` | `local` | `local` uses in-process faster-whisper; `endpoint` posts to an OpenAI-compatible transcription API |
+| `ASR_BACKEND` | `local` (source checkout); `endpoint` in the image, compose, `.env.example` | `local` uses in-process faster-whisper; `endpoint` posts to an OpenAI-compatible transcription API. A backend this process cannot run is refused with a `FATAL:` message before any episode is scheduled |
 | `ASR_URL` | `https://openrouter.ai/api/v1/audio/transcriptions` | Endpoint URL. Must be the full `/audio/transcriptions` path |
 | `ASR_MODEL` | `openai/whisper-1` | Model name sent to the endpoint (`whisper-large-v3-turbo` for llama-swap) |
 | `ASR_KEY_ENV` | `OPENROUTER_API_KEY` | Which environment variable holds the endpoint key; it must name a transcription provider key (the setting page lists them), and empty means keyless. A key is sent only over https or to loopback, and only to the host the container's own `ASR_URL` names, so a stored `ASR_URL` cannot redirect it |

@@ -26,7 +26,8 @@ FROM python:3.11-slim
 
 ENV PYTHONUNBUFFERED=1 \
     DEBIAN_FRONTEND=noninteractive \
-    APP_DIR=/app
+    APP_DIR=/app \
+    ASR_BACKEND=endpoint
 
 # wamerican: the common-word guard (glossary.py, punctuation.py) reads /usr/share/dict.
 # tzdata: MERGE_WINDOW and the schedule window read local time.

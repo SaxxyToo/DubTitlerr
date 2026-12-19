@@ -3359,3 +3359,119 @@ def test_eng_audio_index_rejects_a_title_that_only_names_subtitles(monkeypatch):
         stdout=_streams({"index": 1, "tags": {"language": "und", "title": "English (soft subs)"}}),
     )
     assert generate.eng_audio_index("ep.mkv") is None
+
+
+# --- I.1: an APK/unsupported ASR backend must refuse before scheduling work -----------
+
+
+def test_backend_config_problem_for_local_without_faster_whisper(monkeypatch):
+    """The published image ships no faster-whisper. Selecting ASR_BACKEND=local there used to
+    reach WhisperModel(...) in main() with WhisperModel=None -> a bare TypeError traceback."""
+    monkeypatch.setattr(generate_config, "ASR_BACKEND", "local")
+    monkeypatch.setattr(generate, "WhisperModel", None)
+    problem = generate.backend_config_problem()
+    assert problem and "faster_whisper" in problem
+    assert "ASR_BACKEND=endpoint" in problem and "pip install -e" in problem
+
+
+def test_backend_config_problem_is_silent_for_endpoint_and_installed_local(monkeypatch):
+    monkeypatch.setattr(generate_config, "ASR_BACKEND", "endpoint")
+    monkeypatch.setattr(generate, "WhisperModel", None)
+    assert not generate.backend_config_problem()
+    monkeypatch.setattr(generate_config, "ASR_BACKEND", "local")
+    monkeypatch.setattr(generate, "WhisperModel", lambda *a, **kw: object())
+    assert not generate.backend_config_problem()
+
+
+def test_backend_config_problem_rejects_a_typo_backend(monkeypatch):
+    monkeypatch.setattr(generate_config, "ASR_BACKEND", "endpointt")
+    monkeypatch.setattr(generate, "WhisperModel", lambda *a, **kw: object())
+    problem = generate.backend_config_problem()
+    assert problem and "endpointt" in problem and "local" in problem and "endpoint" in problem
+
+
+def test_main_refuses_local_backend_without_faster_whisper_before_touching_any_episode(monkeypatch, tmp_path, capsys):
+    v = tmp_path / "ep.mkv"
+    v.write_bytes(b"x" * 1000)
+    monkeypatch.setattr(generate_config, "ASR_BACKEND", "local")
+    monkeypatch.setattr(generate, "WhisperModel", None)
+
+    def boom(*_a, **_k):
+        raise AssertionError("a refused backend must not touch an episode")
+
+    monkeypatch.setattr(generate, "process", boom)
+    monkeypatch.setattr(generate, "extract_wav", boom)
+    monkeypatch.setattr(sys, "argv", ["generate.py", str(v)])
+
+    with pytest.raises(SystemExit) as ei:
+        generate.main()
+    assert ei.value.code == 2
+    out = capsys.readouterr().out
+    assert "FATAL" in out and "faster_whisper" in out
+    assert "ASR_BACKEND=endpoint" in out and "pip install -e" in out
+    assert not artifact_store.exists(_fail_marker(str(v)), "fail"), "a configuration error must not poison the episode"
+
+
+def test_process_does_not_poison_an_episode_when_the_local_backend_cannot_run(monkeypatch, tmp_path):
+    """Direct process() (bypassing main's preflight) must fail before the in-flight FAIL
+    marker and without extracting audio. Previously it wrote the marker, then raised
+    RuntimeError, which main() treats as a CUDA crash: exit 3 and a poisoned episode."""
+    v = tmp_path / "ep.mkv"
+    v.write_bytes(b"x" * 1000)
+    monkeypatch.setattr(generate_config, "ASR_BACKEND", "local")
+    monkeypatch.setattr(generate, "WhisperModel", None)
+    monkeypatch.setattr(generate, "WMODEL", None)
+    monkeypatch.setattr(generate, "english_original", lambda video: False)
+    monkeypatch.setattr(generate, "eng_audio_index", lambda video: 1)
+    monkeypatch.setattr(generate, "extract_wav", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no extract")))
+
+    with pytest.raises(generate.LocalBackendError) as ei:
+        generate.process(str(v))
+    assert "faster_whisper" in str(ei.value)
+    assert not artifact_store.exists(_fail_marker(str(v)), "fail")
+
+
+def test_process_accepts_a_model_handed_over_in_wmodl(monkeypatch, tmp_path):
+    """Tests and programmatic callers patch generate.WMODEL directly without faster-whisper
+    importable in the process (the module-level WhisperModel is then None). That is a loaded
+    model, not a configuration error -- the pre-marker check must not reject it."""
+    v = tmp_path / "ep.mkv"
+    v.write_bytes(b"x" * 1000)
+    monkeypatch.setattr(generate_config, "ASR_BACKEND", "local")
+    monkeypatch.setattr(generate, "WhisperModel", None)
+    monkeypatch.setattr(generate, "english_original", lambda video: False)
+    monkeypatch.setattr(generate, "eng_audio_index", lambda video: None)
+    assert generate.process(str(v)) == "no-eng-dub"  # got past the backend check to the next guard
+
+
+def test_process_refuses_local_backend_when_no_model_is_loaded(monkeypatch, tmp_path):
+    v = tmp_path / "ep.mkv"
+    v.write_bytes(b"x" * 1000)
+    monkeypatch.setattr(generate_config, "ASR_BACKEND", "local")
+    monkeypatch.setattr(generate, "WhisperModel", lambda *a, **kw: object())  # importable, never loaded
+    monkeypatch.setattr(generate, "WMODEL", None)
+    monkeypatch.setattr(generate, "english_original", lambda video: False)
+    monkeypatch.setattr(generate, "eng_audio_index", lambda video: 1)
+    with pytest.raises(generate.LocalBackendError) as ei:
+        generate.process(str(v))
+    assert "no Whisper model was loaded" in str(ei.value)
+    assert not artifact_store.exists(_fail_marker(str(v)), "fail")
+
+
+def test_main_treats_a_local_backend_configerror_during_the_loop_as_fatal(monkeypatch, tmp_path, capsys):
+    """Belt and braces: if the backend becomes unavailable after preflight (e.g. settings
+    applied mid-run), a LocalBackendError must stop the run with exit 2, not be counted as
+    a per-episode crash or as a CUDA failure (exit 3)."""
+    v = tmp_path / "ep.mkv"
+    v.write_bytes(b"x" * 1000)
+    monkeypatch.setattr(generate_config, "ASR_BACKEND", "local")
+    monkeypatch.setattr(generate, "WhisperModel", lambda *a, **kw: object())
+    monkeypatch.setattr(
+        generate, "process", lambda video: (_ for _ in ()).throw(generate.LocalBackendError("faster_whisper missing"))
+    )
+    monkeypatch.setattr(sys, "argv", ["generate.py", str(v)])
+
+    with pytest.raises(SystemExit) as ei:
+        generate.main()
+    assert ei.value.code == 2
+    assert "FATAL" in capsys.readouterr().out
