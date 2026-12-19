@@ -767,6 +767,15 @@ model to point an endpoint at.
 > `no_speech_prob`; [Choosing an ASR model](Choosing-an-ASR-Model.md#hosted-endpoints-and-a-date-worth-knowing)
 > compares the hosted options field by field.
 
+Where the backend value comes from: **compose.yaml**, **.env.example**, the README `docker run`
+and the image itself (`ENV ASR_BACKEND=endpoint` in the `Dockerfile`) all select `endpoint`,
+because no image ships the local ASR stack. The settings registry keeps `local` as the
+source-checkout default; a stored setting or an explicit `-e ASR_BACKEND=...` wins over the image
+default. A backend that cannot run here (a typo, or `local` where faster-whisper is not installed)
+is refused **before scheduling any episode** — `generate.main` logs one `FATAL:` line naming the
+fix and exits 2, and `generate.process` raises `LocalBackendError` before the in-flight `fail`
+marker, so a configuration mistake is never mistaken for a CUDA crash or a poisoned episode.
+
 #### Word tokens must reconstruct with sane spacing
 
 The `words` artifact is the text tier's input, and reflow rebuilds every card from it: each

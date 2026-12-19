@@ -336,3 +336,26 @@ def test_the_image_carries_no_asr_stack():
     for needle in ("torch", "ctranslate2", "faster_whisper", "faster-whisper", "WhisperModel", "mccloud/subgen"):
         offenders = [ln for ln in instructions if needle.lower() in ln.lower()]
         assert not offenders, f"ASR stack ({needle}) back in the image: {offenders}"
+
+
+def _dockerfile_env(body):
+    return " ".join(ln for ln in body.replace("\\\n", " ").splitlines() if ln.startswith("ENV "))
+
+
+def test_the_image_defaults_to_the_endpoint_backend():
+    """The image has no local ASR stack, so a bare `docker run` must not default to local —
+    the backend it cannot run. The settings registry keeps `local` as the source-checkout
+    default; the image's own ENV overrides it."""
+    assert "ASR_BACKEND=endpoint" in _dockerfile_env(_dockerfile())
+
+
+def test_every_documented_install_path_selects_the_endpoint_backend():
+    """I.1 alignment: image default, compose.yaml, .env.example and the README docker run
+    must all agree on endpoint, because the image cannot run local ASR."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    compose = open(os.path.join(root, "compose.yaml"), encoding="utf-8").read()
+    env_example = open(os.path.join(root, ".env.example"), encoding="utf-8").read()
+    readme = open(os.path.join(root, "README.md"), encoding="utf-8").read()
+    assert re.search(r"(?m)^\s*ASR_BACKEND:\s*endpoint\b", compose)
+    assert re.search(r"(?m)^ASR_BACKEND=endpoint\b", env_example)
+    assert "-e ASR_BACKEND=endpoint" in readme

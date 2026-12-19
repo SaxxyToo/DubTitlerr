@@ -164,6 +164,14 @@ class EndpointConfigError(Exception):
     episode or count toward retiring one as no-speech."""
 
 
+class LocalBackendError(Exception):
+    """ASR_BACKEND cannot run in this process (unknown value, or the local backend was
+    selected where faster-whisper is not installed). A configuration error, deliberately
+    not a RuntimeError: main() treats RuntimeError as a CUDA-context failure (exit 3, keep
+    the poison marker), and a missing optional dependency must never poison an episode or
+    masquerade as a broken GPU."""
+
+
 class EndpointNoSpeech(Exception):
     """A well-formed transcription with nothing in it: the piece of audio held no speech.
 
@@ -943,6 +951,40 @@ def endpoint_key_problem():
     return f"{problem} (ASR_URL={gc.ASR_URL!r}; set ASR_KEY_ENV= for a keyless endpoint)" if problem else ""
 
 
+LOCAL_BACKEND_HINT = (
+    "The published image ships the endpoint backend only: set ASR_BACKEND=endpoint "
+    "(with ASR_URL, ASR_MODEL and ASR_KEY_ENV), or run from a source checkout with "
+    '`pip install -e ".[local]"`.'
+)
+
+
+def _is_local_backend() -> bool:
+    return str(gc.ASR_BACKEND or "").strip().lower() in ("", "local")
+
+
+def backend_value_problem():
+    """Why ASR_BACKEND is not a backend name it knows, or "" when it is one of endpoint/local."""
+    if str(gc.ASR_BACKEND or "").strip().lower() in ("", "endpoint", "local"):
+        return ""
+    return f"ASR_BACKEND={gc.ASR_BACKEND!r} is not a known backend (use 'endpoint' or 'local'). {LOCAL_BACKEND_HINT}"
+
+
+def backend_config_problem():
+    """Why the configured ASR backend cannot run here, or "" when it can.
+
+    Preflighted in main() before any episode is touched, the same way endpoint_key_problem()
+    already was. Without it, an endpoint-only image configured with ASR_BACKEND=local hit
+    `WhisperModel(...)` while WhisperModel was None -> a bare TypeError traceback every sweep;
+    and a direct process() call wrote the in-flight fail marker first, then raised
+    RuntimeError, which main() took for a CUDA crash (exit 3, poisoned episode)."""
+    problem = backend_value_problem()
+    if problem:
+        return problem
+    if _is_local_backend() and WhisperModel is None:
+        return f"ASR_BACKEND=local but faster_whisper is not installed. {LOCAL_BACKEND_HINT}"
+    return ""
+
+
 def _mp3_for_upload(wav, path):
     """Endpoints cap the upload (OpenRouter 25 MB); a 24-min 16 kHz wav is ~46 MB."""
     r = subprocess.run(
@@ -1536,6 +1578,21 @@ def process(video):
     idx = eng_audio_index(video)
     if idx is None:
         return "no-eng-dub"  # sub-only release (or no audio) -> skip
+    problem = backend_value_problem()
+    if not problem and _is_local_backend() and WMODEL is None:
+        # Direct process() callers may hand the model over in WMODEL; a missing optional
+        # dependency, or no model loaded at all, is a configuration error either way. Raise
+        # it BEFORE any audio work and BEFORE the in-flight fail marker, so it can never be
+        # mistaken for a CUDA crash or poison the episode.
+        if WhisperModel is None:
+            problem = f"ASR_BACKEND=local but faster_whisper is not installed. {LOCAL_BACKEND_HINT}"
+        else:
+            problem = (
+                "ASR_BACKEND=local but no Whisper model was loaded for this process. "
+                "Run through `python3 -m dubtitlerr.pipeline.generate`, which loads it once."
+            )
+    if problem:
+        raise LocalBackendError(problem)
     with tempfile.TemporaryDirectory() as td:
         wav = os.path.join(td, "a.wav")
         if not extract_wav(video, idx, wav):
@@ -1551,10 +1608,9 @@ def process(video):
             second_opinions(stem, wav)
         else:
             if WMODEL is None:
-                raise RuntimeError(
-                    "ASR_BACKEND=local but faster_whisper is not installed. The image ships the "
-                    "endpoint backend only: set ASR_BACKEND=endpoint, or run from a source "
-                    'checkout with `pip install -e ".[local]"`.'
+                raise LocalBackendError(
+                    "ASR_BACKEND=local but no Whisper model was loaded for this process. "
+                    "Run through `python3 -m dubtitlerr.pipeline.generate`, which loads it once."
                 )
             beam_size = int(os.environ.get("WHISPER_BEAM_SIZE", "7"))
             segs, _info = WMODEL.transcribe(
@@ -1803,6 +1859,13 @@ def main():
             sys.exit(2)
         log(f"ASR backend=endpoint model={gc.ASR_MODEL} url={gc.ASR_URL} — no local model load")
     elif transcribe_todo:
+        problem = backend_config_problem()
+        if problem:
+            # A configuration error, like the endpoint-key check above: refuse the whole run
+            # before any episode is touched instead of crashing at model load (or poisoning
+            # episodes one by one with a CUDA-shaped traceback).
+            log(f"FATAL: {problem}")
+            sys.exit(2)
         globals()["WMODEL"] = WhisperModel(gc.MODEL, device=gc.ASR_DEVICE, compute_type=gc.COMPUTE, download_root=gc.MODEL_DIR)
     else:
         log("text-tier work only — skipping the model load")
@@ -1854,6 +1917,12 @@ def main():
             # check also fired on a plain ValueError/ZeroDivisionError that merely mentions
             # "cuda" somewhere in its text, which would falsely poison (and exit-3) on a bug
             # that has nothing to do with the GPU context.
+            if isinstance(e, LocalBackendError):
+                # A backend configuration error (e.g. settings changed mid-run): stop the
+                # sweep with the actionable message; it is neither a GPU failure nor a
+                # per-episode crash. No marker was written before the check.
+                log(f"FATAL: {e}")
+                sys.exit(2)
             if isinstance(e, RuntimeError):
                 # A CUDA OOM/device error poisons the context — every later file would also
                 # fail and get falsely marked. Exit so the loop relauncher restarts with a
