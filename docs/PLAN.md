@@ -98,9 +98,9 @@ numbers). Verify the rest against current code, measure, then fix:
 Order matters here. Calibration comes first, so that caption paraphrases don't skew the model
 choice, and the library re-run waits for Phase 4's safeguards. [owner, decided 2026-12-19]
 
-- [ ] **[owner] Calibrate the answer key first.** Listen to the disagreement sample and mark who is
-      right, to learn how much of the "different word" error is real. Discount the model
-      comparison's numbers accordingly.
+- [x] **[owner] Calibrate the answer key first.** Done 2026-12-19 (#288): on contested lines the
+      dub captions were right 28 of 37 decisive times, ours 4. The answer key holds; true shipped
+      error is roughly 6.1% rather than 6.8% (small sample, directional).
 - [ ] **[owner]** Repair-model comparison (paid calls). Score both reference regimes: gains
       with translation-only references are small for every model, so that regime alone may not
       separate them.
@@ -109,9 +109,16 @@ choice, and the library re-run waits for Phase 4's safeguards. [owner, decided 2
   - Every episode records the model, configuration, code revision and input fingerprints.
   - Run a representative batch first, and review quality, cost and runtime per episode before
     scaling up. [owner approves each step]
-- [ ] **Sourced vs generated dubtitles:** keep both for an episode that has a sourced one, and
-      compare them on the scorer, so we learn which is better. [owner, decided 2026-12-19]
-      Generation still runs for every episode (rule 1).
+- [ ] **Sourced and generated dubtitles, both selectable by the viewer** (#285).
+      [owner, decided 2026-12-19] Generation still runs for every episode (rule 1). Where a
+      sourced dubtitle exists, it's delivered alongside ours under its own name, and the viewer
+      picks either in the player. Embedded dub-caption tracks stay in the video and are already
+      selectable.
+  - Today ours and sourced share the `.dub.en` name, so delivering ours renamed the sourced file
+    to `.bak`, which players ignore. That left 364 files hidden.
+  - Steps: a provenance inventory; distinct names (ours `.eng.dubtitles.*`, sourced
+    `.dub.en.*`), verified in Plex and Jellyfin; a guard so the pipeline never hides a sourced
+    file; then restore the hidden ones (a media change, so owner-approved).
 - [ ] Remove the already-delivered dubtitles for English-original shows (ops, owner-approved).
 - [ ] Find a reference for shows with none; find out what the review queue actually holds.
 
@@ -188,7 +195,8 @@ same file, the issue says who goes first.
 | 2026-12-19 | Generate's repetition filter stays. The apparent words lost in generate were mostly a scorer artifact. |
 | 2026-12-19 | Pipeline stays stopped until Phase 1 lands. |
 | 2026-12-19 | English originals are excluded: never repaired or published. |
-| 2026-12-19 | Keep sourced and generated dubtitles side by side and compare them. |
+| 2026-12-19 | Keep sourced and generated dubtitles side by side and compare them. Refined the same day: **both are delivered and the viewer chooses either one in the player.** |
+| 2026-12-19 | The listening check is done: the dub captions hold up as the answer key (#288). |
 | 2026-12-19 | GitHub is on for agents, within their lanes; the owner merges. |
 | 2026-12-19 | From Codex's review: calibration moves ahead of the model comparison; the library re-run waits for Phase 4's safeguards and starts with a representative batch; two gold shows are a final holdout; omissions at the transcription input become Phase 5. |
 | 2026-12-18 | The step-3 "reachability" numbers are retracted (seeded verdicts, not human review). |
