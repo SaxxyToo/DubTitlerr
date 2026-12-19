@@ -1104,15 +1104,20 @@ def episode_path(stem: str) -> str | None:
     this stage rewrites, not a different one -- plus the configured sidecar suffix, which
     is a deployment setting (``SIDECAR_SUFFIX``) rather than a fixed name.
     """
+    from dubtitlerr.pipeline import generate_config as gc
     from dubtitlerr.pipeline import mux, publish_gate
 
-    path, _ = publish_gate.load_cues(stem)
+    path, _ = publish_gate.load_cues(stem, include_sourced=False)
     if path:
         return path
-    for suffix in (mux.SIDECAR_SUFFIX, ".dub.en"):
+    # Never the sourced .dub.en.* lane: presentation only rewrites our own subtitle.
+    suffixes = [mux.SIDECAR_SUFFIX]
+    for suffix in suffixes:
+        if suffix in ("", ".dub.en"):
+            continue
         for ext in (".ass", ".srt"):
             candidate = stem + suffix + ext
-            if os.path.exists(candidate):
+            if os.path.exists(candidate) and not candidate.endswith(gc.SOURCED_SUFFIXES):
                 return candidate
     return None
 
