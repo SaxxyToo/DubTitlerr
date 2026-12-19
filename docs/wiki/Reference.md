@@ -276,6 +276,11 @@ Kinds that used to sit beside the video now live only here:
 | `crash`      | `.dubtitles.crash.json`    | `generate.py`                                             | `review_requests.py`                                  | Exception type, message and time from that crash; read by the `crash-marked` listing            |
 | `no-speech`  | `.dubtitles.no-speech`     | `generate.py`                                             | `generate.py` (scope report, retry suppression)       | Endpoint gave up after the attempt limit: attempts, exception, message and time                   |
 | `mux-recovery` | `.dubtitles.mux-recovery` | `mux.py`                                                  | `mux.py`                                             | Written when a failed cross-device copy may have damaged the episode. While the row exists, mux refuses that episode |
+| `quality`    | store-only             | `episode_quality.record_episode_quality` (`mux.py`)          | `review_api_v1` (`/api/v1/quality`), `episode_quality` | Per-episode quality report: deterministic metrics, findings and provenance, keyed by artifact revision and policy digest. See [Episode quality report](#episode-quality-report) |
+| `quality.evidence` | store-only       | `episode_quality.record_episode_quality` (`mux.py`)          | `episode_quality.recompute_quality`                  | Normalised cue + evidence snapshot so a policy-only change re-evaluates without the sidecar or ASR                     |
+
+`quality` and `quality.evidence` are **store-only** kinds (`artifact_store.STORE_ONLY_KINDS`):
+derived, regenerable reports with no beside-media filename, so import/export/sweep skip them.
 
 A parked artifact is the previous generation of a live kind, kept under `<kind>.parked` while a
 rebuild runs (`artifact_store.park`/`unpark`). The live row is deleted so nothing serves the
@@ -1474,6 +1479,8 @@ Access is controlled by `ROUTE_ROLES`. Every route requires a specific role: `pu
 | GET    | `/api/v1/queue`           | `user`    | Queued and running run requests, with counts                             |
 | GET    | `/api/v1/history`         | `user`    | Recent deliveries and stage outcomes, paged                              |
 | GET    | `/api/v1/library`         | `user`    | Shows in the library                                                     |
+| GET    | `/api/v1/quality`         | `user`    | Episodes with a quality report, paged (summary metadata only)            |
+| GET    | `/api/v1/quality/*`       | `user`    | One episode's full quality report by opaque episode id                   |
 | POST   | `/api/v1/command`         | `admin`   | `{"name", "params"}`: `run.request`, `system.restart`, `system.start`, `system.pause`, `system.stop`, `notification.test` |
 | GET    | `/api/v1/notifications`   | `user`    | List notification providers (secrets reported as set or not set)         |
 | POST   | `/api/v1/notifications`   | `admin`   | Create a notification provider                                           |
@@ -1483,6 +1490,51 @@ Access is controlled by `ROUTE_ROLES`. Every route requires a specific role: `pu
 | GET    | `/api/v1/settings`        | `user`    | Effective settings, read-only, secrets masked                            |
 | GET    | `/api/v1/apikey/info`     | `user`    | API key rotation state, never the key                                    |
 | GET    | `/api/v1/openapi.json`    | `user`    | The OpenAPI document for this surface                                    |
+
+### Episode quality report
+
+`dubtitlerr/pipeline/episode_quality.py` records a deterministic quality report for each
+episode when mux publishes it (both mux and sidecar modes), from data already on hand:
+
+- the assembled sidecar (`Dubtitles` = dialogue; other styles = signs/songs),
+- the stored `words` row (timestamp resolution: `word`, `segment`, `mixed`, `unknown`; and
+  the decoder source `endpoint` / `local`, or `adopted` when no transcript evidence exists),
+- `stages.signs`, `unresolved` items and the show glossary (mishear names).
+
+`evaluate()` is pure; `record_episode_quality()` collects and persists. The store rows are
+`quality` (report) and `quality.evidence` (normalised cues + evidence snapshot), and the
+`quality` row's `meta` carries the summary the library list reads without parsing payloads.
+The report carries `artifact_revision` (sidecar digest), `policy_revision` (`qc-<digest>` of
+the thresholds in `DEFAULT_POLICY`, pinned to `reflow` by a test), `evaluator_version` and a
+`content_digest` over canonical JSON with no wall-clock values: identical input reuses the
+same logical report, and a threshold change marks the stored report `stale` (visible in the
+API) instead of silently reusing old verdicts.
+
+`provenance` records what produced the subtitle from rows already on hand (never guessed;
+missing rows stay null): code revision (`version`, tier versions from the done stamp, the
+evaluator version), ASR decoder identity from the `words` row (backend, model, model version,
+local compute type/beam size, initial prompt, transcribe version), the repair model pair from
+`repair-summary`, configuration (delivery mode, stages that ran, show glossary fingerprint),
+and input fingerprints (video size/mtime from the done stamp, audio duration). It is stored
+in both the report and the `quality.evidence` snapshot, so recompute keeps it.
+
+Metrics: `dialogue_cues`, `invalid_duration`, `reading_speed` (over_limit/eligible),
+`line_overflow`, `dialogue_overlap` (adjacent endpoints do not overlap; signs never count),
+`uncertain_cues` (distinct cue ids, all reasons kept), `name_conflicts` (null without a
+glossary), `speech_coverage_proxy` (null until independent speech intervals are persisted),
+`merge_status`, `timestamp_resolution`, `review_state`, plus `unavailable_reasons` and a
+bounded `findings` list (per-cue ids/intervals/reasons; `findings_total` is complete).
+`score` is always null: these are descriptive measurements, not measured accuracy.
+
+Recompute under a changed policy without ASR or the sidecar:
+
+    python3 -m dubtitlerr.pipeline.episode_quality --stem "<stem>" --recompute [--json]
+
+Report states the API exposes: `complete` (clean, or with labelled unavailable metrics),
+`unavailable` (no dialogue could be evaluated), `stale` (report was produced under another
+policy/evaluator revision), `error` (computation failed; never a clean-looking zero report).
+A report failure never blocks publication. No filesystem path is exposed as an identifier:
+the id is a hash of show/season/episode.
 
 ### Heartbeat and health
 

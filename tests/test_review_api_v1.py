@@ -540,3 +540,139 @@ def test_the_http_layer_passes_query_strings_and_json_bodies_to_v1(server, env):
     assert call(server, "POST", "/api/v1/command", {"name": "system.restart"}, {"X-Api-Key": KEY})[0] == 202
     missing = call(server, "DELETE", "/api/v1/notification/absent", None, {"X-Api-Key": KEY})
     assert missing == (404, {"error": "no such notification"})
+
+
+# --- episode quality (v1) ----------------------------------------------------------------------------------------------
+
+QUALITY_ASS = """[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:02.00,Dubtitles,,0,0,0,,Hello there.
+Dialogue: 0,0:00:02.00,0:00:04.00,Dubtitles,,0,0,0,,Hi!
+"""
+
+
+def seed_quality(env, name="E01", show="Show A", season="Season 1"):
+    from dubtitlerr.pipeline import episode_quality as eq
+
+    stem = episode(env, show, season, name, stages={"signs": {"outcome": "ok", "detail": "no-signs", "at": 1}})
+    path = stem + ".eng.dubtitles.ass"
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(QUALITY_ASS)
+    report = eq.record_episode_quality(stem, artifact_path=path)
+    assert report is not None
+    return stem, report
+
+
+def test_quality_list_and_detail_serve_the_persisted_report(env):
+    _stem, report = seed_quality(env)
+    status, payload = read(env, "/api/v1/quality", headers=session("alice"))
+    assert status == 200
+    assert payload["total"] == 1 and payload["limit"] == review_api_v1.DEFAULT_QUALITY_LIMIT
+    item = payload["episodes"][0]
+    assert item["episode_id"] == report["episode_id"]
+    assert item["show"] == "Show A" and item["season"] == "Season 1" and item["episode"] == "E01"
+    assert item["report_state"] == "complete"
+    assert item["dialogue_cues"] == 2
+    assert item["reading_speed"] == report["reading_speed"]
+    assert item["findings_total"] == report["findings_total"]
+
+    status, detail = read(env, f"/api/v1/quality/{report['episode_id']}", headers=session("alice"))
+    assert status == 200
+    assert detail["report"]["content_digest"] == report["content_digest"]
+    assert detail["episode"]["episode_id"] == report["episode_id"]
+    assert detail["report"]["report_state"] == "complete"
+    # Unknown and malformed ids are both 404 (no route detail leak, no path probe).
+    for bad in ("0" * 24, "not-an-id", "..%2Fetc"):
+        status, payload = read(env, f"/api/v1/quality/{bad}", headers=session("alice"))
+        assert status == 404, bad
+
+
+@pytest.mark.parametrize("path", ["/api/v1/quality", "/api/v1/quality/" + "0" * 24])
+def test_quality_routes_require_a_credential(env, path):
+    assert read(env, path)[0] == 401
+    assert read(env, path, headers=session("alice"))[0] in (200, 404)
+    assert read(env, path, headers={"X-Api-Key": KEY})[0] in (200, 404)
+
+
+def test_quality_list_pages_stably_and_never_reads_payloads(env, monkeypatch):
+    seeded = [seed_quality(env, name=f"E{i:02d}") for i in range(1, 6)]
+    ids = [report["episode_id"] for _stem, report in seeded]
+
+    def no_payload(*_a, **_k):
+        raise AssertionError("the library list must not read report payloads")
+
+    monkeypatch.setattr(artifact_store, "get_json", no_payload)
+    calls = []
+    real_connect = artifact_store._connect
+
+    class _CountingConn:
+        def __init__(self, conn):
+            self._conn = conn
+
+        def execute(self, *a, **k):
+            calls.append(a[0] if a else "")
+            return self._conn.execute(*a, **k)
+
+        def __getattr__(self, name):
+            return getattr(self._conn, name)
+
+    monkeypatch.setattr(artifact_store, "_connect", lambda path=None: _CountingConn(real_connect(path)))
+
+    status, first = read(env, "/api/v1/quality", {"limit": "2", "offset": "0"}, headers=session("alice"))
+    assert status == 200
+    assert first["total"] == 5 and first["has_more"] is True
+    assert [e["episode_id"] for e in first["episodes"]] == ids[:2]
+    assert len(calls) <= 2, f"a list page must cost a bounded query count, saw {calls}"
+
+    status, second = read(env, "/api/v1/quality", {"limit": "2", "offset": "2"}, headers=session("alice"))
+    assert [e["episode_id"] for e in second["episodes"]] == ids[2:4]
+    status, last = read(env, "/api/v1/quality", {"limit": "2", "offset": "4"}, headers=session("alice"))
+    assert [e["episode_id"] for e in last["episodes"]] == ids[4:]
+    assert last["has_more"] is False
+
+    for bad in ({"limit": "0"}, {"limit": str(review_api_v1.MAX_QUALITY_LIMIT + 1)}, {"offset": "-1"}, {"limit": "x"}):
+        status, payload = read(env, "/api/v1/quality", bad, headers=session("alice"))
+        assert status == 400 and "error" in payload, bad
+
+
+def test_quality_detail_is_marked_stale_after_a_report_only_policy_change(env, monkeypatch):
+    from dubtitlerr.pipeline import episode_quality as eq
+
+    stem, report = seed_quality(env)
+    status, detail = read(env, f"/api/v1/quality/{report['episode_id']}", headers=session("alice"))
+    assert detail["report"]["report_state"] == "complete"
+
+    monkeypatch.setitem(eq.DEFAULT_POLICY, "max_cps", 5.0)
+    status, listing = read(env, "/api/v1/quality", headers=session("alice"))
+    assert listing["episodes"][0]["report_state"] == "stale"
+    status, detail = read(env, f"/api/v1/quality/{report['episode_id']}", headers=session("alice"))
+    assert status == 200
+    assert detail["report"]["report_state"] == "stale"
+    assert detail["report"]["stale_reason"] == "policy_changed"
+    assert detail["episode"]["report_state"] == "stale"
+
+    assert eq.recompute_quality(stem) is not None
+    status, detail = read(env, f"/api/v1/quality/{report['episode_id']}", headers=session("alice"))
+    assert detail["report"]["report_state"] == "complete"
+    assert detail["report"]["policy_revision"] != report["policy_revision"]
+
+
+def test_quality_responses_expose_no_filesystem_paths(env):
+    _stem, report = seed_quality(env)
+    blob = json.dumps(read(env, "/api/v1/quality", headers=session("alice"))[1]) + json.dumps(
+        read(env, f"/api/v1/quality/{report['episode_id']}", headers=session("alice"))[1]
+    )
+    assert str(env) not in blob
+    assert "eng.dubtitles" not in blob
+    assert "/media/" not in blob
+
+
+def test_quality_list_is_empty_on_a_store_without_reports_and_does_not_backfill(env):
+    from dubtitlerr.pipeline import episode_quality as eq
+
+    episode(env, "Show A", "Season 1", "E01", stages={"signs": {"outcome": "ok", "at": 1}})
+    status, payload = read(env, "/api/v1/quality", headers=session("alice"))
+    assert status == 200
+    assert payload == {"episodes": [], "total": 0, "limit": review_api_v1.DEFAULT_QUALITY_LIMIT, "offset": 0, "has_more": False}
+    assert read(env, "/api/v1/quality/" + "0" * 24, headers=session("alice"))[0] == 404
+    assert artifact_store.stems(kind=eq.QUALITY_KIND) == []

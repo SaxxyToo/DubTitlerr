@@ -36,6 +36,10 @@
     {
       "name": "settings",
       "description": "Read-only effective settings"
+    },
+    {
+      "name": "quality",
+      "description": "Per-episode quality reports (deterministic measurements from existing artifacts)"
     }
   ],
   "paths": {
@@ -785,6 +789,128 @@
           }
         }
       }
+    },
+    "/api/v1/quality": {
+      "get": {
+        "summary": "Paginated episode quality summaries",
+        "description": "One row per evaluated episode, read from the artifact store's summary metadata only (no subtitle payloads or media files are read). Sorted by episode for stable paging. report_state is complete (clean or with labelled unavailable metrics), unavailable (no dialogue could be evaluated), stale (the active policy or evaluator differs from the stored report) or error (computation failed).",
+        "operationId": "listEpisodeQuality",
+        "tags": [
+          "quality"
+        ],
+        "x-dubtitlerr-role": "user",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Rows to skip.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Quality summary page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "limit or offset is outside its bounds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Login required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/quality/{id}": {
+      "get": {
+        "summary": "One episode's full quality report",
+        "description": "The stored versioned report plus its summary. Findings are bound to artifact_revision and cue id (no filesystem paths); a policy-only change marks the report stale without repeating transcription, and recomputing it from the stored evidence re-evaluates under the active policy.",
+        "operationId": "getEpisodeQuality",
+        "tags": [
+          "quality"
+        ],
+        "x-dubtitlerr-role": "user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Opaque episode id from the quality list.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The episode quality report.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Login required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No quality report for that episode.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1355,6 +1481,313 @@
           },
           "error": {
             "type": "string"
+          }
+        }
+      },
+      "QualitySummary": {
+        "type": "object",
+        "description": "Summary of an episode's quality report, served without loading the report payload.",
+        "properties": {
+          "episode_id": {
+            "type": "string",
+            "description": "Opaque episode id (hash of show/season/episode; never a filesystem path)."
+          },
+          "show": {
+            "type": "string"
+          },
+          "season": {
+            "type": "string"
+          },
+          "episode": {
+            "type": "string"
+          },
+          "report_state": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "unavailable",
+              "stale",
+              "error"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "nullable": true,
+            "description": "endpoint | local | adopted | unknown."
+          },
+          "dialogue_cues": {
+            "type": "integer",
+            "nullable": true
+          },
+          "invalid_duration": {
+            "type": "integer",
+            "nullable": true
+          },
+          "reading_speed": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "over_limit": {
+                "type": "integer"
+              },
+              "eligible": {
+                "type": "integer"
+              },
+              "limit": {
+                "type": "number"
+              }
+            }
+          },
+          "line_overflow": {
+            "type": "object",
+            "nullable": true
+          },
+          "dialogue_overlap": {
+            "type": "object",
+            "nullable": true
+          },
+          "uncertain_cues": {
+            "type": "integer",
+            "nullable": true
+          },
+          "name_conflicts": {
+            "type": "integer",
+            "nullable": true
+          },
+          "speech_coverage_proxy": {
+            "type": "object",
+            "nullable": true,
+            "description": "Duration of independently detected speech intersecting dialogue time divided by detected speech duration; null when independent speech evidence is absent."
+          },
+          "merge_status": {
+            "type": "string",
+            "nullable": true
+          },
+          "timestamp_resolution": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "word",
+              "segment",
+              "mixed",
+              "unknown",
+              null
+            ]
+          },
+          "review_state": {
+            "type": "object",
+            "nullable": true
+          },
+          "unavailable_reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "findings_total": {
+            "type": "integer",
+            "nullable": true
+          },
+          "policy_revision": {
+            "type": "string",
+            "description": "qc-<digest> over the active thresholds."
+          },
+          "evaluator_version": {
+            "type": "integer"
+          },
+          "artifact_revision": {
+            "type": "string",
+            "nullable": true,
+            "description": "Digest of the evaluated sidecar bytes."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "QualityList": {
+        "type": "object",
+        "properties": {
+          "episodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QualitySummary"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        }
+      },
+      "QualityReport": {
+        "type": "object",
+        "description": "Versioned, content-addressed per-episode quality report. Deterministic for identical inputs; contains no wall-clock values.",
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "episode_id": {
+            "type": "string"
+          },
+          "artifact_revision": {
+            "type": "string",
+            "nullable": true
+          },
+          "provenance": {
+            "type": "object",
+            "nullable": true,
+            "description": "What produced the subtitle: code revision, ASR and repair models, configuration (delivery mode, stages, glossary fingerprint) and input fingerprints (video size/mtime, audio duration). Nullable; missing rows stay null."
+          },
+          "policy_revision": {
+            "type": "string"
+          },
+          "policy": {
+            "type": "object"
+          },
+          "evaluator_version": {
+            "type": "integer"
+          },
+          "report_state": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "unavailable",
+              "stale",
+              "error"
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "dialogue_cues": {
+            "type": "integer",
+            "nullable": true
+          },
+          "unclassified_events": {
+            "type": "integer",
+            "nullable": true
+          },
+          "invalid_duration": {
+            "type": "integer",
+            "nullable": true
+          },
+          "reading_speed": {
+            "type": "object",
+            "nullable": true
+          },
+          "line_overflow": {
+            "type": "object",
+            "nullable": true
+          },
+          "dialogue_overlap": {
+            "type": "object",
+            "nullable": true
+          },
+          "uncertain_cues": {
+            "type": "object",
+            "nullable": true
+          },
+          "name_conflicts": {
+            "type": "object",
+            "nullable": true
+          },
+          "speech_coverage_proxy": {
+            "type": "object",
+            "nullable": true
+          },
+          "merge_status": {
+            "type": "string"
+          },
+          "merge": {
+            "type": "object"
+          },
+          "timestamp_resolution": {
+            "type": "string",
+            "enum": [
+              "word",
+              "segment",
+              "mixed",
+              "unknown"
+            ]
+          },
+          "review_state": {
+            "type": "object"
+          },
+          "unavailable_reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "cue_id": {
+                  "type": "string"
+                },
+                "start_ms": {
+                  "type": "integer",
+                  "nullable": true
+                },
+                "end_ms": {
+                  "type": "integer",
+                  "nullable": true
+                },
+                "reasons": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "findings_total": {
+            "type": "integer"
+          },
+          "score": {
+            "type": "number",
+            "nullable": true,
+            "description": "Always null: descriptive measurements only, until held-out data links a score to review outcomes."
+          },
+          "content_digest": {
+            "type": "string"
+          },
+          "stale_reason": {
+            "type": "string",
+            "description": "stale reports only: policy_changed or evaluator_changed."
+          },
+          "current_policy_revision": {
+            "type": "string",
+            "description": "stale reports only."
+          },
+          "error": {
+            "type": "string",
+            "description": "error reports only."
+          }
+        }
+      },
+      "QualityDetail": {
+        "type": "object",
+        "properties": {
+          "episode": {
+            "$ref": "#/components/schemas/QualitySummary"
+          },
+          "report": {
+            "$ref": "#/components/schemas/QualityReport"
           }
         }
       }
