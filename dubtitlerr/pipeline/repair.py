@@ -103,7 +103,7 @@ import os
 import re
 import sys
 
-from dubtitlerr.core import artifact_store, decisions, unresolved
+from dubtitlerr.core import artifact_store, decisions, reftracks, unresolved
 from dubtitlerr.core.common import (
     MEDIA_GID,
     MEDIA_UID,
@@ -211,6 +211,7 @@ from dubtitlerr.pipeline.repair_targets import (
     record_unanchored,
     skips_unanchored,
     target_indices,
+    target_score_enabled,
 )
 
 # Empty means unset: the settings exporter writes REPAIR_MODEL_SECONDARY= when no Connection names a second model.
@@ -502,18 +503,40 @@ def _process_episode(target):
             "guard could not exclude anything. Targets below are every low-confidence "
             "card, music included."
         )
-    targets = [(i, conf[i]) for i in target_indices(conf, gloss)]
+    # The reference-aware targeting score needs each card's reference slice; the repair
+    # loop needs the same classified tracks anyway. Classification reads every text
+    # subtitle track once per episode; a video with none yields [] and every card skips
+    # exactly as it did before R2. With REPAIR_TARGET_SCORE=0 keep the legacy order
+    # (targets first, no reference work when there is nothing to repair).
+    score_on = target_score_enabled()
+    ivals, ref_tracks = [], None
+    if score_on:
+        if _ref_classic():
+            ivals, ref_tracks = dialogue_intervals(video), None
+        else:
+            ivals, ref_tracks = [], reference_tracks(video, conf)
+        card_refs = None
+        if ref_tracks is not None:
+            card_refs = []
+            for c in conf:
+                if hallucination.bad_source_window(c):
+                    card_refs.append(None)
+                    continue
+                choice = select_reference(ref_tracks, c.get("source_start", c["start"]), c.get("source_end", c["end"]))
+                card_refs.append((choice[0].role == reftracks.ROLE_DUB, choice[1]) if choice else None)
+    else:
+        card_refs = None
+    targets = [(i, conf[i]) for i in target_indices(conf, gloss, card_refs)]
     if not targets:
         return "clean"  # nothing to repair (e.g. S15E01)
     alt_sets = second_opinion_alts(stem, conf) if (_asr_alts_on() or _alt_anchor_on()) else None
-    # R2: one classified reference track per card (see select_reference), or the legacy
-    # merged pool under REPAIR_REF_CLASSIC=1. Classification reads every text subtitle
-    # track once per episode; a video with none yields [] and every card skips exactly as
-    # it did before this change.
-    if _ref_classic():
-        ivals, ref_tracks = dialogue_intervals(video), None
-    else:
-        ivals, ref_tracks = [], reference_tracks(video, conf)
+    if not score_on:
+        # R2: one classified reference track per card (see select_reference), or the legacy
+        # merged pool under REPAIR_REF_CLASSIC=1.
+        if _ref_classic():
+            ivals, ref_tracks = dialogue_intervals(video), None
+        else:
+            ivals, ref_tracks = [], reference_tracks(video, conf)
     roles_used = set()
     audit, fixed, skipped_no_ref, rejected = [], 0, 0, 0
     rec = qc.Recorder()  # S-6 liveness counters, merged into the summary below

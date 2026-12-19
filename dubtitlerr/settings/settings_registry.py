@@ -353,8 +353,8 @@ REPAIR_REF_SYNC^repair^bool^true^merge^next_merge_pass^-^Sync offset references^
 REPAIR_TARGET_DISAGREE^repair^bool^true^merge^next_merge_pass^-^Second-opinion targeting^On cards that carry a second ASR opinion, repair the ones another decoder heard differently or with a weak word, instead of the confidence rule.
 REPAIR_ASR_ALTS^repair^bool^true^merge^next_merge_pass^-^Show other ASR passes^Give the repair model what the second-opinion decoders heard for the line, and refuse added words no pass or reference supports.
 REPAIR_ALT_ANCHOR^repair^bool^false^merge^next_merge_pass^-^Repair from ASR passes alone^Let a line with no reference track be repaired when another ASR pass heard it differently; the change must come from those passes.
-REPAIR_TARGET_SCORE^repair^bool^true^merge^next_merge_pass^-^Scored targeting^Pick lines to repair with the fitted single-pass score instead of the confidence rule.
-REPAIR_TARGET_SCORE_MIN^repair^float^-1.177^merge^next_merge_pass^-^Targeting score cut-off^Lower sends more lines to repair; the default picks about as many as the confidence rule.
+REPAIR_TARGET_SCORE^repair^bool^true^merge^next_merge_pass^-^Scored targeting^Pick lines to repair with the fitted single-pass score (ASR confidence, cue shape, glossary and reference agreement) instead of the confidence rule.
+REPAIR_TARGET_SCORE_MIN^repair^float^-1.25135^merge^next_merge_pass^-^Targeting score cut-off^Lower sends more lines to repair; the default selects about as many cards as the confidence rule.
 REPAIR_MAX_CONSECUTIVE_UNREACHABLE^repair^int^5^merge^next_merge_pass^-^Unreachable streak limit^Consecutive unreachable calls before repair stops.
 REPAIR_MAX_TOKENS^repair^int^1024^merge^next_merge_pass^-^Repair token budget^Largest reply repair asks for.
 REPAIR_OPENAI_RETRIES^repair^int^2^merge^next_merge_pass^-^Hosted retries^Retries per request on a hosted backend.
