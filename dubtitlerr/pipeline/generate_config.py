@@ -78,6 +78,8 @@ ASR_KEY_ENV = os.environ.get("ASR_KEY_ENV", "OPENROUTER_API_KEY").strip()
 # Measured 2026-12-18 on 26 episodes: "whisper-large-v3-subs,whisper-large-v3-turbo-subs" let the
 # repair target rule catch 59% of wrong cards instead of 47%, from 24% of cards instead of 33%.
 ASR_SECOND_MODELS = [m.strip() for m in os.environ.get("ASR_SECOND_MODELS", "").split(",") if m.strip()]
+# with two or more second opinions, a card all of them heard the same (different) way takes their words
+ASR_VOTE = os.environ.get("ASR_VOTE", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
 ASR_TIMEOUT = int(os.environ.get("ASR_TIMEOUT", "900"))

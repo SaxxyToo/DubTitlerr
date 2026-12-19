@@ -800,12 +800,17 @@ def text_stages(stem, words, segments, audio_duration, rec):
         kc["word_probs"] = _card_word_probs(c, words, rec=rec)  # V2 A6: per-word confidence for repair
         kept.append(kc)
     collapsed = hallucination.collapse_runs(kept)
+    others = second_opinion_words(stem)
+    if others and gc.ASR_VOTE:
+        voted = apply_votes(collapsed, others, gc.GLOSS)
+        rec.count("asr_voted", voted)
+        if voted:
+            log(f"  asr vote: {voted} card(s) took the words every second opinion agreed on")
     # C7: layout was decided before the glossary rewrote the text -- re-wrap and
     # re-validate the corrected cards before anything is written. (`rec` was opened before
     # the restoration pass so its counters land in this same sidecar.)
     _revalidate_after_correction(rec, collapsed)
     rows = [(c["start"], c["end"], c["text"]) for c in collapsed]
-    others = second_opinion_words(stem)
     disagree = asr_agreement.any_disagreement([c["text"] for c in collapsed], others) if others else None
     conf = []
     for ci, c in enumerate(collapsed):
@@ -825,6 +830,8 @@ def text_stages(stem, words, segments, audio_duration, rec):
             row["flag"] = c["flag"]
         if c.get("word_probs"):
             row["word_probs"] = c["word_probs"]  # optional/backward-compat (V2 A6/A7)
+        if c.get("asr_voted"):
+            row["asr_voted"] = True
         if disagree is not None:
             row["asr_disagree"] = disagree[ci]  # present only when a second opinion was taken
         conf.append(row)
@@ -1256,11 +1263,31 @@ def second_opinions(stem, wav):
             except Exception as e:  # noqa: BLE001 - a second opinion must never fail the episode
                 log(f"asr: second opinion {model!r} failed, skipped: {type(e).__name__}")
                 continue
-            models[model] = [{"text": w["text"], "start": w["start"], "end": w["end"]} for w in ws]
+            models[model] = [{"text": w["text"], "start": w["start"], "end": w["end"], "prob": w.get("prob")} for w in ws]
     finally:
         gc.ASR_MODEL = primary
     if models:
         artifact_store.put_json(stem, "words-alt", {"schema_version": 1, "primary": primary, "models": models})
+
+
+def apply_votes(cards, others, gloss):
+    """Give each card the words every second opinion agreed on, where they differ from it.
+
+    The voted text goes through the glossary like any other card text. Its word_probs belonged
+    to the replaced words, so they are dropped; ``pre_correction_text`` becomes the voted text so
+    C7 judges layout against it. Mutates ``cards``; returns how many changed.
+    """
+    votes = asr_agreement.card_votes([c["text"].replace("\n", " ") for c in cards], others)
+    n = 0
+    for c, v in zip(cards, votes):
+        if not v:
+            continue
+        c["pre_correction_text"] = v
+        c["text"] = glossary.correct(v, gloss)[0]
+        c["asr_voted"] = True
+        c.pop("word_probs", None)
+        n += 1
+    return n
 
 
 def second_opinion_words(stem):
