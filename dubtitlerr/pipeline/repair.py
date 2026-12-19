@@ -118,7 +118,7 @@ from dubtitlerr.core.common import (
     write_stage,
 )
 from dubtitlerr.glossary import glossary
-from dubtitlerr.pipeline import card_split, hallucination, ordering, qc, reflow
+from dubtitlerr.pipeline import asr_agreement, card_split, hallucination, ordering, qc, reflow
 from dubtitlerr.pipeline import repair_batch as rbt
 from dubtitlerr.pipeline import repair_http as rh
 from dubtitlerr.pipeline import repair_runtime as rt
@@ -414,6 +414,32 @@ def _stem_for(target):
     return target[: -len(CONF_SUFFIX)] if target.endswith(CONF_SUFFIX) else target
 
 
+def _asr_alts_on() -> bool:
+    """REPAIR_ASR_ALTS=0 keeps second-opinion ASR out of the prompt. Read per call."""
+    return os.environ.get("REPAIR_ASR_ALTS", "1") != "0"
+
+
+def _alt_anchor_on() -> bool:
+    """REPAIR_ALT_ANCHOR=1 repairs a card with no reference when other ASR passes heard it differently. Read per call."""
+    return os.environ.get("REPAIR_ALT_ANCHOR", "0") not in ("", "0")
+
+
+def second_opinion_alts(stem, conf):
+    """Per card, what the stored second-opinion ASR passes heard where it differs from the card, or None.
+
+    Reads the ``words-alt`` row generate writes when ASR_SECOND_MODELS is set; absent on every
+    episode transcribed without it, which is a no-op here.
+    """
+    try:
+        doc = artifact_store.get_json(stem, "words-alt")
+    except Exception:  # noqa: BLE001 - an unreadable row is the same as none
+        return None
+    if not isinstance(doc, dict) or not doc.get("models"):
+        return None
+    others = [[str(w.get("text") or "") for w in ws] for ws in doc["models"].values() if ws]
+    return asr_agreement.card_alternative_sets([str(c.get("text") or "") for c in conf], others) if others else None
+
+
 def _process_episode(target):
     stem = _stem_for(target)
     srt = stem + SRT_SUFFIX
@@ -478,6 +504,7 @@ def _process_episode(target):
     targets = [(i, c) for i, c in enumerate(conf) if is_target(c, gloss)]
     if not targets:
         return "clean"  # nothing to repair (e.g. S15E01)
+    alt_sets = second_opinion_alts(stem, conf) if (_asr_alts_on() or _alt_anchor_on()) else None
     # R2: one classified reference track per card (see select_reference), or the legacy
     # merged pool under REPAIR_REF_CLASSIC=1. Classification reads every text subtitle
     # track once per episode; a video with none yields [] and every card skips exactly as
@@ -615,7 +642,10 @@ def _process_episode(target):
                 "ref_provenance": ref_track.provenance,
                 "ref_track_title": ref_track.title or None,
             }
-        if skips_unanchored(ref, gloss):
+        card_alts = alt_sets[i] if alt_sets else []
+        alt_anchored = not ref and bool(card_alts) and _alt_anchor_on()
+        gate_alts = card_alts if alt_anchored else None  # alt_unattested only judges reference-less cards
+        if skips_unanchored(ref, gloss) and not alt_anchored:
             bucket = apply_human_text(c, store, stem, words_doc)
             if bucket == "rescued":
                 verdict_rescued += 1
@@ -642,7 +672,16 @@ def _process_episode(target):
             continue  # see skips_unanchored() for why, and for what opens this path
         prev_text = conf[i - 1]["text"] if i > 0 else ""
         next_text = conf[i + 1]["text"] if i + 1 < len(conf) else ""
-        prompt = build_prompt(c["text"], ref_for_prompt(c["text"], ref, gloss), gloss, prev_text, next_text, arc, episode)
+        prompt = build_prompt(
+            c["text"],
+            ref_for_prompt(c["text"], ref, gloss),
+            gloss,
+            prev_text,
+            next_text,
+            arc,
+            episode,
+            alts=card_alts if (card_alts and (_asr_alts_on() or alt_anchored)) else None,
+        )
         key = (i, c["text"])
         if key in props:
             new = props.pop(key)  # a batched group answered this line
@@ -791,7 +830,7 @@ def _process_episode(target):
         # reached with no ruling at all -- which is why that branch needs no ruling guard of
         # its own to avoid re-queueing a settled line.
         admitted = ruling in APPLYING or accept_repair(
-            c["text"], new, ref, dur, gloss, prev_text, ref_role=ref_role, next_text=next_text
+            c["text"], new, ref, dur, gloss, prev_text, ref_role=ref_role, next_text=next_text, alts=gate_alts
         )
         salvaged_from_refusal = ""  # set when this card ships a cut-down of a refused reply
         if (
@@ -808,7 +847,7 @@ def _process_episode(target):
             # old `new.lower() != orig.lower()` test called "the verbatim echo". It is a real refusal
             # with its own label, so it is queued and counted like any other.
             guard_name = rejecting_guard(
-                c["text"], new, ref, dur, gloss, prev_text=prev_text, ref_role=ref_role, next_text=next_text
+                c["text"], new, ref, dur, gloss, prev_text=prev_text, ref_role=ref_role, next_text=next_text, alts=gate_alts
             )
             if new and (new.lower() != c["text"].lower() or guard_name in STYLE_GUARDS):
                 # ...but the PROPOSAL was discarded, and it is the whole evidence a human
@@ -841,7 +880,9 @@ def _process_episode(target):
                 # refused), it queues as an ordinary proposal, and nothing is loosened. The raw
                 # reply's refusal above stays recorded as the evidence for why it was cut.
                 cut = salvage_name_fixes(c["text"], new, gloss)
-                if cut and accept_repair(c["text"], cut, ref, dur, gloss, prev_text, ref_role=ref_role, next_text=next_text):
+                if cut and accept_repair(
+                    c["text"], cut, ref, dur, gloss, prev_text, ref_role=ref_role, next_text=next_text, alts=gate_alts
+                ):
                     salvaged += 1
                     new = cut
                     admitted = True
@@ -888,7 +929,7 @@ def _process_episode(target):
                     # it fails, the already-accepted first-pass repair stands rather than the
                     # card being left garbled.
                     if new2 and accept_repair(
-                        c["text"], new2, ref, dur, gloss, prev_text, ref_role=ref_role, next_text=next_text
+                        c["text"], new2, ref, dur, gloss, prev_text, ref_role=ref_role, next_text=next_text, alts=gate_alts
                     ):
                         new = new2
                     elif new2 and new2.lower() != new.lower():

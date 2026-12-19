@@ -91,6 +91,19 @@ def dub_strict_refusal(orig, new, ref, ref_role=None):
     return None
 
 
+def alt_unattested(orig, new, alts):
+    """True when ``new`` adds a word that no other ASR pass over the same audio (``alts``) contains.
+
+    The guard for repair anchored only by second-opinion ASR (REPAIR_ALT_ANCHOR): with no
+    reference, the other passes are the only evidence about the audio, so an added word must
+    come from one of them. Deletions and punctuation are left to the other guards.
+    """
+    had = set(_words(orig))
+    added = {w for w in _words(new) if w not in had}
+    heard = {w for a in alts or () for w in _words(a)}
+    return bool(added - heard)
+
+
 _TAIL_WORD = re.compile(r"[A-Za-z0-9']+")
 _TAIL_END = ".!?\u2026\"'\u201d\u2019"
 
@@ -117,7 +130,7 @@ def truncates_tail(orig, new):
     return bool(nw) and 0 < len(nw) < len(ow) and ow[: len(nw)] == nw
 
 
-def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=None, ref_role=None, next_text=None):
+def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=None, ref_role=None, next_text=None, alts=None):
     """The name of the FIRST guard that refuses ``new`` for ``orig``, or None when accept_repair admits it. accept_repair is
     exactly ``rejecting_guard(...) is None``; the name is what the review queue records (key 'guard') so a human, and later
     measurements, can tell why a proposal was refused:
@@ -221,6 +234,8 @@ def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=No
         return "content_drop"
     if not vouched and replaced_line(orig, new):
         return "replaced"  # the line was discarded, not repaired: an instruction fragment or boilerplate
+    if alts is not None and not ref and alt_unattested(orig, new, alts):
+        return "alt_unattested"  # anchored only by other ASR passes, and it adds a word none of them heard
     strict = dub_strict_refusal(orig, new, ref, ref_role)
     if strict:
         return strict  # role=dub: a deletion, or words the audio's own transcript does not carry
@@ -234,7 +249,7 @@ def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=No
     return None
 
 
-def accept_repair(orig, new, ref, dur, gloss, prev_text=None, ref_role=None, next_text=None):
+def accept_repair(orig, new, ref, dur, gloss, prev_text=None, ref_role=None, next_text=None, alts=None):
     """Whether to write ``new`` over ``orig`` on a card lasting ``dur`` seconds.
 
     A dubtitle must carry what the DUB AUDIO says. The reference is a different translation
@@ -278,4 +293,7 @@ def accept_repair(orig, new, ref, dur, gloss, prev_text=None, ref_role=None, nex
     attests are evidence (``dub_vouches``). None -- an unclassified or legacy reference --
     and ``translation`` keep the classic gates exactly.
     """
-    return rejecting_guard(orig, new, ref, dur, gloss, prev_text=prev_text, ref_role=ref_role, next_text=next_text) is None
+    return (
+        rejecting_guard(orig, new, ref, dur, gloss, prev_text=prev_text, ref_role=ref_role, next_text=next_text, alts=alts)
+        is None
+    )

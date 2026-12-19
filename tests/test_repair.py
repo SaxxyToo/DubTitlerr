@@ -4350,3 +4350,29 @@ def test_the_music_guard_cannot_exclude_anything_when_nsp_is_collapsed():
 
     same_card_live_nsp = {"no_speech_prob": 0.8, "avg_logprob": -1.5}
     assert repair.is_target(same_card_live_nsp, None) is False
+
+
+def test_alt_anchor_repairs_a_card_with_no_reference_from_another_asr_pass(tmp_path, monkeypatch):
+    """REPAIR_ALT_ANCHOR: a target with no reference track is repaired when a second-opinion
+    ASR pass heard it differently, the prompt carries that pass, and off it is skipped as before."""
+    from dubtitlerr.core import artifact_store
+
+    for flag, expect_prompt in (("0", False), ("1", True)):
+        stem = str(tmp_path / f"ep_alt_{flag}")
+        monkeypatch.setenv("REPAIR_ALT_ANCHOR", flag)
+        empty = repair_ref_stub.track([], index=1)
+        conf_path, prompts = _r2_episode(tmp_path, monkeypatch, stem, [empty], out="gargled line")
+        artifact_store.put_json(
+            stem,
+            "words-alt",
+            {"schema_version": 1, "primary": "p", "models": {"m": [{"text": "gargled", "start": 0.0, "end": 1.0},
+                                                                   {"text": "line", "start": 1.0, "end": 2.0}]}},
+        )
+        assert repair.process(conf_path) == "repaired"
+        assert bool(prompts) is expect_prompt
+        summary = _repair_summary(stem)
+        if expect_prompt:
+            assert "<other_asr_pass>gargled line</other_asr_pass>" in prompts[0]
+            assert summary["skipped_no_ref"] == 0 and summary["repaired"] == 1
+        else:
+            assert summary["skipped_no_ref"] == 1 and summary["repaired"] == 0

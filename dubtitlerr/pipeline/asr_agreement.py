@@ -135,6 +135,42 @@ def card_disagreements(card_texts, other_word_texts):
     return out
 
 
+def card_alternatives(card_texts, other_word_texts):
+    """For each card, the other transcription's words aligned to it, as that decoder wrote them.
+
+    Same alignment as ``card_disagreements``. A card whose aligned span is empty, or equal to
+    the card after ``tokens`` folding, gets "" (nothing new to show). The text is the other
+    decoder's original words (casing, punctuation) between the first and last aligned token.
+    """
+    per_card = [tokens(t) for t in card_texts]
+    flat = [w for ws in per_card for w in ws]
+    other, src = [], []
+    for wi, t in enumerate(other_word_texts):
+        for w in tokens(t):
+            other.append(w)
+            src.append(wi)
+    pos = _cursor(flat, other)
+    out, k0 = [], 0
+    for ws in per_card:
+        a, b = pos[k0], pos[k0 + len(ws)]
+        k0 += len(ws)
+        if not ws or a >= b or other[a:b] == ws:
+            out.append("")
+            continue
+        out.append(" ".join(str(other_word_texts[i]).strip() for i in range(src[a], src[b - 1] + 1)).strip())
+    return out
+
+
+def card_alternative_sets(card_texts, others):
+    """Per card, the distinct non-empty alternatives across several transcriptions (in model order)."""
+    sets = [[] for _ in card_texts]
+    for words in others:
+        for i, alt in enumerate(card_alternatives(card_texts, words)):
+            if alt and tokens(alt) not in [tokens(x) for x in sets[i]]:
+                sets[i].append(alt)
+    return sets
+
+
 def any_disagreement(card_texts, others):
     """``card_disagreements`` OR-ed across several other transcriptions (a list of word-text lists)."""
     flags = [False] * len(card_texts)

@@ -97,7 +97,7 @@ def _glossary_terms(gloss, arc=None, episode=None):
     return result
 
 
-def build_prompt(asr, sub, gloss, prev_text="", next_text="", arc=None, episode=None):
+def build_prompt(asr, sub, gloss, prev_text="", next_text="", arc=None, episode=None, alts=None):
     """Build the repair prompt. Every element here is the result of a measured sweep over
     real conf.json targets (3 shows x 40 targets, temperature 0), not authorship taste.
 
@@ -121,7 +121,12 @@ def build_prompt(asr, sub, gloss, prev_text="", next_text="", arc=None, episode=
     Measured on 120 targets: qwen 6 -> 23 safe fixes (17 -> 14 name edits), nanbeige
     0 -> 16 safe fixes (1 -> 2 name edits), zero prompt leaks or length blowups for either.
 
-    prev_text/next_text are extra context only -- never part of what gets corrected."""
+    prev_text/next_text are extra context only -- never part of what gets corrected.
+
+    ``alts`` (second-opinion ASR, see asr_agreement): what other speech-recognition passes over
+    the SAME audio heard for this line, where they differ from it. Unlike the reference they
+    are evidence of the dub's own words, so the model may take wording from them. Quoted as
+    data in tags like the reference, and placed before the ASR line for the same reason."""
     names = _glossary_terms(gloss, arc, episode)
     head = "You fix speech-recognition errors in one English-dub subtitle line.\n"
     name_line = (f"Reference spellings (VERIFICATION ONLY - this is NOT a list of names to insert): {names}.\n") if names else ""
@@ -162,4 +167,13 @@ def build_prompt(asr, sub, gloss, prev_text="", next_text="", arc=None, episode=
     prev_line = f'Previous line (for context): "{prev_text}"\n' if prev_text else ""
     next_line = f'Next line (for context): "{next_text}"\n' if next_text else ""
     ref_line = f"<official_subtitle_reference>{sub}</official_subtitle_reference>\n" if sub else ""
-    return f"{head}{name_line}{ref_intro}{rules}{prev_line}{next_line}{ref_line}ASR line: {asr}\nCorrected line:"
+    alt_intro, alt_lines = "", ""
+    if alts:
+        alt_intro = (
+            "Other speech-recognition passes over the SAME audio heard this line differently (shown below). They can "
+            "be wrong too, but where they differ from the ASR line one of them is often right: use their words when "
+            "they make more sense in context.\n"
+        )
+        alt_lines = "".join(f"<other_asr_pass>{a}</other_asr_pass>\n" for a in alts)
+    context = f"{prev_line}{next_line}{ref_line}{alt_lines}"
+    return f"{head}{name_line}{ref_intro}{alt_intro}{rules}{context}ASR line: {asr}\nCorrected line:"
