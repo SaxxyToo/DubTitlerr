@@ -75,6 +75,7 @@ from dubtitlerr.core.common import (
 # with the decision store. A second answer here would gate one show while storing verdicts
 # under another, and the two would only disagree for the shows an operator actually listed.
 from dubtitlerr.core.decisions import decisions_for, show_for
+from dubtitlerr.pipeline import episode_quality
 
 ROOTS = os.environ.get("MUX_ROOTS", "/data/Media/Anime Library").split(":")
 # [S-6] Shows whose episodes wait for a human before they are released. Colon list, the
@@ -550,6 +551,14 @@ def sidecar_target(stem: str, src: str) -> str:
     return stem + SIDECAR_SUFFIX + (".ass" if src.endswith(ASS_SUFFIX) else ".srt")
 
 
+def _record_quality(stem, src):
+    """Write the episode's quality report (observability only -- never fatal)."""
+    try:
+        episode_quality.record_episode_quality(stem, artifact_path=src)
+    except Exception as e:  # noqa: BLE001 - a reporting failure must never fail a publication
+        log(f"  WARNING: quality report failed ({e})")
+
+
 def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
     """OUTPUT_MODE=sidecar: publish the assembled subtitle beside the video, touch no video.
 
@@ -757,6 +766,8 @@ def process(orig, apply):
         # Same order as mux mode: an episode that already shipped cannot be held back.
         if held_for_review(stem):
             return "held-for-review"
+        if apply:
+            _record_quality(stem, src)
         return finalize_sidecar(orig, stem, src, stamp, apply)
     if already_delivered(read_stamp(stamp), orig, "mux"):
         return "already-muxed"  # stat-only, version-aware stamp is the ONLY guard
@@ -769,6 +780,10 @@ def process(orig, apply):
     if not has_room(_free_bytes(orig), os.path.getsize(orig)):
         log("  skip (low disk):", os.path.basename(orig))
         return "skip-no-room"
+    if apply:
+        # Observability written before the remux: the report describes the assembled
+        # sidecar about to be published, and a failed report never blocks publication.
+        _record_quality(stem, src)
     out = temp_path(stem)
     final = stem + ".mkv"  # every episode ends as an mkv
     cmd, dropped = build_cmd(identify(orig), orig, src, out)
@@ -923,7 +938,7 @@ def main(argv=None):
         "--delivered",
         metavar="STEM",
         help="exit 0 when this stem is already delivered for the running OUTPUT_MODE; "
-             "merge_pass.sh uses it to skip a delivered episode instead of re-assembling it",
+        "merge_pass.sh uses it to skip a delivered episode instead of re-assembling it",
     )
     ap.add_argument("paths", nargs="*", help="explicit video paths; else walk MUX_ROOTS")
     a = ap.parse_args(argv)

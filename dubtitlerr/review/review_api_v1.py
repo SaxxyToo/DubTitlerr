@@ -22,6 +22,7 @@ a route added or removed without the spec goes red.
 import datetime
 import json
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -38,10 +39,13 @@ STARTED_AT = time.time()
 
 DEFAULT_HISTORY_LIMIT = 25
 MAX_HISTORY_LIMIT = 200
+DEFAULT_QUALITY_LIMIT = 50
+MAX_QUALITY_LIMIT = 200
 # The history index reads two small sidecars per episode over the media mount, so it is built
 # once per library-walk lifetime and never on every poll. The cap bounds the one build; a
 # library larger than this reports truncated=true rather than silently narrowing the answer.
 MAX_HISTORY_EPISODES = 5000
+_EPISODE_ID_RE = re.compile(r"^[0-9a-f]{24}$")
 
 COMMANDS = ("run.request", "system.restart", "system.start", "system.pause", "system.stop", "notification.test")
 
@@ -51,6 +55,8 @@ ROLE_ENTRIES = {
     ("GET", API_PREFIX + "/queue"): "user",
     ("GET", API_PREFIX + "/history"): "user",
     ("GET", API_PREFIX + "/library"): "user",
+    ("GET", API_PREFIX + "/quality"): "user",
+    ("GET", API_PREFIX + "/quality/*"): "user",
     ("POST", API_PREFIX + "/command"): "admin",
     ("GET", API_PREFIX + "/notifications"): "user",
     ("POST", API_PREFIX + "/notifications"): "admin",
@@ -507,6 +513,101 @@ def handle_notifications(method, name, body, who="admin", environ=None):
     return 405, {"error": "method not allowed"}
 
 
+# --- episode quality ------------------------------------------------------------------------------------------------
+
+
+def _quality_summary(identity, source, updated_at):
+    """One episode's quality summary from either a stored ``meta`` dict or a report payload.
+
+    Both shapes carry the same fields (the store meta is a projection of the report); this
+    normalises the two shapes and applies current-policy staleness so list and detail agree."""
+    from dubtitlerr.pipeline import episode_quality
+
+    state = source.get("report_state")
+    if state != "error" and source.get("policy_revision") and source.get("policy_revision") != episode_quality.policy_revision():
+        state = "stale"
+    uncertain = source.get("uncertain_cues")
+    if isinstance(uncertain, dict):
+        uncertain = uncertain.get("count")
+    conflicts = source.get("name_conflicts")
+    if isinstance(conflicts, dict):
+        conflicts = conflicts.get("cues")
+    return {
+        "episode_id": identity.get("episode_id") or source.get("episode_id"),
+        "show": identity.get("show", source.get("show")),
+        "season": identity.get("season", source.get("season")),
+        "episode": identity.get("episode", source.get("episode")),
+        "report_state": state,
+        "source": source.get("source"),
+        "dialogue_cues": source.get("dialogue_cues"),
+        "invalid_duration": source.get("invalid_duration"),
+        "reading_speed": source.get("reading_speed"),
+        "line_overflow": source.get("line_overflow"),
+        "dialogue_overlap": source.get("dialogue_overlap"),
+        "uncertain_cues": uncertain,
+        "name_conflicts": conflicts,
+        "speech_coverage_proxy": source.get("speech_coverage_proxy"),
+        "merge_status": source.get("merge_status"),
+        "timestamp_resolution": source.get("timestamp_resolution"),
+        "review_state": source.get("review_state"),
+        "unavailable_reasons": list(source.get("unavailable_reasons") or []),
+        "findings_total": source.get("findings_total"),
+        "policy_revision": source.get("policy_revision"),
+        "evaluator_version": source.get("evaluator_version"),
+        "artifact_revision": source.get("artifact_revision"),
+        "updated_at": _iso(updated_at),
+    }
+
+
+def handle_quality_list(query, anime_root=None):
+    """Paginated episode-quality summaries. Reads only the store's meta columns: one COUNT
+    plus one page query, no report payloads and no subtitle files read."""
+    from dubtitlerr.pipeline import episode_quality
+
+    limit, problem = _int_param(query.get("limit"), DEFAULT_QUALITY_LIMIT, 1, MAX_QUALITY_LIMIT, "limit")
+    if problem:
+        return 400, {"error": problem}
+    offset, problem = _int_param(query.get("offset"), 0, 0, None, "offset")
+    if problem:
+        return 400, {"error": problem}
+    rows, total = artifact_store.list_meta(episode_quality.QUALITY_KIND, root=anime_root or None, limit=limit, offset=offset)
+    episodes = [_quality_summary({}, row["meta"], row["updated_at"]) for row in rows]
+    return 200, {
+        "episodes": episodes,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "has_more": offset + limit < total,
+    }
+
+
+def _find_stem_for_episode_id(episode_id):
+    from dubtitlerr.pipeline import episode_quality
+
+    if not _EPISODE_ID_RE.fullmatch(episode_id or ""):
+        return None
+    for stem in artifact_store.stems(kind=episode_quality.QUALITY_KIND):
+        if episode_quality.episode_identity(stem)["episode_id"] == episode_id:
+            return stem
+    return None
+
+
+def handle_quality_detail(episode_id):
+    """One episode's full quality report (with current-policy staleness applied)."""
+    from dubtitlerr.pipeline import episode_quality
+
+    stem = _find_stem_for_episode_id(episode_id)
+    if stem is None:
+        return 404, {"error": "no quality report for that episode"}
+    doc = artifact_store.get_json(stem, episode_quality.QUALITY_KIND)
+    if not isinstance(doc, dict):
+        return 404, {"error": "no quality report for that episode"}
+    view = episode_quality.apply_staleness(doc)
+    identity = episode_quality.episode_identity(stem)
+    updated = artifact_store.mtime(stem, episode_quality.QUALITY_KIND)
+    return 200, {"episode": _quality_summary(identity, view, updated), "report": view}
+
+
 # --- dispatch ----------------------------------------------------------------------------------------------------------
 
 _GET_ROUTES = {
@@ -515,6 +616,7 @@ _GET_ROUTES = {
     "/queue": "queue",
     "/history": "history",
     "/library": "library",
+    "/quality": "quality",
     "/settings": "settings",
     "/apikey/info": "apikey",
     "/openapi.json": "openapi",
@@ -541,12 +643,18 @@ def handle(method, path, payload=None, *, snapshot=None, anime_root=None, health
             return handle_history(payload, snapshot)
         if kind == "library":
             return handle_library(anime_root)
+        if kind == "quality":
+            return handle_quality_list(payload, anime_root)
         if kind == "settings":
             return handle_settings(environ)
         if kind == "apikey":
             return handle_apikey_info()
         return handle_openapi()
 
+    if sub.startswith("/quality/") and len(sub) > len("/quality/"):
+        if method != "GET":
+            return 405, {"error": "method not allowed"}
+        return handle_quality_detail(unquote(sub[len("/quality/") :]))
     if sub == "/command":
         return handle_command(payload, who, environ, anime_root) if method == "POST" else (405, {"error": "method not allowed"})
     if sub == "/notifications":

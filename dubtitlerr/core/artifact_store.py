@@ -104,6 +104,11 @@ KIND_SUFFIXES = {
 }
 SUFFIX_KINDS = {suffix: kind for kind, suffix in KIND_SUFFIXES.items()}
 
+# Kinds that live ONLY in the store: derived, regenerable reports with no beside-media
+# filename. Export/import/sweep skip them (export_tree only reconstructs KIND_SUFFIXES
+# rows); they are accepted by _require_kind like any other kind.
+STORE_ONLY_KINDS = ("quality", "quality.evidence")
+
 # A parked artifact is the previous payload of a live kind, kept in the store under
 # ``<kind>.parked`` while a rebuild is in flight. Parking exists for the reason the old
 # ``<name>.stale`` rename did: a replacement that fails must leave the previous generation
@@ -209,7 +214,7 @@ def _base_kind(kind: str):
     Accepts every kind in ``KIND_SUFFIXES`` and its ``<kind>.parked`` form. Parked kinds are
     store-only: they have no filename suffix, so import/export/sweep never see them.
     """
-    if kind in KIND_SUFFIXES:
+    if kind in KIND_SUFFIXES or kind in STORE_ONLY_KINDS:
         return kind
     if kind.endswith(PARK_SUFFIX):
         base = kind[: -len(PARK_SUFFIX)]
@@ -536,6 +541,41 @@ def stems(root: str | None = None, kind: str | None = None, path: str | None = N
         sql += " WHERE " + " AND ".join(where)
     sql += " ORDER BY stem"
     return [r[0] for r in conn.execute(sql, args)]
+
+
+def list_meta(
+    kind: str, *, root: str | None = None, limit: int = 50, offset: int = 0, path: str | None = None
+) -> tuple[list[dict], int]:
+    """``(rows, total)`` for one artifact kind, ordered by stem for stable pagination.
+
+    Reads only the small ``meta``/``updated_at`` columns -- never ``payload`` -- so a
+    library-page request costs one COUNT and one page query regardless of episode count,
+    and needs no filesystem access. Callers that want richer view state (staleness) apply
+    it to the returned meta dicts.
+    """
+    _require_kind(kind)
+    conn = _connect(path)
+    where, args = ["kind=?"], [kind]
+    if root:
+        base = _norm(root)
+        where.append("(stem=? OR stem LIKE ?)")
+        args += [base, base + os.sep + "%"]
+    clause = " WHERE " + " AND ".join(where)
+    total = int(conn.execute("SELECT COUNT(*) FROM artifacts" + clause, args).fetchone()[0])
+    rows = conn.execute(
+        "SELECT stem, meta, updated_at FROM artifacts" + clause + " ORDER BY stem LIMIT ? OFFSET ?",
+        [*args, int(limit), int(offset)],
+    ).fetchall()
+    out = []
+    for stem, meta_raw, updated_at in rows:
+        try:
+            meta = json.loads(meta_raw) if meta_raw else {}
+        except ValueError:
+            meta = {}
+        if not isinstance(meta, dict):
+            meta = {}
+        out.append({"stem": stem, "meta": meta, "updated_at": updated_at})
+    return out, total
 
 
 def stats(root: str | None = None, path: str | None = None) -> dict:
