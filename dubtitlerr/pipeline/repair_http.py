@@ -14,15 +14,17 @@ tell "the model said nothing" from "the model was never asked" -- treat those th
 dead host looks like a quiet day.
 """
 
+import contextvars
 import http.client
 import json
 import math
 import os
 import time
+import uuid
 
 from dubtitlerr.core import llm_reply, llm_transport
 from dubtitlerr.core.common import REPAIR_DEFAULT_MODEL, openai_endpoint_problem, stop_requested
-from dubtitlerr.pipeline import quota_ledger
+from dubtitlerr.pipeline import budget, quota_ledger
 from dubtitlerr.pipeline import repair_runtime as rt
 from dubtitlerr.pipeline.repair_common import env_int, log, log_once
 
@@ -97,6 +99,19 @@ _last_posts = 0  # POSTs made by the last _post_with_transport_retries call
 
 
 _HttpError = llm_transport.HttpError  # the name tests and the decision client use
+
+# The episode currently being repaired. Repair calls llm(prompt, model) through many test
+# doubles with that exact signature, so the episode id travels in a context variable set by
+# repair.process() instead of a new keyword argument on every call site.
+_active_episode = contextvars.ContextVar("repair_active_episode", default=None)
+
+
+def set_active_episode(episode_id):
+    return _active_episode.set(episode_id)
+
+
+def reset_active_episode(token):
+    _active_episode.reset(token)
 
 
 def _openai_retries():
@@ -384,7 +399,77 @@ def _endpoint(spec, model, default_extra):
     )
 
 
-def _ask_endpoint(prompt, ep, raw=False):
+def _repair_budget_begin(body, episode_id=None):
+    """Reserve a conservative token-cost upper bound for one paid repair POST (caps on only).
+
+    Upper bound: the serialized chat request's UTF-8 bytes + 32 for the chat template as
+    the prompt-token ceiling (a byte-level BPE tokenizer emits at most one token per byte),
+    and the request's own max_tokens for the completion. Returns an entry to settle/mark
+    uncertain, None when no caps are set (default: behaviour unchanged, no ledger) or the
+    upper bound is unknown under non-strict mode; raises budget.BudgetHoldError when the
+    ledger refuses the dispatch.
+    """
+    caps = budget.caps_from_env()
+    if not budget.caps_enabled(caps):
+        return None
+    if episode_id is None:
+        episode_id = _active_episode.get()
+    price = budget.token_price_from_env()
+    serialized = json.dumps(body, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    prompt_upper = len(serialized) + 32
+    raw_max = body.get("max_tokens") or body.get("max_completion_tokens") or OPENAI_MAX_TOKENS
+    try:
+        max_out = max(0, int(raw_max))
+    except (TypeError, ValueError):
+        max_out = int(OPENAI_MAX_TOKENS)
+    est = budget.estimate_tokens(prompt_upper, max_out, price)
+    upper = est["amount_micro"] if est.get("known") else None
+    currency = (price or {}).get("currency") or caps.get("currency") or budget.DEFAULT_CURRENCY
+    rid = f"repair:{uuid.uuid4().hex[:16]}"
+    path = budget.ledger_path()
+    res = budget.reserve(rid, upper, currency=currency, episode_id=episode_id, caps=caps, path=path)
+    if not res.get("ok"):
+        raise budget.BudgetHoldError(res)
+    if not res.get("enforced"):
+        return None
+    return (rid, upper, price, path)
+
+
+def _repair_budget_settle(entry, answer):
+    """Settle a successful repair POST against reported usage, else the reserved bound."""
+    if not entry:
+        return
+    rid, reserved, price, path = entry
+    used = reserved
+    try:
+        usage = answer.get("usage") if isinstance(answer, dict) else None
+        if isinstance(usage, dict) and isinstance(price, dict):
+            pt, ct = usage.get("prompt_tokens"), usage.get("completion_tokens")
+            if isinstance(pt, int) and isinstance(ct, int) and pt >= 0 and ct >= 0:
+                est = budget.estimate_tokens(pt, ct, price)
+                if est.get("known"):
+                    used = est["amount_micro"]
+        budget.settle(rid, used, path=path)
+    except Exception as e:  # noqa: BLE001 - an accounting failure must not discard a good reply
+        log(f"  warning: repair budget settle failed for {rid}: {type(e).__name__}")
+
+
+def _repair_budget_failed(entry, exc):
+    """Release when nothing could be billed (not sent, or a definitive HTTP answer such as
+    4xx/429/5xx); an ambiguous transport failure after sending stays charged as uncertain."""
+    if not entry:
+        return
+    rid, _reserved, _price, path = entry
+    try:
+        if getattr(exc, "not_sent", False) or isinstance(exc, _HttpError):
+            budget.release(rid, reason=f"not_billed:{type(exc).__name__}", path=path)
+        else:
+            budget.mark_uncertain(rid, reason=type(exc).__name__, path=path)
+    except Exception as e:  # noqa: BLE001 - bookkeeping must not mask the transport error
+        log(f"  warning: repair budget update failed for {rid}: {type(e).__name__}")
+
+
+def _ask_endpoint(prompt, ep, raw=False, episode_id=None):
     """One endpoint, one request. Returns ("ok", text) | ("denied", "") | ("fail", reason).
 
     ``raw`` keeps the whole reply for the batch path (REPAIR_BATCH_SIZE); the default
@@ -414,8 +499,15 @@ def _ask_endpoint(prompt, ep, raw=False):
         if attempt and stop_requested():
             return "fail", "soft stop"
         try:
+            entry = _repair_budget_begin(body, episode_id=episode_id)
             try:
-                answer = _post_with_transport_retries(ep["url"], body, headers, retries + 1 - posts)
+                try:
+                    answer = _post_with_transport_retries(ep["url"], body, headers, retries + 1 - posts)
+                except BaseException as exc:
+                    _repair_budget_failed(entry, exc)
+                    raise
+                else:
+                    _repair_budget_settle(entry, answer)
             finally:
                 posts += _last_posts
                 quota_ledger.record_attempt(ep.get("key_env"), _last_posts, model=ep.get("model"))
@@ -429,6 +521,8 @@ def _ask_endpoint(prompt, ep, raw=False):
                 )
                 return "fail", "truncated"
             return ("ok", out) if out else ("empty", "")
+        except budget.BudgetHoldError:
+            raise  # a local budget hold must stop paid dispatch, not fall through to a fallback
         except _HttpError as e:
             if e.status == 429 and not e.retry_after:
                 # No Retry-After: the provider is saying the bucket's cap is gone, not "slow down".
@@ -454,7 +548,7 @@ def _ask_endpoint(prompt, ep, raw=False):
     return "fail", "retries exhausted"
 
 
-def llm_openai(prompt, model, raw=False):
+def llm_openai(prompt, model, raw=False, episode_id=None):
     """Any OpenAI-compatible chat API (OpenRouter, Kilo, CommandCode, NVIDIA, Cerebras, ...).
 
     Only choices[0].message.content is read; reasoning_content is ignored on purpose (some
@@ -488,18 +582,32 @@ def llm_openai(prompt, model, raw=False):
     endpoints = llm_transport.skip_exhausted(
         endpoints, lambda ep: quota_ledger.is_exhausted(ep.get("key_env"), model=ep.get("model")), log
     )
-    kind, text = llm_transport.run_chain(prompt, endpoints, lambda p, ep: _ask_endpoint(p, ep, raw=raw), log)
+    try:
+        kind, text = llm_transport.run_chain(
+            prompt, endpoints, lambda p, ep: _ask_endpoint(p, ep, raw=raw, episode_id=episode_id), log
+        )
+    except budget.BudgetHoldError as e:
+        res = e.result
+        reason = res.get("reason")
+        next_at = res.get("next_eligible")
+        log_once(
+            f"budget-hold:{reason}",
+            f"  BUDGET HOLD: {reason}" + (f" — next eligible {next_at}" if next_at else ""),
+        )
+        return LLM_UNREACHABLE  # existing outage guard refuses the rewrite; nothing was sent
     if kind == "ok":
         return text
     return LLM_UNREACHABLE if kind == "fail" else ""  # denied or empty: a model was reached and had no repair
 
 
-def llm(prompt, model=None):
+def llm(prompt, model=None, episode_id=None):
     """Dispatch to the backend configured by REPAIR_BACKEND (ollama|llamacpp|openai, default
     llamacpp). model=None uses the backend's default
     (REPAIR_MODEL); pass it explicitly for the two-pass secondary-model re-check (A3)."""
     if REPAIR_BACKEND == "llamacpp":
         return llm_llamacpp(prompt, model or MODEL)
     if REPAIR_BACKEND == "openai":
-        return llm_openai(prompt, model)
+        if episode_id is None:
+            return llm_openai(prompt, model)  # preserve the 2-arg seam existing test doubles patch
+        return llm_openai(prompt, model, episode_id=episode_id)
     return llm_ollama(prompt, model)
