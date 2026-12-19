@@ -220,7 +220,10 @@ def force_park_sidecars(stem, keep_words=False):
             continue
         artifact_store.park(stem, kind)
     paths = [stem + s for s in gc.FILE_SIDECAR_SUFFIXES]
-    paths += [stem + prefix + ext for ext in (".ass", ".srt")]
+    # A configured suffix that resolves to the sourced .dub.en names must never park the
+    # sourced lane's files; only our own house suffix (or another non-sourced one) may.
+    paths += [stem + prefix + ext for ext in (".ass", ".srt") if not (stem + prefix + ext).endswith(gc.SOURCED_SUFFIXES)]
+    paths = list(dict.fromkeys(paths))
     # The delivery MARKERS matter more than the artefacts: process() decides "already-muxed"
     # from the stored `done` artifact and the merge pass decides from the stage record, so
     # parking only the files leaves the episode delivered and the run reports success with

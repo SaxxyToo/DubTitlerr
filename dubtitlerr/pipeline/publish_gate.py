@@ -100,18 +100,21 @@ def parse_ass(text, style=None):
     return cues
 
 
-def load_cues(stem):
+def load_cues(stem, *, include_sourced=True):
     """The pipeline's own artifact first, then the published sidecar.
 
     merge_pass gates `stem.eng.dubtitles.<ext>`; auditing what is already in the library
-    means reading `stem.dub.en.<ext>`, so both names resolve here.
+    means reading `stem.dub.en.<ext>`, so both names resolve here by default. Callers that
+    WRITE the file (presentation) pass include_sourced=False: sourced dubtitles are not
+    ours to rewrite.
     """
-    for suffix, parser in (
+    candidates = [
         (".eng.dubtitles.srt", parse_srt),
         (".eng.dubtitles.ass", parse_ass),
-        (".dub.en.srt", parse_srt),
-        (".dub.en.ass", parse_ass),
-    ):
+    ]
+    if include_sourced:
+        candidates += [(".dub.en.srt", parse_srt), (".dub.en.ass", parse_ass)]
+    for suffix, parser in candidates:
         path = stem + suffix
         if not os.path.exists(path):
             continue

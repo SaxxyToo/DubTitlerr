@@ -145,6 +145,12 @@ STORE_SIDECAR_KINDS = ("conf", "qc", "words")
 # text-tier path, which is why it is parked with the rest -- in the store now.
 FILE_SIDECAR_SUFFIXES = (".eng.dubtitles.ass", ".eng.dubtitles.srt")
 
+# The sourced dubtitle lane's names beside the media. They are somebody else's files:
+# never in FILE_SIDECAR_SUFFIXES, never parked/renamed, never selected as our delivery
+# target, and never allowed to make an episode count as generated/done (SKIP_IF_SRT).
+SOURCED_SUFFIXES = (".dub.en.ass", ".dub.en.srt")
+assert not set(FILE_SIDECAR_SUFFIXES) & set(SOURCED_SUFFIXES)
+
 
 MAX_CASCADE_EVENTS = 25  # per episode: the worst displacements, not one per moved card
 
