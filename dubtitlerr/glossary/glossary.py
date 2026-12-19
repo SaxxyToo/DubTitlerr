@@ -6,8 +6,9 @@ mis-capitalized ordinary words like pirates->Pirate, along->Arlong):
 
   1. phrase hard_fixes   (multi-word keys, word-boundary, case-insensitive)
   2. exact-token hard_fixes
-  3. guarded fuzzy       (only NON-English tokens; length-scaled cutoff; never a
-                          one-char insert/delete edit)
+  3. guarded fuzzy       (only non-English tokens, length-scaled cutoff)
+  4. phonetic match      (when jellyfish is installed)
+  5. unique single-letter insertion/deletion after the other tiers miss
 
 Recall for far mishears (spondum->Spandam) comes from curated hard_fixes; the rest is
 left to the C3 LLM repair stage. ``name_suspect`` flags lines the LLM should look at.
@@ -50,6 +51,7 @@ def fuzzy_cutoff(n: int) -> float:
 WORDLIST_PATH = os.environ.get("WORDLIST_PATH", "/usr/share/dict/american-english")
 _BUNDLED = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "common_words.txt")
 _WORDS: set[str] | None = None
+_HAS_EXTERNAL_WORDS = False
 
 
 def _read_words(path: str) -> set[str]:
@@ -61,9 +63,11 @@ def _read_words(path: str) -> set[str]:
 
 
 def _load_words() -> set[str]:
-    global _WORDS
+    global _WORDS, _HAS_EXTERNAL_WORDS
     if _WORDS is None:
-        _WORDS = _read_words(_BUNDLED) | _read_words(WORDLIST_PATH)
+        external = _read_words(WORDLIST_PATH)
+        _HAS_EXTERNAL_WORDS = bool(external)
+        _WORDS = _read_words(_BUNDLED) | external
     return _WORDS
 
 
@@ -71,6 +75,12 @@ _ORDINARY: set[str] | None = None
 
 
 _ORDINARY_STATUS: str | None = None  # "ok" | "missing" once ordinary_words() has run
+
+
+def _can_expand_matches() -> bool:
+    """The bundled fallback alone misses too many ordinary words for these extra guesses."""
+    _load_words()
+    return _HAS_EXTERNAL_WORDS
 
 
 def _read_lowercase_entries(path: str) -> set[str] | None:
@@ -377,6 +387,23 @@ def _phonetic_match(token: str, names: list[str], min_code: int | None = None) -
     return None
 
 
+def _unique_indel(token: str, names: list[str]) -> str | None:
+    """Require one insertion/deletion candidate and no equally close substitution."""
+    winner = None
+    for name in names:
+        if abs(len(name) - len(token)) > 1 or not name.isalpha():
+            continue
+        other = name.lower()
+        if len(other) == len(token):
+            if sum(a != b for a, b in zip(token, other)) == 1:
+                return None
+        elif _one_indel(token, other):
+            if winner is not None and name != winner:
+                return None
+            winner = name
+    return winner
+
+
 def _fix_token(tok: str, names: list[str], token_fixes: dict) -> tuple[str, int]:
     m = _TOKEN_RE.match(tok)
     pre, core, post = m.groups() if m else ("", "", "")
@@ -391,6 +418,12 @@ def _fix_token(tok: str, names: list[str], token_fixes: dict) -> tuple[str, int]
         fixed = token_fixes.get(stem.lower())
         if fixed is not None:
             return p_pre + fixed + suffix + p_post, 1
+        # Reuse the same English and known-name guards on a bare singular stem.
+        # The stem contains no apostrophes, so this cannot recurse again.
+        if suffix.endswith("s") and stem.isalpha() and stem[0].isupper() and _can_expand_matches():
+            candidate, changed = _fix_token(stem, names, {})
+            if changed:
+                return p_pre + candidate + suffix + p_post, 1
     if not m:
         return tok, 0
     if any(low == nm.lower() for nm in names):  # already a correct name -> leave
@@ -406,6 +439,11 @@ def _fix_token(tok: str, names: list[str], token_fixes: dict) -> tuple[str, int]
         # The fuzzy tier's one-letter rule applies here too: a one-letter insert/delete
         # ("spandm"/"Spandam") also Metaphones identically.
         return pre + phon + post, 1
+    # Four-letter inputs are especially ambiguous. Keep the existing tiers for those.
+    if ONE_INDEL_AUTOFIX and len(core) >= 5 and core.isalpha() and _can_expand_matches():
+        unique = _unique_indel(low, names)
+        if unique:
+            return pre + unique + post, 1
     return tok, 0
 
 

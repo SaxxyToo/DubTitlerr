@@ -547,3 +547,62 @@ def test_e27_fixture_clears_the_gates_mishear_check(tmp_path):
     assert gate_hits(cues), "the raw E27 lines must still trip the gate"
     healed = [(a, b, _correct_body(body, g)[0]) for a, b, body in cues]
     assert gate_hits(healed) == []
+
+
+@pytest.fixture
+def external_dictionary(monkeypatch, tmp_path):
+    path = tmp_path / "words"
+    path.write_text("along\nthat\nexample\n", encoding="utf-8")
+    monkeypatch.setattr(glossary, "WORDLIST_PATH", str(path))
+    monkeypatch.setattr(glossary, "_WORDS", None)
+    monkeypatch.setattr(glossary, "_HAS_EXTERNAL_WORDS", False)
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_no_expansion_with_missing_or_empty_dictionary(monkeypatch, tmp_path, missing):
+    path = tmp_path / "words"
+    if not missing:
+        path.write_text("", encoding="utf-8")
+    monkeypatch.setattr(glossary, "WORDLIST_PATH", str(path))
+    monkeypatch.setattr(glossary, "jellyfish", None)
+    g = gloss(names=["Velrix"], hard_fixes={"verax": "Velrix"})
+    assert glossary.correct("Verix Verix's Verax’s", g) == ("Verix Verix's Velrix’s", 1)
+
+
+@pytest.mark.parametrize("token, expected", [("Verix!", "Velrix!"), ("(Veltrix)", "(Velrix)")])
+def test_unique_indel_after_other_tiers_miss(monkeypatch, token, expected, external_dictionary):
+    monkeypatch.setattr(glossary, "jellyfish", None)
+    assert glossary.correct(token, gloss(names=["Velrix"])) == (expected, 1)
+
+
+@pytest.mark.parametrize("other", ["Verrix", "Varix"])
+def test_indel_abstains_on_competing_one_edit_name(monkeypatch, other, external_dictionary):
+    monkeypatch.setattr(glossary, "jellyfish", None)
+    for names in (["Velrix", other], [other, "Velrix"]):
+        assert glossary.correct("Verix", gloss(names=names)) == ("Verix", 0)
+
+
+@pytest.mark.parametrize("suffix", ["'s", "’s"])
+def test_guarded_name_possessive_keeps_punctuation_and_is_idempotent(suffix, external_dictionary):
+    g = gloss(names=["Velrix"])
+    value = f"(Velrix{suffix}!)"
+    assert glossary.correct(f"(Verix{suffix}!)", g) == (value, 1)
+    assert glossary.correct(value, g) == (value, 0)
+
+
+def test_name_possessive_preserves_exact_fixes_and_guards(monkeypatch, external_dictionary):
+    monkeypatch.setattr(glossary, "is_english", lambda w: w.lower() in {"along", "that"})
+    g = gloss(names=["Arlong", "Thart", "Velrix"])
+    for token in ("Along's", "That’s", "verix’s", "Ve3ix", "Ver", "Verix's's"):
+        assert glossary.correct(token, g) == (token, 0)
+    special = gloss(names=["Velrix"], hard_fixes={"verix's": "Curated", "verix": "Chosen"})
+    assert glossary.correct("Verix's Verix’s", special) == ("Curated Chosen’s", 2)
+
+
+def test_extra_indel_does_not_expand_four_letter_names(external_dictionary, monkeypatch):
+    monkeypatch.setattr(glossary, "jellyfish", None)
+    assert glossary.correct("Vrix", gloss(names=["Verix"])) == ("Vrix", 0)
+
+
+def test_new_indel_does_not_replace_dictionary_words(external_dictionary):
+    assert glossary.correct("Example Example’s", gloss(names=["Exampkle"])) == ("Example Example’s", 0)

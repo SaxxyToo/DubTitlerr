@@ -621,10 +621,12 @@ Two consequences for measuring a build:
   so mid-run it holds unrepaired spellings (measured 2026-11-24 12:56: the srt carried `Meowie`
   eight times for an episode whose delivered sidecar carried `Meowy` where the gate had admitted
   it). Compare the finished sidecar, or wait for the pass to end.
-- `glossary.correct` will not snap a one-letter name variant (`Meowie` -> `Meowy`: 0 changes). The
-  names list only matches on exact, hard-fix or fuzzy tiers and this pair is below the fuzzy tier,
-  so the LLM repair is the only route to the correct spelling -- and why a reply that cannot be cut
-  down still costs it.
+- `glossary.correct` will not snap this name variant (`Meowie` -> `Meowy`: 0 changes). The names
+  list matches on exact, hard-fix, fuzzy and phonetic tiers, then (only with the external word list
+  loaded) a unique one-letter insertion or deletion on inputs of five or more letters; a capitalized
+  singular possessive is matched on its bare stem. This pair is two edits apart and below the fuzzy
+  tier, so the LLM repair is the only route to the correct spelling -- and why a reply that cannot
+  be cut down still costs it.
 
 Second reported instance, `Yet there's no escaping, Mishima.` -> `Makima` (same show, S01E05): the
 gate **admits** it with the card's translation reference, and the live run recorded no proposal for
