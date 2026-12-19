@@ -1545,6 +1545,70 @@ re-delivery never carries the previous stamp's provenance. The list and detail A
 apply one staleness rule (policy revision or evaluator version). No filesystem path is exposed as an identifier:
 the id is a hash of show/season/episode.
 
+### Budget forecast and caps
+
+`dubtitlerr/pipeline/budget.py` answers "what will this cost?" and enforces optional hard
+caps before a paid request is dispatched (handoff WP E, estimate + ledger slice). It is
+stdlib-only and off by default: with no `BUDGET_CAP_*` set, `reserve()` returns
+`{"ok": True, "enforced": False}` and never creates a ledger, so existing installs behave
+exactly as before.
+
+- **Rates are only what you configure** (`ASR_PRICE_PER_MINUTE` + currency, rounding,
+  revision, effective date and source; token prices `REPAIR_PRICE_IN_PER_MTOK` /
+  `REPAIR_PRICE_OUT_PER_MTOK`). An unset or partial price is *unknown*
+  (`{"known": false, "reason": "price_unknown"}`), never zero. Every estimate repeats the
+  price revision, effective date and source.
+- **Money is integer micro units** (1 unit = 1e-6 of the currency), parsed with exact
+  decimals; more than 6 decimal places is a config error. Audio and token-priced repair
+  are estimated separately and `combine_estimates` refuses mixed currencies unless an
+  explicit `fx` rate is passed.
+- **Billable rounding is per request, upward** (`ASR_PRICE_ROUNDING_S`); overlapping retry
+  windows are merged to their union and clamped to the media duration before costing.
+- **Reservations**: with caps set (`BUDGET_CAP_EPISODE`, `BUDGET_CAP_DAY`, `BUDGET_CAP_MONTH`
+  in `BUDGET_CAP_CURRENCY`), `reserve()` takes an exclusive `flock` on
+  `$CONFIG_DIR/budget.json.lock`, checks committed reservations plus the new upper bound
+  against all three caps, and records the reservation before the caller dispatches.
+  Periods are calendar days/months in `BUDGET_TIMEZONE`; the ledger persists the timezone and
+  boundary rule it was created with and refuses another. A hold reports a reason from
+  `BUDGET_HOLD_REASONS` and, for day/month caps, `next_eligible`. An episode cap requires
+  `episode_id`: a reservation carrying none is refused (`episode_id_required`) instead of
+  skipping the scope; the ASR and repair dispatch pass the episode stem. Committed totals
+  count only reservations in the cap currency, so changing `BUDGET_CAP_CURRENCY` does not
+  add foreign-currency totals. A content-addressed ASR reservation includes the episode id,
+  so identical audio on two episodes is two reservations, not a duplicate.
+- **Settlement**: `settle(id, used_micro)` releases the unused headroom, records any overrun,
+  and is idempotent; `mark_uncertain(id)` keeps a sent-but-unanswered request fully charged
+  until reconciled; `release(id)` refuses an uncertain entry unless `reconciled=True`;
+  duplicate reservation ids never dispatch twice. A success after a retried
+  timeout/connection/5xx attempt settles for every attempt that may have been billed (within
+  the reserved bound), not only the final one. `BUDGET_STRICT=1` holds a paid dispatch
+  whose upper bound is unknown.
+- **Dispatch wiring (endpoint ASR)**: `generate._endpoint_request` reserves before the POST
+  when caps are set — conservative bound covering the billable duration (per-request
+  rounding) and all `ENDPOINT_RETRIES` attempts — under a content-addressed id
+  (`asr:<model>:<mp3 digest>`), so the same audio chunk cannot be billed twice. A 200
+  settles at one request; a definitive 4xx refusal releases; a timeout / dropped
+  connection / 5xx / crash leaves the attempt `uncertain` at the full bound. `generate.main`
+  logs `BUDGET HOLD: <reason> — next eligible <iso>`, clears the in-flight marker (never
+  poisons) and stops the sweep on a `day_cap`/`month_cap` hold. With no caps set none of
+  this runs and no ledger is created.
+- **Dispatch wiring (repair tokens)**: with caps set, `repair_http._ask_endpoint` reserves
+  per paid chat POST a conservative token upper bound — the serialized request's UTF-8
+  bytes + 32 (chat-template overhead) as the prompt ceiling, the request's own
+  `max_tokens` as the completion ceiling. A success settles against the provider's
+  reported `usage` when present (else the reserved bound); a not-sent transport error or
+  a definitive HTTP answer releases; an ambiguous failure after sending stays `uncertain`
+  at the full bound. A hold logs `BUDGET HOLD: <reason>` once and returns the existing
+  unreachable sentinel, so the outage guard refuses the rewrite and no fallback endpoint
+  is tried. The local backends (llama.cpp/Ollama) are not wired: they cost nothing.
+- Provider 429s remain `quota_ledger.py`'s concern, bad credentials the endpoint
+  preflight's — neither is reported as local budget exhaustion.
+
+Status / estimate from the CLI:
+
+    python3 -m dubtitlerr.pipeline.budget --status [--episode-id <ep>]
+    python3 -m dubtitlerr.pipeline.budget --estimate-audio <seconds>
+
 ### Heartbeat and health
 
 `/healthz`, `/api/v1/health`, `loop.state` in `/api/v1/system/status` and the Dashboard's
