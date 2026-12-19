@@ -1573,6 +1573,15 @@ exactly as before.
   logs `BUDGET HOLD: <reason> — next eligible <iso>`, clears the in-flight marker (never
   poisons) and stops the sweep on a `day_cap`/`month_cap` hold. With no caps set none of
   this runs and no ledger is created.
+- **Dispatch wiring (repair tokens)**: with caps set, `repair_http._ask_endpoint` reserves
+  per paid chat POST a conservative token upper bound — the serialized request's UTF-8
+  bytes + 32 (chat-template overhead) as the prompt ceiling, the request's own
+  `max_tokens` as the completion ceiling. A success settles against the provider's
+  reported `usage` when present (else the reserved bound); a not-sent transport error or
+  a definitive HTTP answer releases; an ambiguous failure after sending stays `uncertain`
+  at the full bound. A hold logs `BUDGET HOLD: <reason>` once and returns the existing
+  unreachable sentinel, so the outage guard refuses the rewrite and no fallback endpoint
+  is tried. The local backends (llama.cpp/Ollama) are not wired: they cost nothing.
 - Provider 429s remain `quota_ledger.py`'s concern, bad credentials the endpoint
   preflight's — neither is reported as local budget exhaustion.
 
