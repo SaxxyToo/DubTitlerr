@@ -206,10 +206,11 @@ from dubtitlerr.pipeline.repair_reference import (
 )
 from dubtitlerr.pipeline.repair_targets import (
     has_low_prob_word,  # noqa: F401 - re-exported
-    is_target,
+    is_target,  # noqa: F401 - re-exported: tools/bakeoff.py calls repair.is_target
     nsp_is_alive,
     record_unanchored,
     skips_unanchored,
+    target_indices,
 )
 
 # Empty means unset: the settings exporter writes REPAIR_MODEL_SECONDARY= when no Connection names a second model.
@@ -479,7 +480,7 @@ def _process_episode(target):
             "guard could not exclude anything. Targets below are every low-confidence "
             "card, music included."
         )
-    targets = [(i, c) for i, c in enumerate(conf) if is_target(c, gloss)]
+    targets = [(i, conf[i]) for i in target_indices(conf, gloss)]
     if not targets:
         return "clean"  # nothing to repair (e.g. S15E01)
     # R2: one classified reference track per card (see select_reference), or the legacy
