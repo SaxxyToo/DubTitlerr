@@ -92,7 +92,8 @@ import os
 import re
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, replace
 
 import pysubs2
 
@@ -384,6 +385,56 @@ def classify(video: str, sample_text: str | None = None, sub_langs=None) -> list
             )
         )
     return tracks
+
+
+OFFSET_MIN_ANCHORS = 15  # unique-word anchors needed before a track offset is believed
+OFFSET_MIN_SHIFT = 0.5  # seconds; below this a track is treated as in sync
+OFFSET_MAX_IQR = 2.0  # seconds; anchors that disagree more than this are not one offset
+OFFSET_MAX_ABS = 30.0  # seconds; anything larger is a different cut, not an offset
+
+
+def estimate_offset(events, cards) -> float | None:
+    """Seconds to ADD to ``events`` so they line up with ``cards`` (the dub ASR timeline).
+
+    Some release tracks are offset from the audio (measured 2026-12-18: one show's captions run
+    6.3 s late on every episode; 40 of 257 dub-captioned episodes are off by more than 0.5 s).
+    Reference selection is by time overlap, so an offset track hands every card the reference
+    for a different line.
+
+    Anchors are content words that occur exactly once in the track and once in the cards; the
+    offset is the median of (card start - cue start) over them. Returns ``None`` when there are
+    too few anchors, they disagree (IQR above OFFSET_MAX_IQR), or the shift is implausibly
+    large; ``0.0`` when the track is already in sync. Card starts are used, not word times, so a
+    single anchor can be off by up to a card's length -- the median absorbs that.
+    """
+
+    def unique_positions(items):
+        seen, pos = Counter(), {}
+        for start, text in items:
+            for tok in content_tokens(text):
+                seen[tok] += 1
+                pos[tok] = start
+        return {t: pos[t] for t, n in seen.items() if n == 1 and len(t) > 3}
+
+    cue_pos = unique_positions((ev.start, ev.text) for ev in events)
+    card_pos = unique_positions((float(c.get("source_start", c.get("start", 0.0))), str(c.get("text") or "")) for c in cards)
+    deltas = sorted(card_pos[t] - cue_pos[t] for t in cue_pos.keys() & card_pos.keys())
+    if len(deltas) < OFFSET_MIN_ANCHORS:
+        return None
+    n = len(deltas)
+    med = deltas[n // 2]
+    iqr = deltas[(3 * n) // 4] - deltas[n // 4]
+    if iqr > OFFSET_MAX_IQR or abs(med) > OFFSET_MAX_ABS:
+        return None
+    return 0.0 if abs(med) < OFFSET_MIN_SHIFT else med
+
+
+def shift_track(track: Track, offset: float) -> Track:
+    """The same track with every event moved by ``offset`` seconds."""
+    if not offset:
+        return track
+    moved = tuple(Event(ev.start + offset, ev.end + offset, ev.text) for ev in track.events)
+    return replace(track, events=moved)
 
 
 def references(video: str, sample_text: str | None = None, sub_langs=None) -> list[Track]:
