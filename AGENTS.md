@@ -2,7 +2,7 @@
 
 DubTitlerr transcribes English-dub anime audio into subtitles, repairs them with an LLM, merges the signs/songs track, and muxes the result into a live media library. Treat it as production media infrastructure: a bad run burns hours of GPU time or leaves an episode's subtitle track worse than before.
 
-`README.md` is the human entry point. This file holds the working rules for an agent changing the code.
+`README.md` is the human entry point. This file holds the working rules for an agent changing the code. **Read [`docs/PLAN.md`](docs/PLAN.md) first:** it sets the current direction, which lane each agent works in, and how agents report status.
 
 ## Working rules
 
