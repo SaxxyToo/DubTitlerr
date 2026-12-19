@@ -657,6 +657,20 @@ def test_quality_detail_is_marked_stale_after_a_report_only_policy_change(env, m
     assert detail["report"]["policy_revision"] != report["policy_revision"]
 
 
+def test_quality_list_and_detail_agree_when_the_evaluator_version_changes(env, monkeypatch):
+    from dubtitlerr.pipeline import episode_quality as eq
+
+    _stem, report = seed_quality(env)
+    monkeypatch.setattr(eq, "EVALUATOR_VERSION", (report.get("evaluator_version") or 0) + 1)
+    status, listing = read(env, "/api/v1/quality", headers=session("alice"))
+    assert status == 200 and listing["episodes"][0]["report_state"] == "stale"
+    status, detail = read(env, f"/api/v1/quality/{report['episode_id']}", headers=session("alice"))
+    assert status == 200
+    assert detail["report"]["report_state"] == "stale"
+    assert detail["report"]["stale_reason"] == "evaluator_changed"
+    assert detail["episode"]["report_state"] == "stale"
+
+
 def test_quality_responses_expose_no_filesystem_paths(env):
     _stem, report = seed_quality(env)
     blob = json.dumps(read(env, "/api/v1/quality", headers=session("alice"))[1]) + json.dumps(
