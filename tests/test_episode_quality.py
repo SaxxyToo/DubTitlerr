@@ -569,6 +569,9 @@ def _mux_ready(tmp_path, monkeypatch, mode):
     from dubtitlerr.pipeline import mux
 
     monkeypatch.setattr(mux, "OUTPUT_MODE", mode)
+    # subprocess.run is faked for mkvmerge below; the English-original probe (ffprobe) has its own
+    # tests in test_mux_english_original.py.
+    monkeypatch.setattr(mux, "english_original", lambda stem: False)
     monkeypatch.setattr(mux, "identify", lambda p: {"tracks": [{"id": 0, "type": "audio", "properties": {"language": "eng"}}]})
     monkeypatch.setattr(mux, "verify", lambda orig, out: "ok")
     monkeypatch.setattr(mux.os, "chown", lambda *a, **kw: None)
