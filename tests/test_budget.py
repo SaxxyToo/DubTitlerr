@@ -422,3 +422,25 @@ def test_budget_hold_reasons_are_named_apart_from_provider_429_and_credentials()
     } <= set(budget.BUDGET_HOLD_REASONS)
     assert "provider_429" not in budget.BUDGET_HOLD_REASONS
     assert "bad_credentials" not in budget.BUDGET_HOLD_REASONS
+
+
+def test_an_episode_cap_refuses_a_request_that_has_no_episode_id(tmp_path):
+    path = str(tmp_path / "budget.json")
+    at = datetime.datetime(2026, 12, 18, 12, tzinfo=UTC)
+    c = caps(episode=1)  # 1 micro
+    refused = budget.reserve("r1", 1526, episode_id=None, caps=c, path=path, at=at)
+    assert refused["ok"] is False and refused["reason"] == "episode_id_required"
+    assert budget.reserve("r1", 1, episode_id="ep1", caps=c, path=path, at=at)["ok"] is True
+
+
+def test_totals_do_not_mix_currencies_when_the_cap_currency_changes(tmp_path):
+    path = str(tmp_path / "budget.json")
+    at = datetime.datetime(2026, 12, 18, 12, tzinfo=UTC)
+    usd = caps(day=100_000, currency="USD")
+    eur = caps(day=100_000, currency="EUR")
+    assert budget.reserve("u1", 60_000, currency="USD", caps=usd, path=path, at=at)["ok"] is True
+    assert budget.reserve("e1", 50_000, currency="EUR", caps=eur, path=path, at=at)["ok"] is True
+    assert budget.usage(caps=eur, path=path, at=at)["day"]["committed_micro"] == 50_000
+    assert budget.usage(caps=usd, path=path, at=at)["day"]["committed_micro"] == 60_000
+    held = budget.reserve("e2", 60_000, currency="EUR", caps=eur, path=path, at=at)
+    assert held["ok"] is False and held["reason"] == "day_cap"

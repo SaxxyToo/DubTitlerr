@@ -1241,15 +1241,20 @@ def _post_with_retries(fields, filename, payload, headers):
     backend outage never counts toward retiring an episode as no-speech."""
     import urllib.error
 
+    billable = 0  # earlier attempts that may have been billed by the provider
     for attempt in range(gc.ENDPOINT_RETRIES + 1):
         try:
-            return _post_multipart(gc.ASR_URL, fields, filename, payload, "audio/mpeg", headers, gc.ASR_TIMEOUT)
+            status, raw = _post_multipart(gc.ASR_URL, fields, filename, payload, "audio/mpeg", headers, gc.ASR_TIMEOUT)
+            return status, raw, billable + 1  # the successful request itself counts once
         except urllib.error.HTTPError as e:
+            if e.code >= 500:
+                billable += 1  # a 5xx after sending may still have been processed/billed
             if not (e.code == 429 or e.code >= 500) or attempt == gc.ENDPOINT_RETRIES or common.stop_requested():
                 raise
             wait = _retry_wait((e.headers or {}).get("Retry-After"), attempt)
             log(f"  asr retry {attempt + 1}/{gc.ENDPOINT_RETRIES} after HTTP {e.code} (waiting {wait:.0f}s)")
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            billable += 1  # sent (or possibly sent) and unanswered: may be billed
             if attempt == gc.ENDPOINT_RETRIES or common.stop_requested():
                 raise
             wait = _retry_wait(None, attempt)
@@ -1295,7 +1300,11 @@ def _asr_budget_begin(wav, payload, episode_id):
         est_one = budget.estimate_audio(seconds, price)
         upper = est_upper["amount_micro"] if est_upper.get("known") else None
         success = est_one["amount_micro"] if est_one.get("known") else None
-    rid = f"asr:{gc.ASR_MODEL}:{hashlib.sha256(payload).hexdigest()[:20]}"
+    # The episode id is part of the idempotency key: two episodes that happen to carry the
+    # same audio bytes are separate work, while a repeat of the same audio on the same
+    # episode still hits the existing (possibly unresolved) reservation.
+    id_seed = (str(episode_id) if episode_id is not None else "").encode("utf-8") + b"\x00" + payload
+    rid = f"asr:{gc.ASR_MODEL}:{hashlib.sha256(id_seed).hexdigest()[:20]}"
     currency = (price or {}).get("currency") or caps.get("currency") or budget.DEFAULT_CURRENCY
     path = budget.ledger_path()
     res = budget.reserve(rid, upper, currency=currency, episode_id=episode_id, caps=caps, path=path)
@@ -1306,13 +1315,17 @@ def _asr_budget_begin(wav, payload, episode_id):
     return (rid, success if success is not None else upper, path)
 
 
-def _asr_budget_settle(entry):
-    """The POST succeeded: settle against one transcription of the audio and release the rest."""
+def _asr_budget_settle(entry, billable_attempts=1):
+    """The POST succeeded: settle against every attempt that may have been billed.
+
+    A retry after a timeout/connection drop/5xx can bill the provider twice; settling at one
+    transcription would quietly refund headroom for an attempt that may still be charged.
+    """
     if not entry:
         return
     rid, used, path = entry
     try:
-        budget.settle(rid, used, path=path)
+        budget.settle(rid, used * max(1, int(billable_attempts)), path=path)
     except Exception as e:  # noqa: BLE001 - an accounting failure must not lose the transcript
         log(f"warning: budget settle failed for {rid}: {type(e).__name__}")
 
@@ -1345,11 +1358,11 @@ def _endpoint_request(wav, fields, headers, episode_id=None):
             payload = fh.read()
         budget_entry = _asr_budget_begin(wav, payload, episode_id)
         try:
-            _status, raw = _post_with_retries(fields, os.path.basename(mp3), payload, headers)
+            _status, raw, billable_attempts = _post_with_retries(fields, os.path.basename(mp3), payload, headers)
         except BaseException as exc:
             _asr_budget_failed(budget_entry, exc)
             raise
-        _asr_budget_settle(budget_entry)  # the request was accepted: settle before parsing
+        _asr_budget_settle(budget_entry, billable_attempts)  # accepted: settle before parsing
         doc = json.loads(raw)
     finally:
         try:

@@ -191,3 +191,62 @@ def test_a_day_cap_hold_in_main_is_logged_with_next_eligible_and_does_not_poison
     assert "BUDGET HOLD: day_cap" in out
     assert "2026-12-19T00:00:00+00:00" in out
     assert not artifact_store.exists(os.path.splitext(str(v))[0], "fail"), "a hold must not poison the episode"
+
+
+def _good_doc():
+    return json.dumps(
+        {
+            "text": "Hi",
+            "segments": [{"start": 0.0, "end": 1.0, "text": "Hi", "no_speech_prob": 0.0}],
+            "words": [{"word": " Hi", "start": 0.0, "end": 1.0, "probability": 0.9}],
+        }
+    )
+
+
+def test_a_timeout_then_success_charges_every_attempt_that_may_have_billed(tmp_path, monkeypatch):
+    path = _budget_env(tmp_path, monkeypatch, BUDGET_CAP_DAY="1")
+    monkeypatch.setattr(gc, "ENDPOINT_RETRIES", 1)
+    monkeypatch.setattr(generate, "_retry_sleep", lambda _s: None)
+    calls = []
+
+    def flaky(url, *_a, **_k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise TimeoutError("read timed out")
+        return 200, _good_doc()
+
+    _stub_endpoint(monkeypatch, post=flaky)
+    wav = tmp_path / "a.wav"
+    _wav(wav, 60)
+
+    segs, words = generate.endpoint_transcribe(str(wav), episode_id="ep1")
+    assert segs and words and len(calls) == 2
+    doc = json.loads(open(path, encoding="utf-8").read())
+    entry = next(iter(doc["reservations"].values()))
+    # 60 s = 6000 micro per request; the timed-out first attempt may have been billed, so both count.
+    assert entry["amount_micro"] == 12000
+    assert entry["status"] == "settled" and entry["settled_micro"] == 12000
+    assert budget.usage(caps=budget.caps_from_env(), path=path)["day"]["committed_micro"] == 12000
+
+
+def test_the_same_audio_on_a_different_episode_gets_its_own_reservation(tmp_path, monkeypatch):
+    path = _budget_env(tmp_path, monkeypatch, BUDGET_CAP_DAY="1", BUDGET_CAP_EPISODE="1")
+    seen = _stub_endpoint(monkeypatch)
+    wav = tmp_path / "a.wav"
+    _wav(wav, 60)
+
+    for ep in ("ep1", "ep2"):
+        segs, words = generate.endpoint_transcribe(str(wav), episode_id=ep)
+        assert segs and words
+    assert len(seen) == 2
+
+    doc = json.loads(open(path, encoding="utf-8").read())
+    entries = list(doc["reservations"].values())
+    assert len(entries) == 2
+    assert {e["episode_id"] for e in entries} == {"ep1", "ep2"}
+    assert all(e["status"] == "settled" for e in entries)
+    assert budget.usage(caps=budget.caps_from_env(), path=path, episode_id="ep1")["episode"]["committed_micro"] == 6000
+    # Same episode again is still refused as already settled (no second bill for identical work).
+    with pytest.raises(generate.BudgetHoldError) as ei:
+        generate.endpoint_transcribe(str(wav), episode_id="ep1")
+    assert ei.value.result["reason"] == "already_settled"

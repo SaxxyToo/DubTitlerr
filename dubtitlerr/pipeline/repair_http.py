@@ -14,6 +14,7 @@ tell "the model said nothing" from "the model was never asked" -- treat those th
 dead host looks like a quiet day.
 """
 
+import contextvars
 import http.client
 import json
 import math
@@ -98,6 +99,19 @@ _last_posts = 0  # POSTs made by the last _post_with_transport_retries call
 
 
 _HttpError = llm_transport.HttpError  # the name tests and the decision client use
+
+# The episode currently being repaired. Repair calls llm(prompt, model) through many test
+# doubles with that exact signature, so the episode id travels in a context variable set by
+# repair.process() instead of a new keyword argument on every call site.
+_active_episode = contextvars.ContextVar("repair_active_episode", default=None)
+
+
+def set_active_episode(episode_id):
+    return _active_episode.set(episode_id)
+
+
+def reset_active_episode(token):
+    _active_episode.reset(token)
 
 
 def _openai_retries():
@@ -385,7 +399,7 @@ def _endpoint(spec, model, default_extra):
     )
 
 
-def _repair_budget_begin(body):
+def _repair_budget_begin(body, episode_id=None):
     """Reserve a conservative token-cost upper bound for one paid repair POST (caps on only).
 
     Upper bound: the serialized chat request's UTF-8 bytes + 32 for the chat template as
@@ -398,6 +412,8 @@ def _repair_budget_begin(body):
     caps = budget.caps_from_env()
     if not budget.caps_enabled(caps):
         return None
+    if episode_id is None:
+        episode_id = _active_episode.get()
     price = budget.token_price_from_env()
     serialized = json.dumps(body, ensure_ascii=False, sort_keys=True).encode("utf-8")
     prompt_upper = len(serialized) + 32
@@ -411,7 +427,7 @@ def _repair_budget_begin(body):
     currency = (price or {}).get("currency") or caps.get("currency") or budget.DEFAULT_CURRENCY
     rid = f"repair:{uuid.uuid4().hex[:16]}"
     path = budget.ledger_path()
-    res = budget.reserve(rid, upper, currency=currency, caps=caps, path=path)
+    res = budget.reserve(rid, upper, currency=currency, episode_id=episode_id, caps=caps, path=path)
     if not res.get("ok"):
         raise budget.BudgetHoldError(res)
     if not res.get("enforced"):
@@ -453,7 +469,7 @@ def _repair_budget_failed(entry, exc):
         log(f"  warning: repair budget update failed for {rid}: {type(e).__name__}")
 
 
-def _ask_endpoint(prompt, ep, raw=False):
+def _ask_endpoint(prompt, ep, raw=False, episode_id=None):
     """One endpoint, one request. Returns ("ok", text) | ("denied", "") | ("fail", reason).
 
     ``raw`` keeps the whole reply for the batch path (REPAIR_BATCH_SIZE); the default
@@ -483,7 +499,7 @@ def _ask_endpoint(prompt, ep, raw=False):
         if attempt and stop_requested():
             return "fail", "soft stop"
         try:
-            entry = _repair_budget_begin(body)
+            entry = _repair_budget_begin(body, episode_id=episode_id)
             try:
                 try:
                     answer = _post_with_transport_retries(ep["url"], body, headers, retries + 1 - posts)
@@ -531,7 +547,7 @@ def _ask_endpoint(prompt, ep, raw=False):
     return "fail", "retries exhausted"
 
 
-def llm_openai(prompt, model, raw=False):
+def llm_openai(prompt, model, raw=False, episode_id=None):
     """Any OpenAI-compatible chat API (OpenRouter, Kilo, CommandCode, NVIDIA, Cerebras, ...).
 
     Only choices[0].message.content is read; reasoning_content is ignored on purpose (some
@@ -566,7 +582,9 @@ def llm_openai(prompt, model, raw=False):
         endpoints, lambda ep: quota_ledger.is_exhausted(ep.get("key_env"), model=ep.get("model")), log
     )
     try:
-        kind, text = llm_transport.run_chain(prompt, endpoints, lambda p, ep: _ask_endpoint(p, ep, raw=raw), log)
+        kind, text = llm_transport.run_chain(
+            prompt, endpoints, lambda p, ep: _ask_endpoint(p, ep, raw=raw, episode_id=episode_id), log
+        )
     except budget.BudgetHoldError as e:
         res = e.result
         reason = res.get("reason")
@@ -581,12 +599,14 @@ def llm_openai(prompt, model, raw=False):
     return LLM_UNREACHABLE if kind == "fail" else ""  # denied or empty: a model was reached and had no repair
 
 
-def llm(prompt, model=None):
+def llm(prompt, model=None, episode_id=None):
     """Dispatch to the backend configured by REPAIR_BACKEND (ollama|llamacpp|openai, default
     llamacpp). model=None uses the backend's default
     (REPAIR_MODEL); pass it explicitly for the two-pass secondary-model re-check (A3)."""
     if REPAIR_BACKEND == "llamacpp":
         return llm_llamacpp(prompt, model or MODEL)
     if REPAIR_BACKEND == "openai":
-        return llm_openai(prompt, model)
+        if episode_id is None:
+            return llm_openai(prompt, model)  # preserve the 2-arg seam existing test doubles patch
+        return llm_openai(prompt, model, episode_id=episode_id)
     return llm_ollama(prompt, model)

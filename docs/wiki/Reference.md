@@ -1561,11 +1561,18 @@ exactly as before.
   against all three caps, and records the reservation before the caller dispatches.
   Periods are calendar days/months in `BUDGET_TIMEZONE`; the ledger persists the timezone and
   boundary rule it was created with and refuses another. A hold reports a reason from
-  `BUDGET_HOLD_REASONS` and, for day/month caps, `next_eligible`.
+  `BUDGET_HOLD_REASONS` and, for day/month caps, `next_eligible`. An episode cap requires
+  `episode_id`: a reservation carrying none is refused (`episode_id_required`) instead of
+  skipping the scope; the ASR and repair dispatch pass the episode stem. Committed totals
+  count only reservations in the cap currency, so changing `BUDGET_CAP_CURRENCY` does not
+  add foreign-currency totals. A content-addressed ASR reservation includes the episode id,
+  so identical audio on two episodes is two reservations, not a duplicate.
 - **Settlement**: `settle(id, used_micro)` releases the unused headroom, records any overrun,
   and is idempotent; `mark_uncertain(id)` keeps a sent-but-unanswered request fully charged
   until reconciled; `release(id)` refuses an uncertain entry unless `reconciled=True`;
-  duplicate reservation ids never dispatch twice. `BUDGET_STRICT=1` holds a paid dispatch
+  duplicate reservation ids never dispatch twice. A success after a retried
+  timeout/connection/5xx attempt settles for every attempt that may have been billed (within
+  the reserved bound), not only the final one. `BUDGET_STRICT=1` holds a paid dispatch
   whose upper bound is unknown.
 - **Dispatch wiring (endpoint ASR)**: `generate._endpoint_request` reserves before the POST
   when caps are set — conservative bound covering the billable duration (per-request

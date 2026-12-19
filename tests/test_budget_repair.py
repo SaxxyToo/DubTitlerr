@@ -144,3 +144,28 @@ def test_a_transport_error_before_sending_releases_the_reservation(env, monkeypa
     entry = next(iter(doc["reservations"].values()))
     assert entry["status"] == "released"
     assert budget.usage(caps=budget.caps_from_env(), path=env)["day"]["committed_micro"] == 0
+
+
+def test_a_repair_reservation_without_an_episode_id_is_refused_when_an_episode_cap_is_set(env, monkeypatch):
+    monkeypatch.setenv("BUDGET_CAP_EPISODE", "0.000001")  # 1 micro
+    body = {"model": "m", "messages": [{"role": "user", "content": "x"}], "max_tokens": 10}
+    with pytest.raises(budget.BudgetHoldError) as ei:
+        repair_http._repair_budget_begin(body)
+    assert ei.value.result["reason"] == "episode_id_required"
+
+
+def test_the_paid_repair_call_passes_the_episode_id_and_honors_its_cap(env, monkeypatch):
+    monkeypatch.setenv("BUDGET_CAP_EPISODE", "0.000001")  # 1 micro: never enough for a request
+    calls = script(monkeypatch, OK_USAGE)
+    assert repair_http.llm_openai("P", None) == repair_http.LLM_UNREACHABLE
+    assert calls == []
+    assert repair_http.llm_openai("P", None, episode_id="ep1") == repair_http.LLM_UNREACHABLE
+    assert calls == [], "a reservation over the episode cap must not reach the provider"
+
+    monkeypatch.setenv("BUDGET_CAP_EPISODE", "1")  # 1 USD
+    assert repair_http.llm_openai("P", None, episode_id="ep1") == "fixed line"
+    assert len(calls) == 1
+    doc = json.loads(open(env, encoding="utf-8").read())
+    entry = next(iter(doc["reservations"].values()))
+    assert entry["episode_id"] == "ep1" and entry["status"] == "settled"
+    assert budget.usage(caps=budget.caps_from_env(), path=env, episode_id="ep1")["episode"]["committed_micro"] == 530

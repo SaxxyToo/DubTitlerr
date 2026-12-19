@@ -75,6 +75,7 @@ BUDGET_HOLD_REASONS = {
     "day_exceeds_cap": "one request costs more than the daily cap; waiting cannot help",
     "month_exceeds_cap": "one request costs more than the monthly cap; waiting cannot help",
     "episode_exceeds_cap": "one request costs more than the episode cap; waiting cannot help",
+    "episode_id_required": "an episode cap is set but the request carries no episode id",
     "upper_bound_unavailable": "strict mode: the cost upper bound is unknown, so paid dispatch is held",
     "currency_mismatch": "the reservation and the cap are in different currencies with no conversion policy",
     "timezone_mismatch": "the ledger was created with another period timezone",
@@ -516,11 +517,15 @@ def _entry_period(entry: dict, tz) -> tuple[str, str]:
     return _periods(_now(entry.get("reserved_at")), tz)
 
 
-def _sum_committed(doc: dict, *, tz, day=None, month=None, episode_id=None) -> int:
+def _sum_committed(doc: dict, *, tz, day=None, month=None, episode_id=None, currency=None) -> int:
     total = 0
     for entry in doc["reservations"].values():
         if not isinstance(entry, dict):
             continue
+        if currency is not None:
+            entry_currency = (entry.get("currency") or DEFAULT_CURRENCY).strip().upper() or DEFAULT_CURRENCY
+            if entry_currency != currency:
+                continue
         if episode_id is not None and entry.get("episode_id") != episode_id:
             continue
         if day is not None or month is not None:
@@ -609,9 +614,17 @@ def reserve(
                 "reservation_currency": cur,
             }
 
-        used_day = _sum_committed(doc, tz=tz, day=day_key)
-        used_month = _sum_committed(doc, tz=tz, month=month_key)
-        used_episode = _sum_committed(doc, tz=tz, episode_id=episode_id) if episode_id else 0
+        if c.get("episode") is not None and not episode_id:
+            return {
+                "ok": False,
+                "reason": "episode_id_required",
+                "enforced": True,
+                "scope": "episode",
+                "next_eligible": None,
+            }
+        used_day = _sum_committed(doc, tz=tz, day=day_key, currency=cap_currency)
+        used_month = _sum_committed(doc, tz=tz, month=month_key, currency=cap_currency)
+        used_episode = _sum_committed(doc, tz=tz, episode_id=episode_id, currency=cap_currency) if episode_id else 0
         checks = (
             ("episode", c.get("episode"), used_episode, None),
             ("day", c.get("day"), used_day, _next_day(when, tz)),
@@ -619,8 +632,6 @@ def reserve(
         )
         for scope, cap, used, next_at in checks:
             if cap is None:
-                continue
-            if scope == "episode" and episode_id is None:
                 continue
             if amount > cap:
                 return {
@@ -776,8 +787,9 @@ def usage(*, caps=None, at=None, path: str | None = None, environ=None, episode_
         }
     doc = doc or _empty_ledger(tz_name)
     day_key, month_key = _periods(when, tz)
-    day_used = _sum_committed(doc, tz=tz, day=day_key)
-    month_used = _sum_committed(doc, tz=tz, month=month_key)
+    cap_currency = (c.get("currency") or DEFAULT_CURRENCY).strip().upper() or DEFAULT_CURRENCY
+    day_used = _sum_committed(doc, tz=tz, day=day_key, currency=cap_currency)
+    month_used = _sum_committed(doc, tz=tz, month=month_key, currency=cap_currency)
 
     def block(used, cap):
         return {
@@ -809,7 +821,7 @@ def usage(*, caps=None, at=None, path: str | None = None, environ=None, episode_
         "next_eligible": next_eligible,
     }
     if episode_id is not None:
-        ep_used = _sum_committed(doc, tz=tz, episode_id=episode_id)
+        ep_used = _sum_committed(doc, tz=tz, episode_id=episode_id, currency=cap_currency)
         ep_block = block(ep_used, c.get("episode"))
         out["episode"] = ep_block
         if paused_reason is None and c.get("episode") is not None and c["episode"] - ep_used <= 0:
