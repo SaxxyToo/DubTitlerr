@@ -32,6 +32,13 @@ except ImportError:
 MIN_FUZZY_LEN = 4
 # Metaphone codes shorter than this collide too often ('soba' and 'Sabo' are both 'SB').
 MIN_PHONETIC_CODE_LEN = 3
+# ...except for a token the ASR capitalised like a name, where a 2-symbol code is allowed
+# (lowercase 'soba' keeps the stricter 3). Measured against dub captions, see #279.
+MIN_PHONETIC_CODE_LEN_NAMELIKE = 2
+# A one-letter insert/delete away from a name ('arlong'/'along' aside: those are English words
+# and stopped by the English-word gate first) is corrected rather than left to the LLM. With the
+# gate in front it is a mishear far more often than not, see #279.
+ONE_INDEL_AUTOFIX = True
 
 
 def fuzzy_cutoff(n: int) -> float:
@@ -324,7 +331,7 @@ def stale_tier(stored_prompt: str | None, gloss: dict, show: str = "") -> str | 
 
 def _one_indel(a: str, b: str) -> bool:
     """True if a and b differ by exactly one inserted/deleted char (e.g. along/arlong,
-    frank/franky). Such edits are too risky to auto-apply — left for the LLM."""
+    frank/franky). Corrected only when ONE_INDEL_AUTOFIX is on, behind the English-word gate."""
     if abs(len(a) - len(b)) != 1:
         return False
     short, lng = (a, b) if len(a) < len(b) else (b, a)
@@ -347,7 +354,7 @@ _TOKEN_RE = re.compile(r"^([^\w']*)([\w'][\w'-]*?)([^\w']*)$")
 _POSSESSIVE_RE = re.compile(r"^([^\w'\u2019]*)([^\W\d_][\w-]*)(['\u2019]s|s['\u2019])([^\w'\u2019]*)$")
 
 
-def _phonetic_match(token: str, names: list[str]) -> str | None:
+def _phonetic_match(token: str, names: list[str], min_code: int | None = None) -> str | None:
     """Tier 4 (V2 A4): match ``token`` to a glossary name by Metaphone code when the
     guarded-fuzzy tier (edit-distance based) misses -- e.g. "spondum" -> "Spandam",
     where the letters diverge enough to fail the fuzzy cutoff but the phonetics don't
@@ -362,7 +369,7 @@ def _phonetic_match(token: str, names: list[str]) -> str | None:
     if jellyfish is None or not names:
         return None
     code = jellyfish.metaphone(token)
-    if len(code) < MIN_PHONETIC_CODE_LEN:
+    if len(code) < (MIN_PHONETIC_CODE_LEN if min_code is None else min_code):
         return None
     for nm in names:
         if jellyfish.metaphone(nm) == code:
@@ -391,14 +398,13 @@ def _fix_token(tok: str, names: list[str], token_fixes: dict) -> tuple[str, int]
     if len(core) < MIN_FUZZY_LEN or "'" in core or is_english(low):
         return tok, 0
     cand = difflib.get_close_matches(core.title(), names, n=1, cutoff=fuzzy_cutoff(len(core)))
-    if cand and cand[0].lower() != low and not _one_indel(low, cand[0].lower()):
+    if cand and cand[0].lower() != low and (ONE_INDEL_AUTOFIX or not _one_indel(low, cand[0].lower())):
         return pre + cand[0] + post, 1
-    phon = _phonetic_match(low, names)
-    if phon and phon.lower() != low and not _one_indel(low, phon.lower()):
-        # Same one-char-indel exclusion as the fuzzy tier just above: a one-char
-        # insert/delete mishear (e.g. "spandm"/"Spandam") also Metaphones identically,
-        # but is exactly the risky-edit case the fuzzy tier already defers to the LLM --
-        # tier 4 must not undercut that guard just because it arrived via a different path.
+    # A short (2-symbol) sound code only for a token written like a name.
+    phon = _phonetic_match(low, names, MIN_PHONETIC_CODE_LEN_NAMELIKE if core[:1].isupper() else None)
+    if phon and phon.lower() != low and (ONE_INDEL_AUTOFIX or not _one_indel(low, phon.lower())):
+        # The fuzzy tier's one-letter rule applies here too: a one-letter insert/delete
+        # ("spandm"/"Spandam") also Metaphones identically.
         return pre + phon + post, 1
     return tok, 0
 

@@ -3,6 +3,8 @@
 import json
 import os
 
+import pytest
+
 from dubtitlerr.glossary import glossary
 from dubtitlerr.pipeline import publish_gate
 
@@ -90,9 +92,21 @@ def test_correct_guarded_fuzzy_fires_on_non_english_substitution_misspelling():
     assert glossary.correct("bound for Arabasta", g)[0] == "bound for Alabasta"
 
 
-def test_correct_guarded_fuzzy_refuses_one_char_indel():
+def test_correct_fixes_a_one_char_indel_from_a_name():
     g = gloss(names=["Spandam"])
-    assert glossary.correct("it was Spandm", g) == ("it was Spandm", 0)  # left for the LLM
+    assert glossary.correct("it was Spandm", g) == ("it was Spandam", 1)
+
+
+def test_one_char_indel_still_stops_at_an_ordinary_english_word():
+    g = gloss(names=["Arlong"])
+    assert glossary.correct("come along now", g)[0] == "come along now"
+
+
+def test_short_sound_code_only_for_a_token_written_like_a_name():
+    pytest.importorskip("jellyfish")
+    g = gloss(names=["Sabo"])
+    assert glossary.correct("then Zabu left", g)[0] == "then Sabo left"  # 2-symbol code, capitalised
+    assert glossary.correct("then zabu left", g)[0] == "then zabu left"  # lowercase keeps the 3-symbol floor
 
 
 def test_correct_phrase_runs_before_token_and_noop_without_glossary():
