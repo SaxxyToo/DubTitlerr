@@ -1475,6 +1475,82 @@ Access is controlled by `ROUTE_ROLES`. Every route requires a specific role: `pu
 | GET    | `/api/v1/apikey/info`     | `user`    | API key rotation state, never the key                                    |
 | GET    | `/api/v1/openapi.json`    | `user`    | The OpenAPI document for this surface                                    |
 
+### Episode quality report
+
+`dubtitlerr/pipeline/episode_quality.py` records a deterministic quality report for each
+episode when mux publishes it (both mux and sidecar modes), from data already on hand:
+
+- the assembled sidecar (`Dubtitles` = dialogue; other styles = signs/songs),
+- the stored `words` row (timestamp resolution: `word`, `segment`, `mixed`, `unknown`; and
+  the decoder source `endpoint` / `local`, or `adopted` when no transcript evidence exists),
+- `stages.signs`, `unresolved` items and the show glossary (mishear names).
+
+`evaluate()` is pure; `record_episode_quality()` collects and persists. The store rows are
+`quality` (report) and `quality.evidence` (normalised cues + evidence snapshot), and the
+`quality` row's `meta` carries the summary the library list reads without parsing payloads.
+The report carries `artifact_revision` (sidecar digest), `policy_revision` (`qc-<digest>` of
+the thresholds in `DEFAULT_POLICY`, pinned to `reflow` by a test), `evaluator_version` and a
+`content_digest` over canonical JSON with no wall-clock values: identical input reuses the
+same logical report, and a threshold change marks the stored report `stale` (visible in the
+API) instead of silently reusing old verdicts.
+
+Metrics: `dialogue_cues`, `invalid_duration`, `reading_speed` (over_limit/eligible),
+`line_overflow`, `dialogue_overlap` (adjacent endpoints do not overlap; signs never count),
+`uncertain_cues` (distinct cue ids, all reasons kept), `name_conflicts` (null without a
+glossary), `speech_coverage_proxy` (null until independent speech intervals are persisted),
+`merge_status`, `timestamp_resolution`, `review_state`, plus `unavailable_reasons` and a
+bounded `findings` list (per-cue ids/intervals/reasons; `findings_total` is complete).
+`score` is always null: these are descriptive measurements, not measured accuracy.
+
+Recompute under a changed policy without ASR or the sidecar:
+
+    python3 -m dubtitlerr.pipeline.episode_quality --stem "<stem>" --recompute [--json]
+
+Report states the API exposes: `complete` (clean, or with labelled unavailable metrics),
+`unavailable` (no dialogue could be evaluated), `stale` (report was produced under another
+policy/evaluator revision), `error` (computation failed; never a clean-looking zero report).
+A report failure never blocks publication. No filesystem path is exposed as an identifier:
+the id is a hash of show/season/episode.
+
+### Budget forecast and caps
+
+`dubtitlerr/pipeline/budget.py` answers "what will this cost?" and enforces optional hard
+caps before a paid request is dispatched (handoff WP E, estimate + ledger slice). It is
+stdlib-only and off by default: with no `BUDGET_CAP_*` set, `reserve()` returns
+`{"ok": True, "enforced": False}` and never creates a ledger, so existing installs behave
+exactly as before.
+
+- **Rates are only what you configure** (`ASR_PRICE_PER_MINUTE` + currency, rounding,
+  revision, effective date and source; token prices `REPAIR_PRICE_IN_PER_MTOK` /
+  `REPAIR_PRICE_OUT_PER_MTOK`). An unset or partial price is *unknown*
+  (`{"known": false, "reason": "price_unknown"}`), never zero. Every estimate repeats the
+  price revision, effective date and source.
+- **Money is integer micro units** (1 unit = 1e-6 of the currency), parsed with exact
+  decimals; more than 6 decimal places is a config error. Audio and token-priced repair
+  are estimated separately and `combine_estimates` refuses mixed currencies unless an
+  explicit `fx` rate is passed.
+- **Billable rounding is per request, upward** (`ASR_PRICE_ROUNDING_S`); overlapping retry
+  windows are merged to their union and clamped to the media duration before costing.
+- **Reservations**: with caps set (`BUDGET_CAP_EPISODE`, `BUDGET_CAP_DAY`, `BUDGET_CAP_MONTH`
+  in `BUDGET_CAP_CURRENCY`), `reserve()` takes an exclusive `flock` on
+  `$CONFIG_DIR/budget.json.lock`, checks committed reservations plus the new upper bound
+  against all three caps, and records the reservation before the caller dispatches.
+  Periods are calendar days/months in `BUDGET_TIMEZONE`; the ledger persists the timezone and
+  boundary rule it was created with and refuses another. A hold reports a reason from
+  `BUDGET_HOLD_REASONS` and, for day/month caps, `next_eligible`.
+- **Settlement**: `settle(id, used_micro)` releases the unused headroom, records any overrun,
+  and is idempotent; `mark_uncertain(id)` keeps a sent-but-unanswered request fully charged
+  until reconciled; `release(id)` refuses an uncertain entry unless `reconciled=True`;
+  duplicate reservation ids never dispatch twice. `BUDGET_STRICT=1` holds a paid dispatch
+  whose upper bound is unknown.
+- Provider 429s remain `quota_ledger.py`'s concern, bad credentials the endpoint
+  preflight's — neither is reported as local budget exhaustion.
+
+Status / estimate from the CLI:
+
+    python3 -m dubtitlerr.pipeline.budget --status [--episode-id <ep>]
+    python3 -m dubtitlerr.pipeline.budget --estimate-audio <seconds>
+
 ### Heartbeat and health
 
 `/healthz`, `/api/v1/health`, `loop.state` in `/api/v1/system/status` and the Dashboard's
