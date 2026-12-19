@@ -344,6 +344,8 @@ REPAIR_GUARD_TERMINAL_PUNCT^repair^bool^false^merge^next_merge_pass^-^Guard term
 REPAIR_GUARD_CUE_STYLE^repair^bool^true^merge^next_merge_pass^-^Guard cue-flow style^Reject repairs that break the cue-flow house style: a period where the next cue continues the sentence, a capital at a continuation, or an ASR '!'/'?' flattened to a period.
 REPAIR_GUARD_NEGATION^repair^bool^true^merge^next_merge_pass^-^Guard negation polarity^Reject repairs that add or drop negation: the line's truth conditions reversed, which no other check can see ('It's futile.' -> 'It's not futile.').
 REPAIR_GATE_DUB_VOUCHED_MAX_RATIO^repair^float^3.0^merge^next_merge_pass^-^Dub-vouched length cap^Longest repair ratio allowed when a native dub-caption reference attests every added word.
+REPAIR_GATE_DUB_STRICT^repair^bool^true^merge^next_merge_pass^-^Strict dub-caption gate^With a dub-caption reference, reject repairs that only delete words or that add words the captions do not carry.
+REPAIR_REF_SYNC^repair^bool^true^merge^next_merge_pass^-^Sync offset references^Shift a reference subtitle track that is measurably offset from the dub audio before matching it to lines.
 REPAIR_MAX_CONSECUTIVE_UNREACHABLE^repair^int^5^merge^next_merge_pass^-^Unreachable streak limit^Consecutive unreachable calls before repair stops.
 REPAIR_MAX_TOKENS^repair^int^1024^merge^next_merge_pass^-^Repair token budget^Largest reply repair asks for.
 REPAIR_OPENAI_RETRIES^repair^int^2^merge^next_merge_pass^-^Hosted retries^Retries per request on a hosted backend.

@@ -43,7 +43,7 @@ from dubtitlerr.pipeline.guards.style import (
     is_punct_case_only,
     terminal_punct_changed,
 )
-from dubtitlerr.pipeline.guards.tokens import fold_glyphs
+from dubtitlerr.pipeline.guards.tokens import _words, fold_glyphs
 
 LEN_RATIO_MIN = float(os.environ.get("LEN_RATIO_MIN", "0.6"))
 
@@ -55,6 +55,41 @@ DUB_VOUCHED_MAX_RATIO = float(os.environ.get("REPAIR_GATE_DUB_VOUCHED_MAX_RATIO"
 
 
 MAX_REF_BORROW = int(os.environ.get("MAX_REF_BORROW", "3"))
+
+
+def _gate_dub_strict() -> bool:
+    """REPAIR_GATE_DUB_STRICT=0 turns off dub_deletion / dub_unattested. Read per call."""
+    return os.environ.get("REPAIR_GATE_DUB_STRICT", "1") != "0"
+
+
+def dub_strict_refusal(orig, new, ref, ref_role=None):
+    """``dub_deletion`` / ``dub_unattested`` / None, for a card whose reference is dub captions.
+
+    Measured 2026-12-18 against the dub's own caption tracks (257 episodes, 2,707 word-changing
+    repairs shipped with a dub-caption reference):
+
+    - every added word present in the dub window: 83% made the line closer to the captions,
+      10% further (net +2,224 words) -- the vouched path, untouched here;
+    - added words of which NONE is in the window: 34% better, 31% worse -- a coin flip, so the
+      ASR line is kept (``dub_unattested``);
+    - nothing added, words removed: 26% better, 59% worse, 72 correct lines broken
+      (``dub_deletion``). This holds whether or not the dropped words are in the window, so the
+      window is not evidence for a deletion, which is why content_drop's role=dub exemption
+      is not simply reversed.
+
+    Only role=dub with a non-empty window; every other call keeps the classic gates.
+    """
+    if not _gate_dub_strict() or ref_role != reftracks.ROLE_DUB or not ref:
+        return None
+    had = _words(orig)
+    now = _words(new)
+    added = [w for w in now if w not in set(had)]
+    if not added:
+        return "dub_deletion" if set(had) - set(now) else None
+    if not set(added) & set(_words(ref)):
+        return "dub_unattested"
+    return None
+
 
 _TAIL_WORD = re.compile(r"[A-Za-z0-9']+")
 _TAIL_END = ".!?\u2026\"'\u201d\u2019"
@@ -89,7 +124,7 @@ def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=No
 
         empty, unchanged, style:continuation-cap, terminal_punct, style:continuation-break,
         style:tone-flattened, negation_flip, invents_name, name_part, vouched_name, length_ratio,
-        fits_card, tail_truncated, content_drop, replaced, ref_borrow
+        fits_card, tail_truncated, content_drop, replaced, ref_borrow, dub_deletion, dub_unattested
 
     ``unchanged`` ignores typographic glyph swaps: a proposal equal to the source after
     folding curly/straight quotes and apostrophes is not an edit (see ``fold_glyphs``).
@@ -186,6 +221,9 @@ def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=No
         return "content_drop"
     if not vouched and replaced_line(orig, new):
         return "replaced"  # the line was discarded, not repaired: an instruction fragment or boilerplate
+    strict = dub_strict_refusal(orig, new, ref, ref_role)
+    if strict:
+        return strict  # role=dub: a deletion, or words the audio's own transcript does not carry
     if not vouched and (len(borrowed_from_ref(orig, new, ref)) >= MAX_REF_BORROW or borrowed_phrase_from_ref(orig, new, ref)):
         return "ref_borrow"
     # The safety net runs LAST: every refusal above is a more concrete diagnosis, and a

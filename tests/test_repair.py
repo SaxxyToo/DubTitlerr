@@ -1350,7 +1350,8 @@ def test_process_feeds_the_prompt_only_the_winning_track_and_records_its_role(tm
     stem = str(tmp_path / "ep_r2_dub")
     dub = repair_ref_stub.track([(0.0, 2.0, "dub caption wording")], role="dub", title="English Dub", index=1)
     trans = repair_ref_stub.track([(0.0, 2.0, "translation wording")], role="translation", title="Full Subtitles [GJM]", index=2)
-    conf_path, prompts = _r2_episode(tmp_path, monkeypatch, stem, [trans, dub])
+    # The reply's added words are in the dub window: an unattested one is refused (dub_unattested).
+    conf_path, prompts = _r2_episode(tmp_path, monkeypatch, stem, [trans, dub], out="dub caption line")
 
     assert repair.process(conf_path) == "repaired"
     assert len(prompts) == 1

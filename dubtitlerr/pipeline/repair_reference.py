@@ -89,10 +89,27 @@ def reference_tracks(video, conf=None):
     """
     try:
         sample = " ".join(str(c.get("text") or "") for c in (conf or ()))
-        return reftracks.references(video, sample_text=sample)
+        tracks = reftracks.references(video, sample_text=sample)
     except Exception as e:  # noqa: BLE001 - observability must never fail the episode
         log("  WARNING reference classification failed; treating this episode as unanchored:", e)
         return []
+    return [_synced(t, conf) for t in tracks]
+
+
+def _synced(track, conf):
+    """``track`` moved onto the dub audio's timeline when it is measurably offset.
+
+    Selection is by time overlap, so an offset track gives every card another line's reference
+    (measured 2026-12-18 on 37 offset episodes: 80% of target cards got a reference sharing no
+    word with the card; 9% after the shift). ``REPAIR_REF_SYNC=0`` turns this off.
+    """
+    if not conf or os.environ.get("REPAIR_REF_SYNC", "1") == "0":
+        return track
+    off = reftracks.estimate_offset(track.events, conf)
+    if not off:
+        return track
+    log(f"  reference track {track.index} is offset from the audio by {off:+.2f}s; shifting it")
+    return reftracks.shift_track(track, off)
 
 
 def select_reference(tracks, a, b):
