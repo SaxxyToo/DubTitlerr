@@ -60,7 +60,6 @@ FIRST_WAVE = {
         "RESTORATION_REPASS",
         "RESTORATION_PASS",
         "SIDECAR_SUFFIX",
-        "ADOPT_DUB_EN",
         "MUX_KEEP_ALL_SUBS",
         "MERGE_INTERVAL",
     ],

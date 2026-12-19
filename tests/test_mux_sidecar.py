@@ -28,7 +28,7 @@ def _stamp(stem):
 def test_sidecar_mode_renames_artifact_and_never_touches_video(tmp_path, monkeypatch):
     monkeypatch.setattr(common, "OUTPUT_ROOT", "")
     monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
-    monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".dub.en")
+    monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".custom")
     v = _video(tmp_path)
     stem = os.path.splitext(v)[0]
     with open(stem + mux.SRT_SUFFIX, "w", encoding="utf-8") as f:
@@ -38,7 +38,7 @@ def test_sidecar_mode_renames_artifact_and_never_touches_video(tmp_path, monkeyp
     assert mux.process(v, apply=True) == "sidecar"
 
     # The artifact is published under the house name and the pipeline copy is gone.
-    assert os.path.exists(stem + ".dub.en.srt")
+    assert os.path.exists(stem + ".custom.srt")
     assert not os.path.exists(stem + mux.SRT_SUFFIX)
     # The video is byte-for-byte and timestamp-for-timestamp the same file.
     after = os.stat(v)
@@ -65,7 +65,7 @@ def test_sidecar_mode_is_idempotent(tmp_path, monkeypatch):
 def test_sidecar_keeps_the_assembled_ass_extension(tmp_path, monkeypatch):
     monkeypatch.setattr(common, "OUTPUT_ROOT", "")
     monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
-    monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".dub.en")
+    monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".custom")
     v = _video(tmp_path)
     stem = os.path.splitext(v)[0]
     with open(stem + mux.ASS_SUFFIX, "w", encoding="utf-8") as f:
@@ -74,7 +74,7 @@ def test_sidecar_keeps_the_assembled_ass_extension(tmp_path, monkeypatch):
     assert mux.process(v, apply=True) == "sidecar"
 
     # The merged artifact stays .ass: converting it to .srt would drop sign positioning.
-    assert os.path.exists(stem + ".dub.en.ass")
+    assert os.path.exists(stem + ".custom.ass")
     assert _stamp(stem)["stages"]["signs_merge"] is True
 
 
@@ -94,7 +94,7 @@ def test_sidecar_refuses_a_dialogue_only_fallback_after_a_signs_failure(tmp_path
 def test_dry_run_plans_without_writing(tmp_path, monkeypatch):
     monkeypatch.setattr(common, "OUTPUT_ROOT", "")
     monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
-    monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".dub.en")
+    monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".custom")
     v = _video(tmp_path)
     stem = os.path.splitext(v)[0]
     with open(stem + mux.SRT_SUFFIX, "w", encoding="utf-8") as f:
@@ -102,7 +102,7 @@ def test_dry_run_plans_without_writing(tmp_path, monkeypatch):
 
     assert mux.process(v, apply=False) == "plan"
     assert os.path.exists(stem + mux.SRT_SUFFIX)
-    assert not os.path.exists(stem + ".dub.en.srt")
+    assert not os.path.exists(stem + ".custom.srt")
     assert not artifact_store.exists(stem, "done")
 
 
@@ -130,31 +130,54 @@ def test_build_cmd_keeps_the_mislabeled_track_when_asked(monkeypatch):
     assert cmd[cmd.index("-s") + 1] == "2"
 
 
-def test_sidecar_preserves_a_foreign_file_at_the_destination(tmp_path, monkeypatch):
-    """The dubsub pipeline also writes .dub.en.srt. Sidecar mode must not silently replace
-    a subtitle this pipeline did not put there."""
+def test_sidecar_refuses_a_foreign_file_at_the_destination(tmp_path, monkeypatch):
+    """A subtitle this pipeline did not write (a sourced dubtitle, say) is never renamed,
+    hidden or replaced: the delivery refuses and leaves both files untouched."""
+    monkeypatch.setattr(common, "OUTPUT_ROOT", "")
+    monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
+    monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".custom")
+    v = _video(tmp_path)
+    stem = os.path.splitext(v)[0]
+    src = stem + mux.SRT_SUFFIX
+    with open(src, "w", encoding="utf-8") as f:
+        f.write(SRT)
+    foreign = stem + ".custom.srt"
+    with open(foreign, "w", encoding="utf-8") as f:
+        f.write("somebody else's subtitle\n")
+
+    assert mux.process(v, apply=True) == "refused"
+
+    assert open(foreign, encoding="utf-8").read() == "somebody else's subtitle\n"
+    assert not os.path.exists(foreign + ".bak")
+    assert os.path.exists(src), "our assembled artifact stays for a later retry"
+    assert not artifact_store.exists(stem, "done")
+    assert common.read_stages(stem)["mux"]["outcome"] == "refused"
+
+
+def test_sidecar_refuses_the_sourced_dub_en_suffix_as_a_target(tmp_path, monkeypatch):
+    """Our delivery target is .eng.dubtitles.<ext>; .dub.en.<ext> belongs to sourced
+    dubtitles and must never be written by us."""
     monkeypatch.setattr(common, "OUTPUT_ROOT", "")
     monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
     monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".dub.en")
     v = _video(tmp_path)
     stem = os.path.splitext(v)[0]
-    with open(stem + mux.SRT_SUFFIX, "w", encoding="utf-8") as f:
+    src = stem + mux.SRT_SUFFIX
+    with open(src, "w", encoding="utf-8") as f:
         f.write(SRT)
-    foreign = stem + ".dub.en.srt"
-    with open(foreign, "w", encoding="utf-8") as f:
-        f.write("somebody else's subtitle\n")
 
-    assert mux.process(v, apply=True) == "sidecar"
-
-    assert open(foreign + ".bak", encoding="utf-8").read() == "somebody else's subtitle\n"
-    assert "Hello" in open(foreign, encoding="utf-8").read()
+    assert mux.process(v, apply=True) == "refused"
+    assert not os.path.exists(stem + ".dub.en.srt")
+    assert os.path.exists(src)
+    assert not artifact_store.exists(stem, "done")
+    assert common.read_stages(stem)["mux"]["outcome"] == "refused"
 
 
 def test_sidecar_does_not_back_up_its_own_previous_output(tmp_path, monkeypatch):
     """A stale-VERSION stamp (the version-bump path) is still our own file: no .bak."""
     monkeypatch.setattr(common, "OUTPUT_ROOT", "")
     monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
-    monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".dub.en")
+    monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".custom")
     v = _video(tmp_path)
     stem = os.path.splitext(v)[0]
     with open(stem + mux.SRT_SUFFIX, "w", encoding="utf-8") as f:
@@ -170,7 +193,7 @@ def test_sidecar_does_not_back_up_its_own_previous_output(tmp_path, monkeypatch)
         f.write("second run\n")
 
     assert mux.process(v, apply=True) == "sidecar"
-    assert not os.path.exists(stem + ".dub.en.srt.bak")
+    assert not os.path.exists(stem + ".custom.srt.bak")
 
 
 def test_stamp_without_a_mode_reads_as_mux():

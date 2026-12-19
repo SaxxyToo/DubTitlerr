@@ -365,9 +365,7 @@ def test_a_signs_crash_whose_record_cannot_be_written_still_blocks_mux(tmp_path,
     broken = tmp_path / "broken-store"
     os.mkdir(broken)
     # repair exits 0 with no record (passes the gate: rc == 0); signs then dies without one.
-    res, calls = _gated_run(
-        tmp_path, root, extra_env={"ARTIFACT_STORE": str(broken)}, repair="silent", signs="exit3"
-    )
+    res, calls = _gated_run(tmp_path, root, extra_env={"ARTIFACT_STORE": str(broken)}, repair="silent", signs="exit3")
     assert calls[:2] == ["repair ep01", "signs ep01"] and "mux ep01" not in calls, (calls, res.stdout, res.stderr)
     assert "skip mux: signs crashed (no record)" in res.stdout
 
@@ -604,9 +602,9 @@ def test_sweep_on_still_merges_every_show(tmp_path):
 # --- adopting another pipeline's .dub.en sidecar (ADOPT_DUB_EN) --------------------------
 
 
-def test_a_dub_en_sidecar_is_adopted_only_when_asked(tmp_path):
-    """Off by default the pass must never move a file it did not produce; on, the file is
-    renamed to the pipeline's artifact name and goes through repair -> signs -> mux."""
+def test_a_dub_en_sidecar_is_never_adopted(tmp_path):
+    """The sourced .dub.en lane is left alone: the old ADOPT bridge is gone, so no env
+    value renames a sourced file into our artifact name."""
     root = tmp_path / "library"
     show = root / "Show"
     show.mkdir(parents=True)
@@ -617,13 +615,12 @@ def test_a_dub_en_sidecar_is_adopted_only_when_asked(tmp_path):
 
     res, calls = _gated_run(tmp_path, root)
     assert calls == [], (calls, res.stdout, res.stderr)
-    assert dub.exists(), "default: a dubsub sidecar is left alone"
+    assert dub.exists()
 
     res2, calls2 = _gated_run(tmp_path, root, extra_env={"ADOPT_DUB_EN": "1"})
-    assert calls2 == ["repair ep01", "signs ep01", "mux ep01"], (calls2, res2.stdout, res2.stderr)
-    assert "### adopt ep01.dub.en.srt" in res2.stdout
-    assert not dub.exists()
-    assert (show / "ep01.eng.dubtitles.ass").exists()
+    assert calls2 == [], (calls2, res2.stdout, res2.stderr)
+    assert dub.exists(), "a sourced sidecar is never renamed"
+    assert not (show / "ep01.eng.dubtitles.ass").exists()
 
 
 def test_publish_gate_blocks_mux_when_the_sidecar_cannot_be_validated(tmp_path):
