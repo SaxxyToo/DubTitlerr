@@ -26,7 +26,10 @@ from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import score as g  # noqa: E402
+import stats  # noqa: E402
 
+NEAR_DUP = 0.85  # word-sequence similarity at which a reference counts as a copy of the answer key;
+# real translation tracks measured at most 0.63 on the standard subset
 SUMMARY_KEYS = ("targets", "repaired", "unchanged", "rejected_guard", "llm_empty", "unreachable", "skipped_no_ref")
 
 
@@ -64,6 +67,66 @@ def translation_tracks(rt, pysubs2, cache, stem, sample_text):
         if role == rt.ROLE_TRANSLATION and ev:
             out.append(rt.Track(w["index"], w["codec"], "eng", w["title"], rt.PROVENANCE_NATIVE, role, True, ov, ev))
     return out
+
+
+def _words(events):
+    return [x for e in events for x in g.norm_words(e.text)]
+
+
+def isolation_check(tracks, gold):
+    """Raise unless repair's references are free of the answer key: neither the gold track itself
+    nor a near-duplicate of it (normalised word-sequence similarity >= NEAR_DUP)."""
+    from rapidfuzz.distance import Levenshtein as Lev
+
+    if gold is None:
+        raise RuntimeError("no answer-key track: the episode cannot be scored, so it must not be run")
+    gw = _words(gold["events"])
+    for t in tracks:
+        if t.index == gold["index"]:
+            raise RuntimeError(f"isolation: the answer-key track (index {t.index}) reached repair")
+        sim = Lev.normalized_similarity(_words(t.events), gw)
+        if sim >= NEAR_DUP:
+            raise RuntimeError(f"isolation: track {t.index} is a near-duplicate of the answer key (similarity {sim:.2f})")
+
+
+def _gold_for(rt, pysubs2, cache, db, stem):
+    d = g.cache_dir(cache, stem)
+    words = json.loads(g.load_text(db, stem, "words"))["words"]
+    return g.pick_gold(_load(os.path.join(d, "meta.json")), d, " ".join(w["text"] for w in words), rt, pysubs2)
+
+
+def cmd_subset(a):
+    """The standard e2e subset: per dubbed show, the 2 episodes with translation tracks whose stem
+    hash sorts lowest, plus the `--no-ref` lowest-hash episodes with none. English originals are
+    never picked. Deterministic and blind to results."""
+    sys.path.insert(0, g.REPO)
+    import pysubs2
+
+    from dubtitlerr.core import reftracks as rt
+
+    db = sqlite3.connect(f"file:{a.db}?mode=ro", uri=True)
+    cands = [c for c in _load(a.candidates) if not c.get("english_original")]
+    with_ref, no_ref = {}, []
+    for c in sorted(cands, key=lambda c: _h(c["stem"])):
+        stem = c["stem"]
+        if not os.path.exists(os.path.join(g.cache_dir(a.cache, stem), "meta.json")):
+            continue
+        if _gold_for(rt, pysubs2, a.cache, db, stem) is None:
+            continue
+        conf = json.loads(g.load_text(db, stem, "conf"))
+        n = len(translation_tracks(rt, pysubs2, a.cache, stem, " ".join(x["text"] for x in conf)))
+        if n:
+            with_ref.setdefault(g.show_of(stem), []).append(stem)
+        else:
+            no_ref.append(stem)
+    picked = [s for show in sorted(with_ref) for s in with_ref[show][: a.per_show]] + no_ref[: a.no_ref]
+    with open(a.out, "w", encoding="utf-8") as f:
+        json.dump(picked, f, indent=1)
+    print(
+        f"subset: {len(picked)} episodes ({len(with_ref)} shows with translation tracks, "
+        f"{min(a.no_ref, len(no_ref))} with no reference)"
+    )
+    return 0
 
 
 def cmd_run(a):
@@ -109,19 +172,27 @@ def cmd_run(a):
             for i, c in enumerate(conf, 1):
                 f.write(f"{i}\n{common.ts_srt(c['start'])} --> {common.ts_srt(c['end'])}\n{c['text']}\n\n")
         tracks = translation_tracks(reftracks, pysubs2, a.cache, stem, " ".join(c["text"] for c in conf))
+        gold = _gold_for(reftracks, pysubs2, a.cache, src, stem)
+        isolation_check(tracks, gold)
         repair.find_video = lambda s, v=video_of[stem]: v
         repair.glossary_for = lambda v, gl=gl: gl
         reftracks.references = lambda v, sample_text=None, sub_langs=None, t=tracks: list(t)
         t0 = time.time()
         outcome = repair.process(sb)
         summ = artifact_store.get_json(sb, "repair-summary") or {}
-        texts = [e.plaintext.replace("\n", " ") for e in pysubs2.load(sb + repair.SRT_SUFFIX).events]
+        evs = pysubs2.load(sb + repair.SRT_SUFFIX).events
+        texts = [e.plaintext.replace("\n", " ") for e in evs]
+        times = [(e.start / 1000, e.end / 1000) for e in evs]
         with open(os.path.join(sb_root, _h(stem), "out.json"), "w", encoding="utf-8") as f:
-            json.dump({"stem": stem, "before": [c["text"] for c in conf], "texts": texts}, f)
+            json.dump(
+                {"stem": stem, "gold_index": gold["index"], "before": [c["text"] for c in conf], "texts": texts, "times": times},
+                f,
+            )
         r = results[stem] = {
             "outcome": outcome,
             "secs": round(time.time() - t0, 1),
             "refs": len(tracks),
+            "gold_index": gold["index"],
             **{k: summ.get(k) for k in SUMMARY_KEYS},
         }
         print(
@@ -136,6 +207,8 @@ def cmd_run(a):
 
 
 def cmd_score(a):
+    """Every arm against the text before repair, per episode. Fails loudly on a missing output;
+    an arm that changed the card count is scored at episode level only and counted apart."""
     sys.path.insert(0, g.REPO)
     import pysubs2
     from rapidfuzz.distance import Levenshtein as Lev
@@ -145,76 +218,135 @@ def cmd_score(a):
     arms = a.arms.split(",")
     db = sqlite3.connect(f"file:{a.db}?mode=ro", uri=True)
     offsets = {r["stem"]: r.get("gold_offset_s") or 0.0 for r in _load(a.scores)}
-    W = {k: Counter() for k in ("before", *arms)}
-    L = {k: Counter() for k in arms}
-    skipped = 0
-    for stem in _load(a.subset):
-        outs = {}
-        for arm in arms:
-            p = os.path.join(a.workdir, "e2e", arm, _h(stem), "out.json")
-            outs[arm] = _load(p) if os.path.exists(p) else None
+    subset = _load(a.subset)
+    missing = [
+        (arm, s) for s in subset for arm in arms if not os.path.exists(os.path.join(a.workdir, "e2e", arm, _h(s), "out.json"))
+    ]
+    if missing:
+        raise SystemExit(f"{len(missing)} arm outputs missing (first arm: {missing[0][0]}); run every arm on the whole subset")
+    summaries = {}
+    for arm in arms:
+        p = os.path.join(a.workdir, "e2e", f"{arm}_summary.json")
+        summaries[arm] = _load(p) if os.path.exists(p) else {}
+    hk = stats.holdout_keys()
+    eps = []
+    for stem in subset:
+        outs = {arm: _load(os.path.join(a.workdir, "e2e", arm, _h(stem), "out.json")) for arm in arms}
         conf = json.loads(g.load_text(db, stem, "conf"))
-        if any(o is None or len(o["texts"]) != len(conf) for o in outs.values()):
-            skipped += 1
-            continue
-        d = g.cache_dir(a.cache, stem)
-        words = json.loads(g.load_text(db, stem, "words"))["words"]
-        gold = g.pick_gold(_load(os.path.join(d, "meta.json")), d, " ".join(w["text"] for w in words), rt, pysubs2)
+        gold = _gold_for(rt, pysubs2, a.cache, db, stem)
+        for arm, o in outs.items():
+            if o.get("gold_index") is not None and o["gold_index"] != gold["index"]:
+                raise SystemExit(f"arm {arm}: answer-key track changed since the run; rerun it")
         off = offsets.get(stem, 0.0)
         gev = [rt.Event(e.start + off, e.end + off, e.text) for e in gold["events"] if not g.is_song(e.text)]
         cov = g.merge_intervals([(e.start - g.PAD, e.end + g.PAD) for e in gev])
         ref = [x for e in gev for x in g.norm_words(e.text)]
-        texts = {"before": [c["text"] for c in conf], **{arm: o["texts"] for arm, o in outs.items()}}
-        rows = {k: [g.timed_words(c["start"], c["end"], t, cov) for c, t in zip(conf, v)] for k, v in texts.items()}
+        cards = {"before": [(c["start"], c["end"], c["text"]) for c in conf]}
+        for arm, o in outs.items():
+            times = o.get("times") or [(c["start"], c["end"]) for c in conf]
+            cards[arm] = [(t[0], t[1], x) for t, x in zip(times, o["texts"])]
+        rows = {k: [g.timed_words(st, en, t, cov) for st, en, t in v] for k, v in cards.items()}
+        ep = {
+            "stem": stem,
+            "refs": any(summaries[arm].get(stem, {}).get("refs") for arm in arms),
+            "holdout": stats.show_key(g.show_of(stem)) in hk,
+            "W": {},
+            "L": {},
+            "reseg": [],
+        }
         for k, rw in rows.items():
-            W[k].update(g.wer_counts(Lev, [x for r in rw for x in r], ref))
+            ep["W"][k] = g.wer_counts(Lev, [x for r in rw for x in r], ref)
         pos = g.gold_cursor(Lev, [x for r in rows["before"] for x in r], ref)
-        k0 = 0
-        for i, bw in enumerate(rows["before"]):
-            span = ref[pos[k0] : pos[k0 + len(bw)]]
-            k0 += len(bw)
-            if not bw:
+        for arm in arms:
+            c = ep["L"][arm] = Counter()
+            if len(rows[arm]) != len(rows["before"]):
+                ep["reseg"].append(arm)
                 continue
-            eb = Lev.distance(bw, span)
-            for arm in arms:
+            k0 = 0
+            for i, bw in enumerate(rows["before"]):
+                span = ref[pos[k0] : pos[k0 + len(bw)]]
+                k0 += len(bw)
                 aw = rows[arm][i]
-                if aw == bw:
+                if not bw or aw == bw:
                     continue
-                ea = Lev.distance(aw, span)
-                c = L[arm]
+                eb, ea = Lev.distance(bw, span), Lev.distance(aw, span)
                 c["changed"] += 1
                 c["helped"] += ea < eb
                 c["hurt"] += ea > eb
                 c["broke_correct"] += eb == 0 and ea > 0
                 c["net"] += eb - ea
-    print(f"episodes scored: {len(_load(a.subset)) - skipped} (skipped: {skipped})")
-    print("\n== word error vs dub captions")
-    for k in ("before", *arms):
-        print(f"  {k:24} {100 * g.wer(W[k]):6.2f}%")
-    print("\n== what each arm changed (per card, vs the text before repair)")
+        eps.append(ep)
+    print(f"episodes scored: {len(eps)}")
     for arm in arms:
-        c = L[arm]
+        n = sum(arm in e["reseg"] for e in eps)
+        if n:
+            print(f"  {arm}: {n} episodes changed segmentation (episode-level word error only, no per-card counts)")
+    groups = [
+        ("tuning shows, translation references", [e for e in eps if not e["holdout"] and e["refs"]]),
+        ("tuning shows, no reference", [e for e in eps if not e["holdout"] and not e["refs"]]),
+        ("FINAL HOLDOUT shows (do not tune on these)", [e for e in eps if e["holdout"]]),
+    ]
+    for title, grp in groups:
+        if grp:
+            _score_group(title, grp, arms, summaries)
+    return 0
+
+
+def _errs(c):
+    return c["sub"] + c["del"] + c["ins"]
+
+
+def _score_group(title, eps, arms, summaries):
+    print(f"\n==== {title}: {len(eps)} episodes, {len({g.show_of(e['stem']) for e in eps})} shows")
+    keys = ("before", *arms)
+    pooled = {k: Counter() for k in keys}
+    for e in eps:
+        for k in keys:
+            pooled[k].update(e["W"][k])
+    shows = sorted({g.show_of(e["stem"]) for e in eps})
+    per_show = {
+        k: [stats.rate(sum((Counter(e["W"][k]) for e in eps if g.show_of(e["stem"]) == sh), Counter())) for sh in shows]
+        for k in keys
+    }
+    print(f"  {'arm':24} {'pooled':>8} {'equal-wt':>8}")
+    for k in keys:
+        print(f"  {k:24} {100 * g.wer(pooled[k]):7.2f}% {100 * stats.equal_weighted(per_show[k]):7.2f}%")
+    print("  paired change in word error (episodes resampled, 95% CI):")
+    pairs = [("before", arm) for arm in arms] + [(arms[0], arm) for arm in arms[1:]]
+    for x, y in pairs:
+        ch, lo, hi = stats.paired_ci([(_errs(e["W"][x]), _errs(e["W"][y]), e["W"][x]["ref"]) for e in eps])
+        print(f"    {x} -> {y}: {ch:+.2f} points ({lo:+.2f} to {hi:+.2f})")
+    print("  what each arm changed (per card, vs the text before repair):")
+    for arm in arms:
+        c = sum((e["L"][arm] for e in eps), Counter())
+        t = Counter()
+        for e in eps:
+            v = summaries[arm].get(e["stem"]) or {}
+            t.update({k: v.get(k) or 0 for k in SUMMARY_KEYS})
+        sent = t["targets"] - t["skipped_no_ref"]
+        per = f"{c['net'] / sent:+.3f}" if sent else "-"
         print(
-            f"  {arm:24} changed {c['changed']:5}  helped {c['helped']:5}  hurt {c['hurt']:4}  "
-            f"broke a correct card {c['broke_correct']:4}  net word errors removed {c['net']:+5}"
+            f"    {arm:22} changed {c['changed']:5}  helped {c['helped']:5}  hurt {c['hurt']:4}  "
+            f"broke a correct card {c['broke_correct']:4}  net errors removed {c['net']:+5}  "
+            f"per attempt {per}  (targets {t['targets']}, sent {sent}, repaired {t['repaired']}, "
+            f"left alone {t['unchanged']}, guard refused {t['rejected_guard']})"
         )
     for arm in arms:
-        p = os.path.join(a.workdir, "e2e", f"{arm}_summary.json")
-        if os.path.exists(p):
-            t = Counter()
-            for v in _load(p).values():
-                t.update({k: v.get(k) or 0 for k in SUMMARY_KEYS})
-            print(
-                f"  {arm:24} targets {t['targets']}, sent {t['targets'] - t['skipped_no_ref']}, repaired {t['repaired']}, "
-                f"left alone {t['unchanged']}, guard refused {t['rejected_guard']}, no reference {t['skipped_no_ref']}"
-            )
-    return 0
+        worst = sorted(eps, key=lambda e: -g.wer(e["W"][arm]))[:3]
+        print(f"  worst for {arm}: " + "; ".join(f"{g.episode_label(e['stem'])} {100 * g.wer(e['W'][arm]):.1f}%" for e in worst))
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     env = os.environ.get
+    sp = sub.add_parser("subset")
+    sp.add_argument("--candidates", required=True)
+    sp.add_argument("--cache", required=True)
+    sp.add_argument("--db", required=True)
+    sp.add_argument("--out", required=True)
+    sp.add_argument("--per-show", type=int, default=2)
+    sp.add_argument("--no-ref", type=int, default=4)
     for name in ("run", "score"):
         p = sub.add_parser(name)
         wd = env("GOLD_DIR")
@@ -233,7 +365,7 @@ def main(argv=None):
             p.add_argument("--arms", required=True, help="comma-separated arm names")
             p.add_argument("--scores", required=True, help="score.py output (for per-episode caption offsets)")
     a = ap.parse_args(argv)
-    return cmd_run(a) if a.cmd == "run" else cmd_score(a)
+    return {"subset": cmd_subset, "run": cmd_run, "score": cmd_score}[a.cmd](a)
 
 
 if __name__ == "__main__":

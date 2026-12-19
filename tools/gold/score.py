@@ -36,6 +36,9 @@ import sys
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stats  # noqa: E402
+
 classify = None
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TEXT_CODECS = {"ass": ".ass", "ssa": ".ass", "subrip": ".srt", "mov_text": ".srt"}
@@ -118,6 +121,19 @@ def map_path(path, maps):
     return path
 
 
+def english_original(video):
+    """Every audio track English: the pipeline's own predicate (media_select). Such episodes have no
+    dub, are never published (#281), and are excluded from every result here."""
+    sys.path.insert(0, REPO)
+    from dubtitlerr.core import media_select
+
+    try:
+        streams = media_select.probe_audio_streams(video, timeout=120)
+    except media_select.MediaProbeError:
+        return False
+    return bool(streams) and media_select.english_original(streams)
+
+
 def cmd_candidates(a):
     """Episodes in the store whose video exists and carries an English text subtitle track."""
     db = sqlite3.connect(f"file:{a.db}?mode=ro", uri=True)
@@ -138,7 +154,7 @@ def cmd_candidates(a):
             (s.get("codec_name") or "") in TEXT_CODECS and ((s.get("tags") or {}).get("language") or "").lower() in LANGS
             for s in streams
         ):
-            out.append({"stem": stem, "video": video})
+            out.append({"stem": stem, "video": video, "english_original": english_original(video)})
             seen["english text track"] += 1
         else:
             seen["no english text track"] += 1
@@ -401,6 +417,11 @@ def shipped_events(video, pysubs2):
     return None, None
 
 
+def _matched(Lev, hyp, ref):
+    """Words of ``hyp`` that align exactly to ``ref``."""
+    return sum(op.src_end - op.src_start for op in Lev.opcodes(hyp, ref) if op.tag == "equal")
+
+
 def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss_cache):
     stem, video = item["stem"], item["video"]
     d = cache_dir(a.cache, stem)
@@ -509,6 +530,8 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
         "status": "ok",
         "model": str(summ.get("model") or "unknown"),
         "anchor_mode": summ.get("anchor_mode"),
+        "gold_index": gold["index"],
+        "english_original": bool(item.get("english_original")),
         "gold_title_kind": gold["title_kind"],
         "gold_overlap": gold["overlap"],
         "gold_words": len(ref),
@@ -540,6 +563,7 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
     lc = Counter()
     feats = []
     reps = []
+    damaged = 0
     k0 = 0
     for (k, bw), (_, cw) in zip(B_rows, C_rows):
         span = ref[pos[k0] : pos[k0 + len(bw)]]
@@ -569,6 +593,7 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
         else:
             lc["rows_right_target"] += tgt
         if cw != bw:
+            damaged += _matched(Lev, bw, span) - min(_matched(Lev, bw, span), _matched(Lev, cw, span))
             ec = Lev.distance(cw, span)
             lc["repaired"] += 1
             lc["rep_helped"] += ec < eb
@@ -598,6 +623,17 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
             )
         elif tgt and eb:
             lc["target_wrong_left"] += 1
+    names = {w for n in gloss.get("names") or [] for w in norm_words(str(n))}
+    for stage, hyp in (("B", B), ("C", C), ("D", D)):
+        if hyp is None:
+            continue
+        hit = set()
+        for op in Lev.opcodes(hyp, ref):
+            if op.tag == "equal":
+                hit.update(range(op.dest_start, op.dest_end))
+        res[stage]["names"] = sum(1 for i, w in enumerate(ref) if w in names)
+        res[stage]["name_err"] = sum(1 for i, w in enumerate(ref) if w in names and i not in hit)
+    lc["words_damaged"] = damaged
     res["lines"] = dict(lc)
     res["repairs"] = reps  # [kind, errors_before, errors_after, n_words, avg_logprob, name_suspect]
     res["row_features"] = feats  # [avg_logprob, min_word_prob, nsp, n_words, is_target, errors, name_suspect, dur]
@@ -662,6 +698,18 @@ def report(rows):
     ok = [r for r in rows if r["status"] == "ok"]
     suspect = [r for r in ok if wer(r["B"]) > SUSPECT_WER]
     good = [r for r in ok if wer(r["B"]) <= SUSPECT_WER]
+    eo = [r for r in good if r.get("english_original")]
+    if eo:
+        print(f"English-original episodes excluded (no dub; never published): {len(eo)}")
+        good = [r for r in good if not r.get("english_original")]
+    hk = stats.holdout_keys()
+    held = [r for r in good if stats.show_key(show_of(r["stem"])) in hk]
+    if held:
+        print(
+            f"final-holdout shows reported separately, never used for tuning: {len({show_of(r['stem']) for r in held})} "
+            f"({len(held)} episodes)"
+        )
+        good = [r for r in good if r not in held]
     print(
         f"gold suspect (conf WER > {SUSPECT_WER:.0%}, excluded below): {len(suspect)}"
         + (f"  [{', '.join(sorted(Counter(show_of(r['stem'])[:24] for r in suspect)))}]" if suspect else "")
@@ -765,6 +813,76 @@ def report(rows):
     un = sum(r.get("repair_unmatched", 0) for r in good)
     ap = sum(r.get("repair_applied", 0) for r in good)
     print(f"(repair.csv changes mapped onto cards: {ap}, unmatched {un})")
+    per_show_report("tuning shows", good)
+    if held:
+        per_show_report("FINAL HOLDOUT shows (do not tune on these)", held)
+
+
+def _shipped(r):
+    return r["D"] or r["C"]
+
+
+def episode_label(stem):
+    """Show plus the SxxEyy code when the name carries one; never the episode title."""
+    m = re.search(r"S\d{1,2}E\d{1,3}", stem, re.I)
+    return f"{show_of(stem)[:28]} {m.group(0).upper() if m else '(no code)'}"
+
+
+def per_show_report(title, group):
+    """Per-show before/after, pooled and equal-weighted, by reference condition, worst episodes, CIs."""
+    if not group:
+        return
+    print(f"\n==== {title}: {len(group)} episodes")
+
+    def tot(rs, stage):
+        c = Counter()
+        for r in rs:
+            st = _shipped(r) if stage == "D" else r.get(stage)
+            if st:
+                c.update(st)
+        return c
+
+    shows = sorted({show_of(r["stem"]) for r in group})
+    print(
+        f"{'show':30} {'eps':>3} {'words':>7} | before repair: {'err':>6} {'sub':>5} {'del':>5} {'ins':>5} {'nameErr':>7} | "
+        f"shipped: {'err':>6} {'sub':>5} {'del':>5} {'ins':>5} {'nameErr':>7} | {'damaged':>7}"
+    )
+    rates = {"B": [], "C": [], "D": []}
+    for sh in shows:
+        rs = [r for r in group if show_of(r["stem"]) == sh]
+        b, d = tot(rs, "B"), tot(rs, "D")
+        dmg = sum((r.get("lines") or {}).get("words_damaged", 0) for r in rs)
+        for k in rates:
+            rates[k].append(wer(tot(rs, k)))
+        print(
+            f"{sh[:30]:30} {len(rs):3} {b['ref']:7} | {'':15}{100 * wer(b):5.2f}% {b['sub']:5} {b['del']:5} {b['ins']:5} "
+            f"{b['name_err']:7} | {'':9}{100 * wer(d):5.2f}% {d['sub']:5} {d['del']:5} {d['ins']:5} {d['name_err']:7} | {dmg:7}"
+        )
+    print(
+        "pooled (every word counts once):        " + "  ".join(f"{k} {100 * wer(tot(group, k)):5.2f}%" for k in ("B", "C", "D"))
+    )
+    print(
+        "equal-weighted (every show counts once): "
+        + "  ".join(f"{k} {100 * stats.equal_weighted(rates[k]):5.2f}%" for k in ("B", "C", "D"))
+    )
+    for k, lab in (("C", "after repair"), ("D", "shipped")):
+        pairs = []
+        for r in group:
+            st = _shipped(r) if k == "D" else r.get(k)
+            if st and r["B"]["ref"]:
+                pairs.append((r["B"]["sub"] + r["B"]["del"] + r["B"]["ins"], st["sub"] + st["del"] + st["ins"], r["B"]["ref"]))
+        ch, lo, hi = stats.paired_ci(pairs)
+        print(f"change before repair -> {lab}: {ch:+.2f} points (95% CI {lo:+.2f} to {hi:+.2f}, episodes resampled)")
+    conds = Counter(r.get("anchor_mode") or "unknown" for r in group)
+    print("by reference condition (repair's anchor mode; live repair saw the dub captions, so these are leaky):")
+    for cnd in sorted(conds):
+        rs = [r for r in group if (r.get("anchor_mode") or "unknown") == cnd]
+        print(
+            f"  {cnd:14} {len(rs):4} eps  before {100 * wer(tot(rs, 'B')):5.2f}%  after repair {100 * wer(tot(rs, 'C')):5.2f}%  "
+            f"shipped {100 * wer(tot(rs, 'D')):5.2f}%"
+        )
+    worst = sorted(group, key=lambda r: -wer(_shipped(r)))[:5]
+    print("worst episodes (shipped): " + "; ".join(f"{episode_label(r['stem'])} {100 * wer(_shipped(r)):.1f}%" for r in worst))
 
 
 def main(argv=None):

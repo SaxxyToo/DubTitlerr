@@ -30,6 +30,19 @@ by model and by show, plus line-level targeting and repair counts and cue timing
 episode's caption track is shifted onto the audio when it is offset, and the comparison is
 restricted to caption-time coverage. Numbers are read as words ("2" and "two" score the same).
 
+It also prints, for each show: deleted, inserted and substituted words before repair and as
+shipped, glossary-name errors, and correct words that repair damaged. Each block gives pooled
+(every word counts once) and equal-weighted (every show counts once) rates, the change with a
+95% paired bootstrap interval (episodes resampled), results by reference condition, and the
+worst episodes. Live repair saw the dub captions, so the library's own repair numbers are
+leaky; judge repair changes with the harness below.
+
+**Exclusions and the holdout.** English originals (every audio track English) have no dub and
+are never published, so they are excluded and counted. `holdout.json` names two shows, by
+hash, as the final holdout. Their results are printed in their own block. Never tune a
+threshold, fit a weight or choose a variant on them; read them once, at the end. The shows
+were chosen by `stats.pick_holdout` (lowest-sorting hash), blind to results.
+
 ## End-to-end repair harness
 
 `e2e.py run` replays the real `repair.process` on a subset of episodes in a sandbox, with
@@ -39,13 +52,29 @@ local model costs nothing; a paid model needs the owner's approval, with the key
 the owner's own shell.
 
 ```sh
-uv run --with rapidfuzz python tools/gold/e2e.py run --arm base --subset SUBSET.json \
+uv run --with rapidfuzz python tools/gold/e2e.py subset --candidates $GOLD_DIR/candidates.json \
+    --cache $GOLD_DIR/cache --db COPY.db --out $GOLD_DIR/subset.json
+uv run --with rapidfuzz python tools/gold/e2e.py run --arm base --subset $GOLD_DIR/subset.json \
     --candidates $GOLD_DIR/candidates.json --cache $GOLD_DIR/cache --db COPY.db --config SNAPSHOT \
     --set REPAIR_BACKEND=llamacpp --set REPAIR_LLAMACPP_URL=... --set REPAIR_MODEL=...
-uv run --with rapidfuzz python tools/gold/e2e.py score --arms base,change --subset SUBSET.json \
+uv run --with rapidfuzz python tools/gold/e2e.py score --arms base,change --subset $GOLD_DIR/subset.json \
     --cache $GOLD_DIR/cache --db COPY.db --scores $GOLD_DIR/scores.json
 ```
 
+`subset` picks the standard set, blind to results: per dubbed show, the two episodes with
+translation tracks whose stem hash sorts lowest, plus four episodes with no reference. English
+originals are never picked.
+
+**Isolation guard.** Before each episode, `run` finds the answer-key track and refuses to start
+if that track, or a near-duplicate of it (normalised word-sequence similarity 0.85 or more),
+would reach repair. Real translation tracks measured at most 0.63. The answer-key track index is
+recorded per episode, and `score` stops if it has changed since the run.
+
 Run one arm on `main` and one on the branch under test (or with `--regenerate-glossary` when the
-change is in the glossary pass), then score both. `score` prints word error per arm and, per
-card, how many lines each arm helped, hurt or broke.
+change is in the glossary pass), then score both. `score` stops if any arm is missing an
+episode. It reports translation-reference and no-reference episodes separately, and the holdout
+shows in their own block. Each block gives pooled and equal-weighted word error per arm, paired
+95% intervals (before to each arm, and first arm to each other arm), and per card how many
+lines each arm helped, hurt or broke. It also gives net errors removed per attempted line, so
+arms with different budgets compare fairly, and the worst episodes. An arm that changed the card
+count is scored at episode level only and listed separately.
