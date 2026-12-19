@@ -625,6 +625,9 @@ def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
             os.replace(src, dest)  # same directory, so the swap is atomic
         write_stamp(stamp, orig, stages=stages, mode="sidecar")
         write_stage(stem, "mux", "ok")
+        # Capture AFTER the stamp exists: on a first delivery the report must see the new
+        # mode/size/mtime, and on re-delivery it must not carry the previous stamp's values.
+        _record_quality(stem, dest)
         log(f"  sidecar kept: {os.path.basename(dest)} (video untouched)")
         return "sidecar"
     except OSError as e:
@@ -791,8 +794,6 @@ def process(orig, apply):
         # Same order as mux mode: an episode that already shipped cannot be held back.
         if held_for_review(stem):
             return "held-for-review"
-        if apply:
-            _record_quality(stem, src)
         return finalize_sidecar(orig, stem, src, stamp, apply)
     if already_delivered(read_stamp(stamp), orig, "mux"):
         return "already-muxed"  # stat-only, version-aware stamp is the ONLY guard
@@ -805,10 +806,6 @@ def process(orig, apply):
     if not has_room(_free_bytes(orig), os.path.getsize(orig)):
         log("  skip (low disk):", os.path.basename(orig))
         return "skip-no-room"
-    if apply:
-        # Observability written before the remux: the report describes the assembled
-        # sidecar about to be published, and a failed report never blocks publication.
-        _record_quality(stem, src)
     out = temp_path(stem)
     final = stem + ".mkv"  # every episode ends as an mkv
     cmd, dropped = build_cmd(identify(orig), orig, src, out)
@@ -879,6 +876,9 @@ def process(orig, apply):
             return "refused"
         _finalize(out, final)  # write the muxed mkv
         stamped = False  # renamed: the stamp is now valid, keep it whatever follows
+        # Capture AFTER the new stamp is valid and the new video is in place, while the
+        # assembled sidecar still exists (normal cleanup removes it just below).
+        _record_quality(stem, src)
         # The stamp is written: the episode IS done. Cleanup failures from here on must not
         # reach the crashed path below — the next sweep returns already-muxed at the stamp
         # check before any write_stage, so a crashed record would never be cleared.

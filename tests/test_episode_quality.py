@@ -617,6 +617,34 @@ def test_a_dry_run_records_nothing(tmp_path, monkeypatch):
     assert artifact_store.get_json(stem, eq.QUALITY_KIND) is None
 
 
+@pytest.mark.parametrize("mode", ["mux", "sidecar"])
+def test_quality_is_captured_after_the_stamp_so_first_publication_provenance_is_complete(tmp_path, monkeypatch, mode):
+    mux, video, stem = _mux_ready(tmp_path, monkeypatch, mode)
+    assert mux.process(video, apply=True) == ("muxed" if mode == "mux" else "sidecar")
+    report = eq.report_view(stem)
+    assert report is not None
+    prov = report["provenance"]
+    assert prov["config"]["output_mode"] == mode
+    assert prov["inputs"]["video_size"] == (5 if mode == "mux" else 100)
+    assert prov["inputs"]["video_mtime"] is not None
+
+
+def test_sidecar_redelivery_refreshes_provenance_to_the_new_stamp(tmp_path, monkeypatch):
+    mux, video, stem = _mux_ready(tmp_path, monkeypatch, "sidecar")
+    assert mux.process(video, apply=True) == "sidecar"
+    first = eq.report_view(stem)
+    assert first["provenance"]["inputs"]["video_size"] == 100
+
+    # Change the video: the old stamp no longer matches, so this is a re-delivery.
+    with open(video, "wb") as f:
+        f.write(b"z" * 250)
+    assert mux.process(video, apply=True) == "sidecar"
+    second = eq.report_view(stem)
+    assert second["provenance"]["inputs"]["video_size"] == 250
+    assert second["provenance"]["config"]["output_mode"] == "sidecar"
+    assert second["provenance"]["inputs"]["video_mtime"] == os.stat(video).st_mtime
+
+
 # --- failure visibility and CLI ------------------------------------------------------
 
 
