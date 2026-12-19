@@ -1234,6 +1234,14 @@ def _retry_wait(retry_after, attempt):
     return 2.0 * 2**attempt
 
 
+def _attach_billable(exc, billable):
+    """Carry the count of earlier attempts that may have been billed on the raised error."""
+    try:
+        exc.billable_attempts = int(billable)
+    except Exception:  # noqa: BLE001 - a slotted/odd exception must not mask the real failure
+        pass
+
+
 def _post_with_retries(fields, filename, payload, headers):
     """POST one piece of audio, retrying what is transient: HTTP 429, any 5xx, and a connection
     that dropped or timed out. A 4xx other than 429 is the request's own fault and is raised at
@@ -1250,12 +1258,14 @@ def _post_with_retries(fields, filename, payload, headers):
             if e.code >= 500:
                 billable += 1  # a 5xx after sending may still have been processed/billed
             if not (e.code == 429 or e.code >= 500) or attempt == gc.ENDPOINT_RETRIES or common.stop_requested():
+                _attach_billable(e, billable)
                 raise
             wait = _retry_wait((e.headers or {}).get("Retry-After"), attempt)
             log(f"  asr retry {attempt + 1}/{gc.ENDPOINT_RETRIES} after HTTP {e.code} (waiting {wait:.0f}s)")
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             billable += 1  # sent (or possibly sent) and unanswered: may be billed
             if attempt == gc.ENDPOINT_RETRIES or common.stop_requested():
+                _attach_billable(e, billable)
                 raise
             wait = _retry_wait(None, attempt)
             log(f"  asr retry {attempt + 1}/{gc.ENDPOINT_RETRIES} after {type(e).__name__} (waiting {wait:.0f}s)")
@@ -1340,7 +1350,12 @@ def _asr_budget_failed(entry, exc):
     try:
         import urllib.error
 
-        if isinstance(exc, urllib.error.HTTPError) and exc.code != 429 and exc.code < 500:
+        billable = int(getattr(exc, "billable_attempts", 0) or 0)
+        if billable > 0:
+            # An earlier attempt may have been billed; a later definitive 4xx (or any
+            # final status) must not release that charge. Keep the full reservation uncertain.
+            budget.mark_uncertain(rid, reason=type(exc).__name__, path=path)
+        elif isinstance(exc, urllib.error.HTTPError) and exc.code != 429 and exc.code < 500:
             budget.release(rid, reason=f"http_{exc.code}", path=path)
         else:
             budget.mark_uncertain(rid, reason=type(exc).__name__, path=path)
