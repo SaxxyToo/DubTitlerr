@@ -12,6 +12,13 @@ from dubtitlerr.core import artifact_store
 from dubtitlerr.pipeline import mux
 
 
+@pytest.fixture(autouse=True)
+def _dubbed_show(monkeypatch):
+    """These suites fake mkvmerge through subprocess.run; the English-original probe (ffprobe)
+    has its own tests in test_mux_english_original.py."""
+    monkeypatch.setattr(mux, "english_original", lambda stem: False)
+
+
 def sub(lang="", name=""):
     return {"type": "subtitles", "properties": {"language": lang, "track_name": name}}
 

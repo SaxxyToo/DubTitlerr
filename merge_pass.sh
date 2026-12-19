@@ -256,6 +256,13 @@ find "$@" -type f \( -name "*.eng.dubtitles.srt" -o -name "*.eng.dubtitles.ass" 
 		break
 	fi
 	marker_has "$stem" fail && continue # generate crashed on it -> skip
+	# English-original (every audio track English): no dub, nothing to deliver. generate refuses
+	# these, but a sidecar written before that check would otherwise be repaired (LLM calls) and
+	# muxed every pass. mux.english_original() is the predicate mux.py itself applies.
+	if python3 -m dubtitlerr.pipeline.mux --english-original "$stem" </dev/null >/dev/null 2>&1; then
+		echo "skip: english-original $stem"
+		continue
+	fi
 	# Already delivered: a stamp that is current for the video AND records the running
 	# OUTPUT_MODE. The default SIDECAR_SUFFIX puts the published file at the artifact's own
 	# name, so the finder keeps seeing it, and without this every pass re-ran repair -> signs
