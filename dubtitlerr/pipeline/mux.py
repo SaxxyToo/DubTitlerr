@@ -76,6 +76,7 @@ from dubtitlerr.core.common import (
 # under another, and the two would only disagree for the shows an operator actually listed.
 from dubtitlerr.core.decisions import decisions_for, show_for
 from dubtitlerr.pipeline import episode_quality
+from dubtitlerr.pipeline import generate_config as gc
 
 ROOTS = os.environ.get("MUX_ROOTS", "/data/Media/Anime Library").split(":")
 # [S-6] Shows whose episodes wait for a human before they are released. Colon list, the
@@ -112,8 +113,8 @@ if OUTPUT_MODE not in ("mux", "sidecar"):
     log(f"WARNING: OUTPUT_MODE={OUTPUT_MODE!r} is not mux|sidecar — using 'mux'")
     OUTPUT_MODE = "mux"
 # Sidecar mode filename: <stem><SIDECAR_SUFFIX>.<ass|srt>. The default is the pipeline's
-# own artifact name, so finalizing is a no-op; set ".dub.en" for the house convention the
-# players list as a "dub" subtitle.
+# own artifact name (and upstream's): <stem>.eng.dubtitles.<ext>. The .dub.en.<ext> names
+# belong to sourced dubtitles and are never a delivery target for our files.
 SIDECAR_SUFFIX = os.environ.get("SIDECAR_SUFFIX", ".eng.dubtitles") or ".eng.dubtitles"
 # Never let the KEEP_LANGS whitelist delete a subtitle track. Off by default (every
 # install that has not opted in keeps the upstream behaviour); turn it on when a
@@ -593,26 +594,30 @@ def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
     if not apply:
         log(f"  PLAN sidecar {os.path.basename(src)} -> {os.path.basename(dest)}")
         return "plan"
+    if dest.endswith(gc.SOURCED_SUFFIXES):
+        # .dub.en.<ass|srt> is the sourced dubtitle lane's name; our files are always
+        # <stem>.eng.dubtitles.<ext>. Never write our subtitle over the sourced slot.
+        log(f"  REFUSED: {os.path.basename(dest)} uses the sourced .dub.en suffix; ours is .eng.dubtitles")
+        write_stage(stem, "mux", "refused", "sourced-suffix")
+        return "refused"
     stages = _stages_ran(stem, src)  # before any rename: it keys off the source suffix
     renamed = os.path.abspath(dest) != os.path.abspath(src)
     try:
         st = os.stat(orig)
         if renamed:
             # A file already at the destination that THIS pipeline did not write is
-            # somebody else's subtitle (the dubsub pipeline also writes .dub.en.srt).
-            # Keep it as <dest>.bak rather than silently replacing it: one backup slot,
-            # overwritten only by the next foreign file. A previous SIDECAR delivery of
-            # ours is recognised by its stamp (a stale-version stamp is still ours).
+            # somebody else's subtitle (for example a sourced dubtitle). Never rename,
+            # overwrite or hide it: refuse this delivery and leave both files untouched.
+            # A previous SIDECAR delivery of ours is recognised by its stamp (a
+            # stale-version stamp is still ours) and may be replaced in place.
             prev = read_stamp(stamp)
             ours = bool(
                 prev and stamp_mode(prev) == "sidecar" and prev.get("size") == st.st_size and prev.get("mtime") == st.st_mtime
             )
             if os.path.exists(dest) and not ours:
-                try:
-                    os.replace(dest, dest + ".bak")
-                    log(f"  NOTE: preserved an existing {os.path.basename(dest)} as .bak")
-                except OSError as e:
-                    log(f"  WARNING: could not preserve the existing {os.path.basename(dest)} ({e})")
+                log(f"  REFUSED: {os.path.basename(dest)} exists and was not written by this pipeline; leaving it untouched")
+                write_stage(stem, "mux", "refused", "foreign-file")
+                return "refused"
             try:
                 os.chown(src, st.st_uid or MEDIA_UID, st.st_gid or MEDIA_GID)
             except OSError as e:

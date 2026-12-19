@@ -139,9 +139,7 @@ def test_process_skips_an_english_original_show(monkeypatch, tmp_path):
 def test_process_still_runs_on_a_japanese_original_with_an_english_dub(monkeypatch, tmp_path):
     v = tmp_path / "ep.mkv"
     v.write_bytes(b"x" * 1000)
-    monkeypatch.setattr(
-        generate, "_audio_streams", lambda video: [{"tags": {"language": "jpn"}}, {"tags": {"language": "eng"}}]
-    )
+    monkeypatch.setattr(generate, "_audio_streams", lambda video: [{"tags": {"language": "jpn"}}, {"tags": {"language": "eng"}}])
     monkeypatch.setattr(generate, "eng_audio_index", lambda video: None)
     assert generate.process(str(v)) == "no-eng-dub"  # past the new check, stopped by the old one
 
@@ -830,6 +828,28 @@ def test_current_version_file_keeps_its_sidecars(monkeypatch, tmp_path):
     (tmp_path / "ep.eng.dubtitles.ass").write_text("fresh, awaiting mux")
     assert generate.process(str(v)) == "already-ass"
     assert (tmp_path / "ep.eng.dubtitles.ass").exists()
+
+
+def test_a_sourced_dub_en_sidecar_never_makes_an_episode_count_as_done(monkeypatch, tmp_path):
+    """SKIP_IF_SRT only recognizes our own .eng.dubtitles.srt; a sourced .dub.en.srt is
+    never a finished episode."""
+    v = tmp_path / "ep.mkv"
+    v.write_bytes(b"x" * 1000)
+    (tmp_path / "ep.dub.en.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nHi\n")
+    monkeypatch.setenv("SKIP_IF_SRT", "1")
+    monkeypatch.setattr(generate, "english_original", lambda video: False)
+    monkeypatch.setattr(generate, "eng_audio_index", lambda video: None)
+    assert generate.process(str(v)) == "no-eng-dub"  # NOT already-srt
+    assert (tmp_path / "ep.dub.en.srt").exists()
+
+
+def test_the_sourced_dub_en_suffixes_are_never_ours():
+    from dubtitlerr.pipeline import generate_config as gc
+    from dubtitlerr.pipeline import mux
+
+    assert gc.SOURCED_SUFFIXES == (".dub.en.ass", ".dub.en.srt")
+    assert not set(gc.FILE_SIDECAR_SUFFIXES) & set(gc.SOURCED_SUFFIXES)
+    assert mux.SIDECAR_SUFFIX == ".eng.dubtitles"
 
 
 def test_needs_work_true_for_a_stale_version_file_with_a_sidecar(monkeypatch, tmp_path):
@@ -2437,8 +2457,7 @@ def test_lastrun_reports_the_active_decoder_not_the_local_default(monkeypatch):
     install once recorded WHISPER_MODEL (the local default) while the transcript came
     from ASR_MODEL -- a report naming the wrong decoder (owner decision 2026-11-20)."""
     _endpoint_decoder(monkeypatch)
-    totals = {"cards_written": 0, "dropped_hallucination": 0, "collapsed_runs": 0,
-              "token_runs_reduced": 0, "flagged": 0}
+    totals = {"cards_written": 0, "dropped_hallucination": 0, "collapsed_runs": 0, "token_runs_reduced": 0, "flagged": 0}
     census = {"transcribe_stale": 0, "text_stale": 0}
     doc = generate.build_lastrun("Chainsaw Man", 1.0, 1, 1, totals, census)
     assert doc["model"] == "whisper-large-v3-subs"
@@ -2662,8 +2681,12 @@ def test_top_level_words_are_assigned_to_their_segments(monkeypatch, tmp_path):
             {"start": 0.0, "end": 2.0, "text": "Hello there.", "avg_logprob": -0.1},
             {"start": 2.0, "end": 4.0, "text": "General Kenobi.", "avg_logprob": -1.2},
         ],
-        "words": [{"word": "Hello", "start": 0.1, "end": 0.5}, {"word": "there.", "start": 0.6, "end": 1.0},
-                  {"word": "General", "start": 2.1, "end": 2.6}, {"word": "Kenobi.", "start": 2.7, "end": 3.4}],
+        "words": [
+            {"word": "Hello", "start": 0.1, "end": 0.5},
+            {"word": "there.", "start": 0.6, "end": 1.0},
+            {"word": "General", "start": 2.1, "end": 2.6},
+            {"word": "Kenobi.", "start": 2.7, "end": 3.4},
+        ],
     }
     _s, words = _map(monkeypatch, tmp_path, doc)
     assert [(w["text"], w["seg"]) for w in words] == [("Hello", 0), ("there.", 0), ("General", 1), ("Kenobi.", 1)]
@@ -2727,8 +2750,10 @@ def test_a_long_file_is_transcribed_in_pieces_with_times_offset(monkeypatch):
 
     def fake(wav, _fields, _headers):
         seen.append(wav)
-        return ([{"start": 0.0, "end": 1.0, "no_speech_prob": 0.0}],
-                [{"text": " hi", "start": 0.0, "end": 1.0, "prob": 0.9, "seg": 0}])
+        return (
+            [{"start": 0.0, "end": 1.0, "no_speech_prob": 0.0}],
+            [{"text": " hi", "start": 0.0, "end": 1.0, "prob": 0.9, "seg": 0}],
+        )
 
     monkeypatch.setattr(generate, "_endpoint_request", fake)
     segments, words = generate.endpoint_transcribe("/tmp/episode.wav")
@@ -2796,17 +2821,32 @@ def test_force_redo_parks_the_delivered_sidecar(tmp_path, monkeypatch):
     """A forced re-run must not leave last run's subtitle in place for the merge pass
     to find; it parks it exactly as a version bump would."""
     stem = tmp_path / "ep"
-    for name in ("ep.dub.en.ass", "ep.dub.en.srt", "ep.eng.dubtitles.srt"):
+    for name in ("ep.custom.ass", "ep.custom.srt", "ep.eng.dubtitles.srt"):
         (tmp_path / name).write_text("x", encoding="utf-8")
     store_seed.words(str(stem) + common.WORDS_SUFFIX, {"words": []})
-    monkeypatch.setenv("SIDECAR_SUFFIX", ".dub.en")
+    monkeypatch.setenv("SIDECAR_SUFFIX", ".custom")
     generate.force_park_sidecars(str(stem))
-    assert not (tmp_path / "ep.dub.en.ass").exists()
+    assert not (tmp_path / "ep.custom.ass").exists()
     assert not (tmp_path / "ep.eng.dubtitles.srt").exists()
-    assert (tmp_path / "ep.dub.en.ass.stale").exists()
+    assert (tmp_path / "ep.custom.ass.stale").exists()
     assert (tmp_path / "ep.eng.dubtitles.srt.stale").exists()
     # the transcript is parked too, so a forced run re-does the text tier as well
     assert artifact_store.has_parked(str(stem), "words")
+
+
+def test_force_redo_never_parks_a_sourced_dub_en_sidecar(tmp_path, monkeypatch):
+    """force_park_sidecars only moves our own deliverables. A sourced .dub.en.* file is
+    somebody else's lane even if SIDECAR_SUFFIX somehow points there."""
+    stem = tmp_path / "ep"
+    for name in ("ep.dub.en.ass", "ep.dub.en.srt", "ep.eng.dubtitles.srt"):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+    monkeypatch.setenv("SIDECAR_SUFFIX", ".dub.en")
+    generate.force_park_sidecars(str(stem))
+    assert (tmp_path / "ep.dub.en.ass").exists()
+    assert (tmp_path / "ep.dub.en.srt").exists()
+    assert not (tmp_path / "ep.dub.en.ass.stale").exists()
+    assert not (tmp_path / "ep.dub.en.srt.stale").exists()
+    assert (tmp_path / "ep.eng.dubtitles.srt.stale").exists()
 
 
 def test_force_redo_is_off_by_default(monkeypatch):
@@ -2824,13 +2864,13 @@ def test_force_redo_parks_the_delivery_markers_not_just_the_files(tmp_path, monk
     record still said mux ok. Un-delivering means removing those rows, not parking them:
     a stamp is derived state the next mux rewrites."""
     stem = str(tmp_path / "ep")
-    (tmp_path / "ep.dub.en.ass").write_text("{}", encoding="utf-8")
+    (tmp_path / "ep.custom.ass").write_text("{}", encoding="utf-8")
     artifact_store.put_json(stem, "done", {"muxed": True})
     artifact_store.put_json(stem, "stages", {"mux": {"outcome": "ok"}})
-    monkeypatch.setenv("SIDECAR_SUFFIX", ".dub.en")
+    monkeypatch.setenv("SIDECAR_SUFFIX", ".custom")
     generate.force_park_sidecars(stem)
-    assert not (tmp_path / "ep.dub.en.ass").exists()
-    assert (tmp_path / "ep.dub.en.ass.stale").exists()
+    assert not (tmp_path / "ep.custom.ass").exists()
+    assert (tmp_path / "ep.custom.ass.stale").exists()
     assert not artifact_store.exists(stem, "done"), "stamp still marks the episode delivered"
     assert not artifact_store.exists(stem, "stages"), "stage record still marks the episode delivered"
 
@@ -2867,8 +2907,18 @@ def _chunked(monkeypatch, tmp_path, bodies):
 
 
 def _speech(text):
-    return {"text": text, "segments": [{"start": 1.0, "end": 2.0, "avg_logprob": -0.1, "text": text,
-                                        "words": [{"word": " " + text, "start": 1.0, "end": 2.0, "probability": 0.9}]}]}
+    return {
+        "text": text,
+        "segments": [
+            {
+                "start": 1.0,
+                "end": 2.0,
+                "avg_logprob": -0.1,
+                "text": text,
+                "words": [{"word": " " + text, "start": 1.0, "end": 2.0, "probability": 0.9}],
+            }
+        ],
+    }
 
 
 def test_a_piece_with_no_speech_is_skipped_not_fatal(monkeypatch, tmp_path):
@@ -3263,9 +3313,7 @@ _FFPROBE_FIXTURES = pathlib.Path(__file__).parent / "fixtures" / "ffprobe"
 
 
 def _ffprobe_fixture(name, monkeypatch):
-    return _run_recording_kwargs(
-        monkeypatch, stdout=(_FFPROBE_FIXTURES / f"{name}.json").read_text()
-    )
+    return _run_recording_kwargs(monkeypatch, stdout=(_FFPROBE_FIXTURES / f"{name}.json").read_text())
 
 
 def test_eng_audio_index_rejects_a_spanish_dub_next_to_japanese(monkeypatch):

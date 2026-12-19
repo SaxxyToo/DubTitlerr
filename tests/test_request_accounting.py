@@ -58,7 +58,7 @@ def _show(tmp_path, n=3, delivered=True):
                     os.environ.pop("ASR_BACKEND", None)
                 else:
                     os.environ["ASR_BACKEND"] = saved
-            (tmp_path / f"Show - S01E{i:02d}.dub.en.ass").write_text("old")
+            (tmp_path / f"Show - S01E{i:02d}.eng.dubtitles.ass").write_text("old")
             conf = tmp_path / f"Show - S01E{i:02d}.dubtitles.conf.json"
             # backdated in the store: _rebuilt_since reads the row's updated_at
             store_seed.seed_aged(str(conf), "conf", [], time.time() - 86400)
@@ -70,7 +70,7 @@ def _run(tmp_path, monkeypatch, *, force, process=None, since=None, force_env=No
     report = tmp_path / "report.json"
     monkeypatch.setattr(common, "OUTPUT_ROOT", "")
     monkeypatch.setattr(generate, "out_for", lambda p: p)
-    monkeypatch.setenv("SIDECAR_SUFFIX", ".dub.en")
+    monkeypatch.setenv("SIDECAR_SUFFIX", ".eng.dubtitles")
     monkeypatch.setenv("RUN_REPORT", str(report))
     monkeypatch.setenv("REQUEST_SINCE", str(since if since is not None else time.time() - 1))
     monkeypatch.setenv("FORCE_REDO", force_env if force_env is not None else ("1" if force else ""))
