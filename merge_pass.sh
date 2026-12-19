@@ -196,24 +196,6 @@ marker_has() {
 }
 
 before=$(done_count "$@")
-# Optional bridge (ADOPT_DUB_EN=1): a dubsub-delivered .dub.en.srt/.ass is renamed to this
-# pipeline's own artifact name so repair/signs can upgrade it and sidecar mode republishes
-# it under the house name. OFF by default: on a library that already carries hundreds of
-# dubsub sidecars, adopting them all would re-assemble every one in a single pass.
-if [ "${ADOPT_DUB_EN:-0}" = "1" ]; then
-	find "$@" -type f \( -name "*.dub.en.srt" -o -name "*.dub.en.ass" \) | while IFS= read -r f; do
-		case "$f" in
-		*.dub.en.srt) stem="${f%.dub.en.srt}"; ext="srt" ;;
-		*) stem="${f%.dub.en.ass}"; ext="ass" ;;
-		esac
-		# A stamped episode is already delivered; an existing artifact is already queued.
-		stamp_has "$stem" && continue
-		[ -f "$stem.eng.dubtitles.srt" ] && continue
-		[ -f "$stem.eng.dubtitles.ass" ] && continue
-		echo "### adopt $(basename "$f")"
-		mv -n "$f" "$stem.eng.dubtitles.$ext" || true
-	done
-fi
 # P29 presentation re-pass: an already-delivered episode is skipped below -- repair and
 # mux must not run again -- but its CARD STRUCTURE and TIMING still have to reach the
 # running PRESENTATION_EPOCH. One in-app rebuild per episode per epoch: the stage reads

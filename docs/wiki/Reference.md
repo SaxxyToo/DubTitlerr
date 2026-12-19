@@ -213,12 +213,15 @@ control path.
 ## Per-episode files
 
 Only three things belong beside the video: the media itself, the delivered subtitle
-(`.eng.dubtitles.srt` / `.eng.dubtitles.ass`, and whatever `SIDECAR_SUFFIX` names), and
-nothing else.
+(`.eng.dubtitles.srt` / `.eng.dubtitles.ass` — the house name; there is no deployment
+override by default), and nothing else. A sourced dubtitle beside the video
+(`<stem>.dub.en.<ass|srt>`) belongs to another lane: the pipeline never writes, renames,
+parks, adopts or counts it as ours, and sidecar delivery refuses rather than replace a
+foreign file already at its destination (keeping our assembled artifact for a retry).
 Sidecar publication applies the same `has_room` low-disk preflight as mux mode (returns
 `skip-no-room`, keeping our assembled artifact for a later pass), installs the video's owner
 and the group-writable `0664` mode even when the house suffix means no rename happens, and
-rolls the rename back if the stamp write fails. Everything else in the table below is an **internal artifact**: it is moving to
+rolls the rename back if the stamp write fails.
 the central store described under [Internal artifact store](#internal-artifact-store-p39), and
 a kind stays in this table only until its writer and every reader are migrated in the same
 change. The merged `.ass` keeps the same `...eng.dubtitles.*` name, so it still shows up as the Dubtitles track with signs included. If the sidecar came from subgen with `SKIP_IF_EXTERNAL_SUBTITLES_EXIST`, replacing the `.srt` with the merged `.ass` does not trigger a re-transcribe loop.
@@ -737,7 +740,7 @@ Every variable in this section is editable from **Settings** under its category,
 | `WHISPER_BEAM_SIZE`                  | `7`              | Beam width                                                                                     |
 | `REQUIRE_ENG`                        | `1`              | Skip episodes with no English audio track                                                      |
 | `UND_AUDIO_AS_DUB`                   | `0`              | Treat a file's only audio track as the English dub when it has no language tag. Off by default; a Japanese-only file would be transcribed as English |
-| `SKIP_IF_SRT`                        | `1`              | Skip an episode that already has a dubtitle sidecar                                            |
+| `SKIP_IF_SRT`                        | `1`              | Skip an episode that already has OUR `.eng.dubtitles.srt`; a sourced `.dub.en.srt` never counts |
 | `SHOW_NAME`                          | _(empty)_        | Override the show name derived from the path                                                   |
 | `GLOSSARY_FILE`                      | _(empty)_        | Override the glossary resolved from the show                                                   |
 | `FFMPEG_TIMEOUT` / `FFPROBE_TIMEOUT` | `1800` / `60`    | Seconds                                                                                        |
@@ -759,8 +762,7 @@ model to point an endpoint at.
 | `ASR_REFERER`                        | this fork's URL                                    | `HTTP-Referer`, sent to OpenRouter only; other endpoints ignore it                                                                                                                         |
 | `ASR_DEVICE`                         | `cuda`                                             | Device faster-whisper runs on. `local` backend only; ignored in endpoint mode                                                                                                              |
 | `OUTPUT_MODE`                        | `mux`                                              | `mux` embeds the subtitle as a Dubtitles track and rewrites the video; `sidecar` leaves it beside the video and never opens the video for writing                                          |
-| `SIDECAR_SUFFIX`                     | `.eng.dubtitles`                                   | Sidecar mode only. The text between the episode name and the extension, e.g. `.dub.en` gives `Episode.dub.en.srt`. The builder also reads it to park a delivered sidecar on a forced rebuild                                          |
-| `ADOPT_DUB_EN`                       | `false`                                            | Feed an existing `.dub.en.srt` / `.ass` from another pipeline through repair and signs merge. Off, the pass never moves files it did not produce                                           |
+| `SIDECAR_SUFFIX`                     | `.eng.dubtitles`                                   | Sidecar mode only. House/upstream name is `.eng.dubtitles`; `.dub.en` is the sourced lane and is refused as a delivery target. The builder parks a delivered sidecar on a forced rebuild but never parks `<stem>.dub.en.*` |
 
 > **The `ASR_URL` and `ASR_MODEL` defaults point at a service being withdrawn.** `openai/whisper-1`
 > shuts down on **2027-02-26**, and no replacement returns word-level timestamps — the

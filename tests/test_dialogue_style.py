@@ -104,7 +104,7 @@ def test_a_signs_only_script_has_no_style_to_change(tmp_path):
 def test_apply_style_stamps_once_per_epoch(tmp_path, monkeypatch):
     stem = str(tmp_path / "Show" / "ep01")
     os.makedirs(os.path.dirname(stem), exist_ok=True)
-    path = stem + ".dub.en.ass"
+    path = stem + ".eng.dubtitles.ass"
     with open(path, "w", encoding="utf-8") as f:
         f.write(ASS)
 
@@ -126,6 +126,6 @@ def test_apply_style_stamps_once_per_epoch(tmp_path, monkeypatch):
 def test_apply_style_skips_an_srt(tmp_path):
     stem = str(tmp_path / "Show" / "ep02")
     os.makedirs(os.path.dirname(stem), exist_ok=True)
-    with open(stem + ".dub.en.srt", "w", encoding="utf-8") as f:
+    with open(stem + ".eng.dubtitles.srt", "w", encoding="utf-8") as f:
         f.write("1\n00:00:01,000 --> 00:00:02,000\nHello\n\n")
     assert presentation.apply_style(stem)["outcome"] == "srt"
