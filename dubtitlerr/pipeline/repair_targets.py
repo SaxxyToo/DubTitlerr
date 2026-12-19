@@ -61,11 +61,32 @@ def nsp_is_alive(conf) -> bool:
     return any(float(c.get("no_speech_prob") or 0.0) > NSP_ALIVE_FLOOR for c in conf)
 
 
+DISAGREE_LOW_WORD_PROB = 0.4  # second-opinion rule's word floor (see is_target)
+
+
+def _disagree_targeting() -> bool:
+    """REPAIR_TARGET_DISAGREE=0 keeps the confidence rule even on cards that carry a second opinion."""
+    return os.environ.get("REPAIR_TARGET_DISAGREE", "1") != "0"
+
+
 def is_target(c, gloss):
     """A conf row to send to the LLM: it must be speech (low no_speech_prob) AND either
-    mid-confidence-or-lower, name-suspect, OR containing a very-low-confidence word."""
+    mid-confidence-or-lower, name-suspect, OR containing a very-low-confidence word.
+
+    A card that carries ``asr_disagree`` (generate ran ASR_SECOND_MODELS) uses the
+    second-opinion rule instead: another decoder heard different words, OR a word is below
+    DISAGREE_LOW_WORD_PROB, OR avg_logprob is below LOGPROB_MIN. ``name_suspect`` is left out
+    there on purpose: measured against dub captions, the cards it adds are wrong 13% of the
+    time, below the 23% base rate (see asr_agreement for the whole measurement).
+    """
     if c.get("no_speech_prob", 1.0) > NSP_MAX:
         return False
+    if "asr_disagree" in c and _disagree_targeting():
+        return (
+            bool(c["asr_disagree"])
+            or any(p < DISAGREE_LOW_WORD_PROB for p in c.get("word_probs", []))
+            or c.get("avg_logprob", 0.0) < LOGPROB_MIN
+        )
     return c.get("avg_logprob", 0.0) < LOGPROB_MIN or has_low_prob_word(c) or glossary.name_suspect(c.get("text", ""), gloss)
 
 

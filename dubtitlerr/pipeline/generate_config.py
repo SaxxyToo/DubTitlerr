@@ -72,6 +72,14 @@ ASR_MODEL = os.environ.get("ASR_MODEL", "openai/whisper-1").strip()
 ASR_KEY_ENV = os.environ.get("ASR_KEY_ENV", "OPENROUTER_API_KEY").strip()
 
 
+# Second-opinion decoders (comma-separated model names on the SAME endpoint): each transcribes
+# the audio again after the primary pass, and the cards record whether it heard different words
+# (asr_agreement). Empty = off, the default: it costs one more ASR request per model per episode.
+# Measured 2026-12-18 on 26 episodes: "whisper-large-v3-subs,whisper-large-v3-turbo-subs" let the
+# repair target rule catch 59% of wrong cards instead of 47%, from 24% of cards instead of 33%.
+ASR_SECOND_MODELS = [m.strip() for m in os.environ.get("ASR_SECOND_MODELS", "").split(",") if m.strip()]
+
+
 ASR_TIMEOUT = int(os.environ.get("ASR_TIMEOUT", "900"))
 
 

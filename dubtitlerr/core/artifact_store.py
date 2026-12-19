@@ -81,6 +81,7 @@ KIND_SUFFIXES = {
     "done": ".dubtitles.done",
     "stages": ".dubtitles.stages.json",
     "words": ".dubtitles.words.json",
+    "words-alt": ".dubtitles.words-alt.json",
     "cuts": ".dubtitles.cuts.json",
     "silence": ".dubtitles.silence.json",
     "qc": ".dubtitles.qc.json",

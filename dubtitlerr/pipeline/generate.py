@@ -71,7 +71,7 @@ from dubtitlerr.core.common import (
     ts_srt,
 )
 from dubtitlerr.glossary import glossary
-from dubtitlerr.pipeline import boilerplate, hallucination, ordering, punctuation, qc, reflow, silence, word_span
+from dubtitlerr.pipeline import asr_agreement, boilerplate, hallucination, ordering, punctuation, qc, reflow, silence, word_span
 from dubtitlerr.pipeline import generate_config as gc
 from dubtitlerr.pipeline.generate_artifacts import (
     _clear_failure_markers,
@@ -805,8 +805,10 @@ def text_stages(stem, words, segments, audio_duration, rec):
     # the restoration pass so its counters land in this same sidecar.)
     _revalidate_after_correction(rec, collapsed)
     rows = [(c["start"], c["end"], c["text"]) for c in collapsed]
+    others = second_opinion_words(stem)
+    disagree = asr_agreement.any_disagreement([c["text"] for c in collapsed], others) if others else None
     conf = []
-    for c in collapsed:
+    for ci, c in enumerate(collapsed):
         row = {
             "start": round(c["start"], 3),
             "end": round(c["end"], 3),
@@ -823,6 +825,8 @@ def text_stages(stem, words, segments, audio_duration, rec):
             row["flag"] = c["flag"]
         if c.get("word_probs"):
             row["word_probs"] = c["word_probs"]  # optional/backward-compat (V2 A6/A7)
+        if disagree is not None:
+            row["asr_disagree"] = disagree[ci]  # present only when a second opinion was taken
         conf.append(row)
     srt = out_for(stem + gc.SUFFIX)
 
@@ -1231,6 +1235,45 @@ def _endpoint_request(wav, fields, headers):
     return _map_endpoint_doc(segs, doc.get("words") or [])
 
 
+def second_opinions(stem, wav):
+    """Transcribe ``wav`` again with each of ASR_SECOND_MODELS and store their words (kind ``words-alt``).
+
+    Observability for targeting, never a gate: a failing second model is logged and skipped, and
+    the episode carries on exactly as without it. Only words' text and timing are kept. The
+    primary model is restored even if a call raises.
+    """
+    if not gc.ASR_SECOND_MODELS:
+        return
+    primary = gc.ASR_MODEL
+    models = {}
+    try:
+        for model in gc.ASR_SECOND_MODELS:
+            if model == primary and len(gc.ASR_SECOND_MODELS) == 1:
+                log(f"asr: second opinion {model!r} is the primary model; a rerun still helps (decoding is not deterministic)")
+            gc.ASR_MODEL = model
+            try:
+                _segs, ws = endpoint_transcribe(wav)
+            except Exception as e:  # noqa: BLE001 - a second opinion must never fail the episode
+                log(f"asr: second opinion {model!r} failed, skipped: {type(e).__name__}")
+                continue
+            models[model] = [{"text": w["text"], "start": w["start"], "end": w["end"]} for w in ws]
+    finally:
+        gc.ASR_MODEL = primary
+    if models:
+        artifact_store.put_json(stem, "words-alt", {"schema_version": 1, "primary": primary, "models": models})
+
+
+def second_opinion_words(stem):
+    """The stored second-opinion word texts, one list per model, or [] when there are none."""
+    try:
+        doc = artifact_store.get_json(stem, "words-alt")
+    except Exception:  # noqa: BLE001 - an unreadable row is the same as none
+        return []
+    if not isinstance(doc, dict):
+        return []
+    return [[str(w.get("text") or "") for w in ws] for ws in (doc.get("models") or {}).values() if ws]
+
+
 def endpoint_transcribe(wav):
     """Transcribe via an OpenAI-compatible endpoint; return the local decoder's shapes.
 
@@ -1478,6 +1521,7 @@ def process(video):
             pass  # marker, so a resume skips this poison file)
         if gc.ASR_BACKEND == "endpoint":
             segments, words = endpoint_transcribe(wav)
+            second_opinions(stem, wav)
         else:
             if WMODEL is None:
                 raise RuntimeError(
