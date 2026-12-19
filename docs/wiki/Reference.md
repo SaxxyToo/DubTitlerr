@@ -1535,7 +1535,10 @@ Recompute under a changed policy without ASR or the sidecar:
 Report states the API exposes: `complete` (clean, or with labelled unavailable metrics),
 `unavailable` (no dialogue could be evaluated), `stale` (report was produced under another
 policy/evaluator revision), `error` (computation failed; never a clean-looking zero report).
-A report failure never blocks publication. No filesystem path is exposed as an identifier:
+A report failure never blocks publication. Capture runs after the delivery stamp is written,
+so a first publication records its own delivery mode and video size/mtime (never null) and a
+re-delivery never carries the previous stamp's provenance. The list and detail API views
+apply one staleness rule (policy revision or evaluator version). No filesystem path is exposed as an identifier:
 the id is a hash of show/season/episode.
 
 ### Heartbeat and health
