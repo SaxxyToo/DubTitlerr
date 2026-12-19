@@ -37,17 +37,23 @@ the next key of the same model before spending a different model.
 ## Quota ledger (required, not optional)
 
 Rotation without state just retries the dead key first on every line. A small local ledger —
-`(key_env, day)` → count, in `/config/quota.json`, written after each call — lets the expansion
-skip a key that is already exhausted today. Per free-tier terms the counting is per calendar
-day in UTC; the ledger is bookkeeping of *our* calls, not a scrape of the provider's own
-counter, so it can only be optimistic. That is acceptable: an over-optimistic ledger degrades
-to 429s, which the chain already handles.
+`(canonical key env, model, UTC day)` → count, in `/config/quota.json`, written after each
+call — lets the expansion skip a key that is already exhausted. POST counters reset on the UTC
+day, but a provider's reset is not always UTC midnight (Google's is 08:00 UTC / midnight
+Pacific), so exhaustion is governed by an absolute expiry: a 429's retry hint
+(`RetryInfo.retryDelay`, "Please retry in …", `X-RateLimit-Reset`) survives the day rollover.
+A 429 with no hint is a short escalating cooldown (60 s, doubling per consecutive 429, capped at
+30 min) — never a day-long kill — and a successful response clears it. Several env names that
+hold the same physical key resolve to one canonical env name, so aliases share one bucket.
+The ledger is bookkeeping of *our* calls, not a scrape of the provider's own counter, so it can
+only be optimistic. That is acceptable: an over-optimistic ledger degrades to 429s, which the
+chain already handles.
 
 Ledger rules:
 1. Increment on every POST attempt, including transport retries (the provider counts them).
-2. Mark a key `exhausted` for the day on the first 429 that is not `Retry-After`-limited, so a
-   starved key is skipped until tomorrow instead of costing a round trip per line.
-3. Never log key values; keys are referenced by env-var name only (existing rule, keep it).
+2. On a 429 without `Retry-After`: if the body carries a retry hint, set an absolute
+   `exhausted_until`; otherwise apply the short exponential cooldown. A 2xx clears the flag.
+3. Never log or store key values; buckets are named by a canonical env-var name only.
 
 ## What a pool does *not* fix
 

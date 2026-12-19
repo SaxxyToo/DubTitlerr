@@ -1280,6 +1280,7 @@ def _llm_chat_endpoint(prompt, ep, first_line):
                 answer = repair_http._post_json(ep["url"], body, headers=headers)
             finally:
                 quota_ledger.record_attempt(ep.get("key_env"), model=ep.get("model"))
+            quota_ledger.record_success(ep.get("key_env"), model=ep.get("model"))
             content, finish = llm_transport.chat_choice(answer)
             out = llm_reply.subtitle_line(content) if first_line else llm_reply.strip_reasoning(content)
         except repair_http._HttpError as e:
