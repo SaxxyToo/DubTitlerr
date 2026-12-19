@@ -46,4 +46,5 @@ def test_an_ordinary_repair_passes():
 
 def test_the_kill_switch(monkeypatch):
     monkeypatch.setenv("REPAIR_GUARD_NEGATION", "0")
-    assert repair.accept_repair("It's futile.", "It's not futile.", "", 3.0, GL)
+    # a dropped negation of the same length: with the switch off, no other guard objects
+    assert repair.accept_repair("Life's not fair.", "Life's is fair.", "", 3.0, GL)
