@@ -41,6 +41,7 @@ Built with help of Claude (Anthropic).
 """
 
 import bisect
+import hashlib
 import json
 import math
 import os
@@ -49,6 +50,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import wave
 
 try:  # local ASR only: the lite (endpoint-backed) image ships no torch/ctranslate2
     from faster_whisper import WhisperModel
@@ -71,7 +73,7 @@ from dubtitlerr.core.common import (
     ts_srt,
 )
 from dubtitlerr.glossary import glossary
-from dubtitlerr.pipeline import boilerplate, hallucination, ordering, punctuation, qc, reflow, silence, word_span
+from dubtitlerr.pipeline import boilerplate, budget, hallucination, ordering, punctuation, qc, reflow, silence, word_span
 from dubtitlerr.pipeline import generate_config as gc
 from dubtitlerr.pipeline.generate_artifacts import (
     _clear_failure_markers,
@@ -170,6 +172,15 @@ class LocalBackendError(Exception):
     not a RuntimeError: main() treats RuntimeError as a CUDA-context failure (exit 3, keep
     the poison marker), and a missing optional dependency must never poison an episode or
     masquerade as a broken GPU."""
+
+
+class BudgetHoldError(budget.BudgetHoldError):
+    """A paid ASR dispatch was refused by the local budget ledger (hard caps).
+
+    Same type as the shared budget.BudgetHoldError; this alias keeps the stage-local name
+    the generate loop and its tests use. Not a RuntimeError and not an EndpointAsrError: a
+    hold is neither a GPU failure nor an episode fault, and must never poison an episode
+    or count toward retiring it as no-speech."""
 
 
 class EndpointNoSpeech(Exception):
@@ -1247,7 +1258,84 @@ def _post_with_retries(fields, filename, payload, headers):
     raise AssertionError("unreachable")  # the loop returns or raises
 
 
-def _endpoint_request(wav, fields, headers):
+def _wav_seconds(path):
+    """Audio duration of a wav from its header (no subprocess), or None when unreadable.
+
+    A playable header is the common case for our own extracted/chunked wavs; anything
+    else is None so the budget layer treats the upper bound as unknown (strict mode holds)
+    instead of costing an unreadable file as zero."""
+    try:
+        with wave.open(path, "rb") as w:
+            rate = w.getframerate()
+            frames = w.getnframes()
+        return (frames / float(rate)) if rate else None
+    except Exception:  # noqa: BLE001 - not a PCM wav we can measure
+        return None
+
+
+def _asr_budget_begin(wav, payload, episode_id):
+    """Reserve the conservative upper bound for one paid ASR POST when caps are enabled.
+
+    Returns ``(reservation_id, success_micro, ledger_path)`` to settle/uncertain later, or
+    None when no caps are configured (default behaviour: no ledger, no change) or the
+    bound is unknown under non-strict mode (dispatch allowed, nothing recorded). Raises
+    BudgetHoldError when the ledger refuses. The reservation id is content-addressed
+    (model + mp3 bytes): a re-run of the same audio chunk after an unresolved attempt
+    hits the existing entry and is refused instead of billed twice.
+    """
+    caps = budget.caps_from_env()
+    if not budget.caps_enabled(caps):
+        return None
+    price = budget.audio_price_from_env()
+    seconds = _wav_seconds(wav)
+    upper = success = None
+    if seconds is not None:
+        attempts = 1 + int(gc.ENDPOINT_RETRIES)  # conservative: every retry could be billed
+        est_upper = budget.estimate_audio(seconds, price, request_durations_s=[seconds] * attempts)
+        est_one = budget.estimate_audio(seconds, price)
+        upper = est_upper["amount_micro"] if est_upper.get("known") else None
+        success = est_one["amount_micro"] if est_one.get("known") else None
+    rid = f"asr:{gc.ASR_MODEL}:{hashlib.sha256(payload).hexdigest()[:20]}"
+    currency = (price or {}).get("currency") or caps.get("currency") or budget.DEFAULT_CURRENCY
+    path = budget.ledger_path()
+    res = budget.reserve(rid, upper, currency=currency, episode_id=episode_id, caps=caps, path=path)
+    if not res.get("ok"):
+        raise BudgetHoldError(res)
+    if not res.get("enforced"):
+        return None
+    return (rid, success if success is not None else upper, path)
+
+
+def _asr_budget_settle(entry):
+    """The POST succeeded: settle against one transcription of the audio and release the rest."""
+    if not entry:
+        return
+    rid, used, path = entry
+    try:
+        budget.settle(rid, used, path=path)
+    except Exception as e:  # noqa: BLE001 - an accounting failure must not lose the transcript
+        log(f"warning: budget settle failed for {rid}: {type(e).__name__}")
+
+
+def _asr_budget_failed(entry, exc):
+    """A POST failed. A definitive 4xx refusal was not billed (release); anything after the
+    request may have been sent (timeout, dropped connection, 5xx, crash) stays charged as
+    uncertain until reconciled -- never assume it was free."""
+    if not entry:
+        return
+    rid, _used, path = entry
+    try:
+        import urllib.error
+
+        if isinstance(exc, urllib.error.HTTPError) and exc.code != 429 and exc.code < 500:
+            budget.release(rid, reason=f"http_{exc.code}", path=path)
+        else:
+            budget.mark_uncertain(rid, reason=type(exc).__name__, path=path)
+    except Exception as e:  # noqa: BLE001 - bookkeeping failure must not mask the ASR error
+        log(f"warning: budget update failed for {rid}: {type(e).__name__}")
+
+
+def _endpoint_request(wav, fields, headers, episode_id=None):
     """One POST: the mapped (segments, words) for a single piece of audio."""
     mp3 = wav + ".mp3"
     if not _mp3_for_upload(wav, mp3):
@@ -1255,7 +1343,13 @@ def _endpoint_request(wav, fields, headers):
     try:
         with open(mp3, "rb") as fh:
             payload = fh.read()
-        _status, raw = _post_with_retries(fields, os.path.basename(mp3), payload, headers)
+        budget_entry = _asr_budget_begin(wav, payload, episode_id)
+        try:
+            _status, raw = _post_with_retries(fields, os.path.basename(mp3), payload, headers)
+        except BaseException as exc:
+            _asr_budget_failed(budget_entry, exc)
+            raise
+        _asr_budget_settle(budget_entry)  # the request was accepted: settle before parsing
         doc = json.loads(raw)
     finally:
         try:
@@ -1273,7 +1367,7 @@ def _endpoint_request(wav, fields, headers):
     return _map_endpoint_doc(segs, doc.get("words") or [])
 
 
-def endpoint_transcribe(wav):
+def endpoint_transcribe(wav, *, episode_id=None):
     """Transcribe via an OpenAI-compatible endpoint; return the local decoder's shapes.
 
     (segments: [{start,end,no_speech_prob}], words: [{text,start,end,prob,seg}])
@@ -1320,7 +1414,7 @@ def endpoint_transcribe(wav):
         pieces = [(0.0, duration)]
     if len(pieces) == 1:
         try:
-            return _endpoint_request(wav, fields, headers)
+            return _endpoint_request(wav, fields, headers, episode_id=episode_id)
         except EndpointNoSpeech as e:
             raise EndpointAsrError(f"endpoint returned no segments: {e}") from e
 
@@ -1331,7 +1425,7 @@ def endpoint_transcribe(wav):
         if not _cut_chunk(wav, start, end, chunk):
             raise EndpointAsrError(f"could not cut piece {i} ({start:.0f}-{end:.0f}s) for the endpoint")
         try:
-            segs, ws = _endpoint_request(chunk, fields, headers)
+            segs, ws = _endpoint_request(chunk, fields, headers, episode_id=episode_id)
         except EndpointNoSpeech:
             # A ~10-minute piece with nothing said in it (silence, an instrumental stretch) is
             # an empty piece, not a failed episode. Failing here retried the whole episode and
@@ -1534,7 +1628,7 @@ def process(video):
         except Exception:  # noqa: BLE001
             pass  # marker, so a resume skips this poison file)
         if gc.ASR_BACKEND == "endpoint":
-            segments, words = endpoint_transcribe(wav)
+            segments, words = endpoint_transcribe(wav, episode_id=stem)
         else:
             if WMODEL is None:
                 raise LocalBackendError(
@@ -1852,6 +1946,21 @@ def main():
                 # per-episode crash. No marker was written before the check.
                 log(f"FATAL: {e}")
                 sys.exit(2)
+            if isinstance(e, BudgetHoldError):
+                res = e.result
+                reason = res.get("reason")
+                next_at = res.get("next_eligible")
+                log(f"  BUDGET HOLD: {reason}" + (f" — next eligible {next_at}" if next_at else ""))
+                statuses[v] = f"budget-hold:{reason}"
+                try:
+                    artifact_store.delete(os.path.splitext(v)[0], gc.FAIL_KIND)
+                except Exception:  # noqa: BLE001 - the marker delete is best effort
+                    pass
+                if reason in ("day_cap", "month_cap"):
+                    # The cap is exhausted for every remaining episode this period: stop the
+                    # sweep instead of logging one hold per episode. Not a crash; not done.
+                    break
+                continue
             if isinstance(e, RuntimeError):
                 # A CUDA OOM/device error poisons the context — every later file would also
                 # fail and get falsely marked. Exit so the loop relauncher restarts with a
