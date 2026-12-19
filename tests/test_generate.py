@@ -2725,10 +2725,12 @@ def test_a_long_file_is_transcribed_in_pieces_with_times_offset(monkeypatch):
     monkeypatch.setattr(generate, "_cut_chunk", lambda _w, _a, _b, _out: True)
     seen = []
 
-    def fake(wav, _fields, _headers):
+    def fake(wav, *a, **k):
         seen.append(wav)
-        return ([{"start": 0.0, "end": 1.0, "no_speech_prob": 0.0}],
-                [{"text": " hi", "start": 0.0, "end": 1.0, "prob": 0.9, "seg": 0}])
+        return (
+            [{"start": 0.0, "end": 1.0, "no_speech_prob": 0.0}],
+            [{"text": " hi", "start": 0.0, "end": 1.0, "prob": 0.9, "seg": 0}],
+        )
 
     monkeypatch.setattr(generate, "_endpoint_request", fake)
     segments, words = generate.endpoint_transcribe("/tmp/episode.wav")

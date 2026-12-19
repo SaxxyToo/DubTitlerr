@@ -90,6 +90,21 @@ class PriceConfigError(BudgetError):
     """A configured rate/cap string is malformed."""
 
 
+class BudgetHoldError(Exception):
+    """A paid dispatch was refused by the local budget ledger (hard caps).
+
+    Carries the ledger's result dict (reason, cap, next_eligible) so the caller can log
+    why and when the budget reopens. Deliberately not a RuntimeError: callers must not
+    mistake a hold for a broken GPU / unreachable provider, poison an episode, or count
+    it toward retiring an episode as no-speech. Stages map it to their own safe outcome
+    (generate logs FATAL/hold and clears the marker; repair_http logs the hold and returns
+    its unreachable sentinel so the existing outage guard refuses the rewrite)."""
+
+    def __init__(self, result):
+        self.result = dict(result or {})
+        super().__init__(f"budget hold: {self.result.get('reason')}")
+
+
 # --- money ---------------------------------------------------------------------------
 
 

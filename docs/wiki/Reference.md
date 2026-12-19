@@ -1543,6 +1543,24 @@ exactly as before.
   until reconciled; `release(id)` refuses an uncertain entry unless `reconciled=True`;
   duplicate reservation ids never dispatch twice. `BUDGET_STRICT=1` holds a paid dispatch
   whose upper bound is unknown.
+- **Dispatch wiring (endpoint ASR)**: `generate._endpoint_request` reserves before the POST
+  when caps are set — conservative bound covering the billable duration (per-request
+  rounding) and all `ENDPOINT_RETRIES` attempts — under a content-addressed id
+  (`asr:<model>:<mp3 digest>`), so the same audio chunk cannot be billed twice. A 200
+  settles at one request; a definitive 4xx refusal releases; a timeout / dropped
+  connection / 5xx / crash leaves the attempt `uncertain` at the full bound. `generate.main`
+  logs `BUDGET HOLD: <reason> — next eligible <iso>`, clears the in-flight marker (never
+  poisons) and stops the sweep on a `day_cap`/`month_cap` hold. With no caps set none of
+  this runs and no ledger is created.
+- **Dispatch wiring (repair tokens)**: with caps set, `repair_http._ask_endpoint` reserves
+  per paid chat POST a conservative token upper bound — the serialized request's UTF-8
+  bytes + 32 (chat-template overhead) as the prompt ceiling, the request's own
+  `max_tokens` as the completion ceiling. A success settles against the provider's
+  reported `usage` when present (else the reserved bound); a not-sent transport error or
+  a definitive HTTP answer releases; an ambiguous failure after sending stays `uncertain`
+  at the full bound. A hold logs `BUDGET HOLD: <reason>` once and returns the existing
+  unreachable sentinel, so the outage guard refuses the rewrite and no fallback endpoint
+  is tried. The local backends (llama.cpp/Ollama) are not wired: they cost nothing.
 - Provider 429s remain `quota_ledger.py`'s concern, bad credentials the endpoint
   preflight's — neither is reported as local budget exhaustion.
 
