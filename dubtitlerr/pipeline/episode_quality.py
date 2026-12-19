@@ -1002,6 +1002,23 @@ def recompute_quality(stem):
         return None
 
 
+def report_staleness(doc: dict) -> tuple[bool, str | None]:
+    """One staleness rule for the report payload and the API's list projection.
+
+    Returns ``(is_stale, reason)`` where reason is ``policy_changed`` or
+    ``evaluator_changed``. Error reports are never marked stale. Both the detail view
+    (``apply_staleness``) and the list summary call this, so they cannot disagree.
+    """
+    if not isinstance(doc, dict) or doc.get("report_state") in ("error",):
+        return False, None
+    current = policy_revision()
+    if doc.get("policy_revision") and doc.get("policy_revision") != current:
+        return True, "policy_changed"
+    if doc.get("evaluator_version") not in (None, EVALUATOR_VERSION):
+        return True, "evaluator_changed"
+    return False, None
+
+
 def apply_staleness(doc: dict) -> dict:
     """A view of the report with current-policy staleness applied (the stored payload is untouched)."""
     if not isinstance(doc, dict):
@@ -1009,14 +1026,12 @@ def apply_staleness(doc: dict) -> dict:
     out = dict(doc)
     if out.get("report_state") in ("error",):
         return out
-    current = policy_revision()
-    if out.get("policy_revision") and out.get("policy_revision") != current:
+    stale, reason = report_staleness(out)
+    if stale:
         out["report_state"] = "stale"
-        out["stale_reason"] = "policy_changed"
-        out["current_policy_revision"] = current
-    elif out.get("evaluator_version") not in (None, EVALUATOR_VERSION):
-        out["report_state"] = "stale"
-        out["stale_reason"] = "evaluator_changed"
+        out["stale_reason"] = reason
+        if reason == "policy_changed":
+            out["current_policy_revision"] = policy_revision()
     return out
 
 
