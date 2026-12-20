@@ -240,9 +240,19 @@ find "$@" -type f \( -name "*.eng.dubtitles.srt" -o -name "*.eng.dubtitles.ass" 
 	marker_has "$stem" fail && continue # generate crashed on it -> skip
 	# English-original (every audio track English): no dub, nothing to deliver. generate refuses
 	# these, but a sidecar written before that check would otherwise be repaired (LLM calls) and
-	# muxed every pass. mux.english_original() is the predicate mux.py itself applies.
-	if python3 -m dubtitlerr.pipeline.mux --english-original "$stem" </dev/null >/dev/null 2>&1; then
+	# muxed every pass. mux.original_state() is the rule mux.py itself applies, shared with
+	# generate. Exit 2 is FAIL CLOSED (#307): the probe could not establish the original language
+	# (ffprobe error/unknown), so the episode is skipped this pass -- one probe failure must never
+	# carry an English original through to repair and publish -- and retried next pass. mux has
+	# recorded the verdict and its reason in the episode's stage record either way.
+	python3 -m dubtitlerr.pipeline.mux --english-original "$stem" </dev/null >/dev/null 2>&1
+	_eo=$?
+	if [ "$_eo" -eq 0 ]; then
 		echo "skip: english-original $stem"
+		continue
+	fi
+	if [ "$_eo" -eq 2 ]; then
+		echo "skip: english-original probe failed (will retry next pass) $stem"
 		continue
 	fi
 	# Already delivered: a stamp that is current for the video AND records the running

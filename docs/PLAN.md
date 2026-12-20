@@ -188,6 +188,7 @@ same file, the issue says who goes first.
 
 | Date | Decision |
 |---|---|
+| 2026-12-19 | #307: an English-original probe failure is **fail closed** — skip the episode this pass and retry later, never process it on an unreadable track list. The fail-open alternative (process it and record why) is rejected: one ffprobe error would carry an English original through repair and publish. |
 | 2026-12-19 | This plan and its roles are approved. |
 | 2026-12-19 | One pipeline for every episode; no new modes or opt-in switches. |
 | 2026-12-19 | Captions-first is rejected. |

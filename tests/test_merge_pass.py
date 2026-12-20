@@ -138,7 +138,12 @@ def test_apostrophe_stem_records_real_crash_fallback(tmp_path, monkeypatch):
     bindir = tmp_path / "fakebin"
     wrapper = bindir / "python3"
     wrapper.write_text(
-        '#!/bin/sh\ncase "$*" in\n  *dubtitlerr.pipeline.mux*--apply*) exit 1 ;;\nesac\n'
+        '#!/bin/sh\ncase "$*" in\n'
+        # The English-original gate must classify the fake mkv as a dub show (its real probe
+        # cannot read fake bytes), exactly as test_gate_fix_merge's stub episodes do (#307
+        # fails closed: an unclassifiable episode is skipped, never muxed).
+        '  *dubtitlerr.pipeline.mux*--english-original*) exit 1 ;;\n'
+        '  *dubtitlerr.pipeline.mux*--apply*) exit 1 ;;\nesac\n'
         f'exec {shlex.quote(sys.executable)} "$@"\n'
     )
     wrapper.chmod(wrapper.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)

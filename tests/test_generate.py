@@ -24,7 +24,7 @@ import types
 import pytest
 import store_seed
 
-from dubtitlerr.core import artifact_store, common
+from dubtitlerr.core import artifact_store, common, media_select
 from dubtitlerr.glossary import glossary
 from dubtitlerr.pipeline import qc, reflow
 
@@ -60,6 +60,24 @@ from dubtitlerr.pipeline import (  # noqa: E402
     generate,  # noqa: E402  (must follow the faster_whisper stub above)
     generate_config,  # noqa: E402
 )
+
+# Saved before any fixture can stub it: the gate tests below restore the REAL classifier
+# (which calls media_select.classify_original) and fake only ffprobe beneath it.
+_REAL_ORIGINAL_STATE = generate.original_state
+
+
+@pytest.fixture(autouse=True)
+def _dubbed_show(monkeypatch):
+    """Every episode is a dub show unless a test says otherwise (#307).
+
+    The English-original gate now FAILS CLOSED on a probe failure, and these episodes are
+    fake files a real ffprobe cannot read -- without this fixture, process() would (rightly)
+    skip every one of them as unclassifiable. Stubbed at generate's own seam so the
+    _audio_streams/eng_audio_index tests keep exercising their fake ffprobe subprocess. The
+    gate's own answers have their tests in test_mux_english_original.py and
+    test_english_original.py.
+    """
+    monkeypatch.setattr(generate, "original_state", lambda video: (media_select.ORIGINAL_DUBBED, ""))
 
 
 def _real_needs_work():
@@ -132,14 +150,20 @@ def test_process_skips_an_english_original_show(monkeypatch, tmp_path):
     not processed into a dubtitle that has nothing to describe."""
     v = tmp_path / "ep.mkv"
     v.write_bytes(b"x" * 1000)
-    monkeypatch.setattr(generate, "_audio_streams", lambda video: [{"tags": {"language": "eng"}}])
+    monkeypatch.setattr(generate, "original_state", _REAL_ORIGINAL_STATE)  # the real rule, fake ffprobe beneath
+    monkeypatch.setattr(media_select, "probe_audio_streams", lambda video, timeout: [{"tags": {"language": "eng"}}])
     assert generate.process(str(v)) == "english-original"
 
 
 def test_process_still_runs_on_a_japanese_original_with_an_english_dub(monkeypatch, tmp_path):
     v = tmp_path / "ep.mkv"
     v.write_bytes(b"x" * 1000)
-    monkeypatch.setattr(generate, "_audio_streams", lambda video: [{"tags": {"language": "jpn"}}, {"tags": {"language": "eng"}}])
+    monkeypatch.setattr(generate, "original_state", _REAL_ORIGINAL_STATE)
+    monkeypatch.setattr(
+        media_select,
+        "probe_audio_streams",
+        lambda video, timeout: [{"tags": {"language": "jpn"}}, {"tags": {"language": "eng"}}],
+    )
     monkeypatch.setattr(generate, "eng_audio_index", lambda video: None)
     assert generate.process(str(v)) == "no-eng-dub"  # past the new check, stopped by the old one
 
@@ -147,6 +171,44 @@ def test_process_still_runs_on_a_japanese_original_with_an_english_dub(monkeypat
 def test_english_original_outcome_counts_as_passed():
     """It is a legitimate skip, so a sweep must not read it as a failure and block the mux."""
     assert "english-original" in common.STAGE_OUTCOMES
+
+
+def test_process_fails_closed_when_the_english_original_probe_fails(monkeypatch, tmp_path):
+    """#307: one ffprobe error must never carry an English original through transcription.
+    No media is processed (extract_wav never runs) and the reason is recorded in generate's
+    crash record; no fail marker is set, so the next sweep retries the episode."""
+    v = tmp_path / "ep.mkv"
+    v.write_bytes(b"x" * 1000)
+    stem = str(tmp_path / "ep")
+
+    def boom(video, timeout):
+        raise media_select.MediaProbeError("ffprobe exited 1: unreadable")
+
+    def no_extract(*a, **kw):
+        raise AssertionError("no media may be processed on a failed probe")
+
+    monkeypatch.setattr(generate, "original_state", _REAL_ORIGINAL_STATE)
+    monkeypatch.setattr(media_select, "probe_audio_streams", boom)
+    monkeypatch.setattr(generate, "extract_wav", no_extract)
+    assert generate.process(str(v)) == "probe-failed"
+    crash = artifact_store.get_json(stem, "crash")
+    assert crash and "unreadable" in crash["msg"], "the reason is recorded"
+    assert not artifact_store.exists(stem, "fail"), "a probe failure must not poison the episode"
+
+
+def test_process_fails_closed_when_the_probe_reports_no_audio(monkeypatch, tmp_path):
+    """An empty stream list is no verdict either (a corrupt container can produce one without
+    failing): fail closed exactly like the error case."""
+    v = tmp_path / "ep.mkv"
+    v.write_bytes(b"x" * 1000)
+
+    def no_extract(*a, **kw):
+        raise AssertionError("no media may be processed on an unknown probe")
+
+    monkeypatch.setattr(generate, "original_state", _REAL_ORIGINAL_STATE)
+    monkeypatch.setattr(media_select, "probe_audio_streams", lambda video, timeout: [])
+    monkeypatch.setattr(generate, "extract_wav", no_extract)
+    assert generate.process(str(v)) == "probe-failed"
 
 
 def test_process_no_longer_skips_on_an_embedded_dubtitles_track(monkeypatch, tmp_path):
@@ -837,7 +899,7 @@ def test_a_sourced_dub_en_sidecar_never_makes_an_episode_count_as_done(monkeypat
     v.write_bytes(b"x" * 1000)
     (tmp_path / "ep.dub.en.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nHi\n")
     monkeypatch.setenv("SKIP_IF_SRT", "1")
-    monkeypatch.setattr(generate, "english_original", lambda video: False)
+    monkeypatch.setattr(generate, "original_state", lambda video: (media_select.ORIGINAL_DUBBED, ""))
     monkeypatch.setattr(generate, "eng_audio_index", lambda video: None)
     assert generate.process(str(v)) == "no-eng-dub"  # NOT already-srt
     assert (tmp_path / "ep.dub.en.srt").exists()
@@ -3469,7 +3531,7 @@ def test_process_does_not_poison_an_episode_when_the_local_backend_cannot_run(mo
     monkeypatch.setattr(generate_config, "ASR_BACKEND", "local")
     monkeypatch.setattr(generate, "WhisperModel", None)
     monkeypatch.setattr(generate, "WMODEL", None)
-    monkeypatch.setattr(generate, "english_original", lambda video: False)
+    monkeypatch.setattr(generate, "original_state", lambda video: (media_select.ORIGINAL_DUBBED, ""))
     monkeypatch.setattr(generate, "eng_audio_index", lambda video: 1)
     monkeypatch.setattr(generate, "extract_wav", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no extract")))
 
@@ -3487,7 +3549,7 @@ def test_process_accepts_a_model_handed_over_in_wmodl(monkeypatch, tmp_path):
     v.write_bytes(b"x" * 1000)
     monkeypatch.setattr(generate_config, "ASR_BACKEND", "local")
     monkeypatch.setattr(generate, "WhisperModel", None)
-    monkeypatch.setattr(generate, "english_original", lambda video: False)
+    monkeypatch.setattr(generate, "original_state", lambda video: (media_select.ORIGINAL_DUBBED, ""))
     monkeypatch.setattr(generate, "eng_audio_index", lambda video: None)
     assert generate.process(str(v)) == "no-eng-dub"  # got past the backend check to the next guard
 
@@ -3498,7 +3560,7 @@ def test_process_refuses_local_backend_when_no_model_is_loaded(monkeypatch, tmp_
     monkeypatch.setattr(generate_config, "ASR_BACKEND", "local")
     monkeypatch.setattr(generate, "WhisperModel", lambda *a, **kw: object())  # importable, never loaded
     monkeypatch.setattr(generate, "WMODEL", None)
-    monkeypatch.setattr(generate, "english_original", lambda video: False)
+    monkeypatch.setattr(generate, "original_state", lambda video: (media_select.ORIGINAL_DUBBED, ""))
     monkeypatch.setattr(generate, "eng_audio_index", lambda video: 1)
     with pytest.raises(generate.LocalBackendError) as ei:
         generate.process(str(v))
