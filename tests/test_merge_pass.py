@@ -604,6 +604,55 @@ def test_sweep_off_with_no_request_touches_nothing_and_says_so(tmp_path):
         assert not (root / show / "ep01.eng.dubtitles.ass").exists()
 
 
+def _two_seasons(tmp_path):
+    root = tmp_path / "library"
+    for season, ep in (("Season 01", "Show - S01E01"), ("Season 02", "Show - S02E01")):
+        d = root / "Requested" / season
+        d.mkdir(parents=True)
+        (d / f"{ep}.mkv").write_text("")
+        (d / f"{ep}.eng.dubtitles.srt").write_text("")
+    (tmp_path / "calls.log").write_text("")
+    rdir = tmp_path / "requests"
+    rdir.mkdir()
+    return root, rdir
+
+
+def _season_request(rdir, season):
+    from dubtitlerr.review import review_requests
+
+    gen_re = review_requests.derive_generate_only_re("Requested", season, None)
+    doc = {"id": "r1", "show": "Requested", "season": season, "generate_only_re": gen_re, "status": "pending"}
+    (rdir / "r1.json").write_text(json.dumps(doc))
+
+
+def test_sweep_off_merges_only_the_requested_season(tmp_path):
+    # #401. Mutation caught: the merge pass rebuilds every season of a show whose request named one.
+    root, rdir = _two_seasons(tmp_path)
+    _season_request(rdir, 1)
+    res, calls = _gated_run(tmp_path, root, extra_env={"LIBRARY_SWEEP": "false", "REQUESTS_DIR": str(rdir)})
+    assert (root / "Requested" / "Season 01" / "Show - S01E01.eng.dubtitles.ass").exists(), res.stdout + res.stderr
+    assert not (root / "Requested" / "Season 02" / "Show - S02E01.eng.dubtitles.ass").exists()
+    assert calls and not any("S02E01" in c for c in calls), calls
+    assert "MERGE PASS COMPLETE" in res.stdout, res.stdout + res.stderr
+
+
+def test_sweep_off_a_whole_show_request_still_merges_every_season(tmp_path):
+    # Guard: a request without a season or episodes keeps meaning the whole show.
+    root, rdir = _two_seasons(tmp_path)
+    (rdir / "r1.json").write_text(json.dumps({"id": "r1", "show": "Requested", "status": "pending"}))
+    res, _ = _gated_run(tmp_path, root, extra_env={"LIBRARY_SWEEP": "false", "REQUESTS_DIR": str(rdir)})
+    assert (root / "Requested" / "Season 01" / "Show - S01E01.eng.dubtitles.ass").exists(), res.stdout + res.stderr
+    assert (root / "Requested" / "Season 02" / "Show - S02E01.eng.dubtitles.ass").exists()
+
+
+def test_sweep_on_ignores_a_season_request(tmp_path):
+    # Guard: with the library sweep on, the pass is not narrowed by requests.
+    root, rdir = _two_seasons(tmp_path)
+    _season_request(rdir, 1)
+    _gated_run(tmp_path, root, extra_env={"LIBRARY_SWEEP": "true", "REQUESTS_DIR": str(rdir)})
+    assert (root / "Requested" / "Season 02" / "Show - S02E01.eng.dubtitles.ass").exists()
+
+
 def test_sweep_on_still_merges_every_show(tmp_path):
     # Guard: today's behaviour. Passes before the change too.
     root, rdir = _two_shows(tmp_path)

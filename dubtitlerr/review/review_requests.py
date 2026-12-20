@@ -645,9 +645,39 @@ def request_shows(requests_dir: str | None = None, days: int = 7) -> list[str]:
 
     Read-only. Failed requests do not count (nothing was built for them); unsafe or unreadable entries are skipped.
     """
+    return sorted(request_scopes(requests_dir, days))
+
+
+def _request_filter(doc: dict) -> str:
+    """A request's episode filter: its GENERATE_ONLY_RE, "" for the whole show (also when unusable)."""
+    gen_re = doc.get("generate_only_re")
+    if not isinstance(gen_re, str):
+        season = doc.get("season")
+        episode_re = doc.get("episode_re")
+        try:
+            gen_re = derive_generate_only_re(
+                doc["show"],
+                season if isinstance(season, int) and not isinstance(season, bool) else None,
+                episode_re if isinstance(episode_re, str) else None,
+            )
+        except (KeyError, TypeError):
+            return ""
+    try:
+        re.compile(gen_re)
+    except re.error:
+        return ""
+    return gen_re
+
+
+def request_scopes(requests_dir: str | None = None, days: int = 7) -> dict[str, list[str]]:
+    """Per requested show, the episode filters its run requests asked for (#401).
+
+    Same requests as request_shows. "" means the whole show; a show with any whole-show request is
+    whole. merge_pass.sh hands this to dubtitlerr.core.merge_scope with LIBRARY_SWEEP off.
+    """
     rdir = requests_dir or os.environ.get("REQUESTS_DIR", REQUESTS_DIR)
     cutoff = time.time() - max(1, int(days)) * 86400
-    shows = set()
+    scopes: dict[str, set[str]] = {}
     for d in (rdir, os.path.join(rdir, "done")):
         try:
             entries = list(os.scandir(d))
@@ -660,7 +690,8 @@ def request_shows(requests_dir: str | None = None, days: int = 7) -> list[str]:
                 if d != rdir and entry.stat().st_mtime < cutoff:
                     continue
                 with open(entry.path, encoding="utf-8") as f:
-                    show = json.load(f).get("show")
+                    doc = json.load(f)
+                show = doc.get("show")
             except (OSError, ValueError, AttributeError):
                 continue
             if (
@@ -670,8 +701,8 @@ def request_shows(requests_dir: str | None = None, days: int = 7) -> list[str]:
                 and not any(bad in show for bad in ("/", "\\", "..", "\0"))
                 and not _has_control_or_format_chars(show)
             ):
-                shows.add(show)
-    return sorted(shows)
+                scopes.setdefault(show, set()).add(_request_filter(doc))
+    return {show: [""] if "" in pats else sorted(pats) for show, pats in sorted(scopes.items())}
 
 
 def next_pending(dir: str | None = None) -> str | None:
@@ -1506,6 +1537,10 @@ def main() -> None:
         days = int(args[2]) if len(args) > 2 else 7
         for show in request_shows(args[1] if len(args) > 1 else None, days=days):
             print(show)
+
+    elif cmd == "scopes":
+        days = int(args[2]) if len(args) > 2 else 7
+        print(json.dumps(request_scopes(args[1] if len(args) > 1 else None, days=days)))
 
     elif cmd == "window-open":
         sfile = args[1] if len(args) > 1 else None
