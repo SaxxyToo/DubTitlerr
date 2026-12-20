@@ -26,6 +26,7 @@ import time
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import quality as q  # noqa: E402
 import score as g  # noqa: E402
 import stats  # noqa: E402
 
@@ -454,16 +455,21 @@ def cmd_score(a):
             times = o["times"]
             cards[arm] = [(t[0], t[1], x) for t, x in zip(times, o["texts"], strict=True)]
         rows = {k: [g.timed_words(st, en, t, cov) for st, en, t in v] for k, v in cards.items()}
+        ref_rich = [x for e in gev for x in q.rich_words(e.text)]
+        names = q.caption_names(ref_rich, _glossary_names(a, stem))
         ep = {
             "stem": stem,
             "refs": any(summaries[arm].get(stem, {}).get("refs") for arm in arms),
             "holdout": stats.show_key(g.show_of(stem)) in hk,
             "W": {},
+            "Q": {},
             "L": {},
             "reseg": [],
         }
         for k, rw in rows.items():
             ep["W"][k] = g.wer_counts(Lev, [x for r in rw for x in r], ref)
+            hyp_rich = [x for st, en, t in cards[k] for x in q.timed_rich(st, en, t, cov)]
+            ep["Q"][k] = q.quality_counts(Lev, hyp_rich, ref_rich, names)
         pos = g.gold_cursor(Lev, [x for r in rows["before"] for x in r], ref)
         for arm in arms:
             c = ep["L"][arm] = Counter()
@@ -500,6 +506,24 @@ def cmd_score(a):
     return 0
 
 
+_GLOSS = {}
+
+
+def _glossary_names(a, stem):
+    """Glossary names for the episode's show from --config, if given; caption names cover the rest."""
+    cfg = getattr(a, "config", None)
+    if not cfg:
+        return []
+    show = g.show_of(stem)
+    if show not in _GLOSS:
+        path = os.path.join(cfg, "glossaries", show + ".json")
+        try:
+            _GLOSS[show] = list(_load(path).get("names") or []) if os.path.exists(path) else []
+        except (OSError, ValueError):
+            _GLOSS[show] = []
+    return _GLOSS[show]
+
+
 def _errs(c):
     return c["sub"] + c["del"] + c["ins"]
 
@@ -524,6 +548,15 @@ def _score_group(title, eps, arms, summaries):
     for x, y in pairs:
         ch, lo, hi = stats.paired_ci([(_errs(e["W"][x]), _errs(e["W"][y]), e["W"][x]["ref"]) for e in eps])
         print(f"    {x} -> {y}: {ch:+.2f} points ({lo:+.2f} to {hi:+.2f})")
+    print("  scoreboard (docs/PLAN.md): words = word error; the rest = share right on aligned words")
+    for k in keys:
+        qc = sum((Counter(e["Q"].get(k) or {}) for e in eps), Counter())
+        sm = q.summary(qc)
+        print(
+            f"    {k:22} words {100 * g.wer(pooled[k]):5.2f}%  names {q.fmt(sm['names'])}  "
+            f"sentence ends F1 {q.fmt(sm['end_f1'])}  ? F1 {q.fmt(sm['q_f1'])}  commas F1 {q.fmt(sm['comma_f1'])}  "
+            f"capitals {q.fmt(sm['caps'])}  (names {qc['names']})"
+        )
     print("  what each arm changed (per card, vs the text before repair):")
     for arm in arms:
         c = sum((e["L"][arm] for e in eps), Counter())
@@ -572,6 +605,9 @@ def main(argv=None):
         else:
             p.add_argument("--arms", required=True, help="comma-separated arm names")
             p.add_argument("--scores", required=True, help="score.py output (for per-episode caption offsets)")
+            p.add_argument(
+                "--config", default="", help="config snapshot with glossaries/ (glossary names join the names measure)"
+            )
             p.add_argument(
                 "--include-holdout",
                 action="store_true",

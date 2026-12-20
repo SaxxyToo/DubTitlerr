@@ -6,16 +6,21 @@ Never rebuilds from scratch: curated names, hard_fixes and a curated initial_pro
 preserved; mining only appends. Runs BEFORE generate (in gen_loop) so the grown dictionary
 applies to the very episodes being transcribed, and grows again whenever new episodes appear.
 
-BOOTSTRAP (`--bootstrap`): the one deliberate exception to the per-episode skip below. A show
-can be generated and delivered with no glossary at all (DAN DA DAN, 2026-11-19: mining
-admitted nothing, no request file existed, both episodes show `glossary_version: none`), and
-delivery closes the mining window for good — so nothing ever creates the file. `--bootstrap`
-mines DELIVERED episodes too, but only for a show that has NO glossary file; with one present
-it refuses (exit 2) and reads nothing. Same gates (deny-list, MINE_MIN_COUNT, lowercase share,
-mid-sentence) and still purely additive. Bounded to the most recent episodes that actually carry
-a mineable English track (DEFAULT_BOOTSTRAP_LIMIT, or `--bootstrap-limit`), so a rescue run cannot
-re-read a whole show: a file whose newest releases have no such track costs a probe, not an
-extraction. It writes only the glossary file, never the media tree.
+BOOTSTRAP: the one deliberate exception to the per-episode skip below. A show can be generated
+and delivered with no glossary at all (DAN DA DAN, 2026-11-19: mining admitted nothing, no
+request file existed, both episodes show `glossary_version: none`), and delivery closes the
+mining window for good — the skip admits nothing on a delivered show, and a sweep that admits
+nothing writes no file at all, so nothing ever creates one (issue #319: the t-280 gap, Death
+Note 37 eps / Vinland Saga 29). The DEFAULT path therefore bootstraps automatically: when
+<show>.json does not exist, the sweep takes the bootstrap walk — DELIVERED episodes included —
+instead of the delivered-skip new-episode walk. `--bootstrap` runs the same walk on demand and
+refuses (exit 2) when a glossary file is present; once a file exists the ordinary
+new-episodes-only window applies unchanged. Same gates (deny-list, MINE_MIN_COUNT, lowercase
+share, mid-sentence) and still purely additive. Bounded to the most recent episodes that
+actually carry a mineable English track (DEFAULT_BOOTSTRAP_LIMIT, or `--bootstrap-limit`), so a
+rescue run cannot re-read a whole show: a file whose newest releases have no such track costs a
+probe, not an extraction. Every sweep ends on an explicit `probed N / mineable M` line so a
+zero-mineable run cannot look done. It writes only the glossary file, never the media tree.
 
 CPU only (ffmpeg + pysubs2). Env: GLOSSARY_DIR (default /config/glossaries),
 MINE_MIN_COUNT (a name must recur >= this across the new episodes, default 3).
@@ -490,8 +495,10 @@ def _parse_args(argv):
     parser.add_argument(
         "--bootstrap",
         action="store_true",
-        help="create the FIRST glossary for a show that was delivered without one: mines "
-        "delivered episodes too. Refused when the show already has a glossary.",
+        help="run the bootstrap walk on demand: create the FIRST glossary for a show delivered "
+        "without one, mining delivered episodes too. Refused when the show already has a "
+        "glossary. The default path bootstraps by itself whenever no glossary exists; this "
+        "flag is the manual rescue.",
     )
     parser.add_argument(
         "--bootstrap-limit",
@@ -528,11 +535,21 @@ def main(argv=None):
 
 def _mine(show_dir, show, gpath, bootstrap=False, bootstrap_limit=DEFAULT_BOOTSTRAP_LIMIT):
     cfg = {"show": show, "initial_prompt": "", "names": [], "hard_fixes": {}}
-    if os.path.exists(gpath):
+    has_file = os.path.exists(gpath)
+    if has_file:
         try:
             cfg.update(json.load(open(gpath)))  # noqa: SIM115
         except Exception as e:
             print("mine: bad glossary, starting fresh:", e)
+    # ISSUE #319: the DEFAULT path auto-bootstraps a show with no glossary file. The
+    # delivered-skip below admits nothing on a delivered show, and a sweep that admits nothing
+    # writes no file at all -- so a show delivered without one stayed fileless forever (the
+    # t-280 gap: Death Note 37 eps, Vinland Saga 29). With no file there is nothing to protect
+    # from re-mining, so the bootstrap walk (newest first, bounded) is the right window; once a
+    # file exists the ordinary new-episodes-only window applies unchanged. No switch, no
+    # per-show mode: this is the one default path for every show.
+    if not has_file:
+        bootstrap = True
     existing = {n.lower() for n in cfg.get("names", [])}
 
     counter, poss, mid, lower = {}, {}, set(), {}
@@ -584,10 +601,12 @@ def _mine(show_dir, show, gpath, bootstrap=False, bootstrap_limit=DEFAULT_BOOTST
         # it, sidecar mode renames it to SIDECAR_SUFFIX), so without the stamp check every
         # delivered episode read as new and was re-mined on every run.
         #
-        # BOOTSTRAP is the single gated exception: a show generated with no glossary at all has
-        # nothing to re-mine INTO (no file exists), so the loop this skip prevents cannot start.
-        # The gate is the refusal in main() -- with a glossary present, --bootstrap exits 2 --
-        # so this branch is only ever reached for a show that has none.
+        # BOOTSTRAP is the single gated exception, and the default path reaches it automatically
+        # for a show with no glossary file (issue #319): with no file there is nothing to
+        # re-mine INTO, so the loop this skip prevents cannot start -- and on a delivered show
+        # this skip would keep a first file from ever being created. The gate is the refusal in
+        # main() -- explicit --bootstrap on a show that HAS a glossary exits 2 -- so this branch
+        # is only ever reached for a show that has one.
         if not bootstrap and (
             artifact_store.exists(stem, "done")
             or any(os.path.exists(stem + suf) for suf in (".eng.dubtitles.ass", ".eng.dubtitles.srt"))
@@ -611,6 +630,15 @@ def _mine(show_dir, show, gpath, bootstrap=False, bootstrap_limit=DEFAULT_BOOTST
         if txt:
             mine_text(txt, counter, poss, mid, lower=lower)
             mined_eps += 1
+
+    # ISSUE #319: every sweep ends on explicit counts. A zero-mineable run used to end on
+    # "0 new ep(s), no new terms", which reads like a completed no-op -- the counts make an
+    # empty window visible instead of done. `probed` is the episodes whose subtitle streams
+    # were actually read (the delivered-skip and the scope filter never reach a probe);
+    # `mineable` is the ones that yielded text.
+    print(
+        f"mine[{show}]: probed {read_eps} / mineable {mined_eps}" + ("" if mined_eps else " -- NOTHING MINEABLE in this window")
+    )
 
     dropped = []
     new, queue = admit(counter, poss, mid, MIN_COUNT, COMMON, existing, lower, dropped)
