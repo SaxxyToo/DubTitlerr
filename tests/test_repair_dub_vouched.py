@@ -20,6 +20,14 @@ DUB = "dub"
 TRANSLATION = "translation"
 
 
+@pytest.fixture(autouse=True)
+def _classic_translation_names(monkeypatch):
+    """This file pins the R3 dub gates against the CLASSIC translation verdicts. The later
+    translation-track name exemption (#339) is tested in test_repair_name_from_translation.py,
+    so it is switched off here to keep these comparisons exactly what they measured."""
+    monkeypatch.setenv("REPAIR_NAME_FROM_TRANSLATION", "0")
+
+
 def gl(names=None, phrases=None):
     return glossary.load_dict({"names": names or [], "phrases": phrases or [], "hard_fixes": {}})
 
