@@ -599,12 +599,10 @@ def _time_cards(cards: list[dict], audio_duration: float | None, silences=None) 
     impossible. A card that cannot reach ``MIN_DISPLAY`` because its neighbour starts
     immediately is counted (``min_duration_clamps``) instead of pushing text forward.
 
-    Last, a short gap is chained (#283): a gap under ``reflow.CHAIN_GAP`` that is not a
-    measured pause is closed to ``MIN_GAP`` by holding the earlier card, exactly as
-    ``reflow._chain_short_gaps`` does at generate time. Without this, the re-pass undid
-    reflow's chaining on every delivered file. A card that already has half a second of
-    air keeps its end, the ceiling is ``MAX_DISPLAY``, and with no ``silences`` (no
-    measurement) nothing is chained, as in reflow.
+    Last, a short gap is chained (#283): every gap under ``reflow.CHAIN_GAP`` is closed
+    to ``MIN_GAP`` by holding the earlier card, exactly as ``reflow._chain_short_gaps``
+    does at generate time, pause or not (the Netflix rule). Without this, the re-pass
+    undid reflow's chaining on every delivered file. The ceiling is ``MAX_DISPLAY``.
     """
     stats = {"min_duration_clamps": 0, "churn_clamps": 0, "lead_clamps": 0, "gaps_chained": 0}
     n = len(cards)
@@ -636,21 +634,15 @@ def _time_cards(cards: list[dict], audio_duration: float | None, silences=None) 
             cards[i]["start"] = floor
             stats["lead_clamps"] += 1
             cards[i]["end"] = place_end(i)
-    if silences:
-        for i in range(n - 1):
-            c, nxt = cards[i], cards[i + 1]
-            gap = nxt["start"] - c["end"]
-            if gap <= MIN_GAP + reflow.EPS or gap >= reflow.CHAIN_GAP - reflow.EPS:
-                continue
-            if reflow.gap_is_measured_pause(c["end"], nxt["start"], silences):
-                continue
-            speech_end = reflow._speech_end([{"end": c["speech_end"]}], silences)
-            if c["end"] - speech_end >= 0.5 - reflow.EPS:
-                continue  # already has its half-second of air
-            target = min(nxt["start"] - MIN_GAP, c["start"] + MAX_DISPLAY)
-            if target > c["end"]:
-                c["end"] = target
-                stats["gaps_chained"] += 1
+    for i in range(n - 1):
+        c, nxt = cards[i], cards[i + 1]
+        gap = nxt["start"] - c["end"]
+        if gap <= MIN_GAP + reflow.EPS or gap >= reflow.CHAIN_GAP - reflow.EPS:
+            continue
+        target = min(nxt["start"] - MIN_GAP, c["start"] + MAX_DISPLAY)
+        if target > c["end"]:
+            c["end"] = target
+            stats["gaps_chained"] += 1
     return cards, stats
 
 

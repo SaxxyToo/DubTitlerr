@@ -672,18 +672,17 @@ def _chain_short_gaps(st: list[float], en: list[float], groups: list[list[dict]]
     """Close a short inter-card gap by holding the earlier card.
 
     A subtitle area that blinks off for 0.1-0.4 s reads as amateur; Netflix closes
-    every 3-11 frame gap to two frames. Only display time is added, never overlap:
-    the end stops two frames before the successor's start and at MAX_DUR, and a gap
-    that VAD identified as real silence is left alone.
+    every 3-11 frame gap to two frames, pause or not (#283). Only display time is
+    added, never overlap: the end stops two frames before the successor's start and at
+    MAX_DUR. ``groups`` and ``silences`` are kept for the call shape; an earlier version
+    left measured pauses and already-lingering cards open, which kept 22.6% of delivered
+    gaps in the 3-11 frame band (gold set, 2026-12-20).
     """
+    del groups, silences
     for i in range(len(st) - 1):
         gap = st[i + 1] - en[i]
         if gap <= MIN_GAP + EPS or gap >= CHAIN_GAP - EPS:
             continue
-        if gap_is_measured_pause(en[i], st[i + 1], silences):
-            continue
-        if en[i] - _speech_end(groups[i], silences) >= 0.5 - EPS:
-            continue  # already has its half-second of air
         candidate = min(st[i + 1] - MIN_GAP, st[i] + MAX_DUR)
         if candidate > en[i]:
             en[i] = candidate
