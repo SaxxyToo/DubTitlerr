@@ -1,5 +1,6 @@
 import json
 import math
+import sqlite3
 
 import pytest
 
@@ -514,3 +515,72 @@ def test_transcript_conf_reads_asr_conf_on_a_caption_lane_episode():
     assert g.transcript_conf(db, "plain") == [{"text": "from the transcript"}]
     assert g.transcript_conf(db, "lane") == [{"text": "from the transcript"}]
     assert g.transcript_conf(db, "old-lane") is None
+
+
+def _signals_db(path, eps):
+    """A tiny artifact store: ``eps`` maps stem -> {kind: payload}."""
+    with sqlite3.connect(path) as conn:
+        conn.execute("CREATE TABLE artifacts (stem, kind, payload)")
+        for stem, kinds in eps.items():
+            for kind, payload in kinds.items():
+                conn.execute("INSERT INTO artifacts VALUES (?, ?, ?)", (stem, kind, json.dumps(payload)))
+    return str(path)
+
+
+def _signal_ep(probs, audio_s=60, cards=10, targets=2, no_ref=1, source=None):
+    ep = {
+        "words": {"audio_duration": audio_s, "words": [{"text": "w", "prob": p} for p in probs]},
+        "conf": [{"start": i, "end": i + 1, "text": "w"} for i in range(cards)],
+        "repair-summary": {"targets": targets, "skipped_no_ref": no_ref},
+    }
+    if source:
+        ep["text-source"] = {"source": source}
+    return ep
+
+
+def test_signals_split_gold_and_count_sources(tmp_path):
+    from tools.gold import signals
+
+    gold_stem = "/media/anime-tv/Show A (2020)/Season 01/ep1"
+    other = "/media/anime-tv/Show B (2021)/Season 01/ep1"
+    db = _signals_db(
+        tmp_path / "s.db",
+        {gold_stem: _signal_ep([0.9, 0.4], source="dub-captions"), other: _signal_ep([0.9, 0.8, 0.3, 0.2], source="asr")},
+    )
+    blocks = signals.collect(db, {gold_stem})
+    g_sum = signals.summary(blocks["gold"]["Show A (2020)"])
+    n_sum = signals.summary(blocks["non-gold"]["Show B (2021)"])
+    assert g_sum["lane"] == 1 and n_sum["asr"] == 1
+    assert n_sum["low_prob_pct"] == pytest.approx(50.0)
+    assert n_sum["wpm"] == pytest.approx(4.0)
+    assert n_sum["targets_per_100"] == pytest.approx(20.0) and n_sum["no_ref_pct"] == pytest.approx(50.0)
+    assert n_sum["presentation_pct"] is None
+
+
+def test_signals_drift_marks_only_moves_past_the_limits():
+    from tools.gold import signals
+
+    base = {"low_prob_pct": 3.0, "wpm": 90.0, "targets_per_100": 20.0, "presentation_pct": 98.0, "failed": 0}
+    assert signals.drift(base, dict(base)) == []
+    worse = {"low_prob_pct": 5.0, "wpm": 85.0, "targets_per_100": 23.0, "presentation_pct": 97.0, "failed": 1}
+    assert signals.drift(base, worse) == ["low_prob_pct", "wpm", "targets_per_100", "presentation_pct", "failed"]
+    better = {"low_prob_pct": 1.0, "wpm": 99.0, "targets_per_100": 10.0, "presentation_pct": 99.5, "failed": 0}
+    assert signals.drift(base, better) == []
+
+
+def test_signals_reads_delivered_dialogue_under_the_media_root(tmp_path):
+    import pysubs2
+
+    from tools.gold import signals
+
+    stem = "/media/anime-tv/Show A (2020)/Season 01/ep1"
+    base = tmp_path / "anime-tv" / "Show A (2020)" / "Season 01"
+    base.mkdir(parents=True)
+    subs = pysubs2.SSAFile()
+    subs.styles["Dubtitles"] = pysubs2.SSAStyle()
+    subs.events.append(pysubs2.SSAEvent(start=0, end=2000, text="synthetic line", style="Dubtitles"))
+    subs.events.append(pysubs2.SSAEvent(start=3000, end=3100, text="sign", style="Default"))
+    subs.save(str(base / ("ep1" + signals.cr.OURS[0])))
+    evs = signals.delivered_events(str(tmp_path), stem, pysubs2)
+    assert len(evs) == 1
+    assert signals.delivered_events(str(tmp_path), stem.replace("ep1", "ep2"), pysubs2) is None
