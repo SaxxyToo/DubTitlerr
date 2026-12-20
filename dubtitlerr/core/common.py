@@ -320,8 +320,13 @@ STYLE_NAME = "Dubtitles"
 # Measured on shipped subtitles (CSM S01, 610 admits): 3 were exactly this shape
 # ("have no clue what the fuck's going on," -> "have no clue what the fuck's"). It cites
 # existing library cases it intends to re-decide, so the text tier re-derives (no ASR).
+# v22 (2026-12-20): the caption lane (#360). When the video carries a measured dub-caption
+# track, the cards are built from the captions' words, timed from the stored transcript, and
+# repair is skipped; speaker changes the captions mark start a new card or get dashes. Every
+# other episode builds exactly as before (no transcript word carries the new turn flag).
+# Text tier only: re-derives from the stored words, no ASR.
 TRANSCRIBE_VERSION = 4
-TEXT_VERSION = 21
+TEXT_VERSION = 22
 # GRANDFATHER_VERSION: fixed constant, never changes. The version assumed for a stamp
 # written before versioning existed (no "version" key). At introduction it equalled
 # the pipeline version, so that rollout regenerated nothing.

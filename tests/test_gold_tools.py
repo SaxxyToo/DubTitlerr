@@ -493,3 +493,15 @@ def test_failed_repair_cannot_reuse_previous_success():
         _put(db, "s", kind, {})
     _put(db, "s", "stages", {"repair": {"outcome": "backend-unreachable"}})
     assert g.repair_problem(db, "s") == "backend-unreachable"
+
+
+def test_caption_lane_episodes_are_recognised_so_the_scorer_can_leave_them_out():
+    """#360: a lane episode's cards are its answer key; scoring them would read as perfect."""
+    from tools.gold import score as g
+
+    db = _artifacts_db()
+    _put(db, "lane", "text-source", {"source": "dub-captions", "track_index": 3})
+    _put(db, "asr", "text-source", {"source": "asr", "lane": "no confirmed dub-caption track"})
+    assert g.caption_lane(db, "lane") is True
+    assert g.caption_lane(db, "asr") is False
+    assert g.caption_lane(db, "built-before-the-lane") is False

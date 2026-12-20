@@ -450,6 +450,8 @@ def test_known_stems_only_finds_episodes_under_the_configured_roots(tmp_path, mo
     outside.mkdir()
     store_seed.conf(str(outside / ("b" + review_server.CONF_SUFFIX)), [])
     monkeypatch.setattr(review_server, "ROOTS", [str(inside)])
+    # known_stems() caches its walk module-wide; another test in the same worker can leave one.
+    monkeypatch.setattr(review_server, "_STEMS_CACHE", None)
 
     found = review_server.known_stems()
 

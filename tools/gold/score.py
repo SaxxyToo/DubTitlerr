@@ -406,6 +406,18 @@ def load_text(db, stem, kind):
     return p.decode("utf-8") if isinstance(p, bytes) else p
 
 
+def caption_lane(db, stem):
+    """True when the episode's cards were built from its dub captions (#360).
+
+    Such an episode is scored against the very text it shipped, so it is no measure of the
+    transcript or of repair: the scorer and the harness leave it out and count it."""
+    try:
+        doc = json.loads(load_text(db, stem, "text-source") or "{}")
+    except ValueError:
+        return False
+    return isinstance(doc, dict) and doc.get("source") == "dub-captions"
+
+
 def _artifact_doc(db, stem, kind):
     try:
         doc = json.loads(load_text(db, stem, kind) or "{}")
@@ -514,6 +526,8 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
     mp = os.path.join(d, "meta.json")
     if not os.path.exists(mp):
         return {"stem": stem, "status": "not-extracted", "lineage": lin}
+    if caption_lane(db, stem):
+        return {"stem": stem, "status": "caption-lane", "lineage": lin}
     meta = _load_json(mp)
     words_doc = json.loads(load_text(db, stem, "words") or "null")
     conf = json.loads(load_text(db, stem, "conf") or "null")

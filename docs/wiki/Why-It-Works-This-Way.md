@@ -28,6 +28,20 @@ Everything downstream follows from that single constraint. The transcript comes 
 dub audio and nothing else. The existing subtitle track, where one exists, is used only as
 a _reference_ — never as a source.
 
+### The one exception: the dub's own captions
+
+Some releases also ship a track that captions **the dub itself** — streaming CC, "Dubtitle",
+"Dub (SDH)". That is not a translation: it is a transcript of the same English audio, made by
+the people who made the dub, and on the measured gold set it is closer to the audio than
+our own transcript (#360). So when such a track is present **and measurement confirms it**
+(its word pairs overlap this episode's own transcript at the same threshold reference
+classification uses — a title alone never qualifies), the cards take its words. Its timing
+does not come along: every caption word is timed from the transcript word it lines up with,
+and the cards are built by the same reflow and presentation rules as every other episode.
+Sound tags and speaker labels are dropped; a speaker change the captions mark becomes a new
+card or a `- ` dash. Too few words lining up, or cards that cannot be timed, and the episode
+uses the transcript as usual.
+
 ---
 
 ## Why signs and songs are merged into the same track

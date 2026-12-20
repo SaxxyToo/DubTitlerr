@@ -748,6 +748,9 @@ def detect_turn(text: str, word_run: list[dict] | None, display: float) -> tuple
     toks = tokens(text)
     if len(toks) < 2 or not word_run or len(word_run) != len(toks):
         return None
+    flagged = [k for k in range(1, len(toks)) if word_run[k].get("turn")]
+    if flagged:
+        return _flagged_turn(toks, flagged, display)
     seams: list[int] = []
     for k in range(1, len(toks)):
         left, right = " ".join(toks[:k]), " ".join(toks[k:])
@@ -775,6 +778,28 @@ def detect_turn(text: str, word_run: list[dict] | None, display: float) -> tuple
     k = seams[0]
     gap = word_run[k]["start"] - word_run[k - 1]["end"]
     return f"{TURN_PREFIX}{' '.join(toks[:k])}\n{TURN_PREFIX}{' '.join(toks[k:])}", gap
+
+
+def _flagged_turn(toks: list[str], flagged: list[int], display: float) -> tuple[str, float] | None:
+    """A speaker change the captions themselves mark (``turn`` words, #360): dash it.
+
+    The caption track already said who speaks where, so the audio evidence the unflagged
+    rule needs (pause, segment boundary, terminal marks) is not asked for. Only the layout
+    must hold: exactly one change, each side on one line with its marker. Reading speed is
+    not a reason to withhold the dashes: these are fast exchanges whose undashed card is
+    just as fast, and two speakers shown as one is the worse fault (gold set: 106 of 279
+    such cards in 25 episodes were refused on reading speed alone).
+    """
+    if len(flagged) != 1:
+        return None
+    k = flagged[0]
+    left, right = " ".join(toks[:k]), " ".join(toks[k:])
+    if len(left) > TURN_LINE_MAX or len(right) > TURN_LINE_MAX:
+        return None
+    marks = f"{TURN_PREFIX}{left}\n{TURN_PREFIX}{right}"
+    if _hard_faults(marks):
+        return None
+    return marks, 0.0
 
 
 CONTINUATION_PAUSE = 2.0  # a pause this long is real; shorter is a continuing sentence
@@ -965,17 +990,26 @@ def restructure(
             and nxt["start"] - prev["end"] <= MERGE_PAUSE + reflow.EPS
             and len(_join_text([prev["text"], nxt["text"]])) <= MAX_CHARS
         )
-        same_unit = nxt_speech[1] - unit_start <= MAX_UNIT_SPAN and (
-            (
-                usable
-                and not prev.get("sourced_turn")
-                and not nxt.get("sourced_turn")
-                and (
-                    (not is_terminal(prev["text"]) and _continues(prev, nxt, ranges[i - 1], ranges[i], gap))
-                    or _join_short(prev, nxt, prev_speech, nxt_speech, gap)
+        # A caption speaker change (#360) joins only where it can still be dashed.
+        if usable and repaired is not None and cur_ranges[0] is not None:
+            turn_ok = reflow.turn_merge_ok(repaired[cur_ranges[0][0] : ranges[i][0]], repaired[ranges[i][0] : ranges[i][1] + 1])
+        else:
+            turn_ok = True
+        same_unit = (
+            turn_ok
+            and nxt_speech[1] - unit_start <= MAX_UNIT_SPAN
+            and (
+                (
+                    usable
+                    and not prev.get("sourced_turn")
+                    and not nxt.get("sourced_turn")
+                    and (
+                        (not is_terminal(prev["text"]) and _continues(prev, nxt, ranges[i - 1], ranges[i], gap))
+                        or _join_short(prev, nxt, prev_speech, nxt_speech, gap)
+                    )
                 )
+                or runt_bridge
             )
-            or runt_bridge
         )
         if same_unit:
             cur.append(nxt)
@@ -1179,8 +1213,17 @@ def _render(path: str, lines: list[str], events: list[dict], fields: list[str], 
 
 
 def _load_words(stem: str) -> dict | None:
-    from dubtitlerr.core import common
+    from dubtitlerr.core import artifact_store, common
+    from dubtitlerr.pipeline import caption_lane
 
+    # A caption-lane episode's cards hold the captions' words, so they are re-timed from the
+    # lane's own timed word list; the transcript would leave every differing card unmapped.
+    try:
+        doc = artifact_store.get_json(stem, caption_lane.WORDS_KIND)
+    except Exception:  # noqa: BLE001 - unreadable: fall through to the transcript
+        doc = None
+    if doc and doc.get("words"):
+        return {**doc, "words": clean_word_times(doc["words"], _load_silences(stem))}
     try:
         doc = common.read_words(stem)
     except Exception:  # noqa: BLE001 - a missing/unreadable word list is structure-only
