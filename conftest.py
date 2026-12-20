@@ -1,5 +1,5 @@
 """Put the repo root and tools/ on sys.path so tests can import the pipeline package
-(`from dubtitlerr.pipeline import reflow`), the tools by bare name (`import sns_extract`),
+(`from dubtitlerr.pipeline import reflow`), the tools by bare name (`import bakeoff`),
 etc., regardless of pytest's import mode / invocation directory."""
 
 import os

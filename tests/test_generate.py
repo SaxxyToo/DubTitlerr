@@ -3369,7 +3369,7 @@ def test_eng_audio_index_refuses_an_all_commentary_english_set(monkeypatch):
 # is never evidence about WHICH language the audio is when it names another language.
 # Fixtures are ffprobe stream lists (`-show_entries stream=index:stream_tags=language,title`)
 # taken from the shapes reported plus the tag vocabulary measured across 173 files of
-# /mnt/saxro-media/anime-tv on 2026-11-20.
+# a real anime library on 2026-11-20.
 
 _FFPROBE_FIXTURES = pathlib.Path(__file__).parent / "fixtures" / "ffprobe"
 
