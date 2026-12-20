@@ -1538,6 +1538,33 @@ def _mixed_build(tmp_path, monkeypatch, dedicated):
     return signs, [e.plaintext.strip() for e in pysubs2.load(out, format_="ass").events if e.style != "Dubtitles"]
 
 
+def test_build_lifts_unplaced_lines_of_a_text_forced_track_to_the_top(tmp_path, monkeypatch):
+    """#414: a SubRip forced track converts to ASS with every line at the bottom, under the dub
+    dialogue. Lines with no placement go to the top; an explicit placement is kept."""
+    srt = tmp_path / "ep.eng.dubtitles.srt"
+    srt.write_text("1\n00:00:01,000 --> 00:00:02,000\nDub line.\n\n", encoding="utf-8")
+    track = pysubs2.SSAFile()
+    track.append(pysubs2.SSAEvent(start=2000, end=3000, text="NIGHT CITY POLICE", style="Default"))
+    track.append(pysubs2.SSAEvent(start=5000, end=6000, text=r"{\an8}EXIT", style="Default"))
+    track.append(pysubs2.SSAEvent(start=7000, end=8000, text=r"{\an2}a bottom line", style="Default"))
+
+    def fake_extract(video, idx, out_path):
+        track.save(out_path)
+        return True
+
+    monkeypatch.setattr(dsm, "signs_sub_streams", lambda video, langs: [0])
+    monkeypatch.setattr(dsm, "signs_track_dedicated", lambda video, langs: True)
+    monkeypatch.setattr(dsm, "signs_track_is_text", lambda video, langs: True)
+    monkeypatch.setattr(dsm, "extract", fake_extract)
+    out = str(tmp_path / "out.ass")
+    status, signs, _dub = dsm.build("fake.mkv", str(srt), out)
+    assert status == "ok" and signs == 3
+    got = {e.plaintext.strip(): e.text for e in pysubs2.load(out, format_="ass").events if e.style != "Dubtitles"}
+    assert got["NIGHT CITY POLICE"].startswith(r"{\an8}")
+    assert got["EXIT"].count(r"\an8") == 1
+    assert r"\an8" not in got["a bottom line"]
+
+
 def test_build_on_a_mixed_track_does_not_ship_top_aligned_fansub_dialogue(tmp_path, monkeypatch):
     signs, texts = _mixed_build(tmp_path, monkeypatch, dedicated=False)
     assert (signs, texts) == (1, ["a sign"])
