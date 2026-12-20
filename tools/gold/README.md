@@ -37,6 +37,24 @@ shipped, glossary-name errors, and correct words that repair damaged. Each block
 worst episodes. Live repair saw the dub captions, so the library's own repair numbers are
 leaky; judge repair changes with the harness below.
 
+**Scoreboard.** The report ends with the four numbers of `docs/PLAN.md` section 1, per stage and
+per show, with the final holdout in its own block (`tools/gold/quality.py`):
+
+1. **Words:** word error, as above (case and punctuation ignored).
+2. **Names:** caption name words our text spells right. Names come from the captions themselves
+   (capitalised mid-sentence, not in `WORDLIST_PATH`) plus the show's glossary, so a name the
+   glossary lacks is still scored.
+3. **Punctuation and capitals:** on words that align exactly, sentence ends (`.` `?` `!`),
+   question marks and commas as F1, and capital letters as share agreeing. Captions written in
+   capitals are left out of the capitals figure. A missing word is a word error and is not
+   counted again here.
+4. **Presentation** (delivered files only): the share of cards meeting the timed-text rules
+   (42 characters a line, 2 lines, 20 frames to 7 s, 2-frame gaps, no 3–11-frame gaps).
+
+Before repair is scored on every episode. After repair and delivered are scored only where
+lineage is verified. `e2e.py score` prints measures 1–3 for each arm; pass `--config` to add
+glossary names.
+
 **Text-version lineage.** The shipped (D) column is one lineage only when an episode's
 `text-build` marker (the version its cards were built at) and its `done` stamp (the version
 its delivered file records) agree. Where they differ, or either is missing, `score` withholds

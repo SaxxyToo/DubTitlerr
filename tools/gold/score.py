@@ -469,14 +469,35 @@ def deliverable(lin, allow_mixed=False):
 
 
 def shipped_events(video, pysubs2):
-    base = video.rsplit(".", 1)[0] + ".dub.en"
-    for ext in (".srt", ".ass"):
-        p = base + ext
+    """Our delivered dubtitle: `.eng.dubtitles.*` since the #302 rename. A `.dub.en.*` file is
+    sourced now (someone else's), so only a `.dub.en.ass` carrying our Dubtitles style is read as
+    ours (an episode the rename has not reached yet)."""
+    stem = video.rsplit(".", 1)[0]
+    for p, ext in ((stem + ".eng.dubtitles.ass", ".ass"), (stem + ".eng.dubtitles.srt", ".srt"), (stem + ".dub.en.ass", ".ass")):
         if os.path.exists(p):
             subs = pysubs2.load(p, encoding="utf-8")
             evs = [e for e in subs.events if not e.is_comment and (ext == ".srt" or e.style == "Dubtitles")]
             return ext, [(e.start / 1000, e.end / 1000, e.plaintext) for e in evs]
     return None, None
+
+
+def _gloss_for(a, glossary, gloss_cache, show):
+    if show not in gloss_cache:
+        gp = os.path.join(a.config, "glossaries", show + ".json")
+        try:
+            gloss_cache[show] = glossary.load(gp) if os.path.exists(gp) else glossary.load_dict({})
+        except Exception:  # noqa: BLE001
+            gloss_cache[show] = glossary.load_dict({})
+    return gloss_cache[show]
+
+
+def _q():
+    """tools/gold/quality, imported lazily: it imports this module."""
+    try:
+        from . import quality
+    except ImportError:
+        import quality
+    return quality
 
 
 def _matched(Lev, hyp, ref):
@@ -525,6 +546,7 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
         offset = 0.0
     cov = merge_intervals([(e.start - PAD, e.end + PAD) for e in gold_ev])
     ref = [w for e in gold_ev for w in norm_words(e.text)]
+    ref_rich = [x for e in gold_ev for x in _q().rich_words(e.text)]
 
     # A raw: word-level timing
     A_units = [((w["start"] + w["end"]) / 2, w.get("text", "")) for w in raw_words]
@@ -536,7 +558,10 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
     if problem:
         lin["repair_problem"] = problem
         if not a.allow_mixed:
+            b_rich = [x for c in conf for x in _q().timed_rich(c["start"], c["end"], c.get("text", ""), cov)]
+            names_b = _q().caption_names(ref_rich, _gloss_for(a, glossary, gloss_cache, show_of(stem)).get("names") or [])
             return {
+                "Q": {"B": _q().quality_counts(Lev, b_rich, ref_rich, names_b)},
                 "stem": stem,
                 "status": "unverified repair: " + problem,
                 "lineage": lin,
@@ -569,11 +594,14 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
         ptr = j + 1
 
     B_rows, C_rows = [], []
+    B_rich, C_rich = [], []
     for k, c in enumerate(conf):
         bw = timed_words(c["start"], c["end"], c.get("text", ""), cov)
         if bw:
             B_rows.append((k, bw))
             C_rows.append((k, timed_words(c["start"], c["end"], texts_c[k], cov)))
+            B_rich += _q().timed_rich(c["start"], c["end"], c.get("text", ""), cov)
+            C_rich += _q().timed_rich(c["start"], c["end"], texts_c[k], cov)
     B = [w for _, ws in B_rows for w in ws]
     C = [w for _, ws in C_rows for w in ws]
 
@@ -601,8 +629,11 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
                 d_flag[k] = last
             last = d_flag[k]
         D = [w for w, f in zip(d_all, d_flag) if f]
+        d_rich_all = [x for _s, _e, txt in d_ev for x in _q().rich_words(txt)]
+        D_rich = [x for x, f in zip(d_rich_all, d_flag) if f] if len(d_rich_all) == len(d_flag) else None
         res_timing = timing_offsets(Lev, d_ev, gold_ev)
     else:
+        D_rich = None
         res_timing = None
 
     res = {
@@ -633,13 +664,7 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
 
     # line level on B: which conf rows are wrong, were they targets, what did repair do
     show = show_of(stem)
-    if show not in gloss_cache:
-        gp = os.path.join(a.config, "glossaries", show + ".json")
-        try:
-            gloss_cache[show] = glossary.load(gp) if os.path.exists(gp) else glossary.load_dict({})
-        except Exception:  # noqa: BLE001
-            gloss_cache[show] = glossary.load_dict({})
-    gloss = gloss_cache[show]
+    gloss = _gloss_for(a, glossary, gloss_cache, show)
     pos = gold_cursor(Lev, B, ref)
     lc = Counter()
     feats = []
@@ -705,6 +730,16 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
         elif tgt and eb:
             lc["target_wrong_left"] += 1
     names = {w for n in gloss.get("names") or [] for w in norm_words(str(n))}
+    # Scoreboard measures 2 and 3 (docs/PLAN.md): names drawn from the captions as well as the
+    # glossary, so a name the glossary lacks is still scored; punctuation and capitals on
+    # aligned words.
+    all_names = _q().caption_names(ref_rich, gloss.get("names") or [])
+    for stage, hyp_rich in (("B", B_rich), ("C", C_rich), ("D", D_rich)):
+        if hyp_rich is None or res[stage] is None:
+            continue
+        res.setdefault("Q", {})[stage] = _q().quality_counts(Lev, hyp_rich, ref_rich, all_names)
+    if d_ev is not None and res["D"] is not None:
+        res["presentation"] = _q().presentation_counts(d_ev)
     for stage, hyp in (("B", B), ("C", C), ("D", D)):
         if hyp is None or res[stage] is None:  # D withheld: unverified lineage is not named either
             continue
@@ -877,6 +912,66 @@ def report(rows):
     _delivery_reports("tuning shows", good)
     if held:
         _delivery_reports("FINAL HOLDOUT shows (do not tune on these)", held)
+    # Before repair (B) is valid on every episode, including those whose cached repair is
+    # refused for lineage; repair (C) and delivered (D) only where lineage is verified.
+    usable = [
+        r for r in rows if r.get("B") and r["B"].get("ref") and not r.get("english_original") and wer(r["B"]) <= SUSPECT_WER
+    ]
+    b_tune = [r for r in usable if stats.show_key(show_of(r["stem"])) not in hk]
+    b_held = [r for r in usable if stats.show_key(show_of(r["stem"])) in hk]
+    scoreboard_report("tuning shows", good, b_tune)
+    if held or b_held:
+        scoreboard_report("FINAL HOLDOUT shows (do not tune on these)", held, b_held)
+
+
+def scoreboard_report(title, rows, b_rows=None):
+    """The four numbers of docs/PLAN.md section 1, per stage and per show. Counts only.
+
+    ``rows`` have verified repair lineage; ``b_rows`` (default ``rows``) is every episode whose
+    before-repair text can be scored."""
+    b_rows = rows if b_rows is None else b_rows
+    q = _q()
+
+    def pooled(group, stage):
+        w, qc = Counter(), Counter()
+        for r in group:
+            if r.get(stage):
+                w.update({k: r[stage].get(k, 0) for k in ("sub", "del", "ins", "ref", "hyp")})
+                qc.update((r.get("Q") or {}).get(stage) or {})
+        return w, qc
+
+    def line(label, group, stage):
+        w, qc = pooled(group, stage)
+        if not w["ref"]:
+            return
+        sm = q.summary(qc)
+        print(
+            f"  {label[:30]:30} {stage}  words {100 * wer(w):5.2f}%  names {q.fmt(sm['names'])}  "
+            f"sentence ends F1 {q.fmt(sm['end_f1'])}  ? F1 {q.fmt(sm['q_f1'])}  commas F1 {q.fmt(sm['comma_f1'])}  "
+            f"capitals {q.fmt(sm['caps'])}  (names {qc['names']}, aligned words {qc['aligned']})"
+        )
+
+    print(
+        f"\n== SCOREBOARD, {title}: before repair on {len(b_rows)} episodes, after repair on {len(rows)} "
+        "with verified lineage (words = word error; the rest = share right)"
+    )
+    line(f"ALL before repair ({len(b_rows)})", b_rows, "B")
+    line(f"ALL same episodes ({len(rows)})", rows, "B")
+    line(f"ALL after repair ({len(rows)})", rows, "C")
+    verified = [r for r in rows if (r.get("lineage") or {}).get("verified")]
+    line(f"ALL delivered, verified lineage ({len(verified)})", verified, "D")
+    pc = Counter()
+    for r in verified:
+        pc.update(r.get("presentation") or {})
+    if pc["cards"]:
+        print(
+            f"  presentation (delivered, verified lineage): cards meeting every rule {100 * pc['cards_ok'] / pc['cards']:5.1f}%  "
+            f"over {q.MAX_LINE} chars {pc['over_line']}  over {q.MAX_LINES} lines {pc['over_lines']}  "
+            f"too short {pc['too_short']}  too long {pc['too_long']}  gap faults {pc['gap_fault']} of {pc['gaps']}  "
+            f"(cards {pc['cards']})"
+        )
+    for sh in sorted({show_of(r["stem"]) for r in b_rows}):
+        line(sh, [r for r in b_rows if show_of(r["stem"]) == sh], "B")
 
 
 def _delivery_groups(rows):
