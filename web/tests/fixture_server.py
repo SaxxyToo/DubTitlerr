@@ -80,6 +80,7 @@ def main():
         os.environ["VERIFY_LLAMACPP_URL"] = "http://127.0.0.1:9/"  # nothing listens here: the probe fails
         # The Transcription page's endpoint, so Fetch endpoint models answers from this fixture too.
         os.environ["ASR_URL"] = "http://127.0.0.1:18842/v1/audio/transcriptions"
+        os.environ["ASR_MODEL"] = "openai/whisper-1"  # a starting value that differs from the one the test picks
         # Settings writes (settings.json, secrets.json) land in this directory.
         (base / "config").mkdir()
         os.environ["CONFIG_DIR"] = str(base / "config")

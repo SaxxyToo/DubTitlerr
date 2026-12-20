@@ -63,9 +63,9 @@ flowchart LR
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `ASR_BACKEND` | `local` (source checkout); `endpoint` in the image, compose, `.env.example` | `local` uses in-process faster-whisper; `endpoint` posts to an OpenAI-compatible transcription API. A backend this process cannot run is refused with a `FATAL:` message before any episode is scheduled |
-| `ASR_URL` | `https://openrouter.ai/api/v1/audio/transcriptions` | Endpoint URL. Must be the full `/audio/transcriptions` path |
-| `ASR_MODEL` | `openai/whisper-1` | Model name sent to the endpoint (`whisper-large-v3-turbo` for llama-swap) |
-| `ASR_KEY_ENV` | `OPENROUTER_API_KEY` | Which environment variable holds the endpoint key; it must name a transcription provider key (the setting page lists them), and empty means keyless. A key is sent only over https or to loopback, and only to the host the container's own `ASR_URL` names, so a stored `ASR_URL` cannot redirect it |
+| `ASR_URL` | `http://host.docker.internal:11434/v1/audio/transcriptions` | Endpoint URL. Must be the full `/audio/transcriptions` path |
+| `ASR_MODEL` | `whisper-large-v3-turbo` | Model name sent to the endpoint (the defaults match `compose.yaml`: a llama-swap whisper on the Docker host) |
+| `ASR_KEY_ENV` | empty (keyless) | Which environment variable holds the endpoint key; it must name a transcription provider key (the setting page lists them), and empty means keyless. A key is sent only over https or to loopback, and only to the host the container's own `ASR_URL` names, so a stored `ASR_URL` cannot redirect it |
 | `ASR_TIMEOUT` | `900` | Per-request timeout in seconds |
 | `ASR_REFERER` | fork repo URL | Sent as `HTTP-Referer` to OpenRouter only |
 
@@ -76,7 +76,7 @@ Notes:
 - The local model is never loaded in endpoint mode, and `faster_whisper` is an optional import, so the same code runs with the endpoint backend alone.
 - `lastrun.json` records `backend`, `model` and `url` instead of a decoder name, so a run's provenance says which endpoint produced it.
 
-Example — OpenRouter:
+Example — OpenRouter. **`openai/whisper-1` shuts down on 2027-02-26**, and it is the only hosted model that returns the word timestamps the pipeline needs; see [Choosing an ASR model](docs/wiki/Choosing-an-ASR-Model.md):
 
 ```sh
 ASR_BACKEND=endpoint
@@ -118,8 +118,8 @@ docker build -t dubtitlerr .
 docker run -d --name dubtitlerr --stop-timeout 900 -p 8842:8842 --add-host=host.docker.internal:host-gateway \
   -v /path/to/anime:/media/anime-tv -v /path/to/config:/config \
   -e ANIME_ROOT=/media/anime-tv -e MERGE_ROOTS=/media/anime-tv \
-  -e ASR_BACKEND=endpoint -e ASR_URL=https://openrouter.ai/api/v1/audio/transcriptions \
-  -e ASR_MODEL=openai/whisper-1 -e OPENROUTER_API_KEY=sk-or-v1-... \
+  -e ASR_BACKEND=endpoint -e ASR_URL=http://host.docker.internal:11434/v1/audio/transcriptions \
+  -e ASR_MODEL=whisper-large-v3-turbo \
   -e OUTPUT_MODE=sidecar \
   dubtitlerr
 ```

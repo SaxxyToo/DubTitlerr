@@ -187,9 +187,9 @@ _wave('COMPUTE_TYPE', 'transcription', 'Compute precision', 'Numeric precision f
 _wave('WHISPER_BEAM_SIZE', 'transcription', 'Beam size', 'Candidate transcriptions kept at each step; higher is slower and can be more accurate.', 'int', 7, 'gen', 'next_show', min=1, max=20)
 _wave('ASR_DEVICE', 'transcription', 'Transcription device', 'Device faster-whisper runs on.', 'enum', 'cuda', 'gen', 'next_show', enum=['cuda', 'cpu', 'auto'])
 _wave('ASR_BACKEND', 'transcription', 'Transcription backend', 'local runs Whisper inside this container; endpoint posts the audio to an OpenAI-compatible /audio/transcriptions URL and needs no local model.', 'enum', 'local', 'gen', 'next_show', enum=['local', 'endpoint'])
-_wave('ASR_URL', 'transcription', 'Endpoint URL', 'Full /audio/transcriptions URL used when the transcription backend is endpoint.', 'url', 'https://openrouter.ai/api/v1/audio/transcriptions', 'gen', 'next_show')
-_wave('ASR_MODEL', 'transcription', 'Endpoint model', 'Model name sent to the endpoint, such as openai/whisper-1 or whisper-large-v3-turbo.', 'string', 'openai/whisper-1', 'gen', 'next_show', pattern=r"[A-Za-z0-9][A-Za-z0-9._/\-]{0,127}", pattern_help='must be a model name')
-_wave('ASR_KEY_ENV', 'transcription', 'Endpoint key variable', 'Which environment variable holds the endpoint API key; only a transcription provider key may be named here, and empty means no key is sent. A key is only sent over https or to loopback, and only to the host the container was started with.', 'string', 'OPENROUTER_API_KEY', 'gen', 'next_show', pattern=ASR_KEY_ENV_PATTERN, pattern_help='must be one of ' + ", ".join(ASR_KEY_NAMES) + ', or empty for a keyless endpoint')
+_wave('ASR_URL', 'transcription', 'Endpoint URL', 'Full /audio/transcriptions URL used when the transcription backend is endpoint.', 'url', 'http://host.docker.internal:11434/v1/audio/transcriptions', 'gen', 'next_show')
+_wave('ASR_MODEL', 'transcription', 'Endpoint model', 'Model name sent to the endpoint, such as openai/whisper-1 or whisper-large-v3-turbo.', 'string', 'whisper-large-v3-turbo', 'gen', 'next_show', pattern=r"[A-Za-z0-9][A-Za-z0-9._/\-]{0,127}", pattern_help='must be a model name')
+_wave('ASR_KEY_ENV', 'transcription', 'Endpoint key variable', 'Which environment variable holds the endpoint API key; only a transcription provider key may be named here, and empty means no key is sent. A key is only sent over https or to loopback, and only to the host the container was started with.', 'string', '', 'gen', 'next_show', pattern=ASR_KEY_ENV_PATTERN, pattern_help='must be one of ' + ", ".join(ASR_KEY_NAMES) + ', or empty for a keyless endpoint')
 _wave('ASR_TIMEOUT', 'transcription', 'Endpoint timeout (s)', 'Per-request timeout for the endpoint transcription call.', 'int', 900, 'gen', 'next_show', min=30, max=7200)
 _wave('ENDPOINT_MAX_ATTEMPTS', 'transcription', 'Endpoint retry limit', 'Consecutive endpoint failures before an episode is marked no-speech and stops retrying.', 'int', 3, 'gen', 'next_show', min=1, max=20)
 _wave('ASR_REFERER', 'transcription', 'Endpoint referer', 'HTTP-Referer sent to OpenRouter only; other endpoints ignore it.', 'url', 'https://github.com/SaxxyToo/dubtitlerr', 'gen', 'next_show')
@@ -275,8 +275,8 @@ MEDIA_GID^general^int^100^container^restart^-^Media group id^Group id for files 
 MEDIA_ROOT^general^string^"/media"^container^restart^bootstrap^Media root^Mount root of the media library.
 OUTPUT_ROOT^general^string^""^container^restart^bootstrap^Output root^Redirects writes onto another disk.
 ANIME_ROOT^general^string^"/media/Anime Library"^container^restart^-^Anime library^Folder holding the shows.
-MUX_ROOTS^general^path_list^"/data/Media/Anime Library"^container^restart^-^Mux roots^Library folders the muxer may write in.
-MERGE_ROOTS^general^path_list^"/data/Media/Anime Library"^container^restart^-^Merge roots^Library folders the merge pass walks.
+MUX_ROOTS^general^path_list^"/media/Anime Library"^container^restart^-^Mux roots^Library folders the muxer may write in.
+MERGE_ROOTS^general^path_list^"/media/Anime Library"^container^restart^-^Merge roots^Library folders the merge pass walks.
 HARDLINK_ROOTS^general^path_list^""^container^restart^retired^Hardlink roots (retired)^Retired 2026-11-30: nothing read it. mux walks MUX_ROOTS; hardlinks are followed wherever those roots are.
 GLOSSARY_DIR^general^string^"/config/glossaries"^container^restart^bootstrap^Glossary folder^Where per-show glossaries live.
 MODEL_DIR^general^string^"/subgen/models"^container^restart^bootstrap^Model folder^Where speech models are stored.

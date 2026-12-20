@@ -326,7 +326,11 @@ def test_fetch_models_probes_the_transcription_endpoint_with_its_key_variable(en
         # The container's ASR_URL is the authority the key travels to; the stored value may
         # refine the path on that same host (here, the retry-safe /v1/audio/transcriptions).
         env["ASR_URL"] = server.url + "/v1/audio/transcriptions"
-        put(env, values={"ASR_URL": server.url + "/v1/audio/transcriptions"}, revision=store.load(env).rev)
+        put(
+            env,
+            values={"ASR_URL": server.url + "/v1/audio/transcriptions", "ASR_KEY_ENV": "OPENROUTER_API_KEY"},
+            revision=store.load(env).rev,
+        )
         env["OPENROUTER_API_KEY"] = secret
         status, payload = api.handle("POST", "/api/settings/models", {"endpoint": "transcription"}, environ=env)
     finally:
@@ -349,7 +353,11 @@ def test_fetch_models_will_not_redirect_the_key_to_another_host(env):
     secret = "sk-or-...-key"  # gitleaks:allow -- test fixture, not a real credential
     try:
         env["ASR_URL"] = "https://openrouter.ai/api/v1/audio/transcriptions"
-        put(env, values={"ASR_URL": server.url + "/v1/audio/transcriptions"}, revision=store.load(env).rev)
+        put(
+            env,
+            values={"ASR_URL": server.url + "/v1/audio/transcriptions", "ASR_KEY_ENV": "OPENROUTER_API_KEY"},
+            revision=store.load(env).rev,
+        )
         env["OPENROUTER_API_KEY"] = secret
         status, payload = api.handle("POST", "/api/settings/models", {"endpoint": "transcription"}, environ=env)
     finally:
@@ -406,7 +414,7 @@ def test_a_hand_edited_key_variable_name_is_dropped_before_it_can_be_read(env):
 
 def test_the_05_keyless_spelling_still_means_keyless(env):
     """0.5.x stored ASR_KEY_ENV=ASR_KEYLESS; 0.6 must read that as "" (keyless) instead of
-    dropping the setting and falling back to the OPENROUTER_API_KEY default (issue #254)."""
+    dropping the setting and falling back to the built-in default (issue #254)."""
     from dubtitlerr.settings import settings_registry as reg
 
     assert reg.validate("ASR_KEY_ENV", "ASR_KEYLESS") == ""

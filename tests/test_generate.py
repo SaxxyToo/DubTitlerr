@@ -755,6 +755,8 @@ def _stub_endpoint(monkeypatch, tmp_path, body):
 
     monkeypatch.setattr(generate, "_mp3_for_upload", _mk)
     monkeypatch.setattr(generate, "_asr_key", lambda: "k")
+    # A keyed call needs https; the built-in default is a keyless plain-http LAN endpoint.
+    monkeypatch.setattr(generate_config, "ASR_URL", "https://asr.example.test/v1/audio/transcriptions")
     monkeypatch.setattr(generate, "_post_multipart", lambda *a, **k: (200, body))
     return str(wav)
 

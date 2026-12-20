@@ -213,7 +213,7 @@ from dubtitlerr.pipeline.repair_targets import (
 
 # Empty means unset: the settings exporter writes REPAIR_MODEL_SECONDARY= when no Connection names a second model.
 MODEL_SECONDARY = os.environ.get("REPAIR_MODEL_SECONDARY") or rh.MODEL
-ROOTS = os.environ.get("MERGE_ROOTS", "/data/Media/Anime Library").split(":")
+ROOTS = os.environ.get("MERGE_ROOTS", "/media/Anime Library").split(":")
 CONF_SUFFIX = ".dubtitles.conf.json"
 SRT_SUFFIX = ".eng.dubtitles.srt"
 

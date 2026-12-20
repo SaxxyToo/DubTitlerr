@@ -35,7 +35,7 @@ Env:
   REVIEW_PORT    default 8842
   REVIEW_TOKEN   see above
   DECISIONS_DIR  default /config/decisions   (the token lives beside it)
-  MERGE_ROOTS    default /data/Media/Anime Library  (colon list; the only stems accepted)
+  MERGE_ROOTS    default /media/Anime Library  (colon list; the only stems accepted)
   REVIEW_USERNAME, REVIEW_PASSWORD, REVIEW_PASSWORD_FILE
                  imported once as the first admin account when no account exists yet
                  (review_auth.import_env_admin); not read again afterwards.
@@ -93,7 +93,7 @@ def token_dir_for(decisions_dir: str) -> str:
 
 
 TOKEN_DIR = token_dir_for(os.environ.get("DECISIONS_DIR", "/config/decisions"))
-ROOTS = os.environ.get("MERGE_ROOTS", "/data/Media/Anime Library").split(":")
+ROOTS = os.environ.get("MERGE_ROOTS", "/media/Anime Library").split(":")
 # Read routes are ungated by design, and each one resolved a stem by walking the whole media
 # root. On a 20,000-episode library over CIFS that is a full recursive walk per
 # unauthenticated request. Cached with a SHORT ttl rather than forever, so an episode
