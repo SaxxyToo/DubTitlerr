@@ -250,3 +250,79 @@ def test_the_same_audio_on_a_different_episode_gets_its_own_reservation(tmp_path
     with pytest.raises(generate.BudgetHoldError) as ei:
         generate.endpoint_transcribe(str(wav), episode_id="ep1")
     assert ei.value.result["reason"] == "already_settled"
+
+
+def test_retry_then_definitive_401_keeps_the_possibly_billed_attempt_charged(tmp_path, monkeypatch):
+    """A timeout or 5xx followed by a 401 must not release the earlier possibly billed POST."""
+    import urllib.error
+
+    path = _budget_env(tmp_path, monkeypatch, BUDGET_CAP_DAY="1")
+    wav = tmp_path / "trial.wav"
+    _wav(wav, 60)
+    monkeypatch.setattr(gc, "ENDPOINT_RETRIES", 1)
+    monkeypatch.setattr(generate, "_retry_sleep", lambda _s: None)
+
+    def first_500_then_401(url, *args, **kwargs):
+        if getattr(first_500_then_401, "n", 0) == 0:
+            first_500_then_401.n = 1
+            raise urllib.error.HTTPError(url, 500, "boom", {}, None)
+        raise urllib.error.HTTPError(url, 401, "unauthorized", {}, None)
+
+    _stub_endpoint(monkeypatch, post=first_500_then_401)
+    with pytest.raises(urllib.error.HTTPError):
+        generate.endpoint_transcribe(str(wav), episode_id="ep1")
+    used = budget.usage(caps=budget.caps_from_env(), path=path)["day"]["committed_micro"]
+    assert used == 12000, "the 5xx attempt may have billed, so the reservation stays charged"
+    _stub_endpoint(monkeypatch)
+    with pytest.raises(generate.BudgetHoldError) as ei:
+        generate.endpoint_transcribe(str(wav), episode_id="ep1")
+    assert ei.value.result["reason"] == "uncertain_unreconciled"
+
+
+def test_timeout_then_definitive_401_keeps_the_possibly_billed_attempt_charged(tmp_path, monkeypatch):
+    import urllib.error
+
+    path = _budget_env(tmp_path, monkeypatch, BUDGET_CAP_DAY="1")
+    wav = tmp_path / "trial.wav"
+    _wav(wav, 60)
+    monkeypatch.setattr(gc, "ENDPOINT_RETRIES", 1)
+    monkeypatch.setattr(generate, "_retry_sleep", lambda _s: None)
+
+    def first_timeout_then_401(url, *args, **kwargs):
+        if getattr(first_timeout_then_401, "n", 0) == 0:
+            first_timeout_then_401.n = 1
+            raise TimeoutError("read timed out")
+        raise urllib.error.HTTPError(url, 401, "unauthorized", {}, None)
+
+    _stub_endpoint(monkeypatch, post=first_timeout_then_401)
+    with pytest.raises(urllib.error.HTTPError):
+        generate.endpoint_transcribe(str(wav), episode_id="ep1")
+    used = budget.usage(caps=budget.caps_from_env(), path=path)["day"]["committed_micro"]
+    assert used == 12000
+    _stub_endpoint(monkeypatch)
+    with pytest.raises(generate.BudgetHoldError) as ei:
+        generate.endpoint_transcribe(str(wav), episode_id="ep1")
+    assert ei.value.result["reason"] == "uncertain_unreconciled"
+
+
+def test_a_clean_401_releases_and_the_corrected_retry_can_dispatch(tmp_path, monkeypatch):
+    import urllib.error
+
+    path = _budget_env(tmp_path, monkeypatch, BUDGET_CAP_DAY="1")
+    wav = tmp_path / "trial.wav"
+    _wav(wav, 60)
+
+    def unauthorized(url, *args, **kwargs):
+        raise urllib.error.HTTPError(url, 401, "unauthorized", {}, None)
+
+    _stub_endpoint(monkeypatch, post=unauthorized)
+    with pytest.raises(urllib.error.HTTPError):
+        generate.endpoint_transcribe(str(wav), episode_id="ep1")
+    assert budget.usage(caps=budget.caps_from_env(), path=path)["day"]["committed_micro"] == 0
+
+    _stub_endpoint(monkeypatch)
+    segs, words = generate.endpoint_transcribe(str(wav), episode_id="ep1")
+    assert segs and words
+    doc = json.loads(open(path, encoding="utf-8").read())
+    assert list(doc["reservations"]) and next(iter(doc["reservations"].values()))["status"] == "settled"
+    assert budget.usage(caps=budget.caps_from_env(), path=path)["day"]["committed_micro"] == 6000

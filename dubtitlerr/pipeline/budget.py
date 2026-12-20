@@ -596,13 +596,17 @@ def reserve(
         existing = doc["reservations"].get(reservation_id)
         if isinstance(existing, dict):
             status = str(existing.get("status") or "unknown")
-            reason = {
-                "reserved": "already_reserved",
-                "uncertain": "uncertain_unreconciled",
-                "settled": "already_settled",
-                "released": "already_released",
-            }.get(status, "already_exists")
-            return {"ok": False, "reason": reason, "enforced": True, "existing_status": status}
+            if status == "released":
+                # release means confirmed non-billing (for example a clean 401):
+                # the same reservation id may be re-opened for a corrected retry.
+                doc["reservations"].pop(reservation_id, None)
+            else:
+                reason = {
+                    "reserved": "already_reserved",
+                    "uncertain": "uncertain_unreconciled",
+                    "settled": "already_settled",
+                }.get(status, "already_exists")
+                return {"ok": False, "reason": reason, "enforced": True, "existing_status": status}
 
         cap_currency = (c.get("currency") or DEFAULT_CURRENCY).strip().upper() or DEFAULT_CURRENCY
         if cur != cap_currency:

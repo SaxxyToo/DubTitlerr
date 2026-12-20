@@ -8,6 +8,7 @@ midnight and month rollover, and the persisted period timezone.
 """
 
 import datetime
+import json
 import threading
 import zoneinfo
 
@@ -444,3 +445,22 @@ def test_totals_do_not_mix_currencies_when_the_cap_currency_changes(tmp_path):
     assert budget.usage(caps=usd, path=path, at=at)["day"]["committed_micro"] == 60_000
     held = budget.reserve("e2", 60_000, currency="EUR", caps=eur, path=path, at=at)
     assert held["ok"] is False and held["reason"] == "day_cap"
+
+
+def test_reserve_reopens_a_released_reservation_but_keeps_settled_and_uncertain_blocking(tmp_path):
+    path = str(tmp_path / "budget.json")
+    at = datetime.datetime(2026, 12, 18, 12, tzinfo=UTC)
+    c = caps(day=100_000)
+    assert budget.reserve("r1", 6000, caps=c, path=path, at=at)["ok"] is True
+    assert budget.release("r1", reason="http_401", path=path, at=at)["ok"] is True
+    again = budget.reserve("r1", 6000, caps=c, path=path, at=at)
+    assert again["ok"] is True
+    doc = json.loads(open(path, encoding="utf-8").read())
+    assert doc["reservations"]["r1"]["status"] == "reserved"
+    assert budget.settle("r1", 6000, path=path, at=at)["ok"] is True
+    blocked = budget.reserve("r1", 6000, caps=c, path=path, at=at)
+    assert blocked["ok"] is False and blocked["reason"] == "already_settled"
+    assert budget.reserve("r2", 6000, caps=c, path=path, at=at)["ok"] is True
+    assert budget.mark_uncertain("r2", reason="timeout", path=path, at=at)["ok"] is True
+    held = budget.reserve("r2", 6000, caps=c, path=path, at=at)
+    assert held["ok"] is False and held["reason"] == "uncertain_unreconciled"
