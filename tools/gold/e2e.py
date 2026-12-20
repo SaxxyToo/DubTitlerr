@@ -143,21 +143,57 @@ def validate_lineage(summaries, arms, subset):
             raise SystemExit("reference identity differs across arms for an episode")
 
 
+def conf_fingerprint(conf):
+    """Identify the source cards before any arm-specific glossary regeneration."""
+    return hashlib.sha256(json.dumps(conf, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def validate_output(arm, stem, summary, output, conf_fp, allow_mixed=False):
+    """Bind the scored file to its summary and the source cards used for the baseline."""
+
+    def refuse(reason):
+        raise SystemExit(f"unverified lineage: arm {arm}: {reason}")
+
+    if not isinstance(output, dict) or output.get("stem") != stem:
+        refuse("wrong episode")
+    for key in ("arm", "refs_fp", "gold_index", "lineage", "conf_fp"):
+        if output.get(key) != summary.get(key):
+            refuse(f"output disagrees with summary ({key})")
+    if output.get("gold_index") is None:
+        refuse("missing answer-key index")
+    if output.get("arm") != arm and not (allow_mixed and "arm" not in output):
+        refuse("wrong or missing arm")
+    if not output.get("conf_fp") and allow_mixed:
+        print(f"UNVERIFIED LINEAGE: arm {arm} lacks source card identity (exploration only)")
+    elif output.get("conf_fp") != conf_fp:
+        refuse("missing or changed source cards")
+    times, texts = output.get("times"), output.get("texts")
+    if not isinstance(times, list) or not isinstance(texts, list) or len(times) != len(texts):
+        refuse("incomplete timing or text rows")
+
+
 def validate_run_lineage(summaries, arms, subset, allow_mixed=False):
     """Every scored lineage record must name one text version. A stage-to-stage delta across
     text versions measures version drift, not the change under test (#321), so mixed or
     missing lineage text versions refuse the score by default. ``allow_mixed`` is exploration
     only: it prints UNVERIFIED LINEAGE so no such number can pass for a tuning result."""
     versions, missing = {}, 0
+    runs = {arm: set() for arm in arms}
     for stem in subset:
         for arm in arms:
             rec = ((summaries.get(arm) or {}).get(stem) or {}).get("lineage") or {}
+            if not isinstance(rec, dict):
+                raise SystemExit(f"unverified lineage: malformed record for arm {arm}")
+            if rec and (rec.get("episode"), rec.get("stage"), rec.get("parent_stage")) != (stem, "repair", "conf"):
+                raise SystemExit(f"unverified lineage: incorrect episode or stage for arm {arm}")
+            run_id = rec.get("run_id")
             v = rec.get("text_version")
-            if not rec.get("run_id") or isinstance(v, bool) or not isinstance(v, int):
+            if not isinstance(run_id, str) or not run_id.strip() or isinstance(v, bool) or not isinstance(v, int):
                 missing += 1
             else:
+                runs[arm].add(run_id)
                 versions[v] = versions.get(v, 0) + 1
-    problems = []
+    problems = [f"multiple runs for arm {arm}" for arm, ids in runs.items() if len(ids) > 1]
     if missing:
         problems.append(f"missing lineage text version on {missing} episode records")
     if len(versions) > 1:
@@ -306,6 +342,7 @@ def cmd_run(a):
         sb = os.path.join(sb_root, _h(stem), "ep")
         os.makedirs(os.path.dirname(sb))
         conf = json.loads(g.load_text(src, stem, "conf"))
+        conf_fp = conf_fingerprint(conf)
         gp = os.path.join(sb_root, "glossaries", g.show_of(stem) + ".json")
         gl = glossary.load(gp) if os.path.exists(gp) else glossary.load_dict({})
         if a.regenerate_glossary:  # generate's glossary pass, under this checkout's rules, on the stored text
@@ -336,6 +373,8 @@ def cmd_run(a):
                     "stem": stem,
                     "gold_index": gold["index"],
                     "refs_fp": refs_fp,
+                    "arm": a.arm,
+                    "conf_fp": conf_fp,
                     "lineage": lin,
                     "before": [c["text"] for c in conf],
                     "texts": texts,
@@ -349,6 +388,8 @@ def cmd_run(a):
             "refs": len(tracks),
             "refs_fp": refs_fp,
             "gold_index": gold["index"],
+            "arm": a.arm,
+            "conf_fp": conf_fp,
             "lineage": lin,
             **{k: summ.get(k) for k in SUMMARY_KEYS},
         }
@@ -397,6 +438,9 @@ def cmd_score(a):
     for stem in scored_subset:
         outs = {arm: _load(os.path.join(a.workdir, "e2e", arm, _h(stem), "out.json")) for arm in arms}
         conf = json.loads(g.load_text(db, stem, "conf"))
+        conf_fp = conf_fingerprint(conf)
+        for arm, o in outs.items():
+            validate_output(arm, stem, summaries[arm][stem], o, conf_fp, allow_mixed=a.allow_mixed)
         gold = _gold_for(rt, pysubs2, a.cache, db, stem)
         for arm, o in outs.items():
             if o.get("gold_index") is not None and o["gold_index"] != gold["index"]:
@@ -407,8 +451,8 @@ def cmd_score(a):
         ref = [x for e in gev for x in g.norm_words(e.text)]
         cards = {"before": [(c["start"], c["end"], c["text"]) for c in conf]}
         for arm, o in outs.items():
-            times = o.get("times") or [(c["start"], c["end"]) for c in conf]
-            cards[arm] = [(t[0], t[1], x) for t, x in zip(times, o["texts"])]
+            times = o["times"]
+            cards[arm] = [(t[0], t[1], x) for t, x in zip(times, o["texts"], strict=True)]
         rows = {k: [g.timed_words(st, en, t, cov) for st, en, t in v] for k, v in cards.items()}
         ep = {
             "stem": stem,

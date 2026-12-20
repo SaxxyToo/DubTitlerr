@@ -436,6 +436,32 @@ def stage_lineage(db, stem):
     return {"text_build": build, "delivered": delivered, "verified": build is not None and build == delivered}
 
 
+def repair_problem(db, stem):
+    """Detect incompatible cached repairs. Timestamp order alone cannot prove shared provenance."""
+    times = dict(
+        db.execute(
+            "SELECT kind, updated_at FROM artifacts WHERE stem=? AND kind IN ('conf','repair.csv','repair-summary')",
+            (stem,),
+        )
+    )
+    if len(times) != 3 or any(t is None for t in times.values()):
+        return "incomplete"
+    if min(times["repair.csv"], times["repair-summary"]) < times["conf"]:
+        return "stale"
+    raw = load_text(db, stem, "stages")
+    if raw is not None:
+        try:
+            record = json.loads(raw).get("repair", {})
+            outcome = record.get("outcome")
+        except (AttributeError, ValueError):
+            return "malformed"
+        if outcome == "backend-unreachable":
+            return "backend-unreachable"
+        if outcome != "ok":
+            return "unconfirmed"
+    return None
+
+
 def deliverable(lin, allow_mixed=False):
     """Whether one episode may carry the shipped (D) column: only a same-version lineage pair,
     unless the operator passed --allow-mixed (exploration only; the report labels those)."""
@@ -503,6 +529,23 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
     # A raw: word-level timing
     A_units = [((w["start"] + w["end"]) / 2, w.get("text", "")) for w in raw_words]
     A = [w for t, txt in A_units if covered(cov, t) for w in norm_words(txt)]
+
+    # A refused retry deliberately leaves the previous repair log in place.
+    # Retain offsets for fresh harness runs even when cached comparisons are unsafe.
+    problem = repair_problem(db, stem)
+    if problem:
+        lin["repair_problem"] = problem
+        if not a.allow_mixed:
+            return {
+                "stem": stem,
+                "status": "unverified repair: " + problem,
+                "lineage": lin,
+                "gold_offset_s": offset,
+                "A": wer_counts(Lev, A, ref),
+                "B": wer_counts(Lev, [w for c in conf for w in timed_words(c["start"], c["end"], c["text"], cov)], ref),
+                "C": None,
+                "D": None,
+            }
 
     # B/C: conf rows, plus repair.csv applied in order
     rep_rows = list(csv.DictReader(io.StringIO(load_text(db, stem, "repair.csv") or "")))
@@ -733,6 +776,9 @@ def show_of(stem):
 def report(rows):
     st = Counter(r["status"] for r in rows)
     print("episodes:", dict(st))
+    forced = sum(1 for r in rows if r.get("C") and (r.get("lineage") or {}).get("repair_problem"))
+    if forced:
+        print(f"UNVERIFIED LINEAGE: {forced} cached repair scores included for exploration only")
     ok = [r for r in rows if r["status"] == "ok"]
     suspect = [r for r in ok if wer(r["B"]) > SUSPECT_WER]
     good = [r for r in ok if wer(r["B"]) <= SUSPECT_WER]
@@ -768,14 +814,14 @@ def report(rows):
 
     def stage_line(label, group):
         parts = []
-        for s in "ABCD":
+        for s in "ABC":
             c = agg(group, s)
             parts.append(f"{wer(c) * 100:5.1f}%" if c["ref"] else "    -")
         n = sum(r["gold_words"] for r in group)
         print(f"{label[:34]:34} {len(group):4} {n:8}  " + "  ".join(parts))
 
-    print("\n== word error rate by stage (A raw ASR, B before repair, C after repair, D shipped)")
-    print(f"{'':34} {'eps':>4} {'goldwds':>8}  {'A raw':>6} {'B conf':>6} {'C rep':>6} {'D ship':>6}")
+    print("\n== word error rate by stage (A raw ASR, B before repair, C after repair, D shipped separately below)")
+    print(f"{'':34} {'eps':>4} {'goldwds':>8}  {'A raw':>6} {'B conf':>6} {'C rep':>6}")
     stage_line("ALL", good)
     for m in sorted({r["model"] for r in good}):
         stage_line("model " + m, [r for r in good if r["model"] == m])
@@ -788,16 +834,12 @@ def report(rows):
     # shipped figure must never pool one version's file against another version's cards (#321).
     unver = [r for r in good if not (r.get("lineage") or {}).get("verified")]
     print("\n== delivered (D) column by text version (card build vs delivery stamp; never pooled across versions)")
-    print(f"unverified lineage: {len(unver)} of {len(good)} episodes (shipped column withheld)")
-    by_v = {}
-    for r in good:
-        v = (r.get("lineage") or {}).get("delivered")
-        by_v.setdefault(v if isinstance(v, int) and not isinstance(v, bool) else None, []).append(r)
-    for v in sorted(by_v, key=lambda x: (x is None, -(x or 0))):
-        rs = by_v[v]
+    label = "includes exploratory scores" if any(r.get("D") for r in unver) else "shipped column withheld"
+    print(f"unverified lineage: {len(unver)} of {len(good)} episodes ({label})")
+    for (v, verified), rs in _delivery_groups(good).items():
         c = agg(rs, "D")
         n_have = sum(1 for r in rs if r.get("D"))
-        forced = sum(1 for r in rs if r.get("D") and not (r.get("lineage") or {}).get("verified"))
+        forced = n_have if not verified else 0
         rate = f"{wer(c) * 100:5.2f}%" if c["ref"] else "    -"
         note = "" if n_have == len(rs) else f"  ({len(rs) - n_have} with no shipped column)"
         if forced:
@@ -809,9 +851,6 @@ def report(rows):
         f"\n== error mix before repair (B): substitutions {c['sub']}  missing words {c['del']}  "
         f"extra words {c['ins']}  of {c['ref']} gold words"
     )
-    cd = agg(good, "D")
-    if cd["ref"]:
-        print(f"   shipped (D): substitutions {cd['sub']}  missing {cd['del']}  extra {cd['ins']}")
 
     L = Counter()
     for r in good:
@@ -832,7 +871,37 @@ def report(rows):
         f"fully fixed {L['rep_fixed_fully']}  broke a correct card {L['rep_broke_correct']}  "
         f"net word errors removed {L['rep_words_gained']}"
     )
-    ws = sorted(wer(s) for s in (_shipped(r) for r in good) if s)
+    un = sum(r.get("repair_unmatched", 0) for r in good)
+    ap = sum(r.get("repair_applied", 0) for r in good)
+    print(f"(repair.csv changes mapped onto cards: {ap}, unmatched {un})")
+    _delivery_reports("tuning shows", good)
+    if held:
+        _delivery_reports("FINAL HOLDOUT shows (do not tune on these)", held)
+
+
+def _delivery_groups(rows):
+    """Separate versions and keep exploratory rows out of verified comparisons."""
+    groups = {}
+    for row in rows:
+        lin = row.get("lineage") or {}
+        version = _version_of(lin, "delivered")
+        key = (version, bool(lin.get("verified") and version is not None))
+        groups.setdefault(key, []).append(row)
+    return groups
+
+
+def _delivery_reports(title, rows):
+    """Both sides of each comparison must cover the same episodes."""
+    for (version, verified), group in _delivery_groups(r for r in rows if _shipped(r)).items():
+        label = f"{title}, delivered text version {version if version is not None else 'unknown'}"
+        if not verified:
+            label += " (UNVERIFIED LINEAGE)"
+        per_show_report(label, group)
+        _delivery_stats(group)
+
+
+def _delivery_stats(good):
+    ws = sorted(wer(r["D"]) for r in good)
     if ws:
         q = lambda p: ws[int(p * (len(ws) - 1))] * 100  # noqa: E731
         print(
@@ -869,25 +938,10 @@ def report(rows):
         v = [x for r in good if show_of(r["stem"]) == sh and r.get("timing") for x in r["timing"]["start"]]
         print(f"  {sh[:30]:30} starts " + tstats(v))
 
-    un = sum(r.get("repair_unmatched", 0) for r in good)
-    ap = sum(r.get("repair_applied", 0) for r in good)
-    print(f"(repair.csv changes mapped onto cards: {ap}, unmatched {un})")
-    per_show_report("tuning shows", good)
-    if held:
-        per_show_report("FINAL HOLDOUT shows (do not tune on these)", held)
-
 
 def _shipped(r):
-    """The delivered words for one episode: D when the delivery passed lineage, C only when
-    the episode carries no delivered column at all. A delivery WITHHELD for unverified
-    lineage is not shipped data -- falling back to C there would pool the repaired stage into
-    the shipped column, which is the mix this module refuses (#321)."""
-    if r.get("D"):
-        return r["D"]
-    lin = r.get("lineage") or {}
-    if lin and not lin.get("verified"):
-        return None
-    return r["C"]
+    """A repaired card is not evidence of delivery."""
+    return r.get("D")
 
 
 def episode_label(stem):

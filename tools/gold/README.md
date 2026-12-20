@@ -41,7 +41,9 @@ leaky; judge repair changes with the harness below.
 `text-build` marker (the version its cards were built at) and its `done` stamp (the version
 its delivered file records) agree. Where they differ, or either is missing, `score` withholds
 the shipped column and the report counts the unverified episodes and breaks the delivered
-column out per text version -- never one pooled figure across versions (issue #321).
+column out per text version (issue #321). Timing, rankings and paired comparisons use only
+episodes with a delivered score in the same version and verification group. A missing
+delivery never borrows the repair score.
 `--allow-mixed` delivers the column anyway for exploration; the report labels those numbers
 UNVERIFIED LINEAGE.
 
@@ -99,3 +101,18 @@ it; local bookkeeping only). `e2e.py score` refuses to score records whose linea
 are mixed or missing (`SystemExit: unverified lineage: ...`): a stage-to-stage delta across text
 versions measures version drift, not the change under test. `--allow-mixed` scores anyway for
 exploration and prints UNVERIFIED LINEAGE -- never tune on that output.
+
+Each arm can have its own run ID. Within an arm, all episodes must belong to the same
+run. Both the summary and the episode output record the arm and a fingerprint of the
+source cards before any arm-specific glossary pass. Scoring checks the fingerprint
+against the current database and checks that output and summary agree on the episode,
+stage lineage, answer key and translation references. Rerun arms after changing the
+source cards. Older outputs without a card fingerprint require explicit exploration.
+A contradictory output and summary or a known source mismatch stops scoring even in
+exploration mode. Resegmentation is allowed when each output text has a timing pair.
+
+**Cached repair checks.** Routine scoring excludes stage comparisons for episodes where
+the repair CSV or summary is missing or predates the generated cards, or a stored stage
+document cannot confirm a successful repair. Their raw and generated scores and alignment
+offsets remain available in JSON. An explicit exploratory run with `--allow-mixed` labels
+the report. Timestamp ordering can disprove a shared run but cannot establish one.

@@ -199,21 +199,21 @@ def test_run_lineage_record_names_the_stage_pair_and_the_code_text_version():
     }
 
 
-def _lin(v):
-    return {"run_id": "gold-1", "episode": "s", "stage": "repair", "parent_stage": "conf", "text_version": v, "at": 1.0}
+def _lin(v, stem):
+    return {"run_id": "gold-1", "episode": stem, "stage": "repair", "parent_stage": "conf", "text_version": v, "at": 1.0}
 
 
 def test_e2e_run_lineage_refuses_mixed_or_missing_versions_and_labels_allow_mixed(capsys):
     from tools.gold import e2e
 
     arms, subset = ["base", "cand"], ["s1", "s2"]
-    same = {a: {s: {"lineage": _lin(21)} for s in subset} for a in arms}
+    same = {a: {s: {"lineage": _lin(21, s)} for s in subset} for a in arms}
     assert e2e.validate_run_lineage(same, arms, subset) is True
-    mixed = {a: {s: {"lineage": _lin(21)} for s in subset} for a in arms}
-    mixed["cand"]["s2"]["lineage"] = _lin(18)
+    mixed = {a: {s: {"lineage": _lin(21, s)} for s in subset} for a in arms}
+    mixed["cand"]["s2"]["lineage"] = _lin(18, "s2")
     with pytest.raises(SystemExit, match="unverified lineage"):
         e2e.validate_run_lineage(mixed, arms, subset)
-    missing = {a: {s: {"lineage": _lin(21)} if s == "s1" else {"refs_fp": "x"} for s in subset} for a in arms}
+    missing = {a: {s: {"lineage": _lin(21, s)} if s == "s1" else {"refs_fp": "x"} for s in subset} for a in arms}
     with pytest.raises(SystemExit, match="unverified lineage"):
         e2e.validate_run_lineage(missing, arms, subset)
     assert e2e.validate_run_lineage(mixed, arms, subset, allow_mixed=True) is False
@@ -324,3 +324,172 @@ def test_report_counts_unverified_lineage_and_breaks_delivered_out_by_text_versi
     for v in (18, 16):
         line = next(line for line in out.splitlines() if f"delivered text version {v}:" in line)
         assert "7.00%" not in line and "(1 with no shipped column)" in line
+
+
+def test_lineage_one_run_per_arm():
+    from tools.gold import e2e
+
+    arms, subset = ["base", "candidate"], ["s1", "s2"]
+    summaries = {arm: {stem: {"lineage": e2e.lineage_record(arm, stem)} for stem in subset} for arm in arms}
+    assert e2e.validate_run_lineage(summaries, arms, subset)
+    summaries["candidate"]["s2"]["lineage"]["run_id"] = "previous"
+    with pytest.raises(SystemExit, match="unverified lineage"):
+        e2e.validate_run_lineage(summaries, arms, subset)
+
+
+@pytest.mark.parametrize(
+    "field", ["run_id", "episode", "stage", "parent_stage", "text_version", "refs_fp", "stem", "times", "conf"]
+)
+def test_score_rejects_swapped_or_truncated_output(field):
+    from tools.gold import e2e
+
+    summary = {"arm": "base", "refs_fp": "same", "lineage": _lin(21, "s"), "gold_index": 1, "conf_fp": "source"}
+    output = dict(summary, lineage=summary["lineage"].copy(), stem="s", texts=["sample"], times=[[0, 1]])
+    if field in output["lineage"]:
+        output["lineage"][field] = 17 if field == "text_version" else "other"
+    elif field == "conf":
+        output["conf_fp"] = summary["conf_fp"] = "stale"
+    else:
+        output[field] = [] if field == "times" else "other"
+    with pytest.raises(SystemExit, match="unverified lineage"):
+        e2e.validate_output("base", "s", summary, output, "source")
+
+
+def test_score_cli_checks_source_cards_against_the_run(tmp_path, monkeypatch, capsys):
+    import sqlite3
+
+    pytest.importorskip("rapidfuzz.distance")
+    from dubtitlerr.core.reftracks import Event
+    from tools.gold import e2e
+
+    stem = "Show/Season 1/fixture"
+    work = tmp_path / "e2e"
+    folder = work / "base" / e2e._h(stem)
+    folder.mkdir(parents=True)
+    subset = tmp_path / "subset.json"
+    subset.write_text(json.dumps([stem]))
+    scores = tmp_path / "scores.json"
+    scores.write_text("[]")
+    db = tmp_path / "fixture.db"
+    conf = [{"start": 0, "end": 1, "text": "sample"}]
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE artifacts (stem, kind, payload)")
+        conn.execute("INSERT INTO artifacts VALUES (?, 'conf', ?)", (stem, json.dumps(conf)))
+    summary = {
+        "arm": "base",
+        "refs_fp": "same",
+        "lineage": _lin(21, stem),
+        "gold_index": 1,
+        "conf_fp": e2e.conf_fingerprint(conf),
+    }
+    (work / "base_summary.json").write_text(json.dumps({stem: summary}))
+    output = dict(summary, stem=stem, texts=["sample"], times=[[0, 1]])
+    (folder / "out.json").write_text(json.dumps(output))
+    monkeypatch.setattr(e2e.stats, "holdout_keys", lambda: set())
+    monkeypatch.setattr(e2e, "_gold_for", lambda *args: {"index": 1, "events": [Event(0, 1, "sample")]})
+    args = [
+        "score",
+        "--arms",
+        "base",
+        "--db",
+        str(db),
+        "--scores",
+        str(scores),
+        "--subset",
+        str(subset),
+        "--workdir",
+        str(tmp_path),
+        "--cache",
+        str(tmp_path),
+    ]
+    assert e2e.main(args) == 0
+    assert "episodes scored: 1" in capsys.readouterr().out
+    conf[0]["end"] = 2
+    with sqlite3.connect(db) as conn:
+        conn.execute("UPDATE artifacts SET payload=?", (json.dumps(conf),))
+    with pytest.raises(SystemExit, match="changed source cards"):
+        e2e.main(args + ["--allow-mixed"])
+
+
+def test_output_identity_allows_resegmentation_and_rejects_swapped_arms():
+    from tools.gold import e2e
+
+    summary = {"refs_fp": "fp", "gold_index": 0, "lineage": _lin(21, "s"), "conf_fp": "source", "arm": "base"}
+    output = dict(summary, stem="s", texts=["a", "b"], times=[[0, 1], [1, 2]], before=["a b"])
+    e2e.validate_output("base", "s", summary, output, "source")
+    with pytest.raises(SystemExit, match="unverified lineage"):
+        e2e.validate_output("other", "s", summary, output, "source", allow_mixed=True)
+
+
+def test_legacy_source_is_only_for_explicit_exploration(capsys):
+    from tools.gold import e2e
+
+    summary = {"refs_fp": "fp", "gold_index": 0}
+    output = dict(summary, stem="s", texts=["a"], times=[[0, 1]])
+    with pytest.raises(SystemExit, match="unverified lineage"):
+        e2e.validate_output("base", "s", summary, output, "source")
+    e2e.validate_output("base", "s", summary, output, "source", allow_mixed=True)
+    assert "UNVERIFIED LINEAGE" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="unverified lineage"):
+        e2e.validate_output("base", "s", summary, dict(output, refs_fp="other"), "source", allow_mixed=True)
+
+
+def test_conf_fingerprint_tracks_timing_and_confidence_but_ignores_key_order():
+    from tools.gold import e2e
+
+    card = {"text": "a", "start": 0, "end": 1, "word_probs": [0.5]}
+    identity = e2e.conf_fingerprint([card])
+    assert identity == e2e.conf_fingerprint([dict(reversed(card.items()))])
+    for changes in ({"text": "b"}, {"end": 2}, {"word_probs": [0.8]}):
+        assert identity != e2e.conf_fingerprint([dict(card, **changes)])
+
+
+def test_no_delivery_never_substitutes_repair():
+    assert g._shipped({"C": {"ref": 10}, "D": None, "lineage": {"verified": True}}) is None
+
+
+def test_report_keeps_shipped_versions_separate_and_excludes_withheld_timing(capsys):
+    def row(v, error):
+        counts = {"ref": 100, "sub": 1, "ins": 0, "del": 0}
+        return dict(
+            stem=f"show/Season 1/ep{v}",
+            status="ok",
+            model="fixture",
+            gold_words=100,
+            gold_title_kind="dub",
+            A=counts,
+            B=counts,
+            C=counts,
+            D=dict(counts, sub=error) if error else None,
+            lineage={"verified": bool(error), "delivered": v, "text_build": v if error else 21},
+            timing={"start": [99] if not error else [0], "end": []},
+        )
+
+    g.report([row(18, 4), row(21, 8), row(16, None)])
+    out = capsys.readouterr().out
+    out = " ".join(out.split())
+    assert "D 6.00%" not in out
+    assert "99.00s" not in out
+    assert "nan%" not in out
+    assert "D 4.00%" in out and "D 8.00%" in out
+
+
+def test_repair_artifacts_must_be_current_and_complete():
+    db = _artifacts_db()
+    for kind in ("conf", "repair.csv", "repair-summary"):
+        _put(db, "s", kind, {})
+    assert g.repair_problem(db, "s") is None
+    db.execute("UPDATE artifacts SET updated_at=2 WHERE kind='conf'")
+    assert g.repair_problem(db, "s") == "stale"
+    db.execute("UPDATE artifacts SET updated_at=3 WHERE kind='repair.csv'")
+    assert g.repair_problem(db, "s") == "stale"
+    db.execute("DELETE FROM artifacts WHERE kind='repair-summary'")
+    assert g.repair_problem(db, "s") == "incomplete"
+
+
+def test_failed_repair_cannot_reuse_previous_success():
+    db = _artifacts_db()
+    for kind in ("conf", "repair.csv", "repair-summary"):
+        _put(db, "s", kind, {})
+    _put(db, "s", "stages", {"repair": {"outcome": "backend-unreachable"}})
+    assert g.repair_problem(db, "s") == "backend-unreachable"
