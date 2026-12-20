@@ -110,6 +110,29 @@ def test_an_uncorroborated_respelling_is_surfaced_not_applied(tmp_path):
     assert rep["queued"][0]["why"] == "uncorroborated-canonical"
 
 
+@pytest.mark.parametrize(
+    ("term", "canon", "titles", "why"),
+    [
+        ("Golems", "Golem", ["Golem"], "term-is-an-inflection"),  # a plural is not a misspelling of its singular
+        ("Golemian", "Golem", ["Golem"], "term-is-an-inflection"),  # nor a people of its place
+        ("Homunculus", "Homunculi", ["Homunculi"], "term-is-an-inflection"),
+        ("Brook", "Bruke", ["Bruke"], "term-is-an-english-word"),
+        ("Sumi", "Sumiko", ["Sumiko", "Sumi"], "term-is-a-wiki-title"),  # two different characters
+    ],
+)
+def test_a_respelling_that_may_be_a_correct_word_is_surfaced_not_applied(tmp_path, monkeypatch, term, canon, titles, why):
+    from dubtitlerr.glossary import glossary
+
+    monkeypatch.setattr(glossary, "is_ordinary_word", lambda t: t.lower() == "brook")
+    g = base(names=[canon], flagged={term: {"reason": "respelling-needs-review", "canonical": canon}})
+
+    rep = rp.apply_policy(g, str(tmp_path / "g.json"), titles=titles)
+
+    assert not g.get("hard_fixes")
+    assert term in g["flagged"]
+    assert rep["queued"][0]["why"] == why
+
+
 def test_a_respelling_that_conflicts_with_a_curated_fix_is_surfaced(tmp_path):
     g = base(
         hard_fixes={"Zolo": "Zoro"},
