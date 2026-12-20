@@ -76,3 +76,23 @@ def test_main_is_quiet_and_passes_at_boot_when_present(monkeypatch, capsys):
     assert toolcheck.main([]) == 0
     captured = capsys.readouterr()
     assert captured.out == "" and captured.err == ""
+
+
+def test_missing_modules_reports_the_lost_capability(monkeypatch):
+    monkeypatch.setattr(toolcheck, "_has_module", lambda name: False)
+    assert "jellyfish" in toolcheck.missing_modules()
+
+
+def test_missing_modules_is_empty_when_installed(monkeypatch):
+    monkeypatch.setattr(toolcheck, "_has_module", lambda name: True)
+    assert toolcheck.missing_modules() == {}
+
+
+def test_main_warns_that_phonetic_matching_is_off_and_still_passes(monkeypatch, capsys):
+    """jellyfish is imported inside a try/except, so its absence narrows matching silently."""
+    _path_with(monkeypatch, set(toolcheck.TOOLS))
+    monkeypatch.setattr(toolcheck, "_has_module", lambda name: False)
+    assert toolcheck.main([]) == 0
+    err = capsys.readouterr().err
+    assert "jellyfish" in err
+    assert "phonetic" in err

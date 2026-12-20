@@ -20,6 +20,7 @@ A host install needs the same packages; this module only says which one is missi
 
 from __future__ import annotations
 
+import importlib.util
 import shutil
 import sys
 
@@ -33,6 +34,27 @@ OPTIONAL: dict[str, str] = {
     "bsdtar": "opening the .rar reference packs Jimaku ships (libarchive-tools); those candidates are skipped",
 }
 TOOLS: dict[str, str] = {**REQUIRED, **OPTIONAL}
+
+# Python packages whose absence removes a capability instead of raising. jellyfish is imported
+# inside a try/except in glossary.py: without it the phonetic name tier simply stops running,
+# so a name that only matches by sound (Kraft/Kraftt, Fern/Ferne) is never corrected and nothing
+# in the log says why. Same shape as a missing binary, one layer down.
+OPTIONAL_MODULES: dict[str, str] = {
+    "jellyfish": "phonetic name matching in the glossary tier (exact and fuzzy tiers still run)",
+}
+
+
+def _has_module(name: str) -> bool:
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):  # a broken parent package must read as absent, not crash
+        return False
+
+
+def missing_modules(mods: dict[str, str] | None = None) -> dict[str, str]:
+    """Optional importable capabilities that are not installed, mapped to what is lost."""
+    wanted = OPTIONAL_MODULES if mods is None else mods
+    return {name: why for name, why in wanted.items() if not _has_module(name)}
 
 
 def missing_tools(tools: dict[str, str] | None = None) -> dict[str, str]:
@@ -70,12 +92,17 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
+    lines = []
     optional = missing_tools(OPTIONAL)
     if optional:
-        print(
-            "boot check: optional tool(s) absent, related work will be skipped:\n" + describe(optional),
-            file=sys.stderr,
-        )
+        lines.append("optional tool(s) absent, related work will be skipped:")
+        lines.append(describe(optional))
+    missing_mods = missing_modules()
+    if missing_mods:
+        lines.append("optional capability absent, matching will be narrower:")
+        lines.append(describe(missing_mods))
+    if lines:
+        print("boot check: " + "\n".join(lines), file=sys.stderr)
     return 0
 
 
