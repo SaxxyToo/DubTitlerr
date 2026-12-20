@@ -726,18 +726,17 @@ Every variable in this section is editable from **Settings** under its category,
 | `MEDIA_ROOT`     | `/media`                    | Media mount                                        |
 | `OUTPUT_ROOT`    | _(empty)_                   | Write sidecars elsewhere than beside the video     |
 | `ANIME_ROOT`     | `/media/Anime Library`      | Root the generate loop walks. Editable in Settings > General; requires a restart |
-| `MERGE_ROOTS`    | `/data/Media/Anime Library` | Roots the merge pass walks (colon-separated). Editable in Settings > General; requires a restart |
-| `MUX_ROOTS`      | `/data/Media/Anime Library` | Roots `mux.py` walks. Editable in Settings > General; requires a restart |
+| `MERGE_ROOTS`    | `/media/Anime Library`      | Roots the merge pass walks (colon-separated). Editable in Settings > General; requires a restart |
+| `MUX_ROOTS`      | `/media/Anime Library`      | Roots `mux.py` walks. Editable in Settings > General; requires a restart |
 | `ANIME_ORDER`    | `/config/anime_order.txt`   | Show order file; if missing, the builder queues the library tree |
 | `GLOSSARY_DIR`   | `/config/glossaries`        | Per-show glossaries                                |
 | `DECISIONS_DIR`  | `/config/decisions`         | Per-show verdict stores                            |
 | `WIKI_CACHE_DIR` | `/config/wiki_cache`        | Cached Fandom wiki responses                       |
 | `MODEL_DIR`      | `/subgen/models`            | Whisper model directory                            |
 
-> **`ANIME_ROOT` and `MERGE_ROOTS` have different defaults.** The generate loop defaults to
-> `/media/Anime Library` and the merge pass to `/data/Media/Anime Library`. Set both
-> explicitly — in Settings > General or in the container environment — and do not rely on
-> either default lining up with the other.
+> **`ANIME_ROOT`, `MERGE_ROOTS` and `MUX_ROOTS` share one default,** `/media/Anime Library`,
+> which is where `compose.yaml` mounts the media volume. A library elsewhere needs all three set
+> to the same path, in Settings > General or in the container environment.
 
 ### Transcription
 
@@ -764,19 +763,19 @@ model to point an endpoint at.
 | Var                                  | Default                                            | Meaning                                                                                                                                                                                    |
 | ------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `ASR_BACKEND`                        | `local`                                            | `local` runs Whisper in-process, which needs `pip install -e ".[local]"` from a source checkout — no image ships it; `endpoint` posts the audio to an OpenAI-compatible `/audio/transcriptions` URL and needs no local model, no torch and no CUDA |
-| `ASR_URL`                            | `https://openrouter.ai/api/v1/audio/transcriptions` | Full `/audio/transcriptions` URL, used when the backend is `endpoint`                                                                                                                      |
-| `ASR_MODEL`                          | `openai/whisper-1`                                 | Model name sent to the endpoint — for a router, this must be the router's entry name. **Read the shutdown note below before relying on the default**                                        |
-| `ASR_KEY_ENV`                        | `OPENROUTER_API_KEY`                               | Which environment variable holds the endpoint key. Only a transcription provider key may be named here (`OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY`, `DEEPGRAM_API_KEY`, `ASSEMBLYAI_API_KEY`, `ELEVENLABS_API_KEY`, `FIREWORKS_API_KEY`, `TOGETHER_API_KEY`, `ASR_API_KEY`); empty sends no key. A key is sent only over https or loopback, and only to the host the container's own `ASR_URL` names |
+| `ASR_URL`                            | `http://host.docker.internal:11434/v1/audio/transcriptions` | Full `/audio/transcriptions` URL, used when the backend is `endpoint`                                                                                                                      |
+| `ASR_MODEL`                          | `whisper-large-v3-turbo`                           | Model name sent to the endpoint — for a router, this must be the router's entry name. **Read the shutdown note below before relying on the default**                                        |
+| `ASR_KEY_ENV`                        | empty (keyless)                                    | Which environment variable holds the endpoint key. Only a transcription provider key may be named here (`OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY`, `DEEPGRAM_API_KEY`, `ASSEMBLYAI_API_KEY`, `ELEVENLABS_API_KEY`, `FIREWORKS_API_KEY`, `TOGETHER_API_KEY`, `ASR_API_KEY`); empty sends no key. A key is sent only over https or loopback, and only to the host the container's own `ASR_URL` names |
 | `ASR_TIMEOUT`                        | `900`                                              | Per-request timeout, seconds                                                                                                                                                               |
 | `ASR_REFERER`                        | this fork's URL                                    | `HTTP-Referer`, sent to OpenRouter only; other endpoints ignore it                                                                                                                         |
 | `ASR_DEVICE`                         | `cuda`                                             | Device faster-whisper runs on. `local` backend only; ignored in endpoint mode                                                                                                              |
 | `OUTPUT_MODE`                        | `mux`                                              | `mux` embeds the subtitle as a Dubtitles track and rewrites the video; `sidecar` leaves it beside the video and never opens the video for writing                                          |
 | `SIDECAR_SUFFIX`                     | `.eng.dubtitles`                                   | Sidecar mode only. House/upstream name is `.eng.dubtitles`; `.dub.en` is the sourced lane and is refused as a delivery target. The builder parks a delivered sidecar on a forced rebuild but never parks `<stem>.dub.en.*` |
 
-> **The `ASR_URL` and `ASR_MODEL` defaults point at a service being withdrawn.** `openai/whisper-1`
-> shuts down on **2027-02-26**, and no replacement returns word-level timestamps — the
-> `timestamp_granularities[]` parameter that provides them is supported by `whisper-1` alone. Point
-> the endpoint at a server you run, or at a provider that returns both word timings and a live
+> **The `ASR_*` defaults match `compose.yaml`:** a keyless llama-swap `whisper-large-v3-turbo` on the
+> Docker host. Hosted `openai/whisper-1` shuts down on **2027-02-26**, and no replacement returns
+> word-level timestamps — the `timestamp_granularities[]` parameter that provides them is supported
+> by `whisper-1` alone. Point the endpoint at a server you run, or at a provider that returns both word timings and a live
 > `no_speech_prob`; [Choosing an ASR model](Choosing-an-ASR-Model.md#hosted-endpoints-and-a-date-worth-knowing)
 > compares the hosted options field by field.
 

@@ -213,7 +213,7 @@ def resolve_dialogue_font(video, loaded_tracks, primary_track):
     return DEFAULT_DUB_FONT
 
 
-ROOTS = os.environ.get("MERGE_ROOTS", "/data/Media/Anime Library").split(":")
+ROOTS = os.environ.get("MERGE_ROOTS", "/media/Anime Library").split(":")
 SUFFIX = os.environ.get("DUB_SUFFIX", ".eng.dubtitles.srt")
 SUB_LANGS = set(os.environ.get("SUB_LANGS", "eng,en,und,").split(","))
 

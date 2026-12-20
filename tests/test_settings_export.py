@@ -248,8 +248,8 @@ def test_a_cleared_stage_is_restored_to_the_container_value_by_reset_to_init(cfg
 
 WAVE2_PLAIN = (
     ("ANIME_ROOT", "/media/Anime Library", "/media/Saved Library", "/media/Env Library"),
-    ("MERGE_ROOTS", "/data/Media/Anime Library", "/data/Saved", "/data/Env"),
-    ("MUX_ROOTS", "/data/Media/Anime Library", "/data/Saved", "/data/Env"),
+    ("MERGE_ROOTS", "/media/Anime Library", "/data/Saved", "/data/Env"),
+    ("MUX_ROOTS", "/media/Anime Library", "/data/Saved", "/data/Env"),
     ("MEDIA_UID", 1000, 1024, 1001),
     ("MEDIA_GID", 100, 101, 102),
 )

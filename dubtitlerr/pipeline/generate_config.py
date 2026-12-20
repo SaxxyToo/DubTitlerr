@@ -63,13 +63,13 @@ MODEL_DIR = os.environ.get("MODEL_DIR", "/subgen/models")
 ASR_BACKEND = os.environ.get("ASR_BACKEND", "local").strip().lower()
 
 
-ASR_URL = os.environ.get("ASR_URL", "https://openrouter.ai/api/v1/audio/transcriptions").strip()
+ASR_URL = os.environ.get("ASR_URL", "http://host.docker.internal:11434/v1/audio/transcriptions").strip()
 
 
-ASR_MODEL = os.environ.get("ASR_MODEL", "openai/whisper-1").strip()
+ASR_MODEL = os.environ.get("ASR_MODEL", "whisper-large-v3-turbo").strip()
 
 
-ASR_KEY_ENV = os.environ.get("ASR_KEY_ENV", "OPENROUTER_API_KEY").strip()
+ASR_KEY_ENV = os.environ.get("ASR_KEY_ENV", "").strip()
 
 
 ASR_TIMEOUT = int(os.environ.get("ASR_TIMEOUT", "900"))

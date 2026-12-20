@@ -641,7 +641,7 @@ test('the Transcription endpoint model is fetched from the server, with its word
   await block.getByLabel('Models the server offers').selectOption('whisper-large-v3-turbo');
   await expect(page.getByLabel('Endpoint model', { exact: true })).toHaveValue('whisper-large-v3-turbo');
   const before = await (await page.request.get('/api/settings')).json();
-  expect(before.values.ASR_MODEL.value).toBe('openai/whisper-1');
+  expect(before.values.ASR_MODEL.value).toBe('openai/whisper-1'); // seeded by fixture_server.py
   await page.getByRole('button', { name: 'Save Changes' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
   const after = await (await page.request.get('/api/settings')).json();

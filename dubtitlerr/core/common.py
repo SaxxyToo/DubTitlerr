@@ -528,7 +528,7 @@ def decoder_stamp_identity() -> dict:
     stamps what that run actually decoded with."""
     backend = (os.environ.get("ASR_BACKEND") or "local").strip().lower()
     if backend == "endpoint":
-        model = (os.environ.get("ASR_MODEL") or "openai/whisper-1").strip()
+        model = (os.environ.get("ASR_MODEL") or "whisper-large-v3-turbo").strip()
     else:
         model = (os.environ.get("WHISPER_MODEL") or "large-v3-turbo").strip()
     return {"asr_backend": backend, "asr_model": model}
