@@ -37,6 +37,16 @@ shipped, glossary-name errors, and correct words that repair damaged. Each block
 worst episodes. Live repair saw the dub captions, so the library's own repair numbers are
 leaky; judge repair changes with the harness below.
 
+**Text-version lineage.** The shipped (D) column is one lineage only when an episode's
+`text-build` marker (the version its cards were built at) and its `done` stamp (the version
+its delivered file records) agree. Where they differ, or either is missing, `score` withholds
+the shipped column and the report counts the unverified episodes and breaks the delivered
+column out per text version (issue #321). Timing, rankings and paired comparisons use only
+episodes with a delivered score in the same version and verification group. A missing
+delivery never borrows the repair score.
+`--allow-mixed` delivers the column anyway for exploration; the report labels those numbers
+UNVERIFIED LINEAGE.
+
 **Exclusions and the holdout.** English originals (every audio track English) have no dub and
 are never published, so they are excluded and counted. `holdout.json` names two shows, by
 hash, as the final holdout. `e2e.py score` withholds holdout episodes from routine output (it
@@ -83,3 +93,26 @@ and no-reference episodes separately, and the holdout shows in their own block o
 lines each arm helped, hurt or broke. It also gives net errors removed per attempted line, so
 arms with different budgets compare fairly, and the worst episodes. An arm that changed the card
 count is scored at episode level only and listed separately.
+
+**Run lineage.** `run` stamps a lineage record (`run_id`, `episode`, `stage` repair over
+`parent_stage` conf, `text_version`, `at`) into every episode's `out.json` and the arm summary,
+under one run id exported as `GOLD_RUN_ID` (generated when unset; `--set GOLD_RUN_ID=...` pins
+it; local bookkeeping only). `e2e.py score` refuses to score records whose lineage text versions
+are mixed or missing (`SystemExit: unverified lineage: ...`): a stage-to-stage delta across text
+versions measures version drift, not the change under test. `--allow-mixed` scores anyway for
+exploration and prints UNVERIFIED LINEAGE -- never tune on that output.
+
+Each arm can have its own run ID. Within an arm, all episodes must belong to the same
+run. Both the summary and the episode output record the arm and a fingerprint of the
+source cards before any arm-specific glossary pass. Scoring checks the fingerprint
+against the current database and checks that output and summary agree on the episode,
+stage lineage, answer key and translation references. Rerun arms after changing the
+source cards. Older outputs without a card fingerprint require explicit exploration.
+A contradictory output and summary or a known source mismatch stops scoring even in
+exploration mode. Resegmentation is allowed when each output text has a timing pair.
+
+**Cached repair checks.** Routine scoring excludes stage comparisons for episodes where
+the repair CSV or summary is missing or predates the generated cards, or a stored stage
+document cannot confirm a successful repair. Their raw and generated scores and alignment
+offsets remain available in JSON. An explicit exploratory run with `--allow-mixed` labels
+the report. Timestamp ordering can disprove a shared run but cannot establish one.
