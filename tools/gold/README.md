@@ -38,7 +38,7 @@ worst episodes. Live repair saw the dub captions, so the library's own repair nu
 leaky; judge repair changes with the harness below.
 
 **Scoreboard.** The report ends with the four numbers of `docs/PLAN.md` section 1, per stage and
-per show, with the final holdout in its own block (`tools/gold/quality.py`):
+per show (`tools/gold/quality.py`):
 
 1. **Words:** word error, as above (case and punctuation ignored).
 2. **Names:** caption name words our text spells right. Names come from the captions themselves
@@ -65,13 +65,12 @@ delivery never borrows the repair score.
 `--allow-mixed` delivers the column anyway for exploration; the report labels those numbers
 UNVERIFIED LINEAGE.
 
-**Exclusions and the holdout.** English originals (every audio track English) have no dub and
-are never published, so they are excluded and counted. `holdout.json` names two shows, by
-hash, as the final holdout. `e2e.py score` withholds holdout episodes from routine output (it
-prints only how many were withheld); pass `--include-holdout` only for a final report, which
-prints them in their own block. Never tune a
-threshold, fit a weight or choose a variant on them; read them once, at the end. The shows
-were chosen by `stats.pick_holdout` (lowest-sorting hash), blind to results.
+**Exclusions and the no-worse check.** English originals (every audio track English) have no
+dub, so they are excluded and counted. There is no final holdout any more (owner decision,
+2026-12-20): every show is scored. Instead a change must not make any show clearly worse (plan
+rule 3): `stats.clearly_worse` flags a show that gains at least 10 word errors amounting to at
+least 0.5 points of its words. `e2e.py score` lists flagged shows per arm pair, and
+`compare_runs.py` marks them `CLEARLY WORSE`.
 
 ## End-to-end repair harness
 
@@ -104,10 +103,10 @@ Run one arm on `main` and one on the branch under test (or with `--regenerate-gl
 change is in the glossary pass), then score both. Arm names are restricted to simple path
 components; run cleanup is confined to `<workdir>/e2e/<arm>`, and `score` stops if any arm is
 missing an episode or summary, or if the arms used different reference-track identities for
-an episode. Reference offsets are kept at full precision. It reports translation-reference
-and no-reference episodes separately, and the holdout shows in their own block only when
-`--include-holdout` is passed. Each block gives pooled and equal-weighted word error per arm, paired
-95% intervals (before to each arm, and first arm to each other arm), and per card how many
+an episode. Reference offsets are kept at full precision. It reports the headline block
+(translation-reference episodes: the dub captions hidden, the translation track visible, as most
+viewers have) and no-reference episodes separately. Each block gives pooled and equal-weighted word error per arm, paired
+95% intervals (before to each arm, and first arm to each other arm), the show-by-show check, and per card how many
 lines each arm helped, hurt or broke. It also gives net errors removed per attempted line, so
 arms with different budgets compare fairly, and the worst episodes. An arm that changed the card
 count is scored at episode level only and listed separately.

@@ -1,11 +1,14 @@
-"""Shared reporting rules for the gold tools: holdout shows, show weighting, paired uncertainty."""
+"""Shared reporting rules for the gold tools: show weighting, paired uncertainty, the no-worse check."""
 
 import hashlib
-import json
-import os
 import random
 
-HOLDOUT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "holdout.json")
+# Rule 3 of docs/PLAN.md: no show clearly worse. A show is clearly worse when a change adds at
+# least this many word errors there AND they amount to at least this many points of its words.
+# The count stops a short show flagging on one or two words; the share stops a long show hiding
+# a real loss in its size.
+CLEARLY_WORSE_ERRS = 10
+CLEARLY_WORSE_PTS = 0.5
 
 
 def show_key(show):
@@ -13,23 +16,11 @@ def show_key(show):
     return hashlib.sha1(show.encode("utf-8")).hexdigest()[:12]
 
 
-def holdout_keys(path=HOLDOUT_FILE):
-    """Hashes of the final-holdout shows: reported separately, never used for tuning or fitting."""
-    try:
-        with open(path, encoding="utf-8") as f:
-            return set(json.load(f)["shows"])
-    except (OSError, ValueError, KeyError):
-        return set()
-
-
-def is_holdout(show, keys=None):
-    return show_key(show) in (holdout_keys() if keys is None else keys)
-
-
-def pick_holdout(shows, n=2):
-    """The rule that chose holdout.json: the n shows whose key sorts lowest. Deterministic and blind
-    to every result, so nobody picks the shows a change happens to do well or badly on."""
-    return sorted(show_key(s) for s in set(shows))[:n]
+def clearly_worse(errs_before, errs_after, ref_words):
+    """True when going from ``errs_before`` to ``errs_after`` word errors, on the same
+    ``ref_words`` reference words, makes a show clearly worse (see CLEARLY_WORSE_*)."""
+    added = errs_after - errs_before
+    return bool(ref_words) and added >= CLEARLY_WORSE_ERRS and 100 * added / ref_words >= CLEARLY_WORSE_PTS
 
 
 def rate(c):

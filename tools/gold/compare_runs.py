@@ -3,7 +3,7 @@
 
 The library test run archives every delivered file, then rebuilds the text tier with current code.
 This tool scores both sides on the four scoreboard measures (docs/PLAN.md section 1) and counts what
-changed, per show. The final-holdout shows get their own block, and archived episodes are grouped by
+changed, per show, marking any show clearly worse (plan rule 3). Archived episodes are grouped by
 their archived ``text_version`` so outputs of different pipeline versions never pool.
 
 Both sides are scored the same way: the ``Dubtitles`` events of each file, each word timed by spreading
@@ -140,7 +140,6 @@ def changes(Lev, old, new):
 def compare(a, pysubs2, Lev, rt):
     offsets = {r["stem"]: float(r.get("gold_offset_s") or 0.0) for r in g._load_json(a.scores)}
     manifest = load_manifest(a.manifest)
-    hk = stats.holdout_keys()
     eps, skipped = [], Counter()
     for it in g._load_json(a.candidates):
         if str(it.get("english_original")) == "True":
@@ -184,7 +183,6 @@ def compare(a, pysubs2, Lev, rt):
         eps.append(
             {
                 "show": show,
-                "holdout": stats.show_key(show) in hk,
                 "text_version": text_version_of(manifest, rel, old_path, a.archive),
                 "old": so,
                 "new": sn,
@@ -199,7 +197,7 @@ def _sum(eps, side, key):
     return sum((Counter(e[side][key]) for e in eps), Counter())
 
 
-def _line(title, eps):
+def _line(title, eps, check=False):
     wo, wn = _sum(eps, "old", "W"), _sum(eps, "new", "W")
     qo, qn = q.summary(_sum(eps, "old", "Q")), q.summary(_sum(eps, "new", "Q"))
     po, pn = _sum(eps, "old", "P"), _sum(eps, "new", "P")
@@ -213,6 +211,7 @@ def _line(title, eps):
         f"names {q.fmt(qo['names'])} -> {q.fmt(qn['names'])}  "
         f"ends F1 {q.fmt(qo['end_f1'])} -> {q.fmt(qn['end_f1'])}  commas F1 {q.fmt(qo['comma_f1'])} -> {q.fmt(qn['comma_f1'])}  "
         f"capitals {q.fmt(qo['caps'])} -> {q.fmt(qn['caps'])}  presentation {pct(po):5.1f}% -> {pct(pn):5.1f}%"
+        + ("  CLEARLY WORSE" if check and stats.clearly_worse(_errs(wo), _errs(wn), wn["ref"]) else "")
     )
 
 
@@ -222,24 +221,22 @@ def _errs(c):
 
 def report(eps, skipped):
     print(f"episodes compared: {len(eps)}; skipped: {dict(skipped)}")
-    blocks = (("TUNING shows", [e for e in eps if not e["holdout"]]), ("FINAL HOLDOUT shows", [e for e in eps if e["holdout"]]))
-    for title, grp in blocks:
-        if not grp:
-            continue
-        print(f"\n==== {title}: archived -> new")
-        for tv in sorted({e["text_version"] for e in grp}):
-            sub = [e for e in grp if e["text_version"] == tv]
-            print(f" archived text_version {tv}:")
-            print(_line("ALL", sub))
-            for show in sorted({e["show"] for e in sub}):
-                print(_line(show, [e for e in sub if e["show"] == show]))
-        ch = sum((Counter(e["changes"]) for e in grp), Counter())
-        print(
-            f" what changed: cards {ch['cards_old']} -> {ch['cards_new']}, cards with changed text {ch['cards_text_changed']}, "
-            f"words added {ch['words_added']} removed {ch['words_removed']} replaced {ch['words_replaced']}; "
-            f"of {ch['cards_same_text']} same-text cards, start moved >0.1 s {ch['start_moved_0.1s']} "
-            f"(later >0.5 s {ch['start_later_0.5s']}, earlier >0.5 s {ch['start_earlier_0.5s']})"
-        )
+    if not eps:
+        return
+    print("\n==== all shows: archived -> new (plan rule 3: no show clearly worse)")
+    for tv in sorted({e["text_version"] for e in eps}):
+        sub = [e for e in eps if e["text_version"] == tv]
+        print(f" archived text_version {tv}:")
+        print(_line("ALL", sub))
+        for show in sorted({e["show"] for e in sub}):
+            print(_line(show, [e for e in sub if e["show"] == show], check=True))
+    ch = sum((Counter(e["changes"]) for e in eps), Counter())
+    print(
+        f" what changed: cards {ch['cards_old']} -> {ch['cards_new']}, cards with changed text {ch['cards_text_changed']}, "
+        f"words added {ch['words_added']} removed {ch['words_removed']} replaced {ch['words_replaced']}; "
+        f"of {ch['cards_same_text']} same-text cards, start moved >0.1 s {ch['start_moved_0.1s']} "
+        f"(later >0.5 s {ch['start_later_0.5s']}, earlier >0.5 s {ch['start_earlier_0.5s']})"
+    )
 
 
 def main(argv=None):

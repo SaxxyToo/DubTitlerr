@@ -851,14 +851,6 @@ def report(rows):
     if eo:
         print(f"English-original episodes excluded (no dub; never published): {len(eo)}")
         good = [r for r in good if not r.get("english_original")]
-    hk = stats.holdout_keys()
-    held = [r for r in good if stats.show_key(show_of(r["stem"])) in hk]
-    if held:
-        print(
-            f"final-holdout shows reported separately, never used for tuning: {len({show_of(r['stem']) for r in held})} "
-            f"({len(held)} episodes)"
-        )
-        good = [r for r in good if r not in held]
     print(
         f"gold suspect (conf WER > {SUSPECT_WER:.0%}, excluded below): {len(suspect)}"
         + (f"  [{', '.join(sorted(Counter(show_of(r['stem'])[:24] for r in suspect)))}]" if suspect else "")
@@ -939,19 +931,13 @@ def report(rows):
     un = sum(r.get("repair_unmatched", 0) for r in good)
     ap = sum(r.get("repair_applied", 0) for r in good)
     print(f"(repair.csv changes mapped onto cards: {ap}, unmatched {un})")
-    _delivery_reports("tuning shows", good)
-    if held:
-        _delivery_reports("FINAL HOLDOUT shows (do not tune on these)", held)
+    _delivery_reports("all shows", good)
     # Before repair (B) is valid on every episode, including those whose cached repair is
     # refused for lineage; repair (C) and delivered (D) only where lineage is verified.
     usable = [
         r for r in rows if r.get("B") and r["B"].get("ref") and not r.get("english_original") and wer(r["B"]) <= SUSPECT_WER
     ]
-    b_tune = [r for r in usable if stats.show_key(show_of(r["stem"])) not in hk]
-    b_held = [r for r in usable if stats.show_key(show_of(r["stem"])) in hk]
-    scoreboard_report("tuning shows", good, b_tune)
-    if held or b_held:
-        scoreboard_report("FINAL HOLDOUT shows (do not tune on these)", held, b_held)
+    scoreboard_report("all shows", good, usable)
 
 
 def scoreboard_report(title, rows, b_rows=None):
