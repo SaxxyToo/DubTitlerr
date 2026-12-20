@@ -1581,7 +1581,8 @@ exactly as before.
 - **Settlement**: `settle(id, used_micro)` releases the unused headroom, records any overrun,
   and is idempotent; `mark_uncertain(id)` keeps a sent-but-unanswered request fully charged
   until reconciled; `release(id)` refuses an uncertain entry unless `reconciled=True`;
-  duplicate reservation ids never dispatch twice. A success after a retried
+  uncertain and settled reservation ids never dispatch again; a released reservation
+  (confirmed non-billing, e.g. clean 401) may be re-opened for the same id. A success after a retried
   timeout/connection/5xx attempt settles for every attempt that may have been billed (within
   the reserved bound), not only the final one. `BUDGET_STRICT=1` holds a paid dispatch
   whose upper bound is unknown.
