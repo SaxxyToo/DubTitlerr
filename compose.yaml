@@ -80,8 +80,8 @@ services:
       # VERIFY_QUEUE_BLOCKED_EXPANSIONS: "1" # "0": do not queue a blocked longer expansion
       # delivery: mux (default) embeds the track; sidecar writes the subtitle beside the video and never rewrites it
       # OUTPUT_MODE: sidecar
-      # SIDECAR_SUFFIX: .dub.en   # <episode>.dub.en.ass / .srt; default .eng.dubtitles
-      # ADOPT_DUB_EN: "1"         # upgrade an existing .dub.en sidecar through repair + signs merge
+      # SIDECAR_SUFFIX: .eng.dubtitles   # <episode>.eng.dubtitles.ass / .srt (default)
+      # Note: .dub.en is reserved for sourced dubtitles and is refused at delivery.
       # MUX_KEEP_ALL_SUBS: "1"    # keep every embedded subtitle track instead of the KEEP_LANGS whitelist
       # on by default (repair):
       # REPAIR_KEEP_NAME_PARTS: "1" # "0": no name-part check and no prompt rule
