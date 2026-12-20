@@ -83,6 +83,7 @@ KIND_SUFFIXES = {
     "words": ".dubtitles.words.json",
     "caption-words": ".dubtitles.caption-words.json",
     "text-source": ".dubtitles.text-source.json",
+    "asr-conf": ".dubtitles.asr-conf.json",
     "cuts": ".dubtitles.cuts.json",
     "silence": ".dubtitles.silence.json",
     "qc": ".dubtitles.qc.json",

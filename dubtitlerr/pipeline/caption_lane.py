@@ -46,6 +46,9 @@ SOURCE_ASR = "asr"
 # (the presentation re-pass re-times cards from it instead of from the transcript).
 TEXT_SOURCE_KIND = "text-source"
 WORDS_KIND = "caption-words"
+# The cards the transcript alone would have shipped, built alongside a caption-lane episode and
+# never delivered: the scorer and the gold harness measure transcript + repair on them (#382).
+ASR_CONF_KIND = "asr-conf"
 
 MIN_CAPTION_WORDS = 100  # fewer is a stub track (forced-only, a single scene)
 # Share of caption words that must line up with a transcript word. Gold set: 95-99% per show;
