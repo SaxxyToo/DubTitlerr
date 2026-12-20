@@ -136,7 +136,12 @@ same file, the issue says who goes first.
 4. **Label who is speaking.** Text passed from one agent to another starts with `From <agent>:`.
    Agent text must never arrive looking like the owner wrote it.
 5. **Decisions** go in section 8 with a date, so nobody re-proposes a rejected idea.
-6. **Public repository:** issues, PRs and commits hold counts only. No subtitle text, host
+6. **Claim before you start.** Before working on an issue, check it for an open PR or a recent
+   "taking this" comment; if there is none, comment `Taking this: <agent>` and then start. One PR
+   per issue finding. Duplicate work wastes a CI run and a review (e.g. #371 and #374, 2026-12-20).
+7. **Merging:** the owner merges, or marks a PR auto-merge so it lands itself when its checks pass.
+   A PR need not be updated with `main` first; `main`'s own CI catches a clash between two PRs.
+8. **Public repository:** issues, PRs and commits hold counts only. No subtitle text, host
    names, local paths, keys or personal email addresses. Commit as the GitHub noreply address.
 
 ## 8. Decisions log

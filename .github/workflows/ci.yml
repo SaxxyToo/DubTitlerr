@@ -50,7 +50,9 @@ jobs:
       # Pinned, with scripts/check.sh pinning the same versions: a new release of a test tool
       # must not fail a build on its own. pysubs2 1.9 needs Python 3.12; 1.8.1 is the newest that
       # installs on the 3.11 leg (and is what the images' Python 3.11 resolves to).
-      - run: pip install pytest==9.2.0 pysubs2==1.8.1 jellyfish==1.3.0
+      # pytest-xdist runs the suite on every runner core (-n auto below): the test jobs were the
+      # slowest required checks at ~6.5 min, and every PR waits on them.
+      - run: pip install pytest==9.2.0 pytest-xdist==3.9.0 pysubs2==1.8.1 jellyfish==1.3.0
       - if: matrix.python == '3.13'
         run: pip install pytest-cov==7.1.0
       # pyproject's [tool.pytest.ini_options] already sets addopts = "-q" and testpaths.
@@ -58,9 +60,9 @@ jobs:
       - name: Test
         run: |
           if [ "${{ matrix.python }}" = "3.13" ]; then
-            pytest --cov=dubtitlerr --cov-branch --cov-report=term --cov-report=xml
+            pytest -n auto --cov=dubtitlerr --cov-branch --cov-report=term --cov-report=xml
           else
-            pytest
+            pytest -n auto
           fi
       - if: matrix.python == '3.13'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

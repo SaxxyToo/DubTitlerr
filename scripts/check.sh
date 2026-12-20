@@ -16,6 +16,8 @@ cd "$(dirname "$0")/.."
 RUFF_VERSION=0.17.5
 PYTEST_VERSION=9.2.0
 PYTEST_COV_VERSION=7.1.0
+PYTEST_XDIST_VERSION=3.9.0
+WORKERS=${CHECK_WORKERS:-4} # parallel test workers (pytest-xdist); 0 runs serially
 PYSUBS2_VERSION=1.8.1 # 1.9 needs Python 3.12; CI's 3.11 leg and the images use 1.8
 JELLYFISH_VERSION=1.3.0
 PY=${CHECK_PYTHON:-3.13}
@@ -37,11 +39,13 @@ run_pytest() {
 	if command -v uv >/dev/null 2>&1; then
 		if [ "$COV" = "1" ]; then
 			uv run -q --python "$PY" --with "pytest==$PYTEST_VERSION" --with "pytest-cov==$PYTEST_COV_VERSION" \
-				--with "pysubs2==$PYSUBS2_VERSION" --with "jellyfish==$JELLYFISH_VERSION" --no-project \
-				pytest -o addopts="" -q -p no:cacheprovider --cov=dubtitlerr --cov-branch
+				--with "pytest-xdist==$PYTEST_XDIST_VERSION" --with "pysubs2==$PYSUBS2_VERSION" \
+				--with "jellyfish==$JELLYFISH_VERSION" --no-project \
+				pytest -o addopts="" -q -p no:cacheprovider -n "$WORKERS" --cov=dubtitlerr --cov-branch
 		else
-			uv run -q --python "$PY" --with "pytest==$PYTEST_VERSION" --with "pysubs2==$PYSUBS2_VERSION" \
-				--with "jellyfish==$JELLYFISH_VERSION" --no-project pytest -o addopts="" -q -p no:cacheprovider
+			uv run -q --python "$PY" --with "pytest==$PYTEST_VERSION" --with "pytest-xdist==$PYTEST_XDIST_VERSION" \
+				--with "pysubs2==$PYSUBS2_VERSION" --with "jellyfish==$JELLYFISH_VERSION" --no-project \
+				pytest -o addopts="" -q -p no:cacheprovider -n "$WORKERS"
 		fi
 	else
 		if [ "$COV" = "1" ]; then
