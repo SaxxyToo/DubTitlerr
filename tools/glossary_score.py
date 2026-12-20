@@ -447,12 +447,6 @@ def _heuristic_picks(items, classes):
     return {it["id"]: heuristic_pick(it) for it in items if classes[it["id"]] is not None}
 
 
-def _common_pairs(items_by_id, classes, a, b, order):
-    return [(items_by_id[i], a.get(i), classes[i]) for i in order if i in a and i in b and classes.get(i) is not None], [
-        (items_by_id[i], b.get(i), classes[i]) for i in order if i in a and i in b and classes.get(i) is not None
-    ]
-
-
 def load_judged(path):
     """Rows written by import-judge (one per item and arm); torn lines are skipped."""
     rows = []
@@ -948,11 +942,6 @@ def _gl(t):
 def _missed(t):
     m = t["missed"]
     return ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in m.items() if v) or "-"
-
-
-def _review(t):
-    r = t["review"]
-    return "; ".join(f"{c.replace('expansion_', 'exp-')} {v['per_100']:.0f}/100" for c, v in r.items()) or "-"
 
 
 def _consequence_rows(label, t):

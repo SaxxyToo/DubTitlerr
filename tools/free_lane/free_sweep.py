@@ -39,7 +39,6 @@ import bakeoff as bf  # noqa: E402
 
 from dubtitlerr.glossary import glossary  # noqa: E402
 
-CONF = "/config"  # the container's mounted config dir; override --secrets for elsewhere
 OR_URL = "https://openrouter.ai/api/v1/chat/completions"
 KEY_URL = "https://openrouter.ai/api/v1/key"
 
