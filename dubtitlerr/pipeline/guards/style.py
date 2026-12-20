@@ -285,16 +285,16 @@ def _continuation_cap(orig, new, prev_text, gloss):
 
 def _no_new_layout_fault(new, dur, orig):
     """``new`` can be shown wherever it breaks no profile rule, or, on a card ``orig`` already broke, breaks no kind of rule that
-    ``orig`` did not and grows no dimension (lines, longest line, characters, cps) by more than LAYOUT_SLACK_CHARS characters (and
-    the matching cps). fits_card's per-dimension comparison with a small allowance for added punctuation, so an already-bad card
-    cannot get much worse."""
+    ``orig`` did not and grows no dimension (lines, longest line, characters) by more than LAYOUT_SLACK_CHARS characters.
+    Reading speed is not judged (#408). fits_card's per-dimension comparison with a small allowance for added punctuation,
+    so an already-bad card cannot get much worse."""
     wrapped = reflow.wrap_balance((new or "").replace("\n", " "))
-    after_faults = set(reflow.layout_faults(wrapped, dur))
+    after_faults = set(reflow.display_faults(wrapped, dur))
     if not after_faults:
         return True
     original = reflow.wrap_balance((orig or "").replace("\n", " "))
-    if not after_faults <= set(reflow.layout_faults(original, dur)):
+    if not after_faults <= set(reflow.display_faults(original, dur)):
         return False
-    before, after = reflow.layout_metrics(original, dur), reflow.layout_metrics(wrapped, dur)
-    slack = (0, LAYOUT_SLACK_CHARS, LAYOUT_SLACK_CHARS, LAYOUT_SLACK_CHARS / max(dur, reflow.EPS))
+    before, after = reflow.layout_metrics(original, dur)[:3], reflow.layout_metrics(wrapped, dur)[:3]
+    slack = (0, LAYOUT_SLACK_CHARS, LAYOUT_SLACK_CHARS)  # reading speed is not judged (#408)
     return all(a <= b + s + reflow.EPS for a, b, s in zip(after, before, slack))

@@ -1047,16 +1047,13 @@ def test_borrow_limit_is_configurable(monkeypatch):
 # --- C2/C4/C5: the acceptance gate knows the card it is repairing ---------------
 
 
-def test_accept_rejects_a_repair_that_breaches_cps_for_this_cards_duration():
-    """C2. The length band alone allows +50%; readability is a function of the card's
-    DURATION, which the ratio cannot see. Same repair, same reference -- only the card
-    the text has to fit in decides."""
+def test_accept_allows_a_repair_over_reading_speed():
+    """#408: reading speed is an audit flag, not a repair gate. Dubtitles are verbatim, so a
+    repair that makes a card fast is judged on its words and its layout, not its density."""
     orig, new = "We need to get back to the ship.", "We really need to get back to the ship now."
-    assert repair.LEN_RATIO_MIN <= len(new) / len(orig) <= repair.LEN_RATIO_MAX  # ratio 1.34: in band
-    assert reflow.card_cps(new, 2.0) > reflow.MAX_CPS  # 21.5 cps -- unreadable
+    assert reflow.card_cps(new, 2.0) > reflow.MAX_CPS  # 21.5 cps
     ref = "We really have to return to the ship now."  # attests the added words (#293)
-    assert not repair.accept_repair(orig, new, ref, dur=2.0, gloss=gl())
-    assert reflow.card_cps(new, 3.0) < reflow.MAX_CPS  # 14.3 cps -- fine
+    assert repair.accept_repair(orig, new, ref, dur=2.0, gloss=gl())
     assert repair.accept_repair(orig, new, ref, dur=3.0, gloss=gl())
 
 
@@ -1131,18 +1128,13 @@ def _repair_env(tmp_path, monkeypatch, stem, rows, out, g=None):
     return conf_path
 
 
-def test_process_rejects_a_repair_that_does_not_fit_the_cards_duration(tmp_path, monkeypatch):
-    """C2 wiring: the call site passes the card's duration, so the same model output is
-    refused on a 1.0s card and accepted on a 2.0s one. Timing is never touched to make
-    a repair fit (C1) -- the repair is what gives way."""
+def test_process_accepts_a_repair_on_a_fast_card(tmp_path, monkeypatch):
+    """#408: a 1.0 s card at 19 cps takes the repair; card timing is still never touched (C1)."""
     stem = str(tmp_path / "ep_tight")
     conf_path = _repair_env(tmp_path, monkeypatch, stem, [_conf_row(0.0, 1.0, "garbled line here")], "a garbled line here")
-    assert repair.process(conf_path) == "repaired"  # the srt is always rewritten
+    assert repair.process(conf_path) == "repaired"
     summary = _repair_summary(stem)
-    assert summary["repaired"] == 0 and summary["rejected_guard"] == 1
-    srt = open(stem + repair.SRT_SUFFIX).read()
-    assert "a garbled line here" not in srt and "garbled line here" in srt  # the card kept its text
-    assert len(list(csv.reader(io.StringIO(_repair_csv(stem), newline="")))) == 1  # header only: nothing written
+    assert summary["repaired"] == 1 and summary["rejected_guard"] == 0
 
 
 def test_process_accepts_the_same_repair_on_a_card_with_room(tmp_path, monkeypatch):
@@ -1153,22 +1145,6 @@ def test_process_accepts_the_same_repair_on_a_card_with_room(tmp_path, monkeypat
     assert summary["repaired"] == 1 and summary["rejected_guard"] == 0
 
 
-def test_process_gates_on_display_duration_not_source_duration(tmp_path, monkeypatch):
-    """The viewer reads the card for as long as it is ON SCREEN. A card whose audio ran
-    for 5s but which displays for 1.0s gets 1.0s worth of characters."""
-    stem = str(tmp_path / "ep_src")
-    conf_path = _repair_env(
-        tmp_path,
-        monkeypatch,
-        stem,
-        [_conf_row(0.0, 1.0, "garbled line here", source_start=0.0, source_end=5.0)],
-        "a garbled line here",
-    )
-    repair.process(conf_path)
-    summary = _repair_summary(stem)
-    assert summary["repaired"] == 0 and summary["rejected_guard"] == 1
-
-
 def test_process_secondary_output_goes_through_the_same_gate(tmp_path, monkeypatch):
     """C5. The secondary model's output was written straight over the first pass with no
     validation at all -- a stronger model is still a model. When it fails the gate the
@@ -1177,14 +1153,16 @@ def test_process_secondary_output_goes_through_the_same_gate(tmp_path, monkeypat
     g = gl(names=["Spandam"])
 
     def fake_llm(prompt, model=None):
-        return "I saw Spandam there" if model == "secondary-model" else "I saw Spandam"
+        if model == "secondary-model":
+            return "I saw Spandam" + " there" * 15  # 103 characters: cannot be displayed on any card
+        return "I saw Spandam"
 
     conf_path = _repair_env(tmp_path, monkeypatch, stem, [_conf_row(0.0, 1.0, "I saw spondum")], fake_llm, g=g)
     monkeypatch.setattr(repair, "MODEL_SECONDARY", "secondary-model")
 
     assert repair.process(conf_path) == "repaired"
     rows = list(csv.reader(io.StringIO(_repair_csv(stem), newline="")))
-    assert rows[1][1] == "I saw Spandam"  # 19 chars at 1.0s is 19 cps -- refused
+    assert rows[1][1] == "I saw Spandam"  # the secondary output is refused, the first pass stands
     summary = _repair_summary(stem)
     assert summary["repaired"] == 1 and summary["rejected_secondary"] == 1
 
@@ -1467,10 +1445,12 @@ def test_repair_that_improves_an_already_over_cps_card_is_accepted():
     assert repair.fits_card(new, dur, orig) is True
 
 
-def test_repair_that_worsens_an_already_over_cps_card_is_rejected():
+def test_repair_that_makes_an_already_fast_card_faster_now_fits():
+    """#408: reading speed is not judged; only layout is."""
     dur = 1.0
-    orig, new = "Zoro " * 6, "Zorro " * 6  # longer, and already over
-    assert repair.fits_card(new, dur, orig) is False
+    orig, new = "Zoro " * 6, "Zorro " * 6  # longer, and already over 17 cps
+    assert repair.fits_card(new, dur, orig) is True
+    assert repair.fits_card("Zorro " * 15, dur, orig) is False  # 89 characters: over the card ceiling
 
 
 def test_a_clean_card_is_still_gated_absolutely():
@@ -2027,7 +2007,8 @@ def test_a_rejected_repair_is_not_queued_as_accepted(tmp_path, monkeypatch):
     must never appear in the accepted queue -- it is already recorded as rejected_guard, and
     counting it twice would tell the reviewer a line shipped that never did."""
     stem = str(tmp_path / "ep_tight_q")
-    conf_path = _repair_env(tmp_path, monkeypatch, stem, [_conf_row(0.0, 1.0, "garbled line here")], "a garbled line here")
+    refused = "a garbled line here" + " and more" * 9  # over the 84-character card ceiling
+    conf_path = _repair_env(tmp_path, monkeypatch, stem, [_conf_row(0.0, 1.0, "garbled line here")], refused)
     assert repair.process(conf_path) == "repaired"
 
     stages = [e["stage"] for e in unresolved.items(stem)]
@@ -2153,7 +2134,10 @@ def test_a_correct_that_does_not_fit_the_card_is_refused_and_recorded(tmp_path, 
     monkeypatch.setattr(repair, "glossary_for", lambda video: gl(names=["Spandam"], hard_fixes={"Spandom": "Spandam"}))
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, 1.0, "the official sub")]))
     monkeypatch.setattr(repair, "llm", lambda prompt, model=None: "I saw Spandom")
-    too_long = "I saw Spandam standing over there beside the harbour gate"
+    too_long = (
+        "I saw Spandam standing over there beside the harbour gate, "
+        "and he was not alone there, not then and not at all, as far as I could see"
+    )
     monkeypatch.setattr(
         decisions, "decisions_for", lambda *a, **k: (_store("I saw spondum", "I saw Spandam", "correct", text=too_long), "Show")
     )
@@ -2263,7 +2247,10 @@ def test_a_forced_repair_that_cannot_be_rendered_is_still_refused(tmp_path, monk
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_force_unfit.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: gl(names=["Spandam"], hard_fixes={"Spandom": "Spandam"}))
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, 1.0, "the official sub")]))
-    unrenderable = "I saw Spandam standing over there beside the harbour gate"
+    unrenderable = (
+        "I saw Spandam standing over there beside the harbour gate, "
+        "and he was not alone there, not then and not at all, as far as I could see"
+    )
     monkeypatch.setattr(repair, "llm", lambda prompt, model=None: unrenderable)
     monkeypatch.setattr(decisions, "decisions_for", lambda *a, **k: (_store("I saw spondum", unrenderable, "force"), "Show"))
 
@@ -2442,7 +2429,11 @@ def test_the_summary_still_accounts_for_every_target_once_verdicts_fire(tmp_path
     monkeypatch.setattr(repair, "llm", fake_llm)
     store = decisions.record({}, "I saw spondum", "I saw Spandam", "reject")
     store = decisions.record(
-        store, "he went thataway", "he went that way", "correct", text="he went off along that road over there somewhere"
+        store,
+        "he went thataway",
+        "he went that way",
+        "correct",
+        text="he went off along that road over there somewhere, far beyond the hills and the river",
     )
     monkeypatch.setattr(decisions, "decisions_for", lambda *a, **k: (store, "Show"))
 
@@ -2973,7 +2964,7 @@ def test_a_rescued_correction_that_cannot_be_rendered_is_still_refused(tmp_path,
         srt_path,
         [{"start": 0.0, "end": 1.0, "text": "I saw spondum", "avg_logprob": -0.9, "no_speech_prob": 0.1}],
     )
-    too_long = "I saw Spandam standing right over there by the gate and he was not alone at all."
+    too_long = "I saw Spandam standing right over there by the gate and he was not alone at all, not then, not ever."
     store = _store("I saw spondum", "I saw Spandam", "correct", text=too_long)
     monkeypatch.setattr(decisions, "decisions_for", lambda *a, **k: (store, "Show"))
     monkeypatch.setattr(repair_targets, "REPAIR_UNANCHORED", False)

@@ -155,6 +155,13 @@ def layout_faults(text: str, dur: float) -> list[str]:
     return out
 
 
+def display_faults(text: str, dur: float) -> list[str]:
+    """:func:`layout_faults` without reading speed: what makes a card undisplayable rather than
+    merely fast. Repair judges a candidate by this (#408). Dubtitles are verbatim, so a correct
+    word is never refused for being long; fast cards are counted by QC and the scoreboard."""
+    return [f for f in layout_faults(text, dur) if f != "over_cps"]
+
+
 def layout_metrics(text: str, dur: float) -> tuple:
     """(line count, longest line, visible chars, cps) -- comparable dimension by
     dimension, so "did this edit make the card worse?" is answerable."""

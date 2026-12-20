@@ -210,16 +210,15 @@ def fits_card(text, dur, orig=None):
     is visually invalid (an 85-char card wraps to two legal 42-char lines but is one
     character over the card ceiling; a 49-char card whose word boundaries fall badly wraps
     to a 44-char line), and that blind spot is exactly how the library-wide wrapping defect
-    survived. Line lengths are integer character counts, so only cps needs EPS."""
+    survived. Reading speed is not judged here (#408)."""
     wrapped = reflow.wrap_balance((text or "").replace("\n", " "))
-    if not reflow.layout_faults(wrapped, dur):
+    if not reflow.display_faults(wrapped, dur):
         return True
     if orig is None:
         return False
-    # The card ALREADY breaks the profile -- ~28% of cards are over cps, and A2
-    # deliberately does not retime for cps. Refusing every repair on those would refuse
-    # to fix `Zorro`->`Zoro` on a dense line, which is the exact case repair exists to
-    # serve. Accept a repair that worsens NO dimension; reject one that worsens any.
-    before = reflow.layout_metrics(reflow.wrap_balance((orig or "").replace("\n", " ")), dur)
-    after = reflow.layout_metrics(wrapped, dur)
+    # The card ALREADY breaks the profile. Accept a repair that worsens NO dimension; reject
+    # one that worsens any. Reading speed is not a dimension here (#408): it is an audit
+    # flag, not a reason to keep a misheard word.
+    before = reflow.layout_metrics(reflow.wrap_balance((orig or "").replace("\n", " ")), dur)[:3]
+    after = reflow.layout_metrics(wrapped, dur)[:3]
     return all(a <= b + reflow.EPS for a, b in zip(after, before))
