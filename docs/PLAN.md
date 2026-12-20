@@ -29,9 +29,17 @@ moves none of them is parked.** One scoreboard post a week shows whether we are 
 
 ## 2. Standing rules
 
-1. **One pipeline for every episode.** One transcription pass, the same repair, the same QC. No
-   per-episode or per-show modes, no new opt-in switches, no special path for episodes that have
-   dub captions. Using dub captions as the subtitle text ("captions-first") is rejected.
+1. **One pipeline for every episode.** One transcript source: a measured dub-caption track when
+   the release carries one, otherwise the ASR pass. The same reflow, presentation and QC; no
+   per-episode or per-show modes and no new opt-in switches. A caption track qualifies only by
+   measurement — its word-bigram overlap with this episode's own transcript at
+   `reftracks.OVERLAP_MIN`; a title alone is not enough. Qualifying cards take the captions'
+   words, timed from the transcript (sound tags and speaker labels dropped; a speaker change
+   becomes a new card or a `- ` dash), and repair is skipped. Anything uncertain — unconfirmed
+   track, too few caption words, too few lining up, or cards that cannot be timed — falls back to
+   the transcript. Each episode records its text source; the scoreboard reports lane episodes
+   apart so whisper+repair stays measurable. Rule 5 stays: any change that uses the dub captions
+   must also be scored with the captions hidden.
 2. **Measure before shipping.** A change merges only with the scoreboard's before/after numbers,
    checked show by show. "Repaired N lines" or "admitted N" is not a result.
 3. **Fix the default path.** If an idea helps only some episodes, say so, but don't add a switch
