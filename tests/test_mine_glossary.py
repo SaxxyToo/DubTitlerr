@@ -1084,20 +1084,26 @@ def test_rebuild_keeps_the_existing_orders_core_cast_first():
     assert listed[:3] == ["Zed", "Alpha", "Beta"], listed
 
 
-def test_main_names_the_missing_tool_instead_of_reporting_nothing_mineable(tmp_path, monkeypatch, capsys):
-    """A host without ffprobe used to print a warning per file and then summarise
-    "probed 12 / mineable 0 -- NOTHING MINEABLE": a broken host that reads as an empty show.
-    Measured 2026-12-20 on Kaiju No. 8 and One-Punch Man, both left without a glossary."""
-    monkeypatch.setattr(mine_glossary, "GLOSS_DIR", str(tmp_path))
-    monkeypatch.setattr(
-        mine_glossary.toolcheck,
-        "missing_tools",
-        lambda tools=None: {"ffprobe": mine_glossary.toolcheck.TOOLS["ffprobe"]},
-    )
-    show_dir = tmp_path / "Show (2001) [tvdbid-1]"
-    show_dir.mkdir()
-    assert mine_glossary.main([str(show_dir)]) == 3
+def test_main_ends_the_run_when_ffprobe_is_missing_instead_of_reporting_nothing(monkeypatch, tmp_path, capsys):
+    """A missing ffprobe is a host problem, not an empty show. Measured 2026-12-20: two shows
+    reported "probed 12 / mineable 0 -- NOTHING MINEABLE" and stayed without a glossary."""
+    show, gpath, _ = _bootstrap_tree(tmp_path, monkeypatch, episodes=2, delivered=False)
+
+    def no_probe(path):
+        raise mine_glossary.MissingTool("ffprobe")
+
+    monkeypatch.setattr(mine_glossary, "eng_sub_text", no_probe)
+    assert mine_glossary.main([str(show)]) == 3
     out = capsys.readouterr().out
     assert "ffprobe" in out
     assert "nothing was read or written" in out
-    assert not (tmp_path / "Show (2001) [tvdbid-1].json").exists(), "a missing tool must not write a glossary"
+    assert not gpath.exists(), "a missing tool must not write a glossary"
+
+
+def test_eng_sub_text_raises_missing_tool_when_the_binary_vanishes(monkeypatch):
+    def no_binary(*args, **kwargs):
+        raise FileNotFoundError(2, "No such file or directory", "ffprobe")
+
+    monkeypatch.setattr(mine_glossary.subprocess, "run", no_binary)
+    with pytest.raises(mine_glossary.MissingTool):
+        mine_glossary.eng_sub_text("/media/Some Show/Some Show - S01E01.mkv")

@@ -28,8 +28,9 @@ rm -f "$STOP_FLAG" # a stale flag from an earlier `docker stop` + `docker start`
 # bsdtar up on PATH when it needs it, so a container built without one fails inside single
 # episodes and the output reads like ordinary work ("no stream", "nothing to harvest"). The
 # check refuses to start without the three load-bearing ones and only warns about bsdtar,
-# which costs .rar reference packs rather than delivery.
-if ! python3 -m dubtitlerr.core.toolcheck; then
+# which costs .rar reference packs rather than delivery. Guarded on the module file like the
+# settings exporter below: a partial tree (tests, a stripped install) simply skips it.
+if [ -f "$APP_DIR/dubtitlerr/core/toolcheck.py" ] && ! python3 -m dubtitlerr.core.toolcheck; then
 	echo "container_run: refusing to start with a missing external tool (see above)" >&2
 	exit 2
 fi
