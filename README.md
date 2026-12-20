@@ -47,8 +47,8 @@ flowchart LR
     E -. changed lines .-> R[Review queue<br/>in the web UI]
 ```
 
-- Transcribe the English dub audio, either in-process with Whisper (large-v3-turbo by default) or through an OpenAI-compatible endpoint, then reflow words into clean cards (at most 2 lines, 42 chars, about 17 cps, never shown before spoken).
-- Correct names against a per-show glossary (curated hard_fixes plus a guarded fuzzy match, mined from your files and wiki-verified).
+- Transcribe the English dub audio (the front-centre dialogue channel on surround tracks), either in-process with Whisper (large-v3-turbo by default) or through an OpenAI-compatible endpoint, restore sentence punctuation and capitals with an LLM, then reflow words into clean cards (at most 2 lines, 42 chars, about 17 cps, never shown before spoken).
+- Correct names against a per-show glossary, created automatically from the show's fandom wiki and your files, then wiki-verified (curated hard_fixes plus a guarded fuzzy match).
 - Repair low-confidence and name-suspect lines with an LLM over any OpenAI-compatible endpoint, anchored on the embedded fansub dialogue when present.
 - Drop hallucinated music, silence, and blocklist lines, collapse runaway repeats, and flag the uncertain for review.
 - Merge the on-screen signs and song lyrics into the same subtitle.
@@ -173,6 +173,7 @@ Then open `http://<host>:8842/review/setup` to create the admin account. You do 
 
 | Page | What is there |
 | --- | --- |
+| [Plan](docs/PLAN.md) | Goal, scoreboard, work order and decisions log. |
 | [Home](docs/wiki/Home.md) | Start here: install path, per-episode pipeline, requirements. |
 | [Your first show](docs/wiki/Your-First-Show.md) | Full walkthrough: one season from model server to published track. |
 | [How-to guides](docs/wiki/How-To-Guides.md) | Recipes for one problem each (queue, repair backend, accounts, webhooks, notifications, agent access). |
@@ -185,6 +186,8 @@ Then open `http://<host>:8842/review/setup` to create the admin account. You do 
 | [Agent notes](AGENTS.md) | The rules for changing the code. |
 
 ## Status
+
+The goal is dub subtitles that match the official dub captions from the major streaming services, measured on four numbers: words, names, punctuation and presentation. A gold set of episodes with official dub captions, two of its shows held out, scores every change before it merges. [The plan](docs/PLAN.md) has the work order, the current numbers and the decisions log.
 
 Beta. The endpoint backend and sidecar delivery are newer than the rest of the pipeline and have been run on a full library pass, not just unit tests. The version stamps are real — a change that raises one re-processes affected episodes — so pin a tag rather than tracking `main`.
 
