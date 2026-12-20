@@ -364,11 +364,11 @@ def test_time_cards_closes_a_short_gap_by_holding_the_earlier_card():
     assert times[0][1] == pytest.approx(1.2 - reflow.MIN_GAP)
 
 
-def test_time_cards_does_not_chain_across_a_measured_pause():
+def test_time_cards_chains_across_a_short_measured_pause_too():
     groups = [sentence(["Hello", "there"], t0=0.0, dur=0.4, gap=0.1), sentence(["Again"], t0=1.2, dur=0.4)]
     silences = [{"start": 0.85, "end": 1.15}]
     times, _ = reflow.time_cards(groups, silences=silences)
-    assert times[0][1] < 1.0  # held only by its linger, not chained to the next card
+    assert times[1][0] - times[0][1] == pytest.approx(reflow.MIN_GAP)  # #283: every gap under 12 frames closes
 
 
 def test_time_cards_trims_a_word_end_that_overran_into_measured_silence():
