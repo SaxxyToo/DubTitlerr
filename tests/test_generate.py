@@ -3686,6 +3686,8 @@ def test_a_caption_lane_episode_ships_the_caption_words_and_records_where_they_c
     assert [w["text"] for w in artifact_store.get_json(stem, caption_lane.WORDS_KIND)["words"]] == [" Hello", " there."]
     # the transcript itself is stored untouched: a later build without the lane starts from it
     assert [w["text"] for w in artifact_store.get_json(stem, "words")["words"]] == [" Hullo", " their."]
+    # and so are the cards it alone would have shipped, for measurement (#382)
+    assert " ".join(c["text"] for c in artifact_store.get_json(stem, caption_lane.ASR_CONF_KIND)) == "Hullo their."
 
 
 def test_a_transcript_build_records_why_and_clears_an_old_caption_word_list(monkeypatch, tmp_path):
@@ -3693,12 +3695,14 @@ def test_a_transcript_build_records_why_and_clears_an_old_caption_word_list(monk
 
     v, stem = _lane_episode(monkeypatch, tmp_path)
     artifact_store.put_json(stem, caption_lane.WORDS_KIND, {"words": [{"text": " stale", "start": 0.0, "end": 0.1}]})
+    artifact_store.put_json(stem, caption_lane.ASR_CONF_KIND, [{"text": "stale"}])
     monkeypatch.setattr(caption_lane, "prepare", lambda video, words: (None, "no confirmed dub-caption track"))
     assert generate.process(str(v)) == "ok"
     assert " ".join(c["text"] for c in artifact_store.get_json(stem, "conf")) == "Hullo their."
     src = artifact_store.get_json(stem, caption_lane.TEXT_SOURCE_KIND)
     assert src == {"source": "asr", "lane": "no confirmed dub-caption track"}
     assert not artifact_store.exists(stem, caption_lane.WORDS_KIND)
+    assert not artifact_store.exists(stem, caption_lane.ASR_CONF_KIND), "conf itself is the transcript's cards"
 
 
 def test_a_caption_lane_that_cannot_be_timed_falls_back_to_the_transcript(monkeypatch, tmp_path):
@@ -3721,3 +3725,26 @@ def test_a_caption_lane_that_cannot_be_timed_falls_back_to_the_transcript(monkey
     src = artifact_store.get_json(stem, caption_lane.TEXT_SOURCE_KIND)
     assert src == {"source": "asr", "lane": "reflow could not time the caption cards"}
     assert not artifact_store.exists(stem, "fail"), "a lane fallback must not poison the episode"
+    assert not artifact_store.exists(stem, caption_lane.ASR_CONF_KIND)
+
+
+def test_transcript_cards_that_cannot_be_timed_are_dropped_not_fatal(monkeypatch, tmp_path):
+    """#382: the transcript build beside a caption-lane episode is measurement only."""
+    from dubtitlerr.pipeline import caption_lane
+
+    v, stem = _lane_episode(monkeypatch, tmp_path)
+    monkeypatch.setattr(caption_lane, "prepare", lambda video, words: (_lane_of("Hello there."), "ok"))
+    real = reflow.reflow
+    calls = []
+
+    def second_call_fails(words, segments, **kw):
+        calls.append(1)
+        if len(calls) == 2:
+            raise reflow.CascadeInfeasible(0, 1.0, 0.0, 1.0, 1.0)
+        return real(words, segments, **kw)
+
+    monkeypatch.setattr(reflow, "reflow", second_call_fails)
+    assert generate.process(str(v)) == "ok"
+    assert " ".join(c["text"] for c in artifact_store.get_json(stem, "conf")) == "Hello there."
+    assert not artifact_store.exists(stem, caption_lane.ASR_CONF_KIND)
+    assert not artifact_store.exists(stem, "fail")

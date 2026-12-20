@@ -505,3 +505,19 @@ def test_caption_lane_episodes_are_recognised_so_the_scorer_can_leave_them_out()
     assert g.caption_lane(db, "lane") is True
     assert g.caption_lane(db, "asr") is False
     assert g.caption_lane(db, "built-before-the-lane") is False
+
+
+def test_transcript_conf_reads_asr_conf_on_a_caption_lane_episode():
+    """#382: the harness measures transcript + repair on the cards the transcript would ship."""
+    from tools.gold import score as g
+
+    db = _artifacts_db()
+    _put(db, "plain", "conf", [{"text": "from the transcript"}])
+    _put(db, "lane", "text-source", {"source": "dub-captions"})
+    _put(db, "lane", "conf", [{"text": "from the captions"}])
+    _put(db, "lane", "asr-conf", [{"text": "from the transcript"}])
+    _put(db, "old-lane", "text-source", {"source": "dub-captions"})
+    _put(db, "old-lane", "conf", [{"text": "from the captions"}])
+    assert g.transcript_conf(db, "plain") == [{"text": "from the transcript"}]
+    assert g.transcript_conf(db, "lane") == [{"text": "from the transcript"}]
+    assert g.transcript_conf(db, "old-lane") is None

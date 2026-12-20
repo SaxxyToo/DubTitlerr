@@ -794,11 +794,30 @@ def text_stages(stem, words, segments, audio_duration, rec):
         )
         result = _text_stages(stem, lane.words, lane.segments, audio_duration, rec, lane=lane)
         if result != _LANE_INFEASIBLE:
+            if result == "ok":
+                _store_transcript_cards(stem, words, segments, audio_duration)
             return result
         why = "reflow could not time the caption cards"
         log("  caption lane: " + why + "; using the transcript")
         rec.count("caption_lane_fallback")
     return _text_stages(stem, words, segments, audio_duration, rec, lane=None, lane_reason=why)
+
+
+def _store_transcript_cards(stem, words, segments, audio_duration):
+    """Build the cards the transcript alone would ship, and store them as ``asr-conf`` (#382).
+
+    A caption-lane episode's ``conf`` holds the captions' words, so it no longer shows what
+    the transcript and repair do. This runs the identical text tier on the transcript, with
+    its own QC recorder, and keeps only the card list: no srt, no ``conf``, no QC sidecar.
+    Measurement only -- any failure drops the row and never touches the delivered build.
+    """
+    try:
+        result = _text_stages(stem, words, segments, audio_duration, qc.Recorder(), shadow=True)
+    except Exception as e:  # noqa: BLE001 - observability must never fail the episode
+        log("  transcript cards for measurement not stored:", e)
+        result = "error"
+    if result != "ok":
+        artifact_store.delete(stem, caption_lane.ASR_CONF_KIND)
 
 
 def _record_text_source(stem, lane, reason):
@@ -812,10 +831,11 @@ def _record_text_source(stem, lane, reason):
         artifact_store.put_json(stem, caption_lane.TEXT_SOURCE_KIND, {"source": caption_lane.SOURCE_CAPTIONS, **lane.info})
     else:
         artifact_store.delete(stem, caption_lane.WORDS_KIND)
+        artifact_store.delete(stem, caption_lane.ASR_CONF_KIND)  # conf itself is the transcript's cards
         artifact_store.put_json(stem, caption_lane.TEXT_SOURCE_KIND, {"source": caption_lane.SOURCE_ASR, "lane": reason})
 
 
-def _text_stages(stem, words, segments, audio_duration, rec, lane=None, lane_reason=None):
+def _text_stages(stem, words, segments, audio_duration, rec, lane=None, lane_reason=None, shadow=False):
     """Everything downstream of the word list: reflow, glossary correction, the
     hallucination gate, layout re-validation, and the srt/conf write.
 
@@ -823,6 +843,10 @@ def _text_stages(stem, words, segments, audio_duration, rec, lane=None, lane_rea
     the checks written for transcript noise -- hallucination drops and flags, repeat
     collapsing, glossary name fixes -- are skipped; leading/trailing boilerplate is still
     removed and layout is still re-validated.
+
+    ``shadow``: build the transcript's cards for measurement only (see
+    :func:`_store_transcript_cards`): the card list goes to ``asr-conf`` and nothing is
+    delivered or recorded.
 
     Extracted so a CACHED re-run and a fresh transcription execute the SAME code. Two
     copies would drift, and the drift would be a replay that quietly produces different
@@ -859,6 +883,8 @@ def _text_stages(stem, words, segments, audio_duration, rec, lane=None, lane_rea
             silences=regions,
         )
     except reflow.CascadeInfeasible as e:
+        if shadow:
+            return "cascade-infeasible"
         if lane is not None:
             return _LANE_INFEASIBLE
         return _cascade_infeasible(stem, e)
@@ -933,6 +959,9 @@ def _text_stages(stem, words, segments, audio_duration, rec, lane=None, lane_rea
         if c.get("word_probs"):
             row["word_probs"] = c["word_probs"]  # optional/backward-compat (V2 A6/A7)
         conf.append(row)
+    if shadow:
+        artifact_store.put_json(stem, caption_lane.ASR_CONF_KIND, conf)
+        return "ok"
     srt = out_for(stem + gc.SUFFIX)
 
     def _render_srt(f):

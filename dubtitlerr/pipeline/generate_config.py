@@ -143,7 +143,7 @@ STALE_SUFFIX = ".stale"  # parked DELIVERABLE copies, not deleted -- see park_st
 #   qc    -- quality counters
 #   words -- the decoder's word list a text-tier replay reads
 # Parking any of them is artifact_store.park(); nothing is renamed beside the media.
-STORE_SIDECAR_KINDS = ("conf", "qc", "words", "caption-words", "text-source")
+STORE_SIDECAR_KINDS = ("conf", "qc", "words", "caption-words", "text-source", "asr-conf")
 
 
 # What still lives beside the media and is parked with a .stale rename: the deliverables.

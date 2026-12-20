@@ -83,6 +83,7 @@ KIND_SUFFIXES = {
     "words": ".dubtitles.words.json",
     "caption-words": ".dubtitles.caption-words.json",
     "text-source": ".dubtitles.text-source.json",
+    "asr-conf": ".dubtitles.asr-conf.json",
     "cuts": ".dubtitles.cuts.json",
     "silence": ".dubtitles.silence.json",
     "qc": ".dubtitles.qc.json",
@@ -610,11 +611,6 @@ def stats(root: str | None = None, path: str | None = None) -> dict:
 
 
 # --- suffix <-> kind --------------------------------------------------------------
-
-
-def kind_for_suffix(suffix: str):
-    """Artifact kind for a filename suffix, or None for a deliverable/unknown file."""
-    return SUFFIX_KINDS.get(suffix)
 
 
 def suffix_for_kind(kind: str) -> str:

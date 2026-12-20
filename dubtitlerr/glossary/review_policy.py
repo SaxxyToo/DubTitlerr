@@ -96,10 +96,6 @@ def classify(reason: str) -> str:
     return REASON_TIERS.get(reason, (TIER3, QUEUE))[1]
 
 
-def tier_of(reason: str) -> int:
-    return REASON_TIERS.get(reason, (TIER3, QUEUE))[0]
-
-
 def _fixes(gloss) -> dict:
     return gloss.get("hard_fixes") or {}
 
