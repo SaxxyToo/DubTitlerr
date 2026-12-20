@@ -44,6 +44,11 @@ from dubtitlerr.pipeline.guards.tokens import (
 #
 # REPAIR_GATE_DUB_VOUCHED=0 restores classic semantics everywhere (rollback).
 DUB_VOUCHED_DEFAULT = "1"
+# A name the translation track also writes is attested by a human subtitler, not guessed (#339).
+# Measured on the 52-episode gold run: of 183 invents_name refusals, the 120 whose gained words all
+# appear in the stored reference window would have cut 132 word errors and added 73 correct caption
+# names (102 cards better, 6 worse). REPAIR_NAME_FROM_TRANSLATION=0 restores the old guard.
+NAME_FROM_TRANSLATION_DEFAULT = "1"
 
 
 PHONETIC_MIN = float(os.environ.get("REPAIR_PHONETIC_MIN", "0.75"))
@@ -83,6 +88,29 @@ def dub_name_exemption(ref, ref_role=None):
     if not _gate_dub_vouched() or ref_role != reftracks.ROLE_DUB or not ref:
         return None
     return set(_words(ref))
+
+
+def _name_from_translation() -> bool:
+    """REPAIR_NAME_FROM_TRANSLATION=0 turns the translation-track name exemption off. Read per call."""
+    return os.environ.get("REPAIR_NAME_FROM_TRANSLATION", NAME_FROM_TRANSLATION_DEFAULT) != "0"
+
+
+def name_exemption(ref, ref_role=None):
+    """The words that may appear as a gained name without counting as invented, or None.
+
+    A native dub-caption window vouches for every word it holds (``dub_name_exemption``). A
+    translation window vouches only for the words it writes CAPITALISED: a subtitler spelled
+    that name, so a repair adopting it is reading evidence rather than guessing a sound.
+    Lowercase translation words vouch for nothing, which keeps a capitalised common word the
+    model invents ("Dester") refused even when "dester" happens to occur in the reference.
+    """
+    dub = dub_name_exemption(ref, ref_role)
+    if dub is not None:
+        return dub
+    if not ref or ref_role != reftracks.ROLE_TRANSLATION or not _name_from_translation():
+        return None
+    caps = {m.group(2) for m in (glossary._TOKEN_RE.match(t) for t in ref.split()) if m and m.group(2)[:1].isupper()}
+    return {w.lower() for w in caps} or None
 
 
 def dub_vouches(orig, new, ref, ref_role=None) -> bool:

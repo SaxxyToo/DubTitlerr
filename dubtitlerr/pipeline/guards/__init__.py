@@ -33,6 +33,7 @@ from dubtitlerr.pipeline.guards.names import (
     dub_name_exemption,
     dub_vouches,
     invents_name,
+    name_exemption,
     salvage_name_fixes,
     substitutes_a_vouched_name,
 )
@@ -65,6 +66,7 @@ __all__ = [
     "changes_name_parts",
     "dub_name_exemption",
     "dub_vouches",
+    "name_exemption",
     "dropped_content_words",
     "fits_card",
     "flips_negation",

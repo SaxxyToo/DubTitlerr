@@ -43,6 +43,7 @@ NON_SETTINGS = {
         " deliberately not a stored setting (0 = unthrottled)"
     ),
     "REPAIR_GATE_DUB_VOUCHED": "R3 rollback kill-switch (role-aware gates back to classic); not a stored setting",
+    "REPAIR_NAME_FROM_TRANSLATION": "#339 rollback switch (translation-track name exemption off); not a stored setting",
     "FORCE_REDO": "per-request signal from gen_loop.sh, never a stored setting",
     "DT_CONTAINER_BOOT_ID": "exported by container_run.sh at start, read by common.boot_id()",
     "DT_VERSION": "exported by container_run.sh at start (the boot banner); gen_loop.sh only prints it",

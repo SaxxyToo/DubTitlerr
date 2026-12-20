@@ -142,9 +142,10 @@ from dubtitlerr.pipeline.guards.names import (
     KEEP_NAME_PARTS_DEFAULT,  # noqa: F401 - re-exported: tests call repair.KEEP_NAME_PARTS_DEFAULT
     _keep_name_parts,
     changes_name_parts,
-    dub_name_exemption,
+    dub_name_exemption,  # noqa: F401 - re-exported: tests call repair.dub_name_exemption
     dub_vouches,  # noqa: F401 - re-exported
     invents_name,
+    name_exemption,
     salvage_name_fixes,
 )
 from dubtitlerr.pipeline.guards.style import (
@@ -833,7 +834,7 @@ def _process_episode(target):
             if new and (new.lower() != c["text"].lower() or guard_name in STYLE_GUARDS):
                 # ...but the PROPOSAL was discarded, and it is the whole evidence a human
                 # needs to judge whether the guard was right or overzealous.
-                if invents_name(c["text"], new, gloss, dub_name_exemption(ref, ref_role)):
+                if invents_name(c["text"], new, gloss, name_exemption(ref, ref_role)):
                     reason = "rejected_name_invented"
                 elif _keep_name_parts() and changes_name_parts(c["text"], new, gloss):
                     reason = "rejected_name_part"

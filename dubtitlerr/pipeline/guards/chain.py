@@ -23,9 +23,9 @@ from dubtitlerr.pipeline.guards.content import (
 from dubtitlerr.pipeline.guards.names import (
     _keep_name_parts,
     changes_name_parts,
-    dub_name_exemption,
     dub_vouches,
     invents_name,
+    name_exemption,
     substitutes_a_vouched_name,
 )
 from dubtitlerr.pipeline.guards.style import (
@@ -269,7 +269,7 @@ def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=No
         if _tone_flattened(orig, new):
             return STYLE_TONE_FLATTENED  # the ASR's '!'/'?' replaced by a period
     vouched = dub_vouches(orig, new, ref, ref_role)
-    if invents_name(orig, new, gloss, dub_name_exemption(ref, ref_role)):
+    if invents_name(orig, new, gloss, name_exemption(ref, ref_role)):
         return "invents_name"  # phonetic-name-guard: fabricated proper noun, not a real correction
     if _keep_name_parts() and changes_name_parts(orig, new, gloss):
         return "name_part"  # a name said alone stays alone, a full name stays full
