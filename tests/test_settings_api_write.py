@@ -104,7 +104,8 @@ def test_unknown_and_read_only_keys_are_refused_by_name(env):
         "REVIEW_TOKEN": "set in the container environment",
         "REVIEW_ADMIN_TOKEN": "retired: no longer read",
         "RESCAN_INTERVAL": reg.REGISTRY["RESCAN_INTERVAL"]["read_only_reason"],
-        "WIKI_HOST_ALLOW": reg.REGISTRY["WIKI_HOST_ALLOW"]["read_only_reason"],
+        # retired 2026-12-20 (#367): no stage reads it, so the API answers like a retired key
+        "WIKI_HOST_ALLOW": "retired: no longer read",
     }
 
 
