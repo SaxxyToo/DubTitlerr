@@ -58,7 +58,7 @@ except ImportError:  # pragma: no cover - endpoint-only deployments
     WhisperModel = None
 
 
-from dubtitlerr.core import artifact_store, common, media_select
+from dubtitlerr.core import artifact_store, common, detail, media_select
 from dubtitlerr.core.common import (
     STAMP_SUFFIX,
     VIDEO_EXTS,
@@ -792,6 +792,7 @@ def text_stages(stem, words, segments, audio_duration, rec):
             f"  caption lane: track {lane.info['track_index']} (overlap {lane.info['overlap']}), "
             f"{lane.info['timed_words']}/{lane.info['caption_words']} words timed from the transcript"
         )
+        detail.log(f"  caption lane: detail {lane.info}")
         result = _text_stages(stem, lane.words, lane.segments, audio_duration, rec, lane=lane)
         if result != _LANE_INFEASIBLE:
             if result == "ok":

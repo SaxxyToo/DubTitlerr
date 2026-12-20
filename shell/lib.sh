@@ -118,3 +118,12 @@ library_sweep_enabled() {
 	*) return 0 ;;
 	esac
 }
+
+# detail_logged — true when LOG_DETAIL is an explicit on spelling (1, true, yes, on; any case,
+# surrounding whitespace ignored). Unset or anything else is the normal log: no extra lines.
+detail_logged() {
+	case "$(printf '%s' "${LOG_DETAIL:-}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')" in
+	1 | true | yes | on) return 0 ;;
+	*) return 1 ;;
+	esac
+}

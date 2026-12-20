@@ -75,6 +75,7 @@ else # lib missing (misbuilt image): never stop, plain sleeps
 	stop_requested() { return 1; }
 	sleep_unless_stopped() { sleep "$1"; }
 	library_sweep_enabled() { return 0; }
+	detail_logged() { return 1; }
 	processing_state() { printf 'running\n'; }
 	processing_running() { return 0; }
 	hold_while_paused() { return 0; }
@@ -87,6 +88,7 @@ if [ -z "${DT_VERSION:-}" ]; then
 	export DT_VERSION
 fi
 echo "#### gen_loop up dubtitlerr ${DT_VERSION} $(date) — order=$ORDER root=$ANIME"
+detail_logged && echo "gen_loop: LOG_DETAIL is on"
 
 check_window_open() {
 	_win_err_file="${CONFIG_DIR:-/config}/.window.err"

@@ -8,7 +8,7 @@ import pytest
 from dubtitlerr.settings import settings_registry as reg
 
 FIRST_WAVE = {
-    "general": ["REVIEW_PORT", "REVIEW_BIND"],
+    "general": ["REVIEW_PORT", "REVIEW_BIND", "LOG_DETAIL"],
     "library": [
         "REQUIRE_ENG",
         "UND_AUDIO_AS_DUB",

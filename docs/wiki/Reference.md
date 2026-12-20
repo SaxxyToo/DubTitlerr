@@ -1027,7 +1027,13 @@ The muxed `Dubtitles` track is appended last and flagged default, so the relativ
 | `REVIEW_AUTH`           | _(unset)_              | Set to `off` to disable authentication entirely (see Authentication). Container environment only: it is decided before the settings store can be read, and every secrets write is gated on it, so the page never offers it |
 | `REVIEW_MAX_CONCURRENT` | `16`                   | Concurrent request cap                                                                                                                            |
 | `REVIEW_STEMS_TTL`      | `30`                   | Seconds an episode listing is cached                                                                                                              |
-| `REVIEW_RESTART`        | `15`                   | Seconds before restarting the server after an exit                                                                                                |
+| `REVIEW_RESTART`        | `15`                   | Seconds before restarting the server after an exit                                                                                                 |
+
+### Logging
+
+| Var          | Default | Meaning                                                                                                                                                            |
+| ------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `LOG_DETAIL` | `off`   | Print extra detail in the container log: the publish-gate checklist, the caption-lane match, gate_fix attempts and repair decisions (Settings > General). Off keeps the normal output |
 
 ### Ordering and watch queue
 
