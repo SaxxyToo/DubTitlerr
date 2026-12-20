@@ -152,6 +152,17 @@ def _norm(stem: str) -> str:
     return os.path.normpath(os.path.abspath(stem))
 
 
+def _under(root: str) -> tuple[str, list]:
+    """SQL condition and args for "this stem is ``root`` or lies under it".
+
+    An exact prefix compare, not ``LIKE``: in SQLite ``_`` and ``%`` in a LIKE pattern are
+    wildcards and LIKE ignores ASCII case, so ``/lib/Show_1/%`` also matched ``/lib/ShowX1/``
+    and ``/lib/show`` matched ``/lib/Show/``. ``substr`` counts characters, as ``len`` does."""
+    base = _norm(root)
+    prefix = base if base.endswith(os.sep) else base + os.sep
+    return "(stem=? OR substr(stem, 1, ?)=?)", [base, len(prefix), prefix]
+
+
 def _connect(path: str | None = None) -> sqlite3.Connection:
     path = path or store_path()
     key = (path, threading.get_ident())
@@ -534,9 +545,9 @@ def stems(root: str | None = None, kind: str | None = None, path: str | None = N
         where.append("kind=?")
         args.append(kind)
     if root:
-        base = _norm(root)
-        where.append("(stem=? OR stem LIKE ?)")
-        args += [base, base + os.sep + "%"]
+        cond, cond_args = _under(root)
+        where.append(cond)
+        args += cond_args
     if where:
         sql += " WHERE " + " AND ".join(where)
     sql += " ORDER BY stem"
@@ -557,9 +568,9 @@ def list_meta(
     conn = _connect(path)
     where, args = ["kind=?"], [kind]
     if root:
-        base = _norm(root)
-        where.append("(stem=? OR stem LIKE ?)")
-        args += [base, base + os.sep + "%"]
+        cond, cond_args = _under(root)
+        where.append(cond)
+        args += cond_args
     clause = " WHERE " + " AND ".join(where)
     total = int(conn.execute("SELECT COUNT(*) FROM artifacts" + clause, args).fetchone()[0])
     rows = conn.execute(
@@ -584,9 +595,8 @@ def stats(root: str | None = None, path: str | None = None) -> dict:
     sql = "SELECT kind, COUNT(*), COALESCE(SUM(LENGTH(payload)), 0) FROM artifacts"
     args = []
     if root:
-        base = _norm(root)
-        sql += " WHERE (stem=? OR stem LIKE ?)"
-        args = [base, base + os.sep + "%"]
+        cond, args = _under(root)
+        sql += " WHERE " + cond
     sql += " GROUP BY kind ORDER BY kind"
     rows = conn.execute(sql, args).fetchall()
     return {"kinds": {r[0]: {"count": r[1], "bytes": r[2]} for r in rows}, "rows": sum(r[1] for r in rows)}
@@ -733,9 +743,9 @@ def export_tree(root: str | None = None, apply: bool = False, path: str | None =
     sql = "SELECT stem, kind, payload, meta FROM artifacts"
     where, args = [], []
     if root:
-        base = _norm(root)
-        where.append("(stem=? OR stem LIKE ?)")
-        args += [base, base + os.sep + "%"]
+        cond, cond_args = _under(root)
+        where.append(cond)
+        args += cond_args
     if kind:
         where.append("kind=?")
         args.append(kind)

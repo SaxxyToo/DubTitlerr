@@ -164,6 +164,26 @@ def test_stems_filters_by_root_and_kind(tmp_path):
     assert store.stems(kind="conf") == [os.path.abspath(b)]
 
 
+def test_a_root_matches_its_own_folder_exactly(tmp_path):
+    """No LIKE wildcards and no case folding: `_` is a real character and `Show` is not `show`."""
+    mine = _stem(tmp_path, "Show_1/Season 01/ep01")
+    for other in ("ShowX1/Season 01/ep01", "show_1/Season 01/ep01", "Show_10/Season 01/ep01"):
+        store.put_text(_stem(tmp_path, other), "done", "{}")
+    store.put_text(mine, "done", "{}")
+    root = str(tmp_path / "media" / "Show_1")
+    assert store.stems(root=root, kind="done") == [os.path.abspath(mine)]
+    rows, total = store.list_meta("done", root=root)
+    assert total == 1 and [r["stem"] for r in rows] == [os.path.abspath(mine)]
+    assert store.stats(root=root)["rows"] == 1
+    assert store.export_tree(root=root)["exported"] == 1
+
+
+def test_a_root_given_as_the_stem_itself_matches_it(tmp_path):
+    a = _stem(tmp_path, "show/ep01")
+    store.put_text(a, "done", "{}")
+    assert store.stems(root=a) == [os.path.abspath(a)]
+
+
 def test_unknown_kind_is_rejected():
     with pytest.raises(ValueError):
         store.put("show/ep01", "not-a-kind", "x")
