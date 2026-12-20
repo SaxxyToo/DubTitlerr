@@ -42,6 +42,12 @@ import urllib.parse
 URL_RE = re.compile(r"https?://[A-Za-z0-9._~:/?#\[\]@!&*+,=%-]{1,512}")
 MODEL_RE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}")
 
+# generate_config.SOURCED_SUFFIXES are the sourced lane's own filenames and mux.py refuses to
+# deliver any destination ending in them, so a SIDECAR_SUFFIX that produces those names yields
+# zero deliveries. settings_registry is imported by the shell loops on every sweep and cannot
+# import the pipeline, so pin the reserved VALUE here; a test keeps the two contracts in step.
+RESERVED_SIDECAR_SUFFIX = ".dub.en"
+
 # The only names `ASR_KEY_ENV` may hold. `ASR_URL` and `ASR_KEY_ENV` are both admin-writable,
 # and the fetch-models probe reads *whatever* variable the second one names and sends its value
 # to the host in the first -- so an unrestricted name is a way to read any secret in the
@@ -208,7 +214,7 @@ _wave('GATE_FIX', 'output', 'Repair a gate refusal', 'On a publish-gate refusal,
 _wave('PRESENTATION_REPASS', 'output', 'Re-pass card structure', 'Rebuild a delivered episode card structure and display timing from its word timestamps, once per presentation epoch, before repair and mux skip it. Off leaves delivered files untouched.', 'bool', True, 'merge', 'next_merge_pass')
 _wave('RESTORATION_REPASS', 'output', 'Restore card presentation', 'Restore punctuation, capitalisation, spacing and house style on a delivered episode once per restoration epoch, before repair and mux skip it. Off leaves delivered files untouched.', 'bool', True, 'merge', 'next_merge_pass')
 _wave('RESTORATION_PASS', 'output', 'Restore card text', 'Run the punctuation, capitalisation, spacing and house-style pass itself. Off leaves every card as the source produced it.', 'bool', True, 'merge', 'next_merge_pass')
-_wave('SIDECAR_SUFFIX', 'output', 'Sidecar filename suffix', 'Sidecar mode only: the text between the episode name and the subtitle extension, e.g. ".dub.en" gives Episode.dub.en.srt. The builder also reads it to park a delivered sidecar on a forced rebuild.', 'string', '.eng.dubtitles', ['gen', 'merge'], 'next_show', pattern=r"[.A-Za-z0-9_-]{0,64}", pattern_help='use a filename suffix such as .dub.en')
+_wave('SIDECAR_SUFFIX', 'output', 'Sidecar filename suffix', 'Sidecar mode only: the text between the episode name and the subtitle extension, e.g. ".eng.dubtitles" gives Episode.eng.dubtitles.srt. The builder also reads it to park a delivered sidecar on a forced rebuild. A suffix ending in .dub.en is reserved for sourced dubtitles and is refused.', 'string', '.eng.dubtitles', ['gen', 'merge'], 'next_show', pattern=r"[.A-Za-z0-9_-]{0,64}", pattern_help='use a filename suffix such as .eng.dubtitles')
 _wave('MUX_KEEP_ALL_SUBS', 'output', 'Keep all subtitle tracks', 'Keep every embedded subtitle track when muxing; off applies the KEEP_LANGS whitelist, which can drop a mislabeled English track.', 'bool', False, 'merge', 'next_merge_pass')
 _wave('MERGE_INTERVAL', 'output', 'Merge interval (s)', 'Seconds between merge passes.', 'int', 600, 'container', 'restart', min=1, max=604800)
 _wave('MERGE_WINDOW', 'schedule', 'Merge window', 'Hours in which a merge pass may run, HH:MM-HH:MM; empty means always.', 'string', '', 'container', 'restart', pattern=r"|(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d", pattern_help='use HH:MM-HH:MM or leave empty')
@@ -577,6 +583,11 @@ def validate(key, value):
     pattern = entry.get("pattern")
     if pattern and not re.fullmatch(pattern, text):
         raise Invalid(entry.get("pattern_help") or "has the wrong format")
+    if key == "SIDECAR_SUFFIX" and text.endswith(RESERVED_SIDECAR_SUFFIX):
+        raise Invalid(
+            RESERVED_SIDECAR_SUFFIX + " is reserved for sourced dubtitles; mux refuses to deliver it -- "
+            "use a suffix such as .eng.dubtitles"
+        )
     return text
 
 

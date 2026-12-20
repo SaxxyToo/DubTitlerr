@@ -1,0 +1,4208 @@
+[
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 28,
+      "row": 12
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/conftest.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 28,
+            "row": 12
+          },
+          "location": {
+            "column": 14,
+            "row": 12
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 16,
+      "row": 12
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 12,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 29,
+      "row": 186
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/core/artifact_store.py",
+    "fix": null,
+    "location": {
+      "column": 20,
+      "row": 186
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 186,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 65,
+      "row": 39
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/core/common.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 100,
+            "row": 39
+          },
+          "location": {
+            "column": 51,
+            "row": 39
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 53,
+      "row": 39
+    },
+    "message": "Unused `noqa` directive (unused: `F401`)",
+    "name": "unused-noqa",
+    "noqa_row": 39,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 652
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/core/common.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 652
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 652,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 791
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/core/common.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 791
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 791,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 1003
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/core/common.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 1003
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1003,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 1152
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/core/common.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 1152
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1152,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 1383
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/core/common.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 1383
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1383,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 93
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/core/llm_transport.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 93
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 93,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 89,
+      "row": 71
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/core/refs/jimaku.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 120,
+            "row": 71
+          },
+          "location": {
+            "column": 75,
+            "row": 71
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 77,
+      "row": 71
+    },
+    "message": "Unused `noqa` directive (non-enabled: `S310`)",
+    "name": "unused-noqa",
+    "noqa_row": 71,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 134
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/core/unresolved.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 134
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 134,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 145
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/core/unresolved.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 145
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 145,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 168
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/core/unresolved.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 168
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 168,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 219
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/core/unresolved.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 219
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 219,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 232
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/core/unresolved.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 232
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 232,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 564
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/core/unresolved.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 564
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 564,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 589
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/core/unresolved.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 589
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 589,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 736
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/core/unresolved.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 736
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 736,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 175
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/glossary.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 175
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 175,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 378
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/glossary_acquire.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 378
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 378,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 1279
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/glossary_acquire.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 1279
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1279,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 45,
+      "row": 1330
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/glossary_acquire.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 105,
+            "row": 1330
+          },
+          "location": {
+            "column": 31,
+            "row": 1330
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 33,
+      "row": 1330
+    },
+    "message": "Unused `noqa` directive (unused: `F811`)",
+    "name": "unused-noqa",
+    "noqa_row": 1330,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 1402
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/glossary_acquire.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 1402
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1402,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 1450
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/glossary_acquire.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 1450
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1450,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 1008
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/glossary_verify.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 1008
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1008,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 1044
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/glossary_verify.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 1044
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1044,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 1067
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/glossary_verify.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 1067
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1067,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 1174
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/glossary_verify.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 1174
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1174,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 1213
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/glossary_verify.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 1213
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1213,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 1261
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/glossary_verify.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 1261
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1261,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 29,
+      "row": 1298
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/glossary_verify.py",
+    "fix": null,
+    "location": {
+      "column": 20,
+      "row": 1298
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1298,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 1324
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/glossary_verify.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 1324
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1324,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 1357
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/glossary_verify.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 1357
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1357,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 317
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/mine_glossary.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 317
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 317,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 330
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/mine_glossary.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 330
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 330,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 569
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/mine_glossary.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 569
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 569,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 130
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/wiki_scope.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 130
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 130,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 458
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/wiki_scope.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 458
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 458,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 29,
+      "row": 517
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/wiki_scope.py",
+    "fix": null,
+    "location": {
+      "column": 20,
+      "row": 517
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 517,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 559
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/wiki_scope.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 559
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 559,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 29,
+      "row": 591
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/wiki_scope.py",
+    "fix": null,
+    "location": {
+      "column": 20,
+      "row": 591
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 591,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 29,
+      "row": 631
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/glossary/wiki_scope.py",
+    "fix": null,
+    "location": {
+      "column": 20,
+      "row": 631
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 631,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 64,
+      "row": 371
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/budget.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 93,
+            "row": 371
+          },
+          "location": {
+            "column": 50,
+            "row": 371
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 52,
+      "row": 371
+    },
+    "message": "Unused `noqa` directive (unused: `B023`)",
+    "name": "unused-noqa",
+    "noqa_row": 371,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 43,
+      "row": 418
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/budget.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 85,
+            "row": 418
+          },
+          "location": {
+            "column": 27,
+            "row": 418
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 29,
+      "row": 418
+    },
+    "message": "Unused `noqa` directive (unused: `BLE001`)",
+    "name": "unused-noqa",
+    "noqa_row": 418,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 131
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/dub_signs_merge.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 131
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 131,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 156
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/dub_signs_merge.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 156
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 156,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 29,
+      "row": 581
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/dub_signs_merge.py",
+    "fix": null,
+    "location": {
+      "column": 20,
+      "row": 581
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 581,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 822
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/dub_signs_merge.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 822
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 822,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 338
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/generate.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 338
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 338,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 375
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/generate.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 375
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 375,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 1791
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/generate.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 1791
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1791,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 1990
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/generate.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 1990
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1990,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 2010
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/generate.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 2010
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 2010,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 196
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/mux.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 196
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 196,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 237
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/mux.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 237
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 237,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 265
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/mux.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 265
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 265,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 500
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/mux.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 500
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 500,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 982
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/mux.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 982
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 982,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 264
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/punctuation.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 264
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 264,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 283
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/qc.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 283
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 283,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 35,
+      "row": 194
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/repair.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 84,
+            "row": 194
+          },
+          "location": {
+            "column": 21,
+            "row": 194
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 23,
+      "row": 194
+    },
+    "message": "Unused `noqa` directive (unused: `F401`)",
+    "name": "unused-noqa",
+    "noqa_row": 194,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 335
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/repair.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 335
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 335,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 228
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/repair_http.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 228
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 228,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 244
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/repair_http.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 244
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 244,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 47,
+      "row": 289
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/repair_http.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 102,
+            "row": 289
+          },
+          "location": {
+            "column": 31,
+            "row": 289
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 33,
+      "row": 289
+    },
+    "message": "Unused `noqa` directive (unused: `BLE001`)",
+    "name": "unused-noqa",
+    "noqa_row": 289,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 545
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/pipeline/repair_http.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 545
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 545,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 69
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_audit.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 69
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 69,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 212
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_glossary.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 212
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 212,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 56
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_requests.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 56
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 56,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 61
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_requests.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 61
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 61,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 1054
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_requests.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 1054
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1054,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 1063
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_requests.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 1063
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1063,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 1075
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_requests.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 1075
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1075,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 1215
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_requests.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 1215
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1215,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 1251
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_requests.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 1251
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1251,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 29,
+      "row": 1386
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_requests.py",
+    "fix": null,
+    "location": {
+      "column": 20,
+      "row": 1386
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1386,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 1406
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_requests.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 1406
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1406,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 1416
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_requests.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 1416
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1416,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 1430
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_requests.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 1430
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1430,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 1452
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_requests.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 1452
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1452,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 379
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_server.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 379
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 379,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 69,
+      "row": 1483
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_server.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 100,
+            "row": 1483
+          },
+          "location": {
+            "column": 55,
+            "row": 1483
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 57,
+      "row": 1483
+    },
+    "message": "Unused `noqa` directive (non-enabled: `A002`)",
+    "name": "unused-noqa",
+    "noqa_row": 1483,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 90
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_settings.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 90
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 90,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 189
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_settings.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 189
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 189,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 72
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_status.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 72
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 72,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 94
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_status.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 94
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 94,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 216
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/review/review_status.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 216
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 216,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 785
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/settings/settings_api.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 785
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 785,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 875
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/dubtitlerr/settings/settings_api.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 875
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 875,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 57,
+      "row": 47
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/scripts/migrate_write_v1_stamps.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 57,
+            "row": 47
+          },
+          "location": {
+            "column": 43,
+            "row": 47
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 45,
+      "row": 47
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 47,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 51,
+      "row": 48
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/scripts/migrate_write_v1_stamps.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 51,
+            "row": 48
+          },
+          "location": {
+            "column": 37,
+            "row": 48
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 39,
+      "row": 48
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 48,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 67
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tests/store_seed.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 67
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 67,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 28,
+      "row": 60
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tests/test_generate.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 73,
+            "row": 60
+          },
+          "location": {
+            "column": 14,
+            "row": 60
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 16,
+      "row": 60
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 60,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 35,
+      "row": 61
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tests/test_generate.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 35,
+            "row": 61
+          },
+          "location": {
+            "column": 21,
+            "row": 61
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 23,
+      "row": 61
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 61,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 3254
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tests/test_generate.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 3254
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 3254,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 28,
+      "row": 36
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tests/test_request_accounting.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 28,
+            "row": 36
+          },
+          "location": {
+            "column": 14,
+            "row": 36
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 16,
+      "row": 36
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 36,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 1258
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tests/test_review_requests.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 1258
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 1258,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 28,
+      "row": 33
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tests/test_soft_stop.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 28,
+            "row": 33
+          },
+          "location": {
+            "column": 14,
+            "row": 33
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 16,
+      "row": 33
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 33,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 58,
+      "row": 36
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/artifact_sweep.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 58,
+            "row": 36
+          },
+          "location": {
+            "column": 44,
+            "row": 36
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 46,
+      "row": 36
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 36,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 33,
+      "row": 75
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/asr_bakeoff.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 33,
+            "row": 75
+          },
+          "location": {
+            "column": 19,
+            "row": 75
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 21,
+      "row": 75
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 75,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 110
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/asr_bakeoff.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 110
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 110,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 502
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/asr_bakeoff.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 502
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 502,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 561
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/asr_bakeoff.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 561
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 561,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 595
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/asr_bakeoff.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 595
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 595,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 652
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/asr_bakeoff.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 652
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 652,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 735
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/asr_bakeoff.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 735
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 735,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 777
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/asr_bakeoff.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 777
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 777,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 29,
+      "row": 862
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/asr_bakeoff.py",
+    "fix": null,
+    "location": {
+      "column": 20,
+      "row": 862
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 862,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 80,
+      "row": 64
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/bakeoff.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 80,
+            "row": 64
+          },
+          "location": {
+            "column": 66,
+            "row": 64
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 68,
+      "row": 64
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 64,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 55,
+      "row": 65
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/bakeoff.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 55,
+            "row": 65
+          },
+          "location": {
+            "column": 41,
+            "row": 65
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 43,
+      "row": 65
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 65,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 33,
+      "row": 67
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/bakeoff.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 33,
+            "row": 67
+          },
+          "location": {
+            "column": 19,
+            "row": 67
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 21,
+      "row": 67
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 67,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 28,
+      "row": 68
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/bakeoff.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 28,
+            "row": 68
+          },
+          "location": {
+            "column": 14,
+            "row": 68
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 16,
+      "row": 68
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 68,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 22,
+      "row": 69
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/bakeoff.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 22,
+            "row": 69
+          },
+          "location": {
+            "column": 8,
+            "row": 69
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 10,
+      "row": 69
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 69,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 26,
+      "row": 70
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/bakeoff.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 26,
+            "row": 70
+          },
+          "location": {
+            "column": 12,
+            "row": 70
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 14,
+      "row": 70
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 70,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 26,
+      "row": 71
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/bakeoff.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 26,
+            "row": 71
+          },
+          "location": {
+            "column": 12,
+            "row": 71
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 14,
+      "row": 71
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 71,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 74,
+      "row": 73
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/bakeoff.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 74,
+            "row": 73
+          },
+          "location": {
+            "column": 60,
+            "row": 73
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 62,
+      "row": 73
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 73,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 361
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/bakeoff.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 361
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 361,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 374
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/bakeoff.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 374
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 374,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 397
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/bakeoff.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 397
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 397,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 29,
+      "row": 512
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/bakeoff.py",
+    "fix": null,
+    "location": {
+      "column": 20,
+      "row": 512
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 512,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 89
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/free_lane/batch_sweep.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 89
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 89,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 33,
+      "row": 135
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/free_lane/free_sweep.py",
+    "fix": null,
+    "location": {
+      "column": 24,
+      "row": 135
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 135,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 76,
+      "row": 36
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/gate_replay.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 76,
+            "row": 36
+          },
+          "location": {
+            "column": 62,
+            "row": 36
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 64,
+      "row": 36
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 36,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 53,
+      "row": 37
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/gate_replay.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 53,
+            "row": 37
+          },
+          "location": {
+            "column": 39,
+            "row": 37
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 41,
+      "row": 37
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 37,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 46,
+      "row": 80
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/glossary_bakeoff.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 46,
+            "row": 80
+          },
+          "location": {
+            "column": 32,
+            "row": 80
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 34,
+      "row": 80
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 80,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 60,
+      "row": 81
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/glossary_bakeoff.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 60,
+            "row": 81
+          },
+          "location": {
+            "column": 46,
+            "row": 81
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 48,
+      "row": 81
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 81,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 60,
+      "row": 82
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/glossary_bakeoff.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 60,
+            "row": 82
+          },
+          "location": {
+            "column": 46,
+            "row": 82
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 48,
+      "row": 82
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 82,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 33,
+      "row": 84
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/glossary_bakeoff.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 33,
+            "row": 84
+          },
+          "location": {
+            "column": 19,
+            "row": 84
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 21,
+      "row": 84
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 84,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 26,
+      "row": 85
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/glossary_bakeoff.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 26,
+            "row": 85
+          },
+          "location": {
+            "column": 12,
+            "row": 85
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 14,
+      "row": 85
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 85,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 35,
+      "row": 86
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/glossary_bakeoff.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 35,
+            "row": 86
+          },
+          "location": {
+            "column": 21,
+            "row": 86
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 23,
+      "row": 86
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 86,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 36,
+      "row": 89
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/glossary_bakeoff.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 36,
+            "row": 89
+          },
+          "location": {
+            "column": 22,
+            "row": 89
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 24,
+      "row": 89
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 89,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 37,
+      "row": 90
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/glossary_bakeoff.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 37,
+            "row": 90
+          },
+          "location": {
+            "column": 23,
+            "row": 90
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 25,
+      "row": 90
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 90,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 35,
+      "row": 91
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/glossary_bakeoff.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 35,
+            "row": 91
+          },
+          "location": {
+            "column": 21,
+            "row": 91
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 23,
+      "row": 91
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 91,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 53,
+      "row": 93
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/glossary_bakeoff.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 53,
+            "row": 93
+          },
+          "location": {
+            "column": 39,
+            "row": 93
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 41,
+      "row": 93
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 93,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 60,
+      "row": 29
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/glossary_judge.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 60,
+            "row": 29
+          },
+          "location": {
+            "column": 46,
+            "row": 29
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 48,
+      "row": 29
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 29,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 34,
+      "row": 29
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/gold/e2e.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 34,
+            "row": 29
+          },
+          "location": {
+            "column": 20,
+            "row": 29
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 22,
+      "row": 29
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 29,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 32,
+      "row": 30
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/gold/e2e.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 32,
+            "row": 30
+          },
+          "location": {
+            "column": 18,
+            "row": 30
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 20,
+      "row": 30
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 30,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 27,
+      "row": 31
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/gold/e2e.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 27,
+            "row": 31
+          },
+          "location": {
+            "column": 13,
+            "row": 31
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 15,
+      "row": 31
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 31,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 27,
+      "row": 40
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/gold/score.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 27,
+            "row": 40
+          },
+          "location": {
+            "column": 13,
+            "row": 40
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 15,
+      "row": 40
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 40,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 60,
+      "row": 51
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/model_bakeoff.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 60,
+            "row": 51
+          },
+          "location": {
+            "column": 46,
+            "row": 51
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 48,
+      "row": 51
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 51,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 79
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/model_bakeoff.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 79
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 79,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 130
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/model_bakeoff.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 130
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 130,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 25,
+      "row": 177
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/model_bakeoff.py",
+    "fix": null,
+    "location": {
+      "column": 16,
+      "row": 177
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 177,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 57,
+      "row": 56
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/reapply_glossary.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 57,
+            "row": 56
+          },
+          "location": {
+            "column": 43,
+            "row": 56
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 45,
+      "row": 56
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 56,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 127,
+      "row": 57
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/reapply_glossary.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 127,
+            "row": 57
+          },
+          "location": {
+            "column": 113,
+            "row": 57
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 115,
+      "row": 57
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 57,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 55,
+      "row": 58
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/reapply_glossary.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 55,
+            "row": 58
+          },
+          "location": {
+            "column": 41,
+            "row": 58
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 43,
+      "row": 58
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 58,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 34,
+      "row": 74
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/reclaim_orphans.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 34,
+            "row": 74
+          },
+          "location": {
+            "column": 20,
+            "row": 74
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 22,
+      "row": 74
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 74,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 26,
+      "row": 75
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/reclaim_orphans.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 26,
+            "row": 75
+          },
+          "location": {
+            "column": 12,
+            "row": 75
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 14,
+      "row": 75
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 75,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 29,
+      "row": 31
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/recover_dub_srt.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 29,
+            "row": 31
+          },
+          "location": {
+            "column": 15,
+            "row": 31
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 17,
+      "row": 31
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 31,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 114,
+      "row": 33
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/recover_dub_srt.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 114,
+            "row": 33
+          },
+          "location": {
+            "column": 100,
+            "row": 33
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 102,
+      "row": 33
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 33,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 67,
+      "row": 34
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/recover_dub_srt.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 67,
+            "row": 34
+          },
+          "location": {
+            "column": 53,
+            "row": 34
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 55,
+      "row": 34
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 34,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 51
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/recover_dub_srt.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 51
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 51,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 113
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/recover_dub_srt.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 113
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 113,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 60,
+      "row": 60
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/references_report.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 60,
+            "row": 60
+          },
+          "location": {
+            "column": 46,
+            "row": 60
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 48,
+      "row": 60
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 60,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 57,
+      "row": 50
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/reopen_for_signs.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 57,
+            "row": 50
+          },
+          "location": {
+            "column": 43,
+            "row": 50
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 45,
+      "row": 50
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 50,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 75,
+      "row": 51
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/reopen_for_signs.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 75,
+            "row": 51
+          },
+          "location": {
+            "column": 61,
+            "row": 51
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 63,
+      "row": 51
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 51,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 59,
+      "row": 52
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/reopen_for_signs.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 59,
+            "row": 52
+          },
+          "location": {
+            "column": 45,
+            "row": 52
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 47,
+      "row": 52
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 52,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 71,
+      "row": 39
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/repair_standings.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 71,
+            "row": 39
+          },
+          "location": {
+            "column": 57,
+            "row": 39
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 59,
+      "row": 39
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 39,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 53,
+      "row": 40
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/repair_standings.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 53,
+            "row": 40
+          },
+          "location": {
+            "column": 39,
+            "row": 40
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 41,
+      "row": 40
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 40,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 38,
+      "row": 46
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/timing_compare.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 38,
+            "row": 46
+          },
+          "location": {
+            "column": 24,
+            "row": 46
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 26,
+      "row": 46
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 46,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 65,
+      "row": 47
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/timing_compare.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 65,
+            "row": 47
+          },
+          "location": {
+            "column": 51,
+            "row": 47
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 53,
+      "row": 47
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 47,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 60,
+      "row": 49
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/timing_compare.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 124,
+            "row": 49
+          },
+          "location": {
+            "column": 46,
+            "row": 49
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 48,
+      "row": 49
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 49,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 215
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/timing_compare.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 215
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 215,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 29,
+      "row": 249
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/timing_compare.py",
+    "fix": null,
+    "location": {
+      "column": 20,
+      "row": 249
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 249,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 577
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/timing_compare.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 577
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 577,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 625
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/timing_compare.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 625
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 625,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "RUF100",
+    "end_location": {
+      "column": 49,
+      "row": 52
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/vad.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 49,
+            "row": 52
+          },
+          "location": {
+            "column": 35,
+            "row": 52
+          }
+        }
+      ],
+      "message": "Remove unused `noqa` directive"
+    },
+    "location": {
+      "column": 37,
+      "row": 52
+    },
+    "message": "Unused `noqa` directive (unused: `E402`)",
+    "name": "unused-noqa",
+    "noqa_row": 52,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-noqa"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 200
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/vad.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 200
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 200,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 235
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/vad.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 235
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 235,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  },
+  {
+    "cell": null,
+    "code": "BLE001",
+    "end_location": {
+      "column": 21,
+      "row": 269
+    },
+    "filename": "/root/.hermes/cache/scratch/issue-361/tools/vad.py",
+    "fix": null,
+    "location": {
+      "column": 12,
+      "row": 269
+    },
+    "message": "Do not catch blind exception: `Exception`",
+    "name": "blind-except",
+    "noqa_row": 269,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/blind-except"
+  }
+]
