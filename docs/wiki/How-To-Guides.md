@@ -653,10 +653,13 @@ went out with no name protection — no cast list in the decoder prompt, no `har
 for repair. Its `glossaries/<Show>.lastrun.json` says `"glossary_version": "none"` and there is no
 `<Show>.json` beside it.
 
-**Why it stays broken on its own:** mining is the only stage that creates a glossary, and mining
-skips any episode that carries a delivery stamp or an `.eng.dubtitles.*` file — that skip is what
-stops a re-mining loop, and it never expires. A delivered show is past the mining window forever.
-ACQUIRE and VERIFY both require the glossary file to already exist.
+**Why it used to stay broken on its own:** mining is the only stage that creates a glossary, and
+mining skips any episode that carries a delivery stamp or an `.eng.dubtitles.*` file — that skip is
+what stops a re-mining loop, and it never expires. Until #319 a delivered show was past the mining
+window forever. The default sweep now bootstraps on its own: when no `<Show>.json` exists it mines
+delivered episodes too — the same bounded walk as the `--bootstrap` command below — so the nightly
+loop creates the file without operator action. The command below is the on-demand rescue. ACQUIRE
+and VERIFY both require the glossary file to already exist.
 
 **Check the gap first.**
 
