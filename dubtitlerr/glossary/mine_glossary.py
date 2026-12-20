@@ -169,7 +169,13 @@ today tomorrow yesterday day night morning time year hand way thing people man w
 master lady lord king queen captain general doctor mister""".split()
 
 
-def _load_common(path: str = "data/common_proper_noun_deny.txt") -> set:
+# The repo's data/ folder, found from this file -- not the working directory.
+_COMMON_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "common_proper_noun_deny.txt"
+)
+
+
+def _load_common(path: str = _COMMON_PATH) -> set:
     try:
         with open(path, encoding="utf-8") as f:
             words = {ln.strip().lower() for ln in f if ln.strip() and not ln.startswith("#")}
