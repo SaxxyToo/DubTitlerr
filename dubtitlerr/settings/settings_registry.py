@@ -291,6 +291,7 @@ RUNTIME_DECISION_MODELS^general^string^""^server^restart^retired^Allowed decisio
 FFMPEG_TIMEOUT^transcription^int^1800^gen^next_show^-^ffmpeg timeout (s)^Wall-clock limit for one audio decode.
 FFPROBE_TIMEOUT^transcription^int^60^gen^next_show^-^ffprobe timeout (s)^Wall-clock limit for one probe.
 WHISPER_AUDIO_FILTER^transcription^string^"highpass=f=80,compand=attacks=0.001:decays=0.2:points=-80/-80|-30/-15|0/-3|20/-3"^gen^next_show^-^Audio filter^ffmpeg filter applied before transcription; empty disables it.
+WHISPER_DIALOGUE_CENTER^transcription^bool^true^gen^next_show^-^Dialogue channel^On surround audio, transcribe only the front-centre (dialogue) channel instead of a mono mix of all channels.
 SEASON_PRIORITY_FILE^transcription^string^""^gen^next_show^-^Season priority file^File ordering seasons within a show.
 SEASON_START^transcription^int^0^gen^next_show^-^First season^Season the sweep starts from.
 DUR_TOL^output^float^2^merge^next_merge_pass^-^Duration tolerance (s)^Largest length difference allowed between video and subtitles.
