@@ -285,3 +285,83 @@ def test_sidecar_stamp_failure_rolls_the_rename_back(tmp_path, monkeypatch):
     assert os.path.exists(src) and not os.path.exists(dest), "rollback restores our assembled artifact"
     assert not artifact_store.exists(stem, "done")
     assert common.read_stages(stem)["mux"]["outcome"] == "unwritable"
+
+
+def test_a_changed_suffix_cannot_overwrite_an_unrelated_file(tmp_path, monkeypatch):
+    """The stamp owns the FILE it delivered, not just the video: switching SIDECAR_SUFFIX
+    must not let an old stamp authorize replacing whatever is at the new destination."""
+    monkeypatch.setattr(common, "OUTPUT_ROOT", "")
+    monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
+    monkeypatch.setattr(mux, "english_original", lambda s: False)
+    monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".previous")
+    v = _video(tmp_path)
+    stem = os.path.splitext(v)[0]
+    src = stem + mux.SRT_SUFFIX
+    with open(src, "w", encoding="utf-8") as f:
+        f.write(SRT)
+    assert mux.process(v, apply=True) == "sidecar"
+
+    stamp = common.read_stamp(stem)
+    stamp["text_version"] = 0
+    artifact_store.put_json(stem, "done", stamp)
+    monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".custom")
+    dest = stem + ".custom.srt"
+    with open(dest, "wb") as f:
+        f.write(b"foreign")
+    with open(src, "w", encoding="utf-8") as f:
+        f.write(SRT)
+
+    assert mux.process(v, apply=True) == "refused"
+    assert open(dest, "rb").read() == b"foreign"
+    assert os.path.exists(src)
+    assert common.read_stages(stem)["mux"]["outcome"] == "refused"
+
+
+def test_the_same_suffix_still_replaces_its_own_delivery_with_a_matching_stamp(tmp_path, monkeypatch):
+    monkeypatch.setattr(common, "OUTPUT_ROOT", "")
+    monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
+    monkeypatch.setattr(mux, "english_original", lambda s: False)
+    monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".custom")
+    v = _video(tmp_path)
+    stem = os.path.splitext(v)[0]
+    src = stem + mux.SRT_SUFFIX
+    with open(src, "w", encoding="utf-8") as f:
+        f.write(SRT)
+    assert mux.process(v, apply=True) == "sidecar"
+    dest = stem + ".custom.srt"
+    first = open(dest, encoding="utf-8").read()
+
+    stamp = common.read_stamp(stem)
+    stamp["text_version"] = 0
+    artifact_store.put_json(stem, "done", stamp)
+    with open(src, "w", encoding="utf-8") as f:
+        f.write("second delivery\n")
+
+    assert mux.process(v, apply=True) == "sidecar"
+    assert open(dest, encoding="utf-8").read() == "second delivery\n"
+    assert open(dest, encoding="utf-8").read() != first
+
+
+def test_an_old_stamp_without_output_identity_does_not_authorize_overwriting(tmp_path, monkeypatch):
+    """Stamps written before output identity existed cannot claim a foreign destination."""
+    monkeypatch.setattr(common, "OUTPUT_ROOT", "")
+    monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
+    monkeypatch.setattr(mux, "english_original", lambda s: False)
+    monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".custom")
+    v = _video(tmp_path)
+    stem = os.path.splitext(v)[0]
+    src = stem + mux.SRT_SUFFIX
+    with open(src, "w", encoding="utf-8") as f:
+        f.write(SRT)
+    assert mux.process(v, apply=True) == "sidecar"
+    stamp = common.read_stamp(stem)
+    stamp["text_version"] = 0
+    stamp.pop("output", None)  # simulate an old-format stamp
+    artifact_store.put_json(stem, "done", stamp)
+    dest = stem + ".custom.srt"
+    with open(dest, "wb") as f:
+        f.write(b"foreign")
+    with open(src, "w", encoding="utf-8") as f:
+        f.write(SRT)
+    assert mux.process(v, apply=True) == "refused"
+    assert open(dest, "rb").read() == b"foreign"
