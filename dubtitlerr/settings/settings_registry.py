@@ -1,4 +1,7 @@
 # ruff: noqa: E501
+# A recorded baseline, not an accident: the REGISTRY table is one entry per line
+# (key^category^type^default^scope^applies^managed_by^label^help), so wrapping a row to satisfy
+# the line limit would break the table this module exists to make readable.
 """The settings registry: the single source for validation, the API and the UI.
 
 One entry per setting the pipeline reads from the environment. An entry carries its category, label, help text, type, range,
@@ -104,8 +107,7 @@ READ_ONLY_REASONS = {
     "GLOSSARY_LOCK_WAIT": "Not editable: the web server reads this at startup, so a saved value would not reach it",
     # The review server checks a glossary's wiki URL against it in the running process.
     "WIKI_ALLOW_HTTP": "Not editable: the web server reads this when it checks a wiki URL, so a saved value would not reach it",
-    # No stage reads it; it is listed for documentation only.
-    "WIKI_HOST_ALLOW": "Not editable: no stage reads this value",
+    # WIKI_HOST_ALLOW is not here: it is managed_by "retired" as of 2026-12-20.
     # The consumers test presence, not truth: any exported value, including "0", turns the feature off.
     "ACQUIRE_NO_CACHE": "Not editable: any set value, including 0, turns the cache off",
     "VERIFY_NO_JOURNAL": "Not editable: any set value, including 0, turns the journal off",
@@ -338,7 +340,7 @@ WIKI_ALLOW_HTTP^glossary^bool^false^gen^next_show^-^Allow plain-http wikis^Allow
 WIKI_MIN_ARTICLES^glossary^int^50^gen^next_show^-^Smallest auto-picked wiki^A wiki found automatically must hold at least this many articles; a set wiki is used as given.
 WIKI_CACHE_DIR^glossary^string^"/config/wiki_cache"^gen^next_show^-^Wiki cache folder^Where fetched wiki indexes are cached.
 WIKI_CACHE_TTL^glossary^int^2592000^gen^next_show^-^Wiki cache lifetime (s)^How long a cached wiki index is reused.
-WIKI_HOST_ALLOW^glossary^string^""^gen^next_show^-^Allowed wiki hosts^Comma-separated extra wiki hosts.
+WIKI_HOST_ALLOW^glossary^string^""^gen^next_show^retired^Allowed wiki hosts (retired)^Retired 2026-12-20: no stage reads it. A wiki fetch may target any https host that resolves to a public address (glossary_verify._wiki_url_problem). The row stays so a stored value still validates.
 WIKI_HTTP_TIMEOUT^glossary^int^20^gen^next_show^-^Wiki request timeout (s)^Limit for one wiki request.
 WORDLIST_PATH^glossary^string^"/usr/share/dict/american-english"^gen,merge^next_show^-^Word list file^Dictionary used to spot ordinary words.
 LEN_RATIO_MAX^repair^float^1.5^merge^next_merge_pass^-^Longest repair ratio^Longest allowed repaired line relative to the original.
@@ -583,9 +585,10 @@ def validate(key, value):
     pattern = entry.get("pattern")
     if pattern and not re.fullmatch(pattern, text):
         raise Invalid(entry.get("pattern_help") or "has the wrong format")
-    if key == "SIDECAR_SUFFIX" and text.endswith(RESERVED_SIDECAR_SUFFIX):
+    if key == "SIDECAR_SUFFIX" and text.lower().endswith(RESERVED_SIDECAR_SUFFIX):
         raise Invalid(
-            RESERVED_SIDECAR_SUFFIX + " is reserved for sourced dubtitles; mux refuses to deliver it -- "
+            RESERVED_SIDECAR_SUFFIX
+            + " is reserved for sourced dubtitles (compared case-insensitively); mux refuses to deliver it -- "
             "use a suffix such as .eng.dubtitles"
         )
     return text
