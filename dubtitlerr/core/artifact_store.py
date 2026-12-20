@@ -152,6 +152,18 @@ def _norm(stem: str) -> str:
     return os.path.normpath(os.path.abspath(stem))
 
 
+def _root_clause(base: str) -> tuple[str, list[str]]:
+    """Exact subtree test for one normalized root: the stem itself, or anything under it.
+
+    Not ``LIKE base || '/%'``: SQLite treats ``_`` and ``%`` in the pattern as wildcards and
+    matches LIKE case-insensitively for ASCII, so a root holding an underscore also selected a
+    sibling folder (``/lib/Show_1`` matched ``/lib/ShowX1``) and ``/lib/show`` matched
+    ``/lib/Show``. `substr` compares the prefix exactly, which is what a folder query means.
+    """
+    prefix = base + os.sep
+    return "(stem=? OR substr(stem, 1, ?) = ?)", [base, len(prefix), prefix]
+
+
 def _connect(path: str | None = None) -> sqlite3.Connection:
     path = path or store_path()
     key = (path, threading.get_ident())
@@ -535,8 +547,9 @@ def stems(root: str | None = None, kind: str | None = None, path: str | None = N
         args.append(kind)
     if root:
         base = _norm(root)
-        where.append("(stem=? OR stem LIKE ?)")
-        args += [base, base + os.sep + "%"]
+        clause, clause_args = _root_clause(base)
+        where.append(clause)
+        args += clause_args
     if where:
         sql += " WHERE " + " AND ".join(where)
     sql += " ORDER BY stem"
@@ -558,8 +571,9 @@ def list_meta(
     where, args = ["kind=?"], [kind]
     if root:
         base = _norm(root)
-        where.append("(stem=? OR stem LIKE ?)")
-        args += [base, base + os.sep + "%"]
+        clause, clause_args = _root_clause(base)
+        where.append(clause)
+        args += clause_args
     clause = " WHERE " + " AND ".join(where)
     total = int(conn.execute("SELECT COUNT(*) FROM artifacts" + clause, args).fetchone()[0])
     rows = conn.execute(
@@ -585,8 +599,9 @@ def stats(root: str | None = None, path: str | None = None) -> dict:
     args = []
     if root:
         base = _norm(root)
-        sql += " WHERE (stem=? OR stem LIKE ?)"
-        args = [base, base + os.sep + "%"]
+        clause, clause_args = _root_clause(base)
+        sql += " WHERE " + clause
+        args = clause_args
     sql += " GROUP BY kind ORDER BY kind"
     rows = conn.execute(sql, args).fetchall()
     return {"kinds": {r[0]: {"count": r[1], "bytes": r[2]} for r in rows}, "rows": sum(r[1] for r in rows)}
@@ -734,8 +749,9 @@ def export_tree(root: str | None = None, apply: bool = False, path: str | None =
     where, args = [], []
     if root:
         base = _norm(root)
-        where.append("(stem=? OR stem LIKE ?)")
-        args += [base, base + os.sep + "%"]
+        clause, clause_args = _root_clause(base)
+        where.append(clause)
+        args += clause_args
     if kind:
         where.append("kind=?")
         args.append(kind)
