@@ -770,10 +770,15 @@ STAGE_OUTCOMES = (
     "refused",
     "stopped",
     "english-original",
+    "probe-failed",
 )
 
 # "no-reference" is LEGACY: nothing writes it any more (repair's refusal is "refused"), but
 # records from older runs still sit on disk and must keep reading as passed.
+# "probe-failed" is the English-original gate's fail-closed answer (#307): ffprobe could not
+# establish the original language, so the episode is held back this pass and retried later.
+# Deliberately NOT passed -- the record keeps the episode visibly stuck (and mux blocked)
+# until a later probe succeeds and rewrites the row, instead of silently processing it.
 _PASSED_OUTCOMES = {"ok", "no-reference", "no-video", "english-original"}
 
 
@@ -909,9 +914,31 @@ def stale_version_stamp(stamp: dict | None, video: str) -> bool:
 
 
 def find_video(stem):
+    """The stem's episode video (``VIDEO_EXTS``), the extension matched case-insensitively.
+
+    A library can hold ``ep01.MKV`` (hand-remuxed releases do); the old exact-suffix probe
+    never found it, so mux's English-original gate skipped the probe entirely and processed
+    the episode (#307). The lowercase spellings are tried first (one stat each, and the
+    ``.mkv`` > ``.mp4`` > ``.m4v`` priority preserved); only then is the directory scanned
+    once for any-case spellings, keeping the same extension priority.
+    """
     for e in VIDEO_EXTS:
         if os.path.exists(stem + e):
             return stem + e
+    base = os.path.basename(stem)
+    parent = os.path.dirname(stem) or "."
+    try:
+        names = sorted(os.listdir(parent))
+    except OSError:
+        return None
+    found = {}
+    for name in names:
+        name_stem, ext = os.path.splitext(name)
+        if name_stem == base and ext.lower() in VIDEO_EXTS:
+            found.setdefault(ext.lower(), os.path.join(parent, name))
+    for e in VIDEO_EXTS:
+        if e in found:
+            return found[e]
     return None
 
 

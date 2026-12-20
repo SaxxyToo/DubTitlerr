@@ -287,16 +287,18 @@ def _audio_streams(video):
         return None
 
 
-def english_original(video):
-    """True when every audio track is English — the show has no dub, so dubtitles do not apply.
+def original_state(video):
+    """(state, reason) — the English-original gate for one video, FAIL CLOSED (#307).
 
-    Blue Eye Samurai and Afro Samurai are English-original and the library carried 13 dubtitle
-    sidecars for them because nothing asked this question. A probe failure answers False: the
-    existing paths already handle a show they cannot read, and refusing to process a whole show
-    on an unreadable track list would be a worse failure than the one this prevents.
+    ``state`` is one of ``media_select.ORIGINAL_*`` (see ``media_select.classify_original``,
+    the one rule shared with mux's publish gate). Blue Eye Samurai and Afro Samurai are
+    English-original and the library carried 13 dubtitle sidecars for them because nothing
+    asked this question. ``ORIGINAL_PROBE_FAILED`` (ffprobe error/unknown) is a SKIP this
+    pass, retried later -- the old fail-open answer (a probe failure read as "not English
+    original", so process the show) let one ffprobe error carry an English original through
+    to transcribe, repair and publish.
     """
-    streams = _audio_streams(video)
-    return bool(streams) and media_select.english_original(streams)
+    return media_select.classify_original(video, timeout=gc.FFPROBE_TIMEOUT)
 
 
 def eng_audio_index(video):
@@ -1625,8 +1627,25 @@ def process(video):
         return "skip-prior-crash"  # marker -> skip it (clear it in the store to retry)
     if artifact_store.exists(stem, gc.NO_SPEECH_KIND):  # gave up: the endpoint reported no speech
         return "no-speech"  # clear the marker to retry
-    if english_original(video):
+    state, eo_reason = original_state(video)
+    if state == media_select.ORIGINAL_ENGLISH:
         return "english-original"  # the show's original audio is English: there is no dub to transcribe
+    if state == media_select.ORIGINAL_PROBE_FAILED:
+        # FAIL CLOSED (#307): ffprobe could not establish the original language (error or
+        # unknown). No wav is extracted and nothing is transcribed this pass; the next sweep
+        # re-probes. The crash record is generate's own per-episode retry log (V2 C15): the
+        # reason is kept for triage, and NO fail marker is set -- a probe that heals must be
+        # retried, which is exactly what "skip and retry later" means.
+        log("  English-original probe failed; skipping this pass:", os.path.basename(video), eo_reason)
+        try:
+            artifact_store.put_json(
+                stem,
+                gc.CRASH_KIND,
+                {"path": video, "exc_type": "EnglishOriginalProbe", "msg": eo_reason, "time": time.time(), "attempts": 0},
+            )
+        except Exception:  # noqa: BLE001 - evidence only; the skip stands when the store cannot take it
+            pass
+        return "probe-failed"
     idx = eng_audio_index(video)
     if idx is None:
         return "no-eng-dub"  # sub-only release (or no audio) -> skip

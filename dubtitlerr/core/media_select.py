@@ -30,6 +30,14 @@ ENGLISH_TAGS = ("eng", "en")
 # Tags that assert nothing about the language. A title has to carry the evidence instead.
 UNKNOWN_TAGS = ("", "und")
 
+# The English-original gate's three answers (#307), shared by generate (transcribe gate)
+# and mux (publish gate) so one probe failure can never mean "process it" in one stage and
+# "skip it" in another. The strings double as the stage outcome / status vocabulary, so
+# keep them stable.
+ORIGINAL_ENGLISH = "english-original"  # every audio track is English: no dub, nothing to deliver
+ORIGINAL_DUBBED = "dubbed"  # at least one non-English track: the ordinary dub show
+ORIGINAL_PROBE_FAILED = "probe-failed"  # FAIL CLOSED: the probe could not answer
+
 # `reason` values on Selection. Call sites log or map them; the strings are also the
 # vocabulary the parity tests assert, so keep them stable.
 REASON_ENG_TAG = "eng-tag"
@@ -202,6 +210,34 @@ def english_original(streams) -> bool:
     # exists for exactly those releases (the dubtitle sidecars that were written for English
     # originals came from files nothing else had normalised).
     return all(stream_lang(t) in ENGLISH_TAGS for t in tracks)
+
+
+def classify_original(video, timeout=60) -> tuple[str, str]:
+    """(state, reason) for "is this episode's original audio English?" — FAIL CLOSED (#307).
+
+    ``state`` is one of the ``ORIGINAL_*`` answers above. ``ORIGINAL_PROBE_FAILED`` covers
+    both ways ffprobe cannot answer -- it errors (or times out), or it reports no audio
+    streams at all, which is the "unknown" half of "ffprobe error/unknown": a corrupt
+    container can return an empty list without failing. Callers MUST treat that state as
+    "skip the episode this pass and retry later", recording ``reason``; it is never
+    ``ORIGINAL_DUBBED``. The old fail-open answer (probe failure reads as "not English
+    original", so process it) is exactly what let one ffprobe error carry an English
+    original through repair and publish.
+
+    The successful-probe classification is unchanged: every audio track English is
+    ``ORIGINAL_ENGLISH``, anything else -- including ``und``-tagged tracks, which never
+    prove English on their own -- is ``ORIGINAL_DUBBED`` and stays subject to the ordinary
+    audio-selection gate.
+    """
+    try:
+        streams = probe_audio_streams(video, timeout=timeout)
+    except MediaProbeError as e:
+        return ORIGINAL_PROBE_FAILED, f"ffprobe failed: {e}"
+    if not streams:
+        return ORIGINAL_PROBE_FAILED, "ffprobe reported no audio streams (original language unknown)"
+    if english_original(streams):
+        return ORIGINAL_ENGLISH, ""
+    return ORIGINAL_DUBBED, ""
 
 
 def stream_title(stream: dict) -> str:

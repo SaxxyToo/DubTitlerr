@@ -61,6 +61,7 @@ NON_SETTINGS = {
     "ROOT": "merge_pass.sh local",
     "REQUEST_SINCE": "gen_loop.sh -> generate.py plumbing: when the request being served started",
     "RUN_REPORT": "gen_loop.sh -> generate.py plumbing: where to write the request's scope report",
+    "GOLD_RUN_ID": "tools/gold/e2e.py harness run id for lineage stamps; local evaluation only, not a pipeline setting",
     "TMPDIR": "the standard temp-directory variable, read by gen_loop.sh",
     "ROOT_ABS": "merge_pass.sh local: the absolute library root every stage path starts from",
     "PWD": "the shell's own working directory, read once by merge_pass.sh after cd",

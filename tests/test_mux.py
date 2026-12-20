@@ -8,7 +8,7 @@ import time
 import pytest
 import store_seed
 
-from dubtitlerr.core import artifact_store
+from dubtitlerr.core import artifact_store, media_select
 from dubtitlerr.pipeline import mux
 
 
@@ -16,7 +16,7 @@ from dubtitlerr.pipeline import mux
 def _dubbed_show(monkeypatch):
     """These suites fake mkvmerge through subprocess.run; the English-original probe (ffprobe)
     has its own tests in test_mux_english_original.py."""
-    monkeypatch.setattr(mux, "english_original", lambda stem: False)
+    monkeypatch.setattr(mux, "original_state", lambda stem, *, video=None: (media_select.ORIGINAL_DUBBED, ""))
 
 
 def sub(lang="", name=""):
