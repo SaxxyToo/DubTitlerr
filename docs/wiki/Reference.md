@@ -748,6 +748,7 @@ Every variable in this section is editable from **Settings** under its category,
 | `WHISPER_BEAM_SIZE`                  | `7`              | Beam width                                                                                     |
 | `REQUIRE_ENG`                        | `1`              | Skip episodes with no English audio track                                                      |
 | `UND_AUDIO_AS_DUB`                   | `0`              | Treat a file's only audio track as the English dub when it has no language tag. Off by default; a Japanese-only file would be transcribed as English |
+| `WHISPER_DIALOGUE_CENTER`            | `1`              | On surround audio (3+ channels), transcribe only the front-centre dialogue channel instead of a mono mix of every channel; a layout with no centre channel falls back to the mix. On the gold set it cut raw word error from 8.1% to 7.4% (#290) |
 | `SKIP_IF_SRT`                        | `1`              | Skip an episode that already has OUR `.eng.dubtitles.srt`; a sourced `.dub.en.srt` never counts |
 | `SHOW_NAME`                          | _(empty)_        | Override the show name derived from the path                                                   |
 | `GLOSSARY_FILE`                      | _(empty)_        | Override the glossary resolved from the show                                                   |
@@ -990,6 +991,7 @@ See [Glossary file](#glossary-file) for the stored keys.
 | `VERIFY_ARC_GATE`   | _(off)_                     | `1` flags a would-be write whose title is on no arc page (`not-in-arc-pages`). It does nothing, and says so once, unless every arc of the show has stored titles with finished redirects. On the audit set it blocked 45 of 119 wrong writes and 8 of 42 right ones |
 | `WIKI_HOST_ALLOW`   | _(unset)_                   | Legacy, no longer consulted: `wiki_scope` accepts any public https host whose URL ends in `api.php` (P22). Kept so an existing config still validates                                                                                                               |
 | `WIKI_ALLOW_HTTP`   | _(unset)_                   | `1` lets `glossary_verify` fetch an `http://` wiki, for tests. `wiki_scope` is always https                                                                                                                                                                         |
+| `WIKI_MIN_ARTICLES` | `50`                        | A wiki found automatically must hold at least this many articles, so a small wiki that shares the show's name is skipped for the next candidate. A wiki set by hand is used as given; the glossary audit warns when a stored wiki is smaller (#349)                 |
 
 Every wiki fetch is https-only. A redirect to another scheme is refused before the request is made.
 
