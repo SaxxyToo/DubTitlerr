@@ -1,7 +1,7 @@
 # Batching the repair stage — `REPAIR_BATCH_SIZE`
 
 Implemented: `dubtitlerr/pipeline/repair_batch.py` builds one request per group and parses the
-numbered reply; `repair.process` prefetches the next group and falls back to per-line requests
+JSON-array reply (one `{"i", "line"}` object per line); `repair.process` prefetches the next group and falls back to per-line requests
 whenever a group fails. Off unless `REPAIR_BATCH_SIZE` >= 2 on an OpenAI-compatible backend.
 
 Why: free tiers meter **requests**, not tokens. The bench measures a batch of ~4.6
@@ -25,8 +25,7 @@ identical, so the gate, the queue and every counter keep their meaning.
 ## Shape
 
 ```
-REPAIR_BATCH_SIZE=5        # 1 (default) keeps today's behaviour byte-identical
-REPAIR_BATCH_FORMAT=json   # json | numbered
+REPAIR_BATCH_SIZE=5        # 0 or 1 (default) keeps today's behaviour byte-identical
 ```
 
 Pre-pass per group of 5 consecutive *targets* of the same episode:

@@ -11,8 +11,8 @@ on:
   workflow_dispatch:
 
 # Stacked pushes to the same ref waste runners on commits nobody will ship. The workflow name
-# is in the group on purpose: a tag push runs ci.yml directly and once more through release.yml,
-# and those two runs must not cancel each other.
+# is in the group on purpose: release.yml calls this workflow for a tag, and that run must not
+# share a group with (and cancel, or be cancelled by) a push or PR run of ci.yml.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
