@@ -210,6 +210,7 @@ from dubtitlerr.pipeline.repair_targets import (
     record_unanchored,
     skips_unanchored,
     target_indices,
+    with_no_track_unanchored,
 )
 
 # Empty means unset: the settings exporter writes REPAIR_MODEL_SECONDARY= when no Connection names a second model.
@@ -531,6 +532,7 @@ def _process_episode(target):
         ivals, ref_tracks = dialogue_intervals(video), None
     else:
         ivals, ref_tracks = [], reference_tracks(video, conf)
+    gloss = with_no_track_unanchored(gloss, ref_tracks)
     roles_used = set()
     audit, fixed, skipped_no_ref, rejected = [], 0, 0, 0
     rec = qc.Recorder()  # S-6 liveness counters, merged into the summary below

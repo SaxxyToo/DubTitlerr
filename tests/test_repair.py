@@ -686,6 +686,8 @@ def test_process_logs_chown_failure_instead_of_swallowing(tmp_path, monkeypatch,
 
 
 def test_process_counts_skipped_no_ref_and_never_calls_llm(tmp_path, monkeypatch):
+    # With the track-less path switched off: no reference anywhere means no repair.
+    monkeypatch.setenv("REPAIR_UNANCHORED_NO_TRACK", "0")
     stem = str(tmp_path / "ep_noref")
     conf_path = stem + repair.CONF_SUFFIX
     srt_path = stem + repair.SRT_SUFFIX
@@ -4360,3 +4362,34 @@ def test_the_music_guard_cannot_exclude_anything_when_nsp_is_collapsed():
 
     same_card_live_nsp = {"no_speech_prob": 0.8, "avg_logprob": -1.5}
     assert repair.is_target(same_card_live_nsp, None) is False
+
+
+# --- #339: an episode with no reference track at all is repaired from the glossary and transcript ---
+
+
+def test_with_no_track_unanchored_opens_only_a_track_less_episode(monkeypatch):
+    monkeypatch.delenv("REPAIR_UNANCHORED_NO_TRACK", raising=False)
+    g = gl()
+    assert repair.with_no_track_unanchored(g, [])["unanchored_repair"] is True
+    assert repair.with_no_track_unanchored(g, [object()]) is g  # a track exists: unchanged
+    assert repair.with_no_track_unanchored(g, None) is g  # classic pooled mode: unchanged
+    assert not g.get("unanchored_repair")  # the caller's glossary is never mutated
+    monkeypatch.setenv("REPAIR_UNANCHORED_NO_TRACK", "0")
+    assert repair.with_no_track_unanchored(g, []) is g
+
+
+def test_a_track_less_episode_is_sent_to_the_model_by_default(tmp_path, monkeypatch):
+    monkeypatch.delenv("REPAIR_UNANCHORED_NO_TRACK", raising=False)
+    stem = str(tmp_path / "ep_notrack")
+    conf_path, srt_path = stem + repair.CONF_SUFFIX, stem + repair.SRT_SUFFIX
+    _write_conf(
+        conf_path, srt_path, [{"start": 0.0, "end": 1.0, "text": "garbled line", "avg_logprob": -0.9, "no_speech_prob": 0.1}]
+    )
+    monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_notrack.mkv"))
+    monkeypatch.setattr(repair, "glossary_for", lambda video: gl())
+    monkeypatch.setattr(repair, "reference_tracks", lambda video, conf=None: [])
+    asked = []
+    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: asked.append(prompt) or "garbled line")
+    repair.process(conf_path)
+    assert asked, "a track-less episode must reach the model"
+    assert _repair_summary(stem)["skipped_no_ref"] == 0
