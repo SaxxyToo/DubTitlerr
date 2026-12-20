@@ -1257,18 +1257,6 @@ def _route(method: str, path: str, bare: str, body: dict, decision, client: str,
     return 404, {"error": "no such route"}
 
 
-def _js(value: str) -> str:
-    """A value as a JS string literal, safe inside a <script> block.
-
-    NOT html.escape: that is for HTML text, and running a file path through it turns
-    `Tom & Jerry` into `Tom &amp; Jerry`, which the page then posts back as a stem no
-    `_resolve()` will recognise -- every verdict on that show refused, with no explanation
-    the reviewer can act on. json.dumps produces the correct literal; `<` is escaped on top
-    of it because json.dumps does not touch `/`, so any value containing `</script>` would
-    otherwise close the block early."""
-    return json.dumps(value).replace("<", "\\u003c")
-
-
 # Mobile Safari lays out at 980px and scales the result down to fit unless the page declares a
 # viewport, so a page without one renders at roughly a third scale on a phone and reads as
 # broken -- which is how these pages were reported on 2026-11-21 (adjudicated from a phone

@@ -115,7 +115,6 @@ def outcome_action(outcome, term=None, canon=None, decision=None, policy="produc
 
 
 EXPANSION_CLASSES = ("expansion_independent", "expansion_incumbent")
-FLAGS = ("flag_respelling", "flag_common_word", "flag_not_in_arc", "flag_low", "flag_nomatch")
 LEGACY_MISSED_KEY = {
     "flag_nomatch": "none",
     "flag_low": "low",
