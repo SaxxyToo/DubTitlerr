@@ -78,21 +78,31 @@ def test_main_is_quiet_and_passes_at_boot_when_present(monkeypatch, capsys):
     assert captured.out == "" and captured.err == ""
 
 
-def test_missing_modules_reports_the_lost_capability(monkeypatch):
+def test_a_missing_required_package_is_named(monkeypatch):
+    """jellyfish is a declared dependency, so its absence is a broken install, not a choice."""
     monkeypatch.setattr(toolcheck, "_has_module", lambda name: False)
-    assert "jellyfish" in toolcheck.missing_modules()
+    missing = toolcheck.missing_modules(toolcheck.REQUIRED_MODULES)
+    assert "jellyfish" in missing
 
 
-def test_missing_modules_is_empty_when_installed(monkeypatch):
+def test_required_modules_are_empty_when_installed(monkeypatch):
     monkeypatch.setattr(toolcheck, "_has_module", lambda name: True)
-    assert toolcheck.missing_modules() == {}
+    assert toolcheck.missing_modules(toolcheck.REQUIRED_MODULES) == {}
 
 
-def test_main_warns_that_phonetic_matching_is_off_and_still_passes(monkeypatch, capsys):
-    """jellyfish is imported inside a try/except, so its absence narrows matching silently."""
+def test_main_refuses_when_phonetic_matching_would_be_lost(monkeypatch, capsys):
+    """Without jellyfish the guarded import drops tier 4 silently; boot must not pass."""
     _path_with(monkeypatch, set(toolcheck.TOOLS))
     monkeypatch.setattr(toolcheck, "_has_module", lambda name: False)
-    assert toolcheck.main([]) == 0
+    assert toolcheck.main([]) == 1
     err = capsys.readouterr().err
     assert "jellyfish" in err
-    assert "phonetic" in err
+    assert "REQUIRED" in err
+
+
+def test_require_raises_for_a_missing_required_package(monkeypatch):
+    _path_with(monkeypatch, set(toolcheck.TOOLS))
+    monkeypatch.setattr(toolcheck, "_has_module", lambda name: False)
+    with pytest.raises(RuntimeError) as exc:
+        toolcheck.require()
+    assert "jellyfish" in str(exc.value)
