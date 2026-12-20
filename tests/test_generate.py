@@ -502,6 +502,8 @@ def _fake_ffmpeg(monkeypatch, returncode, size):
     argv element) and reports `returncode`."""
 
     def run(cmd, **kw):
+        if cmd[0] == "ffprobe":  # extract_wav's channel probe: its last argv is the VIDEO, never write it
+            return generate.subprocess.CompletedProcess(cmd, 0, '{"streams": [{"channels": 2}]}', "")
         with open(cmd[-1], "wb") as f:
             f.write(b"x" * size)
         return generate.subprocess.CompletedProcess(cmd, returncode, b"", b"")
