@@ -12,6 +12,7 @@ import os
 import re
 
 from dubtitlerr.core import reftracks
+from dubtitlerr.glossary import glossary
 from dubtitlerr.pipeline.guards.content import (
     borrowed_from_ref,
     borrowed_phrase_from_ref,
@@ -114,14 +115,28 @@ def _deleted_words(short, long):
     return gone if j == len(short) else None
 
 
+# Real words that are often a prefix of the next word ("we were", "I imagine", "an answer"):
+# deleting one is a rewrite, not debris removal. Short words only; 3+ letters use the wordlist.
+_SHORT_WORDS = frozenset("a i an as at be by do go he if in is it me my no of on or so to up us we".split())
+# Vowelless abbreviations that are words in a subtitle (the scorer counts them).
+_ABBREVIATIONS = frozenset(("mr", "mrs", "ms", "dr", "st", "jr", "sr", "vs", "tv", "pc"))
+
+
 def _asr_debris(words, i):
     """``words[i]`` is a repeat of a neighbour ('you've you've') or a broken-off start of the next
-    word ('th warted', 'gi give'): ASR debris whose removal is the repetition filter's job, not a rewrite."""
+    word ('th warted', 'gi give'): ASR debris whose removal is the repetition filter's job, not a rewrite.
+
+    Not debris: a digit or a vowelless abbreviation ('3', 'Mr'), and a real word that merely
+    starts the next one ('we were', 'he heard', 'I imagine')."""
     w = words[i]
     prev = words[i - 1] if i > 0 else None
     nxt = words[i + 1] if i + 1 < len(words) else None
-    if w in (prev, nxt) or not re.search(r"[aeiouy]", w):
-        return True  # a repeat, or a vowelless fragment ('th', 'hm') no word is spelt as
+    if w in (prev, nxt):
+        return True  # a repeat
+    if not re.search(r"[aeiouy]", w):
+        return w.isalpha() and w not in _ABBREVIATIONS  # a vowelless fragment ('th', 'hm')
+    if w in _SHORT_WORDS or (len(w) >= 3 and glossary.is_english(w)):
+        return False
     return nxt is not None and len(w) < len(nxt) and nxt.startswith(w)
 
 
