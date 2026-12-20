@@ -175,6 +175,11 @@ def audit(gloss_path: str, titles: list[str] | None = None) -> dict:
     rep = audit_gloss(doc, titles)
     rep["glossary"] = os.path.abspath(gloss_path)
     rep["wiki"] = wiki
+    if titles and len(titles) < glossary_verify.WIKI_MIN_ARTICLES:
+        rep["wiki_warning"] = (
+            f"the wiki lists only {len(titles)} pages: probably a stub or the wrong wiki "
+            "(set the glossary's 'wiki' to the show's main wiki and run glossary verify)"
+        )
     return rep
 
 
