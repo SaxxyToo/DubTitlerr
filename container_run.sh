@@ -23,6 +23,15 @@ export PYTHONPATH
 : "${STOP_FLAG:=/tmp/dubtitlerr.stop}"
 export STOP_FLAG
 rm -f "$STOP_FLAG" # a stale flag from an earlier `docker stop` + `docker start` must not stop a fresh run
+
+# External tools, checked once at boot. Every call site looks ffmpeg / ffprobe / mkvmerge /
+# bsdtar up on PATH when it needs it, so a container built without one fails inside single
+# episodes and the summary reads like ordinary work ("nothing mined", "no streams"). The image
+# installs all four; this refuses to start a container that cannot do its job.
+if ! python3 -m dubtitlerr.core.toolcheck; then
+	echo "container_run: refusing to start with a missing external tool (see above)" >&2
+	exit 2
+fi
 # Persisted processing state (running / paused / stopped). The file lives in the config volume,
 # so it survives a recreate; container_run.sh materialises `paused` when it is absent BEFORE any
 # loop starts. That is the requirement Michael stated on 2026-11-19: starting the app must not

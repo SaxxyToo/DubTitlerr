@@ -41,7 +41,7 @@ from collections.abc import Collection
 
 import pysubs2
 
-from dubtitlerr.core import artifact_store
+from dubtitlerr.core import artifact_store, toolcheck
 from dubtitlerr.core.common import (
     NON_DIALOGUE_STYLE,
     SIGNS_TITLE,
@@ -516,6 +516,18 @@ def main(argv=None):
     gpath = os.path.join(GLOSS_DIR, show + ".json")
     from dubtitlerr.glossary import glossary_lock
 
+    # A missing ffprobe used to surface as a warning per file, and the summary then read
+    # "probed 12 / mineable 0 -- NOTHING MINEABLE": a host problem indistinguishable from a
+    # show with no fansub track. Measured 2026-12-20 on Kaiju No. 8 and One-Punch Man. Say
+    # which tool is missing and exit 3, a code no other path returns.
+    missing = toolcheck.missing_tools({"ffprobe": toolcheck.TOOLS["ffprobe"]})
+    if missing:
+        print(
+            f"mine[{show}]: {toolcheck.describe(missing)}\n"
+            "  Mining reads subtitle tracks with ffprobe; nothing was read or written. "
+            "The container image installs it (ffmpeg); a host needs the same package on PATH."
+        )
+        return 3
     with glossary_lock.locked(gpath, "mine") as ok:  # the whole read-count-write: a busy glossary skips this sweep's mining
         if not ok:
             return 0

@@ -1082,3 +1082,22 @@ def test_rebuild_keeps_the_existing_orders_core_cast_first():
     mine_glossary.rebuild_machine_prompt(cfg, "X (2001) [tvdbid-1]")
     listed = cfg["initial_prompt"].split("Spell names correctly: ", 1)[1].rstrip(".").split(", ")
     assert listed[:3] == ["Zed", "Alpha", "Beta"], listed
+
+
+def test_main_names_the_missing_tool_instead_of_reporting_nothing_mineable(tmp_path, monkeypatch, capsys):
+    """A host without ffprobe used to print a warning per file and then summarise
+    "probed 12 / mineable 0 -- NOTHING MINEABLE": a broken host that reads as an empty show.
+    Measured 2026-12-20 on Kaiju No. 8 and One-Punch Man, both left without a glossary."""
+    monkeypatch.setattr(mine_glossary, "GLOSS_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        mine_glossary.toolcheck,
+        "missing_tools",
+        lambda tools=None: {"ffprobe": mine_glossary.toolcheck.TOOLS["ffprobe"]},
+    )
+    show_dir = tmp_path / "Show (2001) [tvdbid-1]"
+    show_dir.mkdir()
+    assert mine_glossary.main([str(show_dir)]) == 3
+    out = capsys.readouterr().out
+    assert "ffprobe" in out
+    assert "nothing was read or written" in out
+    assert not (tmp_path / "Show (2001) [tvdbid-1].json").exists(), "a missing tool must not write a glossary"
