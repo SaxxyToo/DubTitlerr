@@ -54,35 +54,35 @@
  ],
  "words": [
   {
-   "text": " kibou",
+   "text": " pebei",
    "start": 83.8,
    "end": 84.45,
    "prob": 0.5909184217453003,
    "seg": 7
   },
   {
-   "text": "odotte.",
+   "text": "inarra.",
    "start": 84.45,
    "end": 85.24,
    "prob": 0.23691384494304657,
    "seg": 7
   },
   {
-   "text": " Yomeru",
+   "text": " Simeku",
    "start": 85.3,
    "end": 85.97,
    "prob": 0.5054836869239807,
    "seg": 8
   },
   {
-   "text": " kigashi",
+   "text": " pohesho",
    "start": 85.97,
    "end": 86.82000000000001,
    "prob": 0.5706115365028381,
    "seg": 8
   },
   {
-   "text": "tondo.",
+   "text": "pshaw.",
    "start": 86.82000000000001,
    "end": 87.46000000000001,
    "prob": 0.7454025745391846,
@@ -131,7 +131,7 @@
    "seg": 10
   },
   {
-   "text": " Enough.",
+   "text": " Metros.",
    "start": 99.8,
    "end": 100.34,
    "prob": 0.9965422749519348,
@@ -152,7 +152,7 @@
    "seg": 12
   },
   {
-   "text": " dwell",
+   "text": " roils",
    "start": 102.04,
    "end": 102.04,
    "prob": 0.9450705647468567,
@@ -173,14 +173,14 @@
    "seg": 12
   },
   {
-   "text": " dead",
+   "text": " hulk",
    "start": 102.61,
    "end": 102.98,
    "prob": 0.9997196793556213,
    "seg": 12
   },
   {
-   "text": " anymore.",
+   "text": " ageings.",
    "start": 102.98,
    "end": 104.24000000000001,
    "prob": 0.9999446868896484,
@@ -194,7 +194,7 @@
    "seg": 13
   },
   {
-   "text": " pointless",
+   "text": " stretches",
    "start": 106.08,
    "end": 106.24000000000001,
    "prob": 0.9999065399169922,
@@ -208,7 +208,7 @@
    "seg": 13
   },
   {
-   "text": " try.",
+   "text": " ids.",
    "start": 106.57000000000001,
    "end": 107.5,
    "prob": 0.9312726259231567,
@@ -222,7 +222,7 @@
    "seg": 14
   },
   {
-   "text": " living",
+   "text": " abhors",
    "start": 108.14,
    "end": 108.14,
    "prob": 0.999969482421875,
@@ -243,7 +243,7 @@
    "seg": 14
   },
   {
-   "text": " interact",
+   "text": " blessing",
    "start": 108.71000000000001,
    "end": 109.09,
    "prob": 0.9999847412109375,
@@ -264,7 +264,7 @@
    "seg": 14
   },
   {
-   "text": " Nothing",
+   "text": " Reckons",
    "start": 119.05,
    "end": 119.08,
    "prob": 0.9315888285636902,
@@ -278,7 +278,7 @@
    "seg": 15
   },
   {
-   "text": " comes",
+   "text": " treks",
    "start": 119.42,
    "end": 119.86,
    "prob": 0.9956663846969604,
@@ -299,7 +299,7 @@
    "seg": 15
   }
  ],
- "fixture_source": "86 Eighty Six (2021) - S01E22 - 022 - Shin [Bluray-1080p][FLAC 2.0][JA+EN][x265 10bit]-sam.eng.dubtitles.ass",
+ "fixture_source": "synthetic fixture (real dialogue replaced word for word)",
  "fixture_window": [
   84.0,
   120.0

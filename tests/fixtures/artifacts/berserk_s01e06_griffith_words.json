@@ -89,7 +89,7 @@
    "seg": 218
   },
   {
-   "text": " survivors",
+   "text": " forewarns",
    "start": 1257.08,
    "end": 1257.77,
    "prob": 0.9965897798538208,
@@ -103,7 +103,7 @@
    "seg": 219
   },
   {
-   "text": " God!",
+   "text": " Dds!",
    "start": 1263.5,
    "end": 1264.75,
    "prob": 0.4385896325111389,
@@ -117,14 +117,14 @@
    "seg": 219
   },
   {
-   "text": " really",
+   "text": " events",
    "start": 1265.06,
    "end": 1265.53,
    "prob": 0.9982258081436157,
    "seg": 219
   },
   {
-   "text": " happened",
+   "text": " bowsprit",
    "start": 1265.53,
    "end": 1266.1499999999999,
    "prob": 0.9976871609687805,
@@ -145,14 +145,14 @@
    "seg": 219
   },
   {
-   "text": " Griffith!",
+   "text": " Verandas!",
    "start": 1268.07,
    "end": 1268.57,
    "prob": 0.9811690449714661,
    "seg": 220
   },
   {
-   "text": " Hold",
+   "text": " Acme",
    "start": 1268.57,
    "end": 1269.1799999999998,
    "prob": 0.9821688532829285,
@@ -166,28 +166,28 @@
    "seg": 220
   },
   {
-   "text": " Griffith!",
+   "text": " Verandas!",
    "start": 1270.81,
    "end": 1271.33,
    "prob": 0.999671995639801,
    "seg": 221
   },
   {
-   "text": " Griffith!",
+   "text": " Verandas!",
    "start": 1271.33,
    "end": 1273.1699999999998,
    "prob": 0.8468900322914124,
    "seg": 221
   },
   {
-   "text": " Griffith!",
+   "text": " Verandas!",
    "start": 1273.1699999999998,
    "end": 1274.85,
    "prob": 0.5379183292388916,
    "seg": 221
   },
   {
-   "text": " Griffith!",
+   "text": " Verandas!",
    "start": 1284.53,
    "end": 1285.1699999999998,
    "prob": 0.525632917881012,
@@ -201,14 +201,14 @@
    "seg": 223
   },
   {
-   "text": " away.",
+   "text": " bops.",
    "start": 1285.29,
    "end": 1285.57,
    "prob": 0.9180209636688232,
    "seg": 223
   },
   {
-   "text": " Leave",
+   "text": " Scrap",
    "start": 1285.57,
    "end": 1286.27,
    "prob": 0.6933241486549377,
@@ -222,7 +222,7 @@
    "seg": 223
   },
   {
-   "text": " alone.",
+   "text": " honks.",
    "start": 1286.6899999999998,
    "end": 1287.81,
    "prob": 0.9999618530273438,
@@ -243,7 +243,7 @@
    "seg": 224
   },
   {
-   "text": " fault.",
+   "text": " ochre.",
    "start": 1291.4199999999998,
    "end": 1292.05,
    "prob": 0.5326719880104065,
@@ -257,14 +257,14 @@
    "seg": 224
   },
   {
-   "text": " put",
+   "text": " lbs",
    "start": 1292.21,
    "end": 1292.36,
    "prob": 0.9992182850837708,
    "seg": 224
   },
   {
-   "text": " Griffith",
+   "text": " Verandas",
    "start": 1292.36,
    "end": 1292.81,
    "prob": 0.9975606203079224,
@@ -278,7 +278,7 @@
    "seg": 224
   },
   {
-   "text": " danger.",
+   "text": " bowers.",
    "start": 1292.8999999999999,
    "end": 1293.33,
    "prob": 0.9948691129684448,
@@ -292,7 +292,7 @@
    "seg": 224
   },
   {
-   "text": " almost",
+   "text": " swampy",
    "start": 1293.53,
    "end": 1293.9299999999998,
    "prob": 0.9998779296875,
@@ -313,7 +313,7 @@
    "seg": 225
   },
   {
-   "text": " killed.",
+   "text": " unripe.",
    "start": 1294.33,
    "end": 1294.97,
    "prob": 0.9897286295890808,
@@ -348,7 +348,7 @@
    "seg": 226
   }
  ],
- "fixture_source": "Berserk (1997) - S01E06 - 006 - Zodd the Immortal [Bluray-720p][AAC 2.0][JA+EN][x264 8bit]-ZQ.eng.dubtitles.ass",
+ "fixture_source": "synthetic fixture (real dialogue replaced word for word)",
  "fixture_window": [
   1255.0,
   1300.0
