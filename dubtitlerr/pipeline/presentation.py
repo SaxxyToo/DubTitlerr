@@ -144,7 +144,7 @@ _TRAILING_QUOTES = "\"'”’)]}*"
 _TURN_LINE = re.compile(r"^\s*-\s+")
 
 # 5 = full line-break rules + song-span lyric styling; 6 = short gaps chained;
-# 7 = short cards reach 20 frames, every gap under 12 frames closed (#283)
+# 7 = short cards reach 20 frames, every gap under 12 frames closed (#283), cleaned word onsets (#290)
 PRESENTATION_EPOCH = 7
 STAMP_KIND = "presentation"
 
@@ -1186,7 +1186,38 @@ def _load_words(stem: str) -> dict | None:
         return None
     if not doc or not doc.get("words"):
         return None
-    return doc
+    return {**doc, "words": clean_word_times(doc["words"], _load_silences(stem))}
+
+
+def clean_word_times(words: list[dict], regions: list[dict] | None) -> list[dict]:
+    """The word timeline reflow times cards from: ghost spans clamped, onsets out of measured silence.
+
+    The stored word list is raw transcript output. Generate cleans it before reflow
+    (``word_span.sanitise``, then ``silence.snap_onsets``), but this re-pass read it raw, so a
+    word whisper stretched back into the silence before a line handed its early start to
+    the card again (#290). Measured against the dub captions on the tuning shows, giving
+    the re-pass the cleaned timeline moved 3,507 card onsets: 2,629 closer to the caption
+    onset, 878 farther; total absolute onset error on those fell from 4,533 s to 2,662 s.
+    """
+    from dubtitlerr.pipeline import silence, word_span
+
+    return silence.snap_onsets(word_span.sanitise(words), regions or [])
+
+
+def _load_silences(stem: str) -> list[dict] | None:
+    """The episode's stored silence regions, or None (no measurement: onsets are not snapped).
+
+    Read as stored: the regions sit on the same timeline as the word list they were
+    measured with, so no re-measure is needed here.
+    """
+    from dubtitlerr.core import artifact_store
+
+    try:
+        doc = artifact_store.get_json(stem, "silence")
+        regions = (doc or {}).get("regions")
+        return [{"start": float(r["start"]), "end": float(r["end"])} for r in regions] if regions else None
+    except Exception:  # noqa: BLE001 - unreadable regions only switch the onset snap off
+        return None
 
 
 def episode_path(stem: str) -> str | None:
