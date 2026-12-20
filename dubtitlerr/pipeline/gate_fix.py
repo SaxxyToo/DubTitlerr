@@ -114,7 +114,7 @@ import sys
 import time
 from collections import Counter
 
-from dubtitlerr.core import song_spans
+from dubtitlerr.core import detail, song_spans
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write
 from dubtitlerr.glossary import glossary as glossary_text
 from dubtitlerr.pipeline import card_split, publish_gate, reflow
@@ -1273,6 +1273,7 @@ def attempt(stem, duration=None, max_line=GATE_MAX_LINE, dry_run=False):
     gloss = glossary_text.load(gloss_path) if gloss_path else {}
     before = publish_gate.evaluate(cues, dur, mishears, max_line=max_line)
     result["fails"] = before
+    detail.log(f"gate_fix: detail {os.path.basename(stem)}: before={before}")
     if not before:
         result.update(code=0, outcome=OUTCOME_NOOP, summary=f"{os.path.basename(path)} already passes the gate")
         if not dry_run:
@@ -1285,6 +1286,7 @@ def attempt(stem, duration=None, max_line=GATE_MAX_LINE, dry_run=False):
     # re-gate below decides whether that heals the file, so a partial correction is never
     # written. Timing and line breaks are carried through untouched (see correct_cues).
     cues, corrections = correct_cues(cues, gloss)
+    detail.log(f"gate_fix: detail {os.path.basename(stem)}: corrections={[c.get('index') for c in corrections]}")
     corrected = {c["index"] for c in corrections}
     after = before
     if corrections:
@@ -1300,6 +1302,7 @@ def attempt(stem, duration=None, max_line=GATE_MAX_LINE, dry_run=False):
             return result
 
     _layout, other = split_fails(after)
+    detail.log(f"gate_fix: detail {os.path.basename(stem)}: layout={_layout} other={other}")
     music = [
         i for i, (start, end, text) in enumerate(cues) if is_music_marker(_flat(text)) and end - start > GATE_MAX_DUR + reflow.EPS
     ]
@@ -1328,6 +1331,7 @@ def attempt(stem, duration=None, max_line=GATE_MAX_LINE, dry_run=False):
         words_doc = None
 
     new_cues, actions, origin = fix_cues(cues, words_doc, max_line=max_line)
+    detail.log(f"gate_fix: detail {os.path.basename(stem)}: fix_cues={actions}")
     if new_cues is None:
         result.update(
             outcome=OUTCOME_UNFIXABLE,

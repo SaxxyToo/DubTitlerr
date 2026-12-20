@@ -132,6 +132,7 @@ ROOT_ABS=$PWD
 # Soft stop: stop_requested comes from lib.sh; without it nothing ever stops.
 command -v stop_requested >/dev/null 2>&1 || stop_requested() { return 1; }
 command -v library_sweep_enabled >/dev/null 2>&1 || library_sweep_enabled() { return 0; }
+command -v detail_logged >/dev/null 2>&1 || detail_logged() { return 1; }
 command -v hold_while_paused >/dev/null 2>&1 || hold_while_paused() { return 0; }
 
 # SCAN_DIRS ("$@" below): where the pass looks. The whole library by default. With LIBRARY_SWEEP off, only the show folders that
@@ -237,6 +238,7 @@ find "$@" -type f \( -name "*.eng.dubtitles.srt" -o -name "*.eng.dubtitles.ass" 
 		echo "merge_pass: soft stop while paused, not starting $stem"
 		break
 	fi
+	detail_logged && echo "detail merge: $stem"
 	marker_has "$stem" fail && continue # generate crashed on it -> skip
 	# English-original (every audio track English): no dub, nothing to deliver. generate refuses
 	# these, but a sidecar written before that check would otherwise be repaired (LLM calls) and

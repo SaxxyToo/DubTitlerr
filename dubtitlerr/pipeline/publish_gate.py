@@ -25,7 +25,7 @@ import re
 import subprocess
 import sys
 
-from dubtitlerr.core import song_spans
+from dubtitlerr.core import detail, song_spans
 
 MAX_CHARS = 88
 MAX_LINE = 46
@@ -240,6 +240,21 @@ def evaluate(cues, duration=None, mishears=(), max_chars=MAX_CHARS, max_line=MAX
     return fails
 
 
+def stats(cues, duration=None):
+    """The numbers behind a verdict -- what LOG_DETAIL prints (cards, coverage, limits)."""
+    out = {"cards": len(cues)}
+    if cues and duration:
+        out["cover_pct"] = round(100 * cues[-1][1] / duration)
+        out["per_min"] = round(len(cues) / (duration / 60.0), 1)
+    song = song_spans.indexes(cues) if cues else ()
+    out["song_cards"] = len(song)
+    lines = [ln for _, _, t in cues for ln in t.split("\n")]
+    out["longest_line"] = max((len(x) for x in lines), default=0)
+    out["over_chars"] = sum(1 for _, _, t in cues if len(t.replace("\n", " ")) > MAX_CHARS)
+    out["over_dur"] = sum(1 for a, b, _ in cues if b - a > MAX_DUR + DUR_EPS)
+    return out
+
+
 # --- "worse than it was", not "not perfect" ---------------------------------------
 # The re-pass stages (presentation, restoration) used to restore the previous bytes
 # whenever the rebuilt file failed this gate AT ALL. One defect the input already carried
@@ -343,6 +358,8 @@ def main(argv=None):
     mishears = glossary_mishears(gloss_path) if gloss_path else []
     fails = evaluate(cues, duration, mishears, max_line=a.max_line)
     songs = song_spans.describe(cues)
+    if detail.enabled():
+        print(f"gate: detail {os.path.basename(path)} " + json.dumps(stats(cues, duration), sort_keys=True))
     if a.json:
         print(
             json.dumps({"artifact": path, "cues": len(cues), "duration": duration, "song_spans": songs, "fails": fails}, indent=1)
