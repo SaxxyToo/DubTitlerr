@@ -29,10 +29,15 @@ moves none of them is parked.** One scoreboard post a week shows whether we are 
 
 ## 2. Standing rules
 
-1. **One pipeline for every episode.** One transcript source per episode: a confirmed dub-caption
-   track when the release ships one (captions-first), otherwise the ASR pass. The same repair, the
-   same QC, no per-episode or per-show modes and no new opt-in switches. Rule 5 still applies: any
-   change that uses the dub captions must also be scored with the dub captions hidden.
+1. **One pipeline for every episode.** Same repair, same QC, no per-episode or per-show modes and
+   no new opt-in switches. Where a release ships a confirmed dub-caption track, captions-first is
+   built as a **measured lane**: caption words, our timing. Whisper still runs for word times;
+   punctuation restore and repair are skipped on those episodes. Unconfirmed tracks, thin
+   alignment and timing-cascade failures fall back to whisper plus repair. Each episode records
+   where its text came from, the scoreboard reports lane episodes apart from the rest, and the
+   harness keeps scoring whisper plus repair on them. Rule 5 stays: any change that uses the dub
+   captions must also be scored with the captions hidden. A new output version covers the affected
+   episodes.
 2. **Measure before shipping.** A change merges only with the scoreboard's before/after numbers,
    checked show by show. "Repaired N lines" or "admitted N" is not a result.
 3. **Fix the default path.** If an idea helps only some episodes, say so, but don't add a switch
@@ -149,7 +154,7 @@ same file, the issue says who goes first.
 
 | Date | Decision |
 |---|---|
-| 2026-12-20 | **Captions-first is the direction** (supersedes the 2026-12-19 rejection below). Where a release ships a confirmed dub-caption track, that track is the transcript source instead of an ASR pass; the ASR pass covers the rest. One pipeline, no new switches (rule 1). Scoring stays against the dub captions with the captions hidden for any change that uses them (rule 5). Evidence: #285 (212 of 937, 3-gram coverage 0.613–0.810, none extracted), #288 (44-item blind A/B, captions right on 28 of 37 decisive items). |
+| 2026-12-20 | **Captions-first is the direction**, built as a **measured lane: caption words, our timing** (supersedes the 2026-12-19 rejection below). Owner decision on #360, 2026-12-20. Offline prototype on the gold set: 243 of 244 episodes, 11 dubbed shows, nothing in the library touched. Lane text differs from stripped captions by 0.00–0.54% per show; 95–99% of caption words take their time from the dub transcript, 1–5% spread inside their cue. Cards passing every presentation rule: lane 97.9%, captions as-is 44.8%, shipped files 73.8%, current text with this week's re-pass 98.3% — so the lane's gain is the words, not the layout. Subtitle starts match current main on 54,497 cues (median 0.21 s from caption start, 18.4% more than 0.5 s off). Upstream evidence: #285 (212 of 937, 3-gram coverage 0.613–0.810, none extracted), #288 (44-item blind A/B, captions right on 28 of 37 decisive items). |
 | 2026-12-20 | **Direction reset.** The goal is subtitles for dub audio that rival the official Netflix/Crunchyroll dub captions. Every change is judged on the four-number scoreboard (section 1). Work outside the work order is parked. |
 | 2026-12-20 | Personal deployment work (library runs, media renames, library research) is tracked in private notes, not on the public board. Jellyfin is the only player in the deployment. |
 | 2026-12-20 | Real subtitle text is removed from the repository's test fixtures (#336) and from its history. Fixtures are synthetic from now on. |
