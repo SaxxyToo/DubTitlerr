@@ -377,6 +377,30 @@ def process(target):
         rt.episode_deadline_at = None
 
 
+def _recase_first_word(orig, new):
+    """``new`` with its first word lower-cased again when ``orig``'s first word was lower-case, or "" when that
+    changes nothing a reviewer could not already see (no first word, or the result is ``orig`` up to case)."""
+    old_words, parts = (orig or "").split(), (new or "").split(" ", 1)
+    if not old_words or not parts[0] or not old_words[0][:1].islower():
+        return ""
+    first = parts[0][:1].lower() + parts[0][1:]
+    out = first + (" " + parts[1] if len(parts) > 1 else "")
+    return "" if out == new or out.lower() == (orig or "").lower() else out
+
+
+def _salvage_cut(orig, new, gloss, guard_name):
+    """The cut-down of a refused reply to offer the gate again, or "".
+
+    A continuation-cap refusal is offered with the card's first word re-cased the way the original had it: the
+    capital is the only style fault. Measured on the gold run (#339): of 385 such refusals, 86 carry a word fix
+    that passes every other guard (23 cards better, 1 worse); the rest were case-only and stay refused. Otherwise,
+    and as the fallback, the reply is cut down to its glossary-name fixes."""
+    names_cut = salvage_name_fixes(orig, new, gloss)
+    if guard_name == STYLE_CONTINUATION_CAP:
+        return _recase_first_word(orig, new) or names_cut
+    return names_cut
+
+
 SUPERSEDED_NOTE = "superseded by a newer proposal"
 
 
@@ -521,7 +545,7 @@ def _process_episode(target):
     rejected_4xx = 0  # request-scoped client errors (llm_openai): no repair for that line, not an outage
     rejected_secondary = 0  # C5: second-pass output refused by the gate
     rejected_name_part = 0  # subset of rejected: the repair added or removed a part of a name
-    salvaged = 0  # replies refused for their line whose cut-down glossary-name fix was admitted
+    salvaged = 0  # replies refused for their line whose cut-down (name fix, or first word re-cased) was admitted
     transport_retries_at_start = transport_retries_total()
     dismissed_large_change = 0  # subset of rejected: recorded but kept out of the queue (REPAIR_AUTO_DISMISS_WORDS)
     accepted_punct_case_only = 0  # repairs admitted only by REPAIR_ACCEPT_PUNCT_CASE_ONLY
@@ -860,7 +884,7 @@ def _process_episode(target):
                 # guard still judges it (a longer spelling that does not fit the card is still
                 # refused), it queues as an ordinary proposal, and nothing is loosened. The raw
                 # reply's refusal above stays recorded as the evidence for why it was cut.
-                cut = salvage_name_fixes(c["text"], new, gloss)
+                cut = _salvage_cut(c["text"], new, gloss, guard_name)
                 if cut and accept_repair(c["text"], cut, ref, dur, gloss, prev_text, ref_role=ref_role, next_text=next_text):
                     salvaged += 1
                     new = cut
