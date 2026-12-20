@@ -15,7 +15,7 @@ Counts only on stdout and in --out. Nothing here prints or stores subtitle text.
 
   python tools/gold/compare_runs.py --archive ARCHIVE --media-root ROOT --manifest ARCHIVE/manifest.tsv \\
       --candidates GOLD/candidates.json --cache GOLD/gold_cache --scores GOLD/scores_v4.json \\
-      [--config CONFIG_SNAPSHOT] [--out report.json]
+      --db NEW_STORE_COPY.db [--config CONFIG_SNAPSHOT] [--out report.json]
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ import argparse
 import csv
 import json
 import os
+import sqlite3
 import statistics
 import sys
 from collections import Counter
@@ -140,6 +141,7 @@ def changes(Lev, old, new):
 def compare(a, pysubs2, Lev, rt):
     offsets = {r["stem"]: float(r.get("gold_offset_s") or 0.0) for r in g._load_json(a.scores)}
     manifest = load_manifest(a.manifest)
+    db = sqlite3.connect(f"file:{a.db}?mode=ro", uri=True) if a.db else None
     eps, skipped = [], Counter()
     for it in g._load_json(a.candidates):
         if str(it.get("english_original")) == "True":
@@ -183,6 +185,7 @@ def compare(a, pysubs2, Lev, rt):
         eps.append(
             {
                 "show": show,
+                "lane": g.caption_lane(db, it["stem"]) if db is not None else None,
                 "text_version": text_version_of(manifest, rel, old_path, a.archive),
                 "old": so,
                 "new": sn,
@@ -221,9 +224,19 @@ def _errs(c):
 
 def report(eps, skipped):
     print(f"episodes compared: {len(eps)}; skipped: {dict(skipped)}")
-    if not eps:
-        return
-    print("\n==== all shows: archived -> new (plan rule 3: no show clearly worse)")
+    if any(e.get("lane") is None for e in eps):
+        print("WARNING: no --db given, so caption-lane episodes cannot be told apart; their caption text would read as a gain")
+    blocks = (
+        ("transcript episodes (whisper + repair)", [e for e in eps if not e.get("lane")]),
+        ("caption-lane episodes (new text is the dub captions: not a transcript gain)", [e for e in eps if e.get("lane")]),
+    )
+    for title, grp in blocks:
+        if grp:
+            _block(title, grp)
+
+
+def _block(title, eps):
+    print(f"\n==== {title}: archived -> new (plan rule 3: no show clearly worse)")
     for tv in sorted({e["text_version"] for e in eps}):
         sub = [e for e in eps if e["text_version"] == tv]
         print(f" archived text_version {tv}:")
@@ -248,6 +261,7 @@ def main(argv=None):
     ap.add_argument("--cache", required=True)
     ap.add_argument("--scores", required=True, help="score.py output (per-episode caption offsets)")
     ap.add_argument("--config", default="", help="config snapshot with glossaries/ (glossary names join the names measure)")
+    ap.add_argument("--db", default="", help="a copy of the new artifact store: caption-lane episodes are reported apart")
     ap.add_argument("--repo", default=None, help="a DubTitlerr checkout (default: the one holding this tool)")
     ap.add_argument("--out", default="", help="write per-episode counts as JSON (counts only)")
     a = ap.parse_args(argv)

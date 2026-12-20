@@ -155,3 +155,12 @@ confidence share up 2 points, words per minute down 5%, targets per 100 cards up
 down 1 point, or one more failed episode. The limits are starting rules, not fitted. `--media-root`
 is the folder the pipeline sees as `/media`; episodes whose files have moved are counted as
 missing, not scored. Counts only; no subtitle text.
+
+## Caption-lane and English-original rows
+
+`score.py` reports goal B in one line: how many episodes with a dub track took the caption lane,
+why the others fell back (from their `text-source` record, or "built before the lane"), the share
+of caption words the delivered file kept, and presentation on lane episodes. English originals
+are scored in their own scoreboard block and never join the headline. `compare_runs.py --db
+NEW_COPY.db` reports caption-lane episodes in their own block: their new text is the dub captions,
+so it must not read as a transcript gain. Without `--db` it warns that it cannot tell them apart.

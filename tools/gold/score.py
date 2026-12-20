@@ -533,6 +533,38 @@ def _matched(Lev, hyp, ref):
     return sum(op.src_end - op.src_start for op in Lev.opcodes(hyp, ref) if op.tag == "equal")
 
 
+def _lane_reason(db, stem):
+    """Why a transcript-built episode did not take the caption lane, from its text-source record;
+    None when it was built before the lane existed."""
+    try:
+        doc = json.loads(load_text(db, stem, "text-source") or "{}")
+    except ValueError:
+        return None
+    return str(doc.get("lane") or "unrecorded") if isinstance(doc, dict) and doc.get("source") == "asr" else None
+
+
+def lane_episode(stem, video, d, db, rt, pysubs2, Lev, lin):
+    """Goal B on a caption-lane episode: how many caption words the delivered file kept, and
+    presentation (measure 4). Its words are not a measure of the transcript or repair."""
+    row = {"stem": stem, "status": "caption-lane", "lineage": lin}
+    try:
+        info = json.loads(load_text(db, stem, "text-source") or "{}")
+    except ValueError:
+        info = {}
+    row["timed_share"] = info.get("timed_share")
+    words_doc = json.loads(load_text(db, stem, "words") or "null") or {}
+    sample = " ".join(w.get("text", "") for w in words_doc.get("words") or [])
+    gold = pick_gold(_load_json(os.path.join(d, "meta.json")), d, sample, rt, pysubs2)
+    ext, d_ev = shipped_events(video, pysubs2)
+    if not gold or d_ev is None:
+        return row
+    ref = [w for e in gold["events"] if not is_song(e.text) for w in norm_words(e.text)]
+    hyp = [w for _s, _e, t in d_ev for w in norm_words(t)]
+    row["lane"] = {"ref": len(ref), "kept": _matched(Lev, hyp, ref), "delivered": len(hyp)}
+    row["presentation"] = dict(_q().presentation_counts(d_ev))
+    return row
+
+
 def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss_cache):
     stem, video = item["stem"], item["video"]
     lin = stage_lineage(db, stem)
@@ -541,7 +573,7 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
     if not os.path.exists(mp):
         return {"stem": stem, "status": "not-extracted", "lineage": lin}
     if caption_lane(db, stem):
-        return {"stem": stem, "status": "caption-lane", "lineage": lin}
+        return lane_episode(stem, video, d, db, rt, pysubs2, Lev, lin)
     meta = _load_json(mp)
     words_doc = json.loads(load_text(db, stem, "words") or "null")
     conf = json.loads(load_text(db, stem, "conf") or "null")
@@ -673,6 +705,7 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
         "anchor_mode": summ.get("anchor_mode"),
         "gold_index": gold["index"],
         "english_original": bool(item.get("english_original")),
+        "lane_reason": _lane_reason(db, stem),
         "gold_title_kind": gold["title_kind"],
         "gold_overlap": gold["overlap"],
         "gold_words": len(ref),
@@ -849,8 +882,9 @@ def report(rows):
     good = [r for r in ok if wer(r["B"]) <= SUSPECT_WER]
     eo = [r for r in good if r.get("english_original")]
     if eo:
-        print(f"English-original episodes excluded (no dub; never published): {len(eo)}")
+        print(f"English-original episodes scored apart (own row at the end): {len(eo)}")
         good = [r for r in good if not r.get("english_original")]
+    lane_report(rows)
     print(
         f"gold suspect (conf WER > {SUSPECT_WER:.0%}, excluded below): {len(suspect)}"
         + (f"  [{', '.join(sorted(Counter(show_of(r['stem'])[:24] for r in suspect)))}]" if suspect else "")
@@ -938,6 +972,32 @@ def report(rows):
         r for r in rows if r.get("B") and r["B"].get("ref") and not r.get("english_original") and wer(r["B"]) <= SUSPECT_WER
     ]
     scoreboard_report("all shows", good, usable)
+    if eo:
+        eo_b = [r for r in rows if r.get("B") and r["B"].get("ref") and r.get("english_original") and wer(r["B"]) <= SUSPECT_WER]
+        scoreboard_report("English originals (own row, never in the headline)", eo, eo_b)
+
+
+def lane_report(rows):
+    """Goal B: the caption-lane row. Lane share among episodes with a scorable dub track, why the
+    others fell back (from their text-source record), caption words kept, and presentation."""
+    lane = [r for r in rows if r["status"] == "caption-lane"]
+    asr = [r for r in rows if r["status"] == "ok" and not r.get("english_original")]
+    if not lane and not any(r.get("lane_reason") for r in asr):
+        print("caption lane: no episode built since the lane (#360) yet")
+        return
+    reasons = Counter(r.get("lane_reason") or "built before the lane" for r in asr)
+    k = Counter()
+    pc = Counter()
+    for r in lane:
+        k.update(r.get("lane") or {})
+        pc.update(r.get("presentation") or {})
+    kept = f"{100 * k['kept'] / k['ref']:.1f}%" if k["ref"] else "-"
+    pres = f"{100 * pc['cards_ok'] / pc['cards']:.1f}%" if pc["cards"] else "-"
+    print(
+        f"caption lane (goal B): {len(lane)} of {len(lane) + len(asr)} episodes with a dub track; "
+        f"caption words kept {kept} (delivered words {k['delivered']}, caption words {k['ref']}); "
+        f"presentation {pres} of {pc['cards']} cards; fell back: {dict(reasons)}"
+    )
 
 
 def scoreboard_report(title, rows, b_rows=None):

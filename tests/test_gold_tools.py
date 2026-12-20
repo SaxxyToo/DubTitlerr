@@ -584,3 +584,53 @@ def test_signals_reads_delivered_dialogue_under_the_media_root(tmp_path):
     evs = signals.delivered_events(str(tmp_path), stem, pysubs2)
     assert len(evs) == 1
     assert signals.delivered_events(str(tmp_path), stem.replace("ep1", "ep2"), pysubs2) is None
+
+
+def test_lane_reason_reads_the_text_source_record():
+    from tools.gold import score as g
+
+    db = _artifacts_db()
+    _put(db, "lane", "text-source", {"source": "dub-captions"})
+    _put(db, "asr", "text-source", {"source": "asr", "lane": "too few caption words line up"})
+    assert g._lane_reason(db, "asr") == "too few caption words line up"
+    assert g._lane_reason(db, "lane") is None
+    assert g._lane_reason(db, "built-before-the-lane") is None
+
+
+def test_lane_report_counts_share_fallbacks_words_kept_and_presentation(capsys):
+    from tools.gold import score as g
+
+    rows = [
+        {
+            "status": "caption-lane",
+            "lane": {"ref": 100, "kept": 99, "delivered": 100},
+            "presentation": {"cards": 10, "cards_ok": 9},
+        },
+        {"status": "ok", "lane_reason": "too few caption words line up"},
+        {"status": "ok", "lane_reason": None},
+        {"status": "ok", "english_original": True, "lane_reason": "no confirmed dub-caption track"},
+    ]
+    g.lane_report(rows)
+    out = capsys.readouterr().out
+    assert "1 of 3 episodes" in out and "caption words kept 99.0%" in out and "presentation 90.0% of 10 cards" in out
+    assert "'too few caption words line up': 1" in out and "'built before the lane': 1" in out
+    g.lane_report([{"status": "ok", "lane_reason": None}])
+    assert "no episode built since the lane" in capsys.readouterr().out
+
+
+def test_compare_runs_reports_caption_lane_episodes_apart(capsys):
+    from tools.gold import compare_runs as cr
+
+    def side(err):
+        return {"W": {"sub": err, "del": 0, "ins": 0, "ref": 1000}, "Q": {}, "P": {"cards": 10, "cards_ok": 9}}
+
+    def ep(show, lane, old, new):
+        return {"show": show, "lane": lane, "text_version": "21", "old": side(old), "new": side(new), "changes": {}}
+
+    cr.report([ep("Show A (2020)", False, 80, 70), ep("Show B (2021)", True, 80, 5)], {})
+    out = capsys.readouterr().out
+    assert "transcript episodes" in out and "caption-lane episodes" in out
+    assert out.index("Show A") < out.index("caption-lane episodes") < out.index("Show B")
+    assert "WARNING" not in out
+    cr.report([ep("Show A (2020)", None, 80, 70)], {})
+    assert "WARNING: no --db given" in capsys.readouterr().out
