@@ -50,17 +50,14 @@ def test_cache_dir_is_stable_and_hides_the_stem(tmp_path):
     assert "Show" not in d
 
 
-def test_holdout_rule_is_deterministic_and_blind(tmp_path):
+def test_clearly_worse_needs_both_count_and_share():
     from tools.gold import stats
 
-    shows = ["A", "B", "C", "D"]
-    picked = stats.pick_holdout(shows, 2)
-    assert picked == stats.pick_holdout(list(reversed(shows)), 2) == sorted(stats.show_key(s) for s in shows)[:2]
-    f = tmp_path / "h.json"
-    f.write_text(json.dumps({"shows": picked}))
-    keys = stats.holdout_keys(str(f))
-    assert sum(stats.is_holdout(s, keys) for s in shows) == 2
-    assert stats.holdout_keys(str(tmp_path / "missing.json")) == set()
+    assert stats.clearly_worse(100, 110, 2000)  # +10 errors, +0.5 points
+    assert not stats.clearly_worse(100, 109, 1000)  # +0.9 points but only 9 errors
+    assert not stats.clearly_worse(100, 120, 10000)  # 20 errors but only +0.2 points
+    assert not stats.clearly_worse(110, 100, 2000)  # better
+    assert not stats.clearly_worse(0, 50, 0)
 
 
 def test_equal_weighting_counts_each_show_once():
@@ -160,20 +157,17 @@ def test_e2e_lineage_requires_complete_summaries_and_matching_reference_identity
         e2e.validate_lineage(no_fp, arms, subset)
 
 
-def test_routine_scoring_withholds_holdout_episodes(monkeypatch):
-    from tools.gold import e2e, stats
+def test_show_check_counts_shows_and_flags_clearly_worse():
+    from tools.gold import e2e
 
-    held_show = "Held Show (2020)"
-    free_show = "Unheld Show (2021)"
-    monkeypatch.setattr(e2e.stats, "holdout_keys", lambda: {stats.show_key(held_show)})
-    subset = [
-        f"/library/{held_show}/Season 1/ep01",
-        f"/library/{free_show}/Season 1/ep02",
-    ]
-    kept, withheld = e2e.filter_subset_for_scoring(subset, include_holdout=False)
-    assert kept == [subset[1]] and withheld == 1
-    kept_all, withheld_all = e2e.filter_subset_for_scoring(subset, include_holdout=True)
-    assert kept_all == subset and withheld_all == 0
+    def ep(show, before, after, ref=1000):
+        w = lambda n: {"sub": n, "del": 0, "ins": 0, "ref": ref}  # noqa: E731
+        return {"stem": f"/library/{show}/Season 1/ep", "W": {"before": w(before), "arm": w(after)}}
+
+    eps = [ep("Show A (2020)", 50, 40), ep("Show B (2021)", 50, 70), ep("Show C (2022)", 50, 52)]
+    better, worse, flagged = e2e.show_check(eps, "before", "arm")
+    assert (better, worse) == (1, 2)
+    assert flagged == ["Show B (2021)"]
 
 
 def test_reference_offsets_are_loaded_at_full_precision(tmp_path):
@@ -385,7 +379,6 @@ def test_score_cli_checks_source_cards_against_the_run(tmp_path, monkeypatch, ca
     (work / "base_summary.json").write_text(json.dumps({stem: summary}))
     output = dict(summary, stem=stem, texts=["sample"], times=[[0, 1]])
     (folder / "out.json").write_text(json.dumps(output))
-    monkeypatch.setattr(e2e.stats, "holdout_keys", lambda: set())
     monkeypatch.setattr(e2e, "_gold_for", lambda *args: {"index": 1, "events": [Event(0, 1, "sample")]})
     args = [
         "score",

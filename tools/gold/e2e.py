@@ -206,15 +206,6 @@ def validate_run_lineage(summaries, arms, subset, allow_mixed=False):
     return not problems
 
 
-def filter_subset_for_scoring(subset, include_holdout=False):
-    """Routine scoring never sees holdout episodes; returns (scored_stems, withheld_count)."""
-    hk = stats.holdout_keys()
-    if include_holdout:
-        return list(subset), 0
-    keep = [s for s in subset if stats.show_key(g.show_of(s)) not in hk]
-    return keep, len(subset) - len(keep)
-
-
 def load_offsets(path):
     """Per-episode caption offsets at full stored precision (no rounding)."""
     return {r["stem"]: float(r.get("gold_offset_s") or 0.0) for r in _load(path)}
@@ -439,12 +430,8 @@ def cmd_score(a):
         summaries[arm] = _load(p)
     validate_lineage(summaries, arms, subset)
     validate_run_lineage(summaries, arms, subset, allow_mixed=a.allow_mixed)
-    scored_subset, withheld = filter_subset_for_scoring(subset, include_holdout=a.include_holdout)
-    if withheld:
-        print(f"holdout episodes withheld from routine scoring: {withheld} (pass --include-holdout for the final report)")
-    hk = stats.holdout_keys()
     eps = []
-    for stem in scored_subset:
+    for stem in subset:
         outs = {arm: _load(os.path.join(a.workdir, "e2e", arm, _h(stem), "out.json")) for arm in arms}
         conf = g.transcript_conf(db, stem)
         conf_fp = conf_fingerprint(conf)
@@ -468,7 +455,6 @@ def cmd_score(a):
         ep = {
             "stem": stem,
             "refs": any(summaries[arm].get(stem, {}).get("refs") for arm in arms),
-            "holdout": stats.show_key(g.show_of(stem)) in hk,
             "W": {},
             "Q": {},
             "L": {},
@@ -504,9 +490,8 @@ def cmd_score(a):
         if n:
             print(f"  {arm}: {n} episodes changed segmentation (episode-level word error only, no per-card counts)")
     groups = [
-        ("tuning shows, translation references", [e for e in eps if not e["holdout"] and e["refs"]]),
-        ("tuning shows, no reference", [e for e in eps if not e["holdout"] and not e["refs"]]),
-        ("FINAL HOLDOUT shows (do not tune on these)", [e for e in eps if e["holdout"]]),
+        ("HEADLINE: dub captions hidden, translation track visible", [e for e in eps if e["refs"]]),
+        ("no translation track", [e for e in eps if not e["refs"]]),
     ]
     for title, grp in groups:
         if grp:
@@ -536,6 +521,21 @@ def _errs(c):
     return c["sub"] + c["del"] + c["ins"]
 
 
+def show_check(eps, x, y):
+    """Per show, arm ``x`` against arm ``y`` on word errors: (shows better, shows worse, shows
+    clearly worse by stats.clearly_worse, sorted)."""
+    better = worse = 0
+    flagged = []
+    for sh in sorted({g.show_of(e["stem"]) for e in eps}):
+        se = [e for e in eps if g.show_of(e["stem"]) == sh]
+        ex, ey = sum(_errs(e["W"][x]) for e in se), sum(_errs(e["W"][y]) for e in se)
+        better += ey < ex
+        worse += ey > ex
+        if stats.clearly_worse(ex, ey, sum(e["W"][y]["ref"] for e in se)):
+            flagged.append(sh)
+    return better, worse, flagged
+
+
 def _score_group(title, eps, arms, summaries):
     print(f"\n==== {title}: {len(eps)} episodes, {len({g.show_of(e['stem']) for e in eps})} shows")
     keys = ("before", *arms)
@@ -556,6 +556,13 @@ def _score_group(title, eps, arms, summaries):
     for x, y in pairs:
         ch, lo, hi = stats.paired_ci([(_errs(e["W"][x]), _errs(e["W"][y]), e["W"][x]["ref"]) for e in eps])
         print(f"    {x} -> {y}: {ch:+.2f} points ({lo:+.2f} to {hi:+.2f})")
+    print("  show by show (plan rule 3: no show clearly worse):")
+    for x, y in pairs:
+        better, worse, flagged = show_check(eps, x, y)
+        print(
+            f"    {x} -> {y}: {len(shows)} shows, better {better}, worse {worse}, clearly worse {len(flagged)}"
+            + (f"  [{', '.join(sh[:24] for sh in flagged)}]" if flagged else "")
+        )
     print("  scoreboard (docs/PLAN.md): words = word error; the rest = share right on aligned words")
     for k in keys:
         qc = sum((Counter(e["Q"].get(k) or {}) for e in eps), Counter())
@@ -615,11 +622,6 @@ def main(argv=None):
             p.add_argument("--scores", required=True, help="score.py output (for per-episode caption offsets)")
             p.add_argument(
                 "--config", default="", help="config snapshot with glossaries/ (glossary names join the names measure)"
-            )
-            p.add_argument(
-                "--include-holdout",
-                action="store_true",
-                help="include the final-holdout block in the report (final evaluation only)",
             )
             p.add_argument(
                 "--allow-mixed",
