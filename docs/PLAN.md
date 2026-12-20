@@ -20,9 +20,9 @@ by show, with the two final-holdout shows reported separately:
 | # | Measure | How it is scored against the dub captions | Now | Target |
 |---|---|---|---|---|
 | 1 | **Words** | Word error rate (words compared case- and punctuation-blind) | ~6.5% tuning, ~9% holdout | **≤ 3%** |
-| 2 | **Names** | Character and world names (glossary terms) in the captions that our text spells exactly right | not yet measured | **≥ 98%** |
-| 3 | **Punctuation, grammar, capitalisation** | On aligned words: sentence ends (`.` `?` `!`), commas, and capital letters agree with the captions | not yet measured | set from the baseline; provisional: sentence ends F1 ≥ 0.95, capitals ≥ 98% |
-| 4 | **Presentation** | Netflix timed-text rules: ≤ 42 characters a line, ≤ 2 lines, 2-frame gaps, durations, ending shortly after speech | mostly passing | 100% |
+| 2 | **Names** | Character and world names in the captions (from the captions and the glossary) that our text spells exactly right | 56% tuning, 62% holdout | **≥ 98%** |
+| 3 | **Punctuation, grammar, capitalisation** | On aligned words: sentence ends (`.` `?` `!`), commas, and capital letters agree with the captions | sentence ends F1 87%, commas F1 75%, capitals 96% | sentence ends F1 ≥ 95%, commas F1 ≥ 90%, capitals ≥ 98% |
+| 4 | **Presentation** | Netflix timed-text rules: ≤ 42 characters a line, ≤ 2 lines, 20 frames to 7 s, 2-frame gaps | 72% of delivered cards (legacy files) | 100% |
 
 **Every change moves one of these numbers, with before/after figures in its PR. Work that
 moves none of them is parked.** One scoreboard post a week shows whether we are getting closer.
@@ -48,8 +48,9 @@ moves none of them is parked.** One scoreboard post a week shows whether we are 
   key is calibrated (#288): on contested lines the captions were right about three times in four.
 - **About 40% of the remaining word error is words the transcription never wrote.** No text step
   can recover them; this is the largest lever toward 3%.
-- **Names, punctuation, grammar and capitalisation have never been scored.** The scorer compares
-  words with case and punctuation removed, so none of the numbers so far say anything about them.
+- **Names are the weakest measure** (#338 baseline, before repair): 56% of caption names are
+  spelled right, 25–72% by show. In shows without a glossary a main character's name can be
+  wrong every time. Commas are the weakest punctuation measure.
 - **Presentation** mostly meets the style spec: line length holds, and short gaps are now chained
   (#332). Still open: ending about 0.5 s after speech (now 0.3 s), and reading speed is still
   used as a repair gate although dubtitles are verbatim.
@@ -60,15 +61,15 @@ moves none of them is parked.** One scoreboard post a week shows whether we are 
 
 In this order. Each step names the scoreboard number it moves.
 
-1. **Build the scoreboard** (Claude). Add measures 2 and 3 to the scorer, report all four per
-   show with the holdout separate, and publish today's baseline.
+1. **Build the scoreboard** (Claude, #338). Measures 2–4 in the scorer and harness, all four per
+   show with the holdout separate; baseline in the PR.
 2. **Choose the repair model** (#284; measures 1–3). Local 4B, gpt-oss-120b and Gemini 3.5 Flash
    Lite on the gold harness, same inputs. **[owner]** freezes the winner.
 3. **Words the transcription never wrote** (#290; measure 1). Trace confirmed omissions through
    the transcription input: transcription model, downmixing surround audio, voice-activity
    detection, segment and chunk boundaries, overlapping speech. One pass, no switch, scored show
    by show.
-4. **Names** (measure 2). A name list for every show (auto-created since #333), name matching
+4. **Names** (measure 2; moved up if the repair model does not close the gap). A name list for every show (auto-created since #333), name matching
    scored by measure 2, and name errors traced to their cause.
 5. **Punctuation, grammar and capitalisation** (measure 3). Measure the punctuation and
    restoration stages against the captions, then improve them.
