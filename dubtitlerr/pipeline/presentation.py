@@ -115,6 +115,13 @@ HARD_LINE = 46
 HARD_DUR = 7.5
 
 MIN_DISPLAY = 1.0  # the floor this stage aims for "where achievable"
+# A short card may push what follows later (see _time_cards), but no start moves by more
+# than this: a caption well behind its speech is worse than one that is briefly short.
+MAX_START_DELAY = 0.5
+# The shortest card the re-pass leaves when it can help it: 20 frames (5/6 s, the Netflix
+# minimum the scoreboard measures) plus room for delivered times being rounded to 0.01 s.
+# reflow.MIN_DUR (0.83) is just under 20 frames, so it cannot be reused here.
+MIN_CARD = 0.85
 MERGE_PAUSE = reflow.GAP_MAX  # 0.5 s -- never join cards across a real pause
 MAX_UNIT_SPAN = 21.0  # a "sentence" longer than this is several utterances
 ORPHAN_WORDS = 2  # a 1-2 word card that does not end a sentence is a fragment
@@ -136,7 +143,8 @@ CLAUSE = ",;:"
 _TRAILING_QUOTES = "\"'”’)]}*"
 _TURN_LINE = re.compile(r"^\s*-\s+")
 
-PRESENTATION_EPOCH = 6  # 5 = full line-break rules + song-span lyric styling; 6 = short gaps chained (#283)
+# 5 = full line-break rules + song-span lyric styling; 6 = short gaps chained; 7 = short cards reach MIN_DUR (#283)
+PRESENTATION_EPOCH = 7
 STAMP_KIND = "presentation"
 
 
@@ -589,6 +597,32 @@ def _unit_cards(unit: list[dict], ranges: list[tuple[int, int] | None], words: l
 # --- timing -------------------------------------------------------------------------
 
 
+def _lengthen_from_successors(st: list[float], en: list[float], k: int, shift: float, audio_duration: float | None) -> list[int]:
+    """Move card ``k`` -- and its successors, if it cannot absorb the whole shift -- later.
+
+    ``reflow._cascade`` with ``MIN_CARD`` as the floor: a card's surplus above MIN_CARD
+    absorbs the shift first (its end stays), then the gap behind it, then the next card.
+    Mutates ``st``/``en`` and returns the indexes whose start moved. Raises
+    ``reflow.CascadeInfeasible`` when a start would reach the media's end.
+    """
+    displaced: list[int] = []
+    applied = 0.0
+    while shift > reflow.EPS:
+        if audio_duration is not None and st[k] + shift >= audio_duration - reflow.EPS:
+            raise reflow.CascadeInfeasible(k, applied + shift, applied, shift, audio_duration)
+        st[k] += shift
+        applied += shift
+        displaced.append(k)
+        if en[k] - st[k] >= MIN_CARD - reflow.EPS:
+            return displaced
+        en[k] = st[k] + MIN_CARD
+        if k + 1 == len(st):
+            return displaced
+        shift = max(en[k] + MIN_GAP - st[k + 1], 0.0)
+        k += 1
+    return displaced
+
+
 def _time_cards(cards: list[dict], audio_duration: float | None, silences=None) -> tuple[list[dict], dict]:
     """Assign display times from speech spans: lead-in, linger, floor, gap, ceiling, chain.
 
@@ -599,6 +633,13 @@ def _time_cards(cards: list[dict], audio_duration: float | None, silences=None) 
     impossible. A card that cannot reach ``MIN_DISPLAY`` because its neighbour starts
     immediately is counted (``min_duration_clamps``) instead of pushing text forward.
 
+    Then a card still under ``MIN_CARD`` (20 frames plus rounding room) because its
+    successor starts too soon takes the time from what follows, as ``reflow._cascade``
+    does: the successor's start moves later, absorbing the shift from its own surplus first,
+    then the gap behind it, then the next card. Starts only ever move later, as in
+    reflow. A shift that would run past the media's end, or move any start by more than
+    ``MAX_START_DELAY``, is not made, and the card stays short (``short_unfixable``).
+
     Last, a short gap is chained (#283): a gap under ``reflow.CHAIN_GAP`` that is not a
     measured pause is closed to ``MIN_GAP`` by holding the earlier card, exactly as
     ``reflow._chain_short_gaps`` does at generate time. Without this, the re-pass undid
@@ -606,7 +647,15 @@ def _time_cards(cards: list[dict], audio_duration: float | None, silences=None) 
     air keeps its end, the ceiling is ``MAX_DISPLAY``, and with no ``silences`` (no
     measurement) nothing is chained, as in reflow.
     """
-    stats = {"min_duration_clamps": 0, "churn_clamps": 0, "lead_clamps": 0, "gaps_chained": 0}
+    stats = {
+        "min_duration_clamps": 0,
+        "churn_clamps": 0,
+        "lead_clamps": 0,
+        "short_lengthened": 0,
+        "starts_delayed": 0,
+        "short_unfixable": 0,
+        "gaps_chained": 0,
+    }
     n = len(cards)
     for c in cards:
         c["start"] = max(0.0, c["speech_start"] - LEAD_IN)
@@ -636,6 +685,29 @@ def _time_cards(cards: list[dict], audio_duration: float | None, silences=None) 
             cards[i]["start"] = floor
             stats["lead_clamps"] += 1
             cards[i]["end"] = place_end(i)
+    st = [c["start"] for c in cards]
+    en = [c["end"] for c in cards]
+    for j in range(n - 1):
+        if en[j] - st[j] >= MIN_CARD - reflow.EPS:
+            continue
+        need = st[j] + MIN_CARD
+        shift = need + MIN_GAP - st[j + 1]
+        if shift > reflow.EPS:
+            st2, en2 = st[:], en[:]
+            try:
+                displaced = _lengthen_from_successors(st2, en2, j + 1, shift, audio_duration)
+            except reflow.CascadeInfeasible:
+                stats["short_unfixable"] += 1
+                continue
+            if max(st2[k] - st[k] for k in displaced) > MAX_START_DELAY + reflow.EPS:
+                stats["short_unfixable"] += 1
+                continue
+            st, en = st2, en2
+            stats["starts_delayed"] += len(displaced)
+        en[j] = need
+        stats["short_lengthened"] += 1
+    for c, a, b in zip(cards, st, en):
+        c["start"], c["end"] = a, b
     if silences:
         for i in range(n - 1):
             c, nxt = cards[i], cards[i + 1]
@@ -835,6 +907,9 @@ def restructure(
         "min_duration_clamps": 0,
         "churn_clamps": 0,
         "lead_clamps": 0,
+        "short_lengthened": 0,
+        "starts_delayed": 0,
+        "short_unfixable": 0,
         "gaps_chained": 0,
         "unmapped_cards": 0,
         "refused_units": 0,
