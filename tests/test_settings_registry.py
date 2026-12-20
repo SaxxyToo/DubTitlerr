@@ -127,7 +127,6 @@ HELD_BACK = {
     "RESCAN_INTERVAL",
     "GLOSSARY_LOCK_WAIT",
     "WIKI_ALLOW_HTTP",
-    "WIKI_HOST_ALLOW",
     "ACQUIRE_NO_CACHE",
     "VERIFY_NO_JOURNAL",
 }
@@ -357,3 +356,25 @@ def test_a_duplicate_or_mis_scoped_definition_is_refused_without_mutating_the_re
     with pytest.raises(ValueError, match="invalid definition for setting TEST_BAD_SCOPE"):
         reg._add("TEST_BAD_SCOPE", "general", "x", "y", "int", 1, "not-a-scope", "restart")
     assert reg.REGISTRY == before
+
+
+# --- #367: SIDECAR_SUFFIX must not be savable into the sourced-dubtitle names -------------
+
+
+def test_sidecar_suffix_refuses_the_names_reserved_for_sourced_dubtitles():
+    """`.dub.en.ass`/`.dub.en.srt` are SOURCED_SUFFIXES and mux refuses to publish them. The
+    pattern accepted `.dub.en` and the help text used to recommend it, so an operator following
+    the example got refused deliveries on every sidecar publish."""
+    assert reg.validate("SIDECAR_SUFFIX", ".eng.dubtitles") == ".eng.dubtitles"
+    assert reg.validate("SIDECAR_SUFFIX", ".dubtitles") == ".dubtitles"
+    for bad in (".dub.en", ".DUB.EN", ".dub.en.ass", ".dub.en.srt"):
+        with pytest.raises(reg.Invalid, match="reserved for sourced dubtitles"):
+            reg.validate("SIDECAR_SUFFIX", bad)
+
+
+def test_wiki_host_allow_is_retired_but_still_accepts_a_stored_value():
+    """Retired, not deleted: a deleted row drops a stored settings.json value silently."""
+    entry = reg.REGISTRY["WIKI_HOST_ALLOW"]
+    assert entry.get("managed_by") == "retired"
+    assert entry.get("editable") is False
+    assert reg.validate("WIKI_HOST_ALLOW", "wiki.example.org") == "wiki.example.org"

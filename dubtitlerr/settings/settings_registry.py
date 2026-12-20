@@ -1,4 +1,8 @@
 # ruff: noqa: E501
+# The noqa is a recorded baseline, not an accident: the REGISTRY table is one entry per line
+# (key^category^type^default^scope^applies^managed_by^label^help), so wrapping a row to satisfy
+# the line limit would break the table this module exists to make readable. Counted 2026-12-20:
+# 144 lines over the limit, all of them table rows or a help string inside one.
 """The settings registry: the single source for validation, the API and the UI.
 
 One entry per setting the pipeline reads from the environment. An entry carries its category, label, help text, type, range,
@@ -98,8 +102,7 @@ READ_ONLY_REASONS = {
     "GLOSSARY_LOCK_WAIT": "Not editable: the web server reads this at startup, so a saved value would not reach it",
     # The review server checks a glossary's wiki URL against it in the running process.
     "WIKI_ALLOW_HTTP": "Not editable: the web server reads this when it checks a wiki URL, so a saved value would not reach it",
-    # No stage reads it; it is listed for documentation only.
-    "WIKI_HOST_ALLOW": "Not editable: no stage reads this value",
+    # WIKI_HOST_ALLOW is not here: it moved to managed_by: retired on 2026-12-20.
     # The consumers test presence, not truth: any exported value, including "0", turns the feature off.
     "ACQUIRE_NO_CACHE": "Not editable: any set value, including 0, turns the cache off",
     "VERIFY_NO_JOURNAL": "Not editable: any set value, including 0, turns the journal off",
@@ -208,7 +211,7 @@ _wave('GATE_FIX', 'output', 'Repair a gate refusal', 'On a publish-gate refusal,
 _wave('PRESENTATION_REPASS', 'output', 'Re-pass card structure', 'Rebuild a delivered episode card structure and display timing from its word timestamps, once per presentation epoch, before repair and mux skip it. Off leaves delivered files untouched.', 'bool', True, 'merge', 'next_merge_pass')
 _wave('RESTORATION_REPASS', 'output', 'Restore card presentation', 'Restore punctuation, capitalisation, spacing and house style on a delivered episode once per restoration epoch, before repair and mux skip it. Off leaves delivered files untouched.', 'bool', True, 'merge', 'next_merge_pass')
 _wave('RESTORATION_PASS', 'output', 'Restore card text', 'Run the punctuation, capitalisation, spacing and house-style pass itself. Off leaves every card as the source produced it.', 'bool', True, 'merge', 'next_merge_pass')
-_wave('SIDECAR_SUFFIX', 'output', 'Sidecar filename suffix', 'Sidecar mode only: the text between the episode name and the subtitle extension, e.g. ".dub.en" gives Episode.dub.en.srt. The builder also reads it to park a delivered sidecar on a forced rebuild.', 'string', '.eng.dubtitles', ['gen', 'merge'], 'next_show', pattern=r"[.A-Za-z0-9_-]{0,64}", pattern_help='use a filename suffix such as .dub.en')
+_wave('SIDECAR_SUFFIX', 'output', 'Sidecar filename suffix', 'Sidecar mode only: the text between the episode name and the extension. The default gives Episode.episode.eng.dubtitles.srt. A value that resolves to a sourced-dubtitle name (.dub.en.ass or .dub.en.srt) is refused when saved, because delivery refuses it at publish. The builder also reads it to park a delivered sidecar on a forced rebuild.', 'string', '.eng.dubtitles', ['gen', 'merge'], 'next_show', pattern=r"[.A-Za-z0-9_-]{0,64}", pattern_help='use a filename suffix such as .eng.dubtitles; .dub.en is reserved for sourced dubtitles')
 _wave('MUX_KEEP_ALL_SUBS', 'output', 'Keep all subtitle tracks', 'Keep every embedded subtitle track when muxing; off applies the KEEP_LANGS whitelist, which can drop a mislabeled English track.', 'bool', False, 'merge', 'next_merge_pass')
 _wave('MERGE_INTERVAL', 'output', 'Merge interval (s)', 'Seconds between merge passes.', 'int', 600, 'container', 'restart', min=1, max=604800)
 _wave('MERGE_WINDOW', 'schedule', 'Merge window', 'Hours in which a merge pass may run, HH:MM-HH:MM; empty means always.', 'string', '', 'container', 'restart', pattern=r"|(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d", pattern_help='use HH:MM-HH:MM or leave empty')
@@ -332,7 +335,7 @@ WIKI_ALLOW_HTTP^glossary^bool^false^gen^next_show^-^Allow plain-http wikis^Allow
 WIKI_MIN_ARTICLES^glossary^int^50^gen^next_show^-^Smallest auto-picked wiki^A wiki found automatically must hold at least this many articles; a set wiki is used as given.
 WIKI_CACHE_DIR^glossary^string^"/config/wiki_cache"^gen^next_show^-^Wiki cache folder^Where fetched wiki indexes are cached.
 WIKI_CACHE_TTL^glossary^int^2592000^gen^next_show^-^Wiki cache lifetime (s)^How long a cached wiki index is reused.
-WIKI_HOST_ALLOW^glossary^string^""^gen^next_show^-^Allowed wiki hosts^Comma-separated extra wiki hosts.
+WIKI_HOST_ALLOW^glossary^string^""^gen^next_show^retired^Allowed wiki hosts (retired)^Retired 2026-12-20: no stage reads it. A wiki fetch may target any https host that resolves to a public address (glossary_verify._wiki_url_problem). The row stays so a stored value still validates.
 WIKI_HTTP_TIMEOUT^glossary^int^20^gen^next_show^-^Wiki request timeout (s)^Limit for one wiki request.
 WORDLIST_PATH^glossary^string^"/usr/share/dict/american-english"^gen,merge^next_show^-^Word list file^Dictionary used to spot ordinary words.
 LEN_RATIO_MAX^repair^float^1.5^merge^next_merge_pass^-^Longest repair ratio^Longest allowed repaired line relative to the original.
@@ -577,7 +580,37 @@ def validate(key, value):
     pattern = entry.get("pattern")
     if pattern and not re.fullmatch(pattern, text):
         raise Invalid(entry.get("pattern_help") or "has the wrong format")
+    if key == "SIDECAR_SUFFIX":
+        why = sourced_suffix_problem(text)
+        if why:
+            raise Invalid(why)
     return text
+
+
+def sourced_suffix_problem(url_or_path: str) -> str:
+    """Why ``url_or_path`` may not be used as the sidecar suffix, or "" when it is fine.
+
+    A sidecar is written as ``stem + suffix + .ass|.srt``, and those two names are reserved for
+    sourced dubtitles (``generate_config.SOURCED_SUFFIXES``), which mux refuses to publish
+    (``refused/sourced-suffix``). Without this check the pattern accepts ".dub.en", the help text
+    used to recommend it, and the mistake only surfaces as a refused episode at first publish.
+    """
+    suffix = (url_or_path or "").strip().lower()
+    reserved = {s.lower() for s in sourced_suffixes()}
+    for ext in (".ass", ".srt"):
+        if suffix + ext in reserved or suffix.endswith(tuple(reserved)):
+            return (
+                "is reserved for sourced dubtitles; delivery refuses it at publish "
+                "(refused/sourced-suffix). Use a suffix such as .eng.dubtitles"
+            )
+    return ""
+
+
+def sourced_suffixes() -> tuple[str, ...]:
+    """``generate_config.SOURCED_SUFFIXES``, imported lazily: the pipeline imports this module."""
+    from dubtitlerr.pipeline.generate_config import SOURCED_SUFFIXES
+
+    return SOURCED_SUFFIXES
 
 
 def to_env(value):
