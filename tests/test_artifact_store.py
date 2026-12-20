@@ -451,3 +451,45 @@ def test_cli_has_get_put_and_stems(tmp_path, capsys):
     assert capsys.readouterr().out == "[]"
     assert store.main(["stems", "--kind", "conf", "--root", str(tmp_path / "media")]) == 0
     assert capsys.readouterr().out.strip() == os.path.abspath(stem)
+
+
+# --- #370 finding 1: a folder query must not treat _ and % as wildcards --------------
+
+
+def test_a_root_with_an_underscore_does_not_match_a_sibling_folder(tmp_path):
+    """`LIKE 'base/%'` read the underscore as "any character": /lib/Show_1 selected
+    /lib/ShowX1, so a repair run or review page for one show could pick up another's episodes."""
+    db = str(tmp_path / "artifacts.db")
+    store.put_text("/lib/Show_1/E01", "qc", "a", path=db)
+    store.put_text("/lib/ShowX1/E01", "qc", "b", path=db)
+
+    assert store.stems(root="/lib/Show_1", path=db) == ["/lib/Show_1/E01"]
+    assert store.stems(root="/lib/ShowX1", path=db) == ["/lib/ShowX1/E01"]
+
+
+def test_a_root_with_a_percent_does_not_match_everything(tmp_path):
+    db = str(tmp_path / "artifacts.db")
+    store.put_text("/lib/100%/E01", "qc", "a", path=db)
+    store.put_text("/lib/100X/E01", "qc", "b", path=db)
+
+    assert store.stems(root="/lib/100%", path=db) == ["/lib/100%/E01"]
+
+
+def test_folder_queries_are_case_sensitive(tmp_path):
+    """SQLite LIKE is case-insensitive for ASCII, so /lib/show also returned /lib/Show."""
+    db = str(tmp_path / "artifacts.db")
+    store.put_text("/lib/Show/E01", "qc", "a", path=db)
+    store.put_text("/lib/show/E01", "qc", "b", path=db)
+
+    assert store.stems(root="/lib/show", path=db) == ["/lib/show/E01"]
+    assert store.stems(root="/lib/Show", path=db) == ["/lib/Show/E01"]
+
+
+def test_stats_and_list_meta_use_the_same_exact_folder_rule(tmp_path):
+    db = str(tmp_path / "artifacts.db")
+    store.put_text("/lib/Show_1/E01", "qc", "a", path=db)
+    store.put_text("/lib/ShowX1/E01", "qc", "b", path=db)
+
+    rows, total = store.list_meta("qc", root="/lib/Show_1", path=db)
+    assert total == 1 and rows[0]["stem"] == "/lib/Show_1/E01"
+    assert store.stats(root="/lib/Show_1", path=db)["rows"] == 1
