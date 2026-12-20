@@ -102,6 +102,44 @@ def test_one_char_indel_still_stops_at_an_ordinary_english_word():
     assert glossary.correct("come along now", g)[0] == "come along now"
 
 
+def test_a_capitalised_one_letter_substitution_on_a_short_name_is_fixed(monkeypatch):
+    # Five letters: the ratio cutoff is 0.95 and a single substitution scores 0.80, so the
+    # guarded-fuzzy tier cannot reach this class. The token is written like a name.
+    monkeypatch.setattr(glossary, "_can_expand_matches", lambda: True)
+    g = gloss(names=["Casca"])
+    assert glossary.correct("Then Caspa spoke", g) == ("Then Casca spoke", 1)
+
+
+def test_a_lowercase_one_letter_substitution_stays_put(monkeypatch):
+    monkeypatch.setattr(glossary, "_can_expand_matches", lambda: True)
+    g = gloss(names=["Casca"])
+    assert glossary.correct("then caspa spoke", g) == ("then caspa spoke", 0)
+
+
+def test_a_substitution_one_letter_from_two_names_is_left_alone():
+    # Unit level: the integration case is unreachable for pairs that also collide
+    # phonetically, which the earlier tier owns.
+    assert glossary._unique_substitution("casca", ["Caspa", "Casta"]) is None
+
+
+def test_a_substitution_whose_token_is_an_english_word_stays_put(monkeypatch, tmp_path):
+    words = tmp_path / "words"
+    words.write_text("sober\nthan\nyou\n", encoding="utf-8")
+    monkeypatch.setattr(glossary, "WORDLIST_PATH", str(words))
+    monkeypatch.setattr(glossary, "_WORDS", None)
+    monkeypatch.setattr(glossary, "_HAS_EXTERNAL_WORDS", True)
+    monkeypatch.setattr(glossary, "_can_expand_matches", lambda: True)
+    g = gloss(names=["Saber"])
+    assert glossary.correct("Sober than you", g)[0] == "Sober than you"
+
+
+def test_unique_substitution_wants_exactly_one_candidate():
+    assert glossary._unique_substitution("casca", ["casca", "casto"]) is None  # two candidates
+    assert glossary._unique_substitution("casca", ["caspa", "cascaa"]) is None  # sub + indel
+    assert glossary._unique_substitution("casca", ["casco"]) == "casco"
+    assert glossary._unique_substitution("casca", ["casc"]) == "casc"  # one indel is enough
+
+
 def test_short_sound_code_only_for_a_token_written_like_a_name():
     pytest.importorskip("jellyfish")
     g = gloss(names=["Sabo"])
