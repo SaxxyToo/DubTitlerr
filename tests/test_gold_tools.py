@@ -182,3 +182,145 @@ def test_reference_offsets_are_loaded_at_full_precision(tmp_path):
     f = tmp_path / "scores.json"
     f.write_text(json.dumps([{"stem": "s", "gold_offset_s": 1.23456789}]))
     assert e2e.load_offsets(str(f))["s"] == 1.23456789
+
+
+def test_run_lineage_record_names_the_stage_pair_and_the_code_text_version():
+    from dubtitlerr.core.common import TEXT_VERSION
+    from tools.gold import e2e
+
+    rec = e2e.lineage_record("gold-20261219T000000Z-abc123", "/library/Show/Season 1/ep", at=1234.5)
+    assert rec == {
+        "run_id": "gold-20261219T000000Z-abc123",
+        "episode": "/library/Show/Season 1/ep",
+        "stage": "repair",
+        "parent_stage": "conf",
+        "text_version": TEXT_VERSION,
+        "at": 1234.5,
+    }
+
+
+def _lin(v):
+    return {"run_id": "gold-1", "episode": "s", "stage": "repair", "parent_stage": "conf", "text_version": v, "at": 1.0}
+
+
+def test_e2e_run_lineage_refuses_mixed_or_missing_versions_and_labels_allow_mixed(capsys):
+    from tools.gold import e2e
+
+    arms, subset = ["base", "cand"], ["s1", "s2"]
+    same = {a: {s: {"lineage": _lin(21)} for s in subset} for a in arms}
+    assert e2e.validate_run_lineage(same, arms, subset) is True
+    mixed = {a: {s: {"lineage": _lin(21)} for s in subset} for a in arms}
+    mixed["cand"]["s2"]["lineage"] = _lin(18)
+    with pytest.raises(SystemExit, match="unverified lineage"):
+        e2e.validate_run_lineage(mixed, arms, subset)
+    missing = {a: {s: {"lineage": _lin(21)} if s == "s1" else {"refs_fp": "x"} for s in subset} for a in arms}
+    with pytest.raises(SystemExit, match="unverified lineage"):
+        e2e.validate_run_lineage(missing, arms, subset)
+    assert e2e.validate_run_lineage(mixed, arms, subset, allow_mixed=True) is False
+    assert "UNVERIFIED LINEAGE" in capsys.readouterr().out
+
+
+def _artifacts_db():
+    import sqlite3
+
+    db = sqlite3.connect(":memory:")
+    db.execute(
+        "CREATE TABLE artifacts (stem TEXT NOT NULL, kind TEXT NOT NULL, payload BLOB NOT NULL,"
+        " meta TEXT NOT NULL DEFAULT '{}', updated_at REAL NOT NULL, PRIMARY KEY (stem, kind))"
+    )
+    return db
+
+
+def _put(db, stem, kind, doc):
+    db.execute("INSERT INTO artifacts VALUES (?,?,?,?,?)", (stem, kind, json.dumps(doc), "{}", 0.0))
+
+
+def test_stage_lineage_marks_same_version_pairs_verified_and_mixed_pairs_not():
+    from tools.gold import score as g
+
+    db = _artifacts_db()
+    _put(db, "a", "text-build", {"text_version": 21, "at": 1.0})
+    _put(db, "a", "done", {"text_version": 21, "version": 21})
+    assert g.stage_lineage(db, "a") == {"text_build": 21, "delivered": 21, "verified": True}
+    _put(db, "b", "text-build", {"text_version": 21, "at": 1.0})
+    _put(db, "b", "done", {"text_version": 18, "version": 18})
+    mixed = g.stage_lineage(db, "b")
+    assert mixed == {"text_build": 21, "delivered": 18, "verified": False}
+    assert g.stage_lineage(db, "never-stamped") == {"text_build": None, "delivered": None, "verified": False}
+    _put(db, "c", "text-build", {"text_version": 16, "at": 1.0})
+    assert g.stage_lineage(db, "c")["verified"] is False  # delivered stamp missing
+    _put(db, "d", "text-build", {"text_version": 18, "at": 1.0})
+    _put(db, "d", "done", {"version": 18})  # legacy single-version stamp reads as delivered
+    assert g.stage_lineage(db, "d") == {"text_build": 18, "delivered": 18, "verified": True}
+    # the shipped column rides on the lineage verdict, and --allow-mixed delivers it anyway
+    assert g.deliverable(g.stage_lineage(db, "a")) is True
+    assert g.deliverable(mixed) is False
+    assert g.deliverable(mixed, allow_mixed=True) is True
+
+
+def test_report_counts_unverified_lineage_and_breaks_delivered_out_by_text_version(capsys):
+    from tools.gold import score as g
+
+    def cnt(err, ref=100):
+        return {"sub": err, "del": 0, "ins": 0, "ref": ref, "hyp": ref, "names": 5, "name_err": 1}
+
+    def row(stem, build, delivered, d_err):
+        lin = {"text_build": build, "delivered": delivered, "verified": build == delivered}
+        return {
+            "stem": stem,
+            "status": "ok",
+            "model": "m",
+            "anchor_mode": "anchored",
+            "english_original": False,
+            "gold_title_kind": "dub-title",
+            "gold_overlap": 0.9,
+            "gold_words": 100,
+            "gold_cues": 10,
+            "gold_offset_s": 0.0,
+            "asr_words_total": 100,
+            "asr_words_in_coverage": 100,
+            "repair_rows": 1,
+            "repair_applied": 1,
+            "repair_unmatched": 0,
+            "shipped_ext": ".ass",
+            "A": cnt(20),
+            "B": cnt(10),
+            "C": cnt(5),
+            "D": cnt(d_err) if g.deliverable(lin) else None,
+            "lineage": lin,
+            "timing": {"start": [], "end": []},
+            "lines": {
+                "rows": 10,
+                "rows_wrong": 2,
+                "rows_target": 1,
+                "rows_wrong_target": 1,
+                "rows_right_target": 0,
+                "word_err": 4,
+                "word_err_in_targets": 3,
+                "target_wrong_left": 0,
+                "repaired": 1,
+                "rep_helped": 1,
+                "rep_hurt": 0,
+                "rep_same": 0,
+                "rep_fixed_fully": 1,
+                "rep_broke_correct": 0,
+                "rep_words_gained": 2,
+                "words_damaged": 0,
+            },
+            "repairs": [],
+            "row_features": [],
+        }
+
+    rows = [
+        row("/library/Verified Show/Season 1/ep01", 21, 21, 7),
+        row("/library/Mixed Show/Season 1/ep02", 21, 18, 3),
+        row("/library/Mixed Show/Season 1/ep03", 21, 16, 2),
+    ]
+    g.report(rows)
+    out = capsys.readouterr().out
+    assert "unverified lineage: 2 of 3 episodes (shipped column withheld)" in out
+    v21 = next(line for line in out.splitlines() if "delivered text version 21:" in line)
+    assert "7.00%" in v21  # the same-version episode keeps its shipped column
+    for v in (18, 16):
+        line = next(line for line in out.splitlines() if f"delivered text version {v}:" in line)
+        assert "7.00%" not in line and "(1 with no shipped column)" in line

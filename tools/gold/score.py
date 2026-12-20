@@ -406,6 +406,42 @@ def load_text(db, stem, kind):
     return p.decode("utf-8") if isinstance(p, bytes) else p
 
 
+def _artifact_doc(db, stem, kind):
+    try:
+        doc = json.loads(load_text(db, stem, kind) or "{}")
+    except ValueError:
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def _version_of(doc, *keys):
+    for k in keys:
+        v = doc.get(k)
+        if isinstance(v, bool):
+            return None
+        if isinstance(v, int):
+            return v
+    return None
+
+
+def stage_lineage(db, stem):
+    """Text-version lineage of one episode's delivered column: the version its cards were
+    BUILT at (the ``text-build`` marker) against the version its ``done`` stamp records for
+    the DELIVERED file. The shipped column is only one lineage when the two agree: a delivery
+    that republishes older cards, or a stamp that cannot say, makes any pooled figure measure
+    version drift instead of what the pipeline did (#321, #277). Internal JSON rows only; no
+    subtitle text is read here."""
+    build = _version_of(_artifact_doc(db, stem, "text-build"), "text_version")
+    delivered = _version_of(_artifact_doc(db, stem, "done"), "text_version", "version")
+    return {"text_build": build, "delivered": delivered, "verified": build is not None and build == delivered}
+
+
+def deliverable(lin, allow_mixed=False):
+    """Whether one episode may carry the shipped (D) column: only a same-version lineage pair,
+    unless the operator passed --allow-mixed (exploration only; the report labels those)."""
+    return bool(lin.get("verified")) or allow_mixed
+
+
 def shipped_events(video, pysubs2):
     base = video.rsplit(".", 1)[0] + ".dub.en"
     for ext in (".srt", ".ass"):
@@ -424,21 +460,22 @@ def _matched(Lev, hyp, ref):
 
 def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss_cache):
     stem, video = item["stem"], item["video"]
+    lin = stage_lineage(db, stem)
     d = cache_dir(a.cache, stem)
     mp = os.path.join(d, "meta.json")
     if not os.path.exists(mp):
-        return {"stem": stem, "status": "not-extracted"}
+        return {"stem": stem, "status": "not-extracted", "lineage": lin}
     meta = _load_json(mp)
     words_doc = json.loads(load_text(db, stem, "words") or "null")
     conf = json.loads(load_text(db, stem, "conf") or "null")
     summ = json.loads(load_text(db, stem, "repair-summary") or "{}")
     if not words_doc or not conf:
-        return {"stem": stem, "status": "no-asr-artifacts"}
+        return {"stem": stem, "status": "no-asr-artifacts", "lineage": lin}
     raw_words = words_doc.get("words") or []
     sample_text = " ".join(w.get("text", "") for w in raw_words)
     gold = pick_gold(meta, d, sample_text, rt, pysubs2)
     if not gold:
-        return {"stem": stem, "status": "no-dub-track"}
+        return {"stem": stem, "status": "no-dub-track", "lineage": lin}
     gold_ev = [e for e in gold["events"] if not is_song(e.text)]
     # Some caption tracks are offset from the audio (Death Note: ~6 s). Estimate the offset from
     # raw ASR word onsets at cue starts both sides agree on, and shift the captions onto the audio.
@@ -546,7 +583,8 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
         "A": wer_counts(Lev, A, ref),
         "B": wer_counts(Lev, B, ref),
         "C": wer_counts(Lev, C, ref),
-        "D": wer_counts(Lev, D, ref) if D is not None else None,
+        "D": wer_counts(Lev, D, ref) if D is not None and deliverable(lin, a.allow_mixed) else None,
+        "lineage": lin,
         "timing": res_timing,
     }
 
@@ -625,7 +663,7 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
             lc["target_wrong_left"] += 1
     names = {w for n in gloss.get("names") or [] for w in norm_words(str(n))}
     for stage, hyp in (("B", B), ("C", C), ("D", D)):
-        if hyp is None:
+        if hyp is None or res[stage] is None:  # D withheld: unverified lineage is not named either
             continue
         hit = set()
         for op in Lev.opcodes(hyp, ref):
@@ -745,6 +783,27 @@ def report(rows):
     for sh in sorted({show_of(r["stem"]) for r in good}):
         stage_line(sh, [r for r in good if show_of(r["stem"]) == sh])
 
+    # The delivered column is one lineage per text version only. Where the card build and the
+    # delivery stamp disagree (or cannot say), the column is withheld and counted here -- the
+    # shipped figure must never pool one version's file against another version's cards (#321).
+    unver = [r for r in good if not (r.get("lineage") or {}).get("verified")]
+    print("\n== delivered (D) column by text version (card build vs delivery stamp; never pooled across versions)")
+    print(f"unverified lineage: {len(unver)} of {len(good)} episodes (shipped column withheld)")
+    by_v = {}
+    for r in good:
+        v = (r.get("lineage") or {}).get("delivered")
+        by_v.setdefault(v if isinstance(v, int) and not isinstance(v, bool) else None, []).append(r)
+    for v in sorted(by_v, key=lambda x: (x is None, -(x or 0))):
+        rs = by_v[v]
+        c = agg(rs, "D")
+        n_have = sum(1 for r in rs if r.get("D"))
+        forced = sum(1 for r in rs if r.get("D") and not (r.get("lineage") or {}).get("verified"))
+        rate = f"{wer(c) * 100:5.2f}%" if c["ref"] else "    -"
+        note = "" if n_have == len(rs) else f"  ({len(rs) - n_have} with no shipped column)"
+        if forced:
+            note += f"  UNVERIFIED LINEAGE: {forced} shipped by --allow-mixed"
+        print(f"  delivered text version {v if v is not None else 'unknown'}: {len(rs):4} eps  D {rate}{note}")
+
     c = agg(good, "B")
     print(
         f"\n== error mix before repair (B): substitutions {c['sub']}  missing words {c['del']}  "
@@ -773,7 +832,7 @@ def report(rows):
         f"fully fixed {L['rep_fixed_fully']}  broke a correct card {L['rep_broke_correct']}  "
         f"net word errors removed {L['rep_words_gained']}"
     )
-    ws = sorted(wer(r["D"] or r["C"]) for r in good)
+    ws = sorted(wer(s) for s in (_shipped(r) for r in good) if s)
     if ws:
         q = lambda p: ws[int(p * (len(ws) - 1))] * 100  # noqa: E731
         print(
@@ -819,7 +878,16 @@ def report(rows):
 
 
 def _shipped(r):
-    return r["D"] or r["C"]
+    """The delivered words for one episode: D when the delivery passed lineage, C only when
+    the episode carries no delivered column at all. A delivery WITHHELD for unverified
+    lineage is not shipped data -- falling back to C there would pool the repaired stage into
+    the shipped column, which is the mix this module refuses (#321)."""
+    if r.get("D"):
+        return r["D"]
+    lin = r.get("lineage") or {}
+    if lin and not lin.get("verified"):
+        return None
+    return r["C"]
 
 
 def episode_label(stem):
@@ -908,6 +976,11 @@ def main(argv=None):
         s.add_argument(k, required=True)
     s.add_argument("--repo", default=None, help="a DubTitlerr checkout (default: the one holding this tool)")
     s.add_argument("--limit", type=int, default=0)
+    s.add_argument(
+        "--allow-mixed",
+        action="store_true",
+        help="deliver the shipped (D) column even when the lineage text versions differ or are missing (exploration only)",
+    )
     r = sub.add_parser("report")
     r.add_argument("--out", required=True)
     a = ap.parse_args(argv)

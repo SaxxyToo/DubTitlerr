@@ -107,6 +107,23 @@ def refs_fingerprint(tracks):
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
 
 
+def lineage_record(run_id, episode, at=None):
+    """The run's own lineage claim for one episode: stage `repair` over parent `conf`, and the
+    TEXT_VERSION the run's code was at. Worker-stamped and UNVERIFIED until `score` checks the
+    records agree -- a stage-to-stage delta scored across text versions measures version drift,
+    not the change under test (#321)."""
+    from dubtitlerr.core.common import TEXT_VERSION
+
+    return {
+        "run_id": run_id,
+        "episode": episode,
+        "stage": "repair",
+        "parent_stage": "conf",
+        "text_version": TEXT_VERSION,
+        "at": round(time.time(), 3) if at is None else at,
+    }
+
+
 def validate_lineage(summaries, arms, subset):
     """Every arm must have a complete summary and the same reference identity per episode."""
     for arm in arms:
@@ -124,6 +141,32 @@ def validate_lineage(summaries, arms, subset):
             fps.setdefault(fp, []).append(arm)
         if len(fps) > 1:
             raise SystemExit("reference identity differs across arms for an episode")
+
+
+def validate_run_lineage(summaries, arms, subset, allow_mixed=False):
+    """Every scored lineage record must name one text version. A stage-to-stage delta across
+    text versions measures version drift, not the change under test (#321), so mixed or
+    missing lineage text versions refuse the score by default. ``allow_mixed`` is exploration
+    only: it prints UNVERIFIED LINEAGE so no such number can pass for a tuning result."""
+    versions, missing = {}, 0
+    for stem in subset:
+        for arm in arms:
+            rec = ((summaries.get(arm) or {}).get(stem) or {}).get("lineage") or {}
+            v = rec.get("text_version")
+            if not rec.get("run_id") or isinstance(v, bool) or not isinstance(v, int):
+                missing += 1
+            else:
+                versions[v] = versions.get(v, 0) + 1
+    problems = []
+    if missing:
+        problems.append(f"missing lineage text version on {missing} episode records")
+    if len(versions) > 1:
+        problems.append("mixed lineage text versions " + ", ".join(str(v) for v in sorted(versions)))
+    if problems:
+        if not allow_mixed:
+            raise SystemExit("unverified lineage: " + "; ".join(problems))
+        print("UNVERIFIED LINEAGE: " + "; ".join(problems) + " (--allow-mixed: exploration only, not a tuning result)")
+    return not problems
 
 
 def filter_subset_for_scoring(subset, include_holdout=False):
@@ -244,6 +287,10 @@ def cmd_run(a):
     for kv in a.set:
         k, v = kv.split("=", 1)
         os.environ[k] = v
+    # One run id for this arm run, stamped into every episode's lineage record and exported as
+    # GOLD_RUN_ID so anything the run spawns can carry the same id. Local bookkeeping only:
+    # generated when unset, and --set GOLD_RUN_ID=... pins it. Safe and local (#321).
+    run_id = os.environ.setdefault("GOLD_RUN_ID", f"gold-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{os.urandom(3).hex()}")
     sys.path.insert(0, g.REPO)
     import pysubs2
 
@@ -282,12 +329,14 @@ def cmd_run(a):
         evs = pysubs2.load(sb + repair.SRT_SUFFIX).events
         texts = [e.plaintext.replace("\n", " ") for e in evs]
         times = [(e.start / 1000, e.end / 1000) for e in evs]
+        lin = lineage_record(run_id, stem)
         with open(os.path.join(sb_root, _h(stem), "out.json"), "w", encoding="utf-8") as f:
             json.dump(
                 {
                     "stem": stem,
                     "gold_index": gold["index"],
                     "refs_fp": refs_fp,
+                    "lineage": lin,
                     "before": [c["text"] for c in conf],
                     "texts": texts,
                     "times": times,
@@ -300,6 +349,7 @@ def cmd_run(a):
             "refs": len(tracks),
             "refs_fp": refs_fp,
             "gold_index": gold["index"],
+            "lineage": lin,
             **{k: summ.get(k) for k in SUMMARY_KEYS},
         }
         print(
@@ -338,6 +388,7 @@ def cmd_score(a):
             raise SystemExit(f"missing summary for arm {arm}")
         summaries[arm] = _load(p)
     validate_lineage(summaries, arms, subset)
+    validate_run_lineage(summaries, arms, subset, allow_mixed=a.allow_mixed)
     scored_subset, withheld = filter_subset_for_scoring(subset, include_holdout=a.include_holdout)
     if withheld:
         print(f"holdout episodes withheld from routine scoring: {withheld} (pass --include-holdout for the final report)")
@@ -481,6 +532,11 @@ def main(argv=None):
                 "--include-holdout",
                 action="store_true",
                 help="include the final-holdout block in the report (final evaluation only)",
+            )
+            p.add_argument(
+                "--allow-mixed",
+                action="store_true",
+                help="score despite mixed/missing lineage text versions, printing UNVERIFIED LINEAGE (exploration only)",
             )
     a = ap.parse_args(argv)
     return {"subset": cmd_subset, "run": cmd_run, "score": cmd_score}[a.cmd](a)
