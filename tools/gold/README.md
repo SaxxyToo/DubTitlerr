@@ -134,3 +134,25 @@ the repair CSV or summary is missing or predates the generated cards, or a store
 document cannot confirm a successful repair. Their raw and generated scores and alignment
 offsets remain available in JSON. An explicit exploratory run with `--allow-mixed` labels
 the report. Timestamp ordering can disprove a shared run but cannot establish one.
+
+## Answer-key-free signals
+
+Most library episodes carry no dub captions, so nothing scores their text. `signals.py` reads an
+artifact-store copy and reports, per show, signals that need no answer key: text source (caption
+lane, transcript, or built before the lane), mean ASR word probability and the share of words
+under 0.5, words per minute of audio, repair targets per 100 cards and the share of them with no
+translation reference, failed or parked episodes, and, with `--media-root`, presentation (measure
+4) on our delivered dialogue, read-only. Gold-set episodes form their own block, so the non-gold
+block shows whether a gold result carried over (plan rule 3).
+
+```sh
+uv run --with rapidfuzz --with pysubs2 python tools/gold/signals.py --db NEW_COPY.db \
+    --old-db OLD_COPY.db --candidates $GOLD_DIR/candidates.json \
+    --media-root MEDIA --old-media-root ARCHIVE --out signals.json
+```
+
+With `--old-db`, a show is marked `DRIFT` when a signal moves the wrong way past its limit: low-
+confidence share up 2 points, words per minute down 5%, targets per 100 cards up 3, presentation
+down 1 point, or one more failed episode. The limits are starting rules, not fitted. `--media-root`
+is the folder the pipeline sees as `/media`; episodes whose files have moved are counted as
+missing, not scored. Counts only; no subtitle text.
