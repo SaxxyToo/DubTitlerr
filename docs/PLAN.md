@@ -63,10 +63,10 @@ In this order. Each step names the scoreboard number it moves.
 
 1. **Build the scoreboard** (Claude, #338). Measures 2–4 in the scorer and harness, all four per
    show with the holdout separate; baseline in the PR.
-2. **Choose the repair model** (#284; measures 1–3). Local 4B, gpt-oss-120b and Gemini 3.5 Flash
-   Lite on the gold harness, same inputs. **Done:** Gemini 3.5 Flash Lite won on every measure and
-   the owner froze it on 2026-12-20 (paid route; the free key's daily quota cannot carry a library
-   run).
+2. **Choose the repair model** (#284; measures 1–3). **Done:** after a price ceiling of under $0.10
+   per million input tokens, nine models were compared on the gold harness, same inputs. Qwen4
+   35B-A3B (OpenRouter, 10 lines per request, reasoning off) is best on words and lines broken,
+   holds on the holdout, and costs under $1 to repair the library. Frozen 2026-12-20.
 3. **Words the transcription never wrote** (#290; measure 1). Trace confirmed omissions through
    the transcription input: transcription model, downmixing surround audio, voice-activity
    detection, segment and chunk boundaries, overlapping speech. One pass, no switch, scored show
@@ -138,6 +138,7 @@ same file, the issue says who goes first.
 | 2026-12-20 | Personal deployment work (library runs, media renames, library research) is tracked in private notes, not on the public board. Jellyfin is the only player in the deployment. |
 | 2026-12-20 | Real subtitle text is removed from the repository's test fixtures (#336) and from its history. Fixtures are synthetic from now on. |
 | 2026-12-20 | **Repair model frozen: Gemini 3.5 Flash Lite** on a paid route (#284). On identical inputs it beat the local 4B and gpt-oss-120b on words, names and lines broken; holdout tied. No further model comparisons unless the scoreboard shows repair is the bottleneck. |
+| 2026-12-20 | **Repair model changed to Qwen4 35B-A3B** via OpenRouter, batch size 10, reasoning off (#284), replacing Gemini 3.5 Flash Lite on cost: owner ceiling under $0.10 per million input tokens. On identical inputs it beat the local 4B (−0.16 points tuning, −0.32 holdout at batch 10) and matched or beat Gemini 3.5; about $0.001 per episode. |
 | 2026-12-19 | #307: an English-original probe failure is **fail closed** — skip the episode this pass and retry later, never process it on an unreadable track list. The fail-open alternative (process it and record why) is rejected: one ffprobe error would carry an English original through repair and publish. |
 | 2026-12-19 | This plan and its roles are approved. |
 | 2026-12-19 | One pipeline for every episode; no new modes or opt-in switches. |
