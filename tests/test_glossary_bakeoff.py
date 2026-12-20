@@ -231,7 +231,6 @@ def test_unknown_flags_and_missing_directories_exit_2(tmp_path, data):
 
 import tools.bakeoff as bakeoff  # noqa: E402
 import tools.glossary_score as glossary_score  # noqa: E402
-from dubtitlerr.core import acquire_cache as _ac  # noqa: E402,F401
 from dubtitlerr.core import common  # noqa: E402
 from dubtitlerr.core import decision_client as dc  # noqa: E402
 from dubtitlerr.glossary import glossary_acquire as ga  # noqa: E402

@@ -811,22 +811,6 @@ class StageStoreUnreadable(RuntimeError):
     """
 
 
-def _read_stages_doc_for_write(stem: str) -> dict:
-    """The document ``write_stage``/``clear_stage`` may rewrite: absent reads as ``{}``, and
-    anything that exists but cannot be understood raises instead of being replaced."""
-    try:
-        data = _store.get_json_strict(stem, "stages")
-    except ValueError as e:
-        raise StageStoreUnreadable(f"the stages artifact for {stem} is not JSON ({e})") from e
-    except OSError as e:  # sqlite lock/permission: unreadable now, not empty
-        raise StageStoreUnreadable(f"the stages artifact for {stem} could not be read ({e})") from e
-    if data is None:
-        return {}
-    if not isinstance(data, dict):
-        raise StageStoreUnreadable(f"the stages artifact for {stem} is a {type(data).__name__}, not an object")
-    return data
-
-
 def write_stage(stem: str, stage: str, outcome: str, detail: str = "") -> None:
     """Write/replace one stage's record in the episode's ``stages`` artifact.
 

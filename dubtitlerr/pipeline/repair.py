@@ -146,7 +146,6 @@ from dubtitlerr.pipeline.guards.names import (
     dub_vouches,  # noqa: F401 - re-exported
     invents_name,
     salvage_name_fixes,
-    substitutes_a_vouched_name,  # noqa: F401 - re-exported
 )
 from dubtitlerr.pipeline.guards.style import (
     STYLE_CONTINUATION_BREAK,
@@ -160,7 +159,6 @@ from dubtitlerr.pipeline.guards.style import (
     terminal_punct_changed,  # noqa: F401 - re-exported
 )
 from dubtitlerr.pipeline.guards.tokens import (
-    _words,  # noqa: F401 - re-exported
     fold_glyphs,  # noqa: F401 - re-exported
 )
 from dubtitlerr.pipeline.repair_common import env_int, log
