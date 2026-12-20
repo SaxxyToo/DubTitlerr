@@ -404,6 +404,27 @@ def _unique_indel(token: str, names: list[str]) -> str | None:
     return winner
 
 
+def _unique_substitution(token: str, names: list[str]) -> str | None:
+    """The single glossary name one edit from ``token`` (substitution, insertion or deletion).
+
+    The guarded-fuzzy tier's ratio cutoff is a proportion, so it refuses a one-letter
+    substitution on a short name (0.80 at five letters, 0.83 at six, against 0.95/0.90) —
+    measured on the gold set, 349 of the 702 near-miss names were refused by it. The
+    safety is the one the indel tier already uses: a token one edit from two different
+    names cannot say which, so it is left alone."""
+    hits = {name for name in names if name.isalpha() and _one_edit(token, name.lower())}
+    return hits.pop() if len(hits) == 1 else None
+
+
+def _one_edit(a: str, b: str) -> bool:
+    """Exactly one substitution at equal length, or exactly one inserted/deleted char."""
+    if a == b:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) == 1
+    return _one_indel(a, b)
+
+
 def _fix_token(tok: str, names: list[str], token_fixes: dict) -> tuple[str, int]:
     m = _TOKEN_RE.match(tok)
     pre, core, post = m.groups() if m else ("", "", "")
@@ -441,6 +462,14 @@ def _fix_token(tok: str, names: list[str], token_fixes: dict) -> tuple[str, int]
         return pre + phon + post, 1
     # Four-letter inputs are especially ambiguous. Keep the existing tiers for those.
     if ONE_INDEL_AUTOFIX and len(core) >= 5 and core.isalpha() and _can_expand_matches():
+        # A token written like a name, one character from exactly one glossary name: the
+        # ratio cutoff above refuses these on short names, and _unique_indel below only
+        # covers insertions/deletions. Lowercase keeps the stricter tiers, like the
+        # phonetic rule does.
+        if core[:1].isupper():
+            sub = _unique_substitution(low, names)
+            if sub and sub.lower() != low:
+                return pre + sub + post, 1
         unique = _unique_indel(low, names)
         if unique:
             return pre + unique + post, 1

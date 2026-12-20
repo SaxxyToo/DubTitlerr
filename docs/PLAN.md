@@ -71,10 +71,19 @@ In this order. Each step names the scoreboard number it moves.
    the transcription input: transcription model, downmixing surround audio, voice-activity
    detection, segment and chunk boundaries, overlapping speech. One pass, no switch, scored show
    by show.
+   **Status:** transcribing the front-centre channel of surround dubs is the one change that pays
+   (#344, raw WER 8.12% → 7.35%). Tried and rejected: large-v3 (same WER, worse punctuation,
+   slower), a gap-filling second pass (net +186 word errors), name prompts (names +2.4 points,
+   WER +0.9) and voice-activity detection (worse).
 4. **Names** (measure 2; moved up if the repair model does not close the gap). A name list for every show (auto-created since #333), name matching
    scored by measure 2, and name errors traced to their cause.
+   **Status:** matching fixes merged (#345 split names, #341 one-letter substitutions). Glossary
+   entries are accurate; coverage is the gap, largely from a stub wiki picked instead of the real
+   one (#349 adds a size floor; stored stubs are set by hand).
 5. **Punctuation, grammar and capitalisation** (measure 3). Measure the punctuation and
    restoration stages against the captions, then improve them.
+   **Status:** restoration lifts sentence ends 88.2% → 92.2% F1 and commas 76.6% → 78.0% (Qwen4).
+   Comma prompt variants and a full pass scored lower.
 6. **Presentation** (#283, #299; measure 4). End timing and reading speed as an audit flag only.
    **[owner]** approves timing changes.
 7. **Library re-run** on the chosen configuration, only when the scoreboard shows a clear gain.
@@ -139,6 +148,8 @@ same file, the issue says who goes first.
 | 2026-12-20 | Real subtitle text is removed from the repository's test fixtures (#336) and from its history. Fixtures are synthetic from now on. |
 | 2026-12-20 | **Repair model frozen: Gemini 3.5 Flash Lite** on a paid route (#284). On identical inputs it beat the local 4B and gpt-oss-120b on words, names and lines broken; holdout tied. No further model comparisons unless the scoreboard shows repair is the bottleneck. |
 | 2026-12-20 | **Repair model changed to Qwen4 35B-A3B** via OpenRouter, batch size 10, reasoning off (#284), replacing Gemini 3.5 Flash Lite on cost: owner ceiling under $0.10 per million input tokens. On identical inputs it beat the local 4B (−0.16 points tuning, −0.32 holdout at batch 10) and matched or beat Gemini 3.5; about $0.001 per episode. |
+| 2026-12-20 | #290: large-v3, a gap-filling second pass, name prompts and voice-activity detection are rejected for transcription; front-centre channel (#344) kept. |
+| 2026-12-20 | The glossary's `known` and `verified` terms are not added to the name list: on the gold set it made names worse (+44 errors, 30 episodes worse vs 20 better). |
 | 2026-12-19 | #307: an English-original probe failure is **fail closed** — skip the episode this pass and retry later, never process it on an unreadable track list. The fail-open alternative (process it and record why) is rejected: one ffprobe error would carry an English original through repair and publish. |
 | 2026-12-19 | This plan and its roles are approved. |
 | 2026-12-19 | One pipeline for every episode; no new modes or opt-in switches. |
