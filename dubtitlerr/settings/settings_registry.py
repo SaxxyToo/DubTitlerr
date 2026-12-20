@@ -203,6 +203,7 @@ _wave('ACQUIRE_MIN_SIM', 'glossary', 'Acquire similarity floor', 'Minimum simila
 _wave('VERIFY_DECISION_TAU', 'glossary', 'Decision confidence floor', 'Confidence a decision-model verdict needs before it is trusted.', 'float', 0.5, 'gen', 'next_show', advanced=True, min=0, max=1)
 _wave('DECISIONS_APPLY', 'repair', 'Apply stored decisions', 'Use the rulings you already made when repairing.', 'bool', True, 'merge', 'next_merge_pass')
 _wave('REPAIR_UNANCHORED', 'repair', 'Unanchored repair', 'Let repair fix lines that no glossary entry anchors; changes many more lines.', 'bool', False, 'merge', 'next_merge_pass')
+_wave('REPAIR_UNANCHORED_NO_TRACK', 'repair', 'Repair episodes with no subtitles', 'Repair an episode that has no English subtitle track at all from the glossary and transcript alone.', 'bool', True, 'merge', 'next_merge_pass')
 _wave('RESTORE_PUNCTUATION', 'repair', 'Restore punctuation', 'Run the pass that puts punctuation back into transcribed dialogue.', 'bool', True, ['gen', 'merge'], 'next_show')
 _wave('REPAIR_AUTO_DISMISS_WORDS', 'repair', 'Auto-dismiss word change', 'Word-change size above which a rejected repair or punctuation proposal is hidden from the review queue.', 'int', 6, ['gen', 'merge'], 'next_show', min=0, max=1000)
 _wave('REPAIR_KEEP_NAME_PARTS', 'repair', 'Keep name parts', 'Stop repair from dropping part of a multi-word name the glossary knows.', 'bool', True, 'merge', 'next_merge_pass')

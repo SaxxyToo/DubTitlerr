@@ -31,6 +31,24 @@ LOW_WORD_PROB = 0.25  # V2 A7: a single word this unconfident marks the whole ca
 REPAIR_UNANCHORED = os.environ.get("REPAIR_UNANCHORED", "") not in ("", "0")
 
 
+def _unanchored_no_track() -> bool:
+    """REPAIR_UNANCHORED_NO_TRACK (default on): open the unanchored path for an episode with no reference track. Read per call."""
+    return os.environ.get("REPAIR_UNANCHORED_NO_TRACK", "1").strip().lower() not in ("", "0", "false", "no", "off")
+
+
+def with_no_track_unanchored(gloss, ref_tracks):
+    """``gloss`` with ``unanchored_repair`` on for THIS episode when it has no reference track at all.
+
+    Measured on the gold run (#339): on the 8 episodes (3 shows) with no English translation track,
+    repairing from the glossary and transcript alone cut word error 6.98% -> 6.76% (CI -0.38 to -0.03)
+    and raised names right 60.5% -> 64.7%, no show clearly worse. On episodes that DO carry a track,
+    opening the same path for their un-overlapped lines changed nothing (+0.00, CI +-0.02) and cost more,
+    so only a track-less episode is opened. ``ref_tracks`` None is the classic pooled mode: unchanged."""
+    if ref_tracks is None or ref_tracks or not _unanchored_no_track() or (gloss or {}).get("unanchored_repair"):
+        return gloss
+    return {**(gloss or {}), "unanchored_repair": True}
+
+
 def has_low_prob_word(c):
     """True if any per-word linear probability in ``word_probs`` (V2 A6, generate.py) is
     below LOW_WORD_PROB -- catches a single wildly-mis-heard word hiding inside a card
