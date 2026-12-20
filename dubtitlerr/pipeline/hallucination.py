@@ -12,6 +12,7 @@ Pure stdlib, deterministic, runs in the subgen image. Card dicts are
 
 from __future__ import annotations
 
+import os
 import re
 from collections import Counter
 
@@ -59,7 +60,13 @@ _BLOCKLIST_PATTERN_FALLBACK = (
 )
 
 
-def _load_blocklist(path: str = "data/hallucination_blocklist.txt") -> re.Pattern:
+# The repo's data/ folder, found from this file -- not the working directory.
+_BLOCKLIST_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "hallucination_blocklist.txt"
+)
+
+
+def _load_blocklist(path: str = _BLOCKLIST_PATH) -> re.Pattern:
     try:
         with open(path, encoding="utf-8") as f:
             alts = [ln.strip() for ln in f if ln.strip() and not ln.startswith("#")]

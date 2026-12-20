@@ -113,7 +113,11 @@ SONG_FAMILY_STYLE = re.compile(
 )
 
 
-def load_extras(path="data/extras.txt"):
+# The repo's data/ folder, found from this file -- not the working directory.
+_EXTRAS_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "extras.txt")
+
+
+def load_extras(path=_EXTRAS_PATH):
     """Load the EXTRA_DIRS set (Plex "local extras" subfolders + creditless/scene clips --
     never real episodes, often mismatched junk from the scraper -- pruned from library
     walks) from the single-source-of-truth data file. Falls back to the pre-consolidation hardcoded set if the
