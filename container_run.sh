@@ -26,8 +26,9 @@ rm -f "$STOP_FLAG" # a stale flag from an earlier `docker stop` + `docker start`
 
 # External tools, checked once at boot. Every call site looks ffmpeg / ffprobe / mkvmerge /
 # bsdtar up on PATH when it needs it, so a container built without one fails inside single
-# episodes and the summary reads like ordinary work ("nothing mined", "no streams"). The image
-# installs all four; this refuses to start a container that cannot do its job.
+# episodes and the output reads like ordinary work ("no stream", "nothing to harvest"). The
+# check refuses to start without the three load-bearing ones and only warns about bsdtar,
+# which costs .rar reference packs rather than delivery.
 if ! python3 -m dubtitlerr.core.toolcheck; then
 	echo "container_run: refusing to start with a missing external tool (see above)" >&2
 	exit 2

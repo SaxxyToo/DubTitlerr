@@ -3,6 +3,9 @@
 The failure this guards against is silent, not loud: a missing binary makes one episode fail
 per call site, and the summaries then read like ordinary work ("nothing mined", "no streams").
 Measured 2026-12-20 on a host without ffprobe.
+
+Two tiers matter: ffmpeg/ffprobe/mkvmerge are load-bearing (no file can be produced or
+delivered), while bsdtar only opens .rar reference packs and already degrades per archive.
 """
 
 import pytest
@@ -45,12 +48,27 @@ def test_require_is_silent_when_everything_is_present(monkeypatch):
     toolcheck.require()  # no raise
 
 
-def test_main_exits_non_zero_and_says_which_tool(monkeypatch, capsys):
+def test_require_ignores_a_missing_optional_tool(monkeypatch):
+    """bsdtar must not make a caller abort: only .rar reference packs are affected."""
+    _path_with(monkeypatch, set(toolcheck.REQUIRED))
+    toolcheck.require()  # no raise
+
+
+def test_main_exits_non_zero_and_says_which_required_tool(monkeypatch, capsys):
     _path_with(monkeypatch, {"ffmpeg", "ffprobe", "bsdtar"})
     assert toolcheck.main([]) == 1
     err = capsys.readouterr().err
     assert "mkvmerge" in err
-    assert "missing external tool" in err
+    assert "REQUIRED" in err
+
+
+def test_main_warns_about_an_optional_tool_but_passes(monkeypatch, capsys):
+    """The measured case: ffmpeg, ffprobe and mkvmerge present, no bsdtar."""
+    _path_with(monkeypatch, set(toolcheck.REQUIRED))
+    assert toolcheck.main([]) == 0
+    err = capsys.readouterr().err
+    assert "bsdtar" in err
+    assert "optional" in err
 
 
 def test_main_is_quiet_and_passes_at_boot_when_present(monkeypatch, capsys):
