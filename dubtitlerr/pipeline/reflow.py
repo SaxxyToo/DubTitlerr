@@ -173,11 +173,14 @@ def split_spans(words: list[dict], silences=None) -> list[list[dict]]:
     """Split the ordered word list into spans, breaking wherever the gap between
     one word's end and the next word's start exceeds :data:`GAP_MAX` -- or is a
     measured pause (:func:`gap_is_measured_pause`): measured silence inside a
-    whisper segment outranks the segment's claim of continuity (spec C)."""
+    whisper segment outranks the segment's claim of continuity (spec C). A word flagged
+    ``turn`` (a speaker change the caption lane read from the captions, #360) also opens a
+    span: two speakers do not share a card by default. Transcript words never carry it."""
     spans: list[list[dict]] = []
     cur: list[dict] = []
     for w in words:
-        if cur and (w["start"] - cur[-1]["end"] > GAP_MAX or gap_is_measured_pause(cur[-1]["end"], w["start"], silences)):
+        gap = w["start"] - cur[-1]["end"] if cur else 0.0
+        if cur and (gap > GAP_MAX or gap_is_measured_pause(cur[-1]["end"], w["start"], silences) or w.get("turn")):
             spans.append(cur)
             cur = []
         cur.append(w)
@@ -885,12 +888,30 @@ def is_orphan_group(group: list[dict], nxt: list[dict] | None, prev: list[dict] 
     )  # ...or a pause splits them
 
 
+# A two-speaker card is two dash lines, each on ONE display line with its "- " marker
+# (presentation.TURN_LINE_MAX; the same 42 - 2, kept here to avoid a circular import).
+TURN_SIDE_MAX = 40
+
+
+def turn_merge_ok(p: list[dict], g: list[dict]) -> bool:
+    """False when joining ``g`` onto ``p`` would put a caption speaker change (#360) where it
+    cannot be shown: a second change in one card, or a side too long for its own dash line.
+    Words without the ``turn`` flag (every transcript word) are never refused here."""
+    if not any(w.get("turn") for w in p[1:] + g):
+        return True
+    if sum(1 for w in p[1:] + g if w.get("turn")) > 1 or not g[0].get("turn"):
+        return False
+    return len(_text(p)) <= TURN_SIDE_MAX and len(_text(g)) <= TURN_SIDE_MAX
+
+
 def _merge_fits(p: list[dict], g: list[dict], silences=None) -> bool:
     """True when ``g`` is a runt that ``p`` may absorb: the merged card must satisfy the
     whole profile (gap, chars, duration, reading speed) on its MERGED form -- and the
     two must not be separated by a measured pause (spec C: a split the gap policy
     respected is not re-glued by the runt merger)."""
     if not is_short(_dur(g)):
+        return False
+    if not turn_merge_ok(p, g):
         return False
     merged_text = _text(p) + " " + _text(g)
     span = g[-1]["end"] - p[0]["start"]

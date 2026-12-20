@@ -48,6 +48,7 @@ flowchart LR
 ```
 
 - Transcribe the English dub audio (the front-centre dialogue channel on surround tracks), either in-process with Whisper (large-v3-turbo by default) or through an OpenAI-compatible endpoint, restore sentence punctuation and capitals with an LLM, then reflow words into clean cards (at most 2 lines, 42 chars, about 17 cps, never shown before spoken).
+- When the release carries the dub's own English captions (a measured dub-caption track, not a translation), use their words instead, timed from the transcript and reflowed the same way; repair is skipped for those episodes. Anything uncertain falls back to the transcript.
 - Correct names against a per-show glossary, created automatically from the show's fandom wiki and your files, then wiki-verified (curated hard_fixes plus a guarded fuzzy match).
 - Repair low-confidence and name-suspect lines with an LLM over any OpenAI-compatible endpoint, anchored on the embedded fansub dialogue when present.
 - Drop hallucinated music, silence, and blocklist lines, collapse runaway repeats, and flag the uncertain for review.

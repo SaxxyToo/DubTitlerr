@@ -148,6 +148,7 @@ same file, the issue says who goes first.
 
 | Date | Decision |
 |---|---|
+| 2026-12-20 | **Captions-first reconsidered (#360), superseding the 2026-12-19 rejection.** When the release carries a measured dub-caption track, the cards use the captions' words, timed from our transcript, then the normal reflow and presentation; repair is skipped. Automatic, not a setting; anything uncertain falls back to the transcript. Scorers and the harness leave these episodes out. |
 | 2026-12-20 | **Direction reset.** The goal is subtitles for dub audio that rival the official Netflix/Crunchyroll dub captions. Every change is judged on the four-number scoreboard (section 1). Work outside the work order is parked. |
 | 2026-12-20 | Personal deployment work (library runs, media renames, library research) is tracked in private notes, not on the public board. Jellyfin is the only player in the deployment. |
 | 2026-12-20 | Real subtitle text is removed from the repository's test fixtures (#336) and from its history. Fixtures are synthetic from now on. |
@@ -158,7 +159,7 @@ same file, the issue says who goes first.
 | 2026-12-19 | #307: an English-original probe failure is **fail closed** — skip the episode this pass and retry later, never process it on an unreadable track list. The fail-open alternative (process it and record why) is rejected: one ffprobe error would carry an English original through repair and publish. |
 | 2026-12-19 | This plan and its roles are approved. |
 | 2026-12-19 | One pipeline for every episode; no new modes or opt-in switches. |
-| 2026-12-19 | Captions-first is rejected. |
+| 2026-12-19 | Captions-first is rejected. (Superseded 2026-12-20, #360.) |
 | 2026-12-19 | One transcription pass by default; no multi-pass transcription. |
 | 2026-12-19 | Generate's repetition filter stays. The apparent words lost in generate were mostly a scorer artifact. |
 | 2026-12-19 | Pipeline stays stopped until Phase 1 lands. |
