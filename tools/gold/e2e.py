@@ -289,11 +289,11 @@ def cmd_subset(a):
         stem = c["stem"]
         if not os.path.exists(os.path.join(g.cache_dir(a.cache, stem), "meta.json")):
             continue
-        if g.caption_lane(db, stem):  # cards are the answer key itself (#360): nothing to measure
+        conf = g.transcript_conf(db, stem)
+        if not conf:  # a caption-lane episode stored before asr-conf (#382): nothing to measure
             continue
         if _gold_for(rt, pysubs2, a.cache, db, stem) is None:
             continue
-        conf = json.loads(g.load_text(db, stem, "conf"))
         n = len(translation_tracks(rt, pysubs2, a.cache, stem, " ".join(x["text"] for x in conf)))
         if n:
             with_ref.setdefault(g.show_of(stem), []).append(stem)
@@ -340,17 +340,17 @@ def cmd_run(a):
     src = sqlite3.connect(f"file:{a.db}?mode=ro", uri=True)
     video_of = {c["stem"]: c["video"] for c in _load(a.candidates)}
     stems = _load(a.subset)[: a.limit or None]
-    lane = [s for s in stems if g.caption_lane(src, s)]
+    lane = [s for s in stems if not g.transcript_conf(src, s)]
     if lane:
         raise SystemExit(
-            f"{len(lane)} subset episodes were built from their dub captions (#360): their stored cards are "
-            "the answer key, not a transcript. Rebuild the subset from a store taken before the caption lane."
+            f"{len(lane)} subset episodes have no transcript cards: caption-lane builds from before asr-conf "
+            "(#382) store only the captions. Rebuild them, or the subset, before measuring."
         )
     results, t_all = {}, time.time()
     for n, stem in enumerate(stems, 1):
         sb = os.path.join(sb_root, _h(stem), "ep")
         os.makedirs(os.path.dirname(sb))
-        conf = json.loads(g.load_text(src, stem, "conf"))
+        conf = g.transcript_conf(src, stem)
         conf_fp = conf_fingerprint(conf)
         gp = os.path.join(sb_root, "glossaries", g.show_of(stem) + ".json")
         gl = glossary.load(gp) if os.path.exists(gp) else glossary.load_dict({})
@@ -446,7 +446,7 @@ def cmd_score(a):
     eps = []
     for stem in scored_subset:
         outs = {arm: _load(os.path.join(a.workdir, "e2e", arm, _h(stem), "out.json")) for arm in arms}
-        conf = json.loads(g.load_text(db, stem, "conf"))
+        conf = g.transcript_conf(db, stem)
         conf_fp = conf_fingerprint(conf)
         for arm, o in outs.items():
             validate_output(arm, stem, summaries[arm][stem], o, conf_fp, allow_mixed=a.allow_mixed)

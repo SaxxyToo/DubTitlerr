@@ -105,8 +105,23 @@ def _chown(path: str) -> None:
         pass  # non-root, or a filesystem without it
 
 
+def _caption_lane(stem: str) -> bool:
+    from dubtitlerr.core import artifact_store
+    from dubtitlerr.pipeline import caption_lane
+
+    try:
+        doc = artifact_store.get_json(stem, caption_lane.TEXT_SOURCE_KIND) or {}
+    except Exception:  # noqa: BLE001 - unreadable provenance: treat as a transcript build
+        return False
+    return doc.get("source") == caption_lane.SOURCE_CAPTIONS
+
+
 def process(target: str, apply: bool, samples: list) -> dict:
     stem = target[: -len(CONF_SUFFIX)] if target.endswith(CONF_SUFFIX) else target
+    if _caption_lane(stem):
+        # #360: these cards are the release's own dub captions; the lane never applies the
+        # glossary to them, and neither does this tool.
+        return {"stem": stem, "skipped": "caption-lane", "changed": 0, "edits": 0, "cards": 0}
     gloss = glossary_for(stem)
     cards = read_conf(stem)
     if cards is None:
@@ -189,6 +204,7 @@ def main() -> int:
 
     print(f"{'APPLIED' if args.apply else 'DRY RUN'} — {len(ok)} episode(s)")
     print(f"  episodes with changes : {len(touched)}")
+    print(f"  caption-lane skipped  : {sum(1 for r in ok if r.get('skipped'))}")
     print(f"  cards changed         : {sum(r['changed'] for r in ok)}")
     print(f"  total edits           : {sum(r['edits'] for r in ok)}")
     print(f"  cards scanned         : {sum(r['cards'] for r in ok)}")
