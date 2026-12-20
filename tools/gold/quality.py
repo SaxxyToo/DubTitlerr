@@ -167,6 +167,46 @@ def quality_counts(Lev, hyp_rich, ref_rich, names):
     return dict(c)
 
 
+def name_hits(Lev, hyp_rich, ref_rich, names):
+    """(caption name positions the text spells right, name words in the text that match no caption word).
+
+    A name position is right when the aligner pairs it with the same word, as in quality_counts.
+    The second number counts name words (``names``) the text has where the captions have
+    something else or nothing: a name put in the wrong place, or the wrong name."""
+    hyp = [w for w, _, _ in hyp_rich]
+    ref = [w for w, _, _ in ref_rich]
+    hit, matched = set(), set()
+    for op in Lev.opcodes(hyp, ref):
+        if op.tag == "equal":
+            hit.update(range(op.dest_start, op.dest_end))
+            matched.update(range(op.src_start, op.src_end))
+    right = {i for i, w in enumerate(ref) if w in names and i in hit}
+    stray = sum(1 for j, w in enumerate(hyp) if w in names and j not in matched)
+    return right, stray
+
+
+NAME_CHANGE_FIELDS = ("fixed", "broken", "inserted", "missed", "unchanged_correct")
+
+
+def name_changes(Lev, before_rich, after_rich, ref_rich, names):
+    """What a stage did to names, against the captions (the upstream project's name score, #339).
+
+    Per caption name position: fixed (wrong before, right after), broken (right before, wrong
+    after), missed (wrong both times), unchanged_correct (right both times). inserted is the rise
+    in stray name words (name_hits) from before to after, floored at 0. net = fixed - broken -
+    inserted. Word error rate cannot credit a name repair; this can."""
+    n_idx = [i for i, (w, _, _) in enumerate(ref_rich) if w in names]
+    rb, sb = name_hits(Lev, before_rich, ref_rich, names)
+    ra, sa = name_hits(Lev, after_rich, ref_rich, names)
+    c = Counter()
+    for i in n_idx:
+        b, a = i in rb, i in ra
+        c["fixed" if a and not b else "broken" if b and not a else "unchanged_correct" if a else "missed"] += 1
+    c["inserted"] = max(0, sa - sb)
+    c["net"] = c["fixed"] - c["broken"] - c["inserted"]
+    return dict(c)
+
+
 def presentation_counts(events):
     """Measure 4 on delivered cards ``[(start, end, text)]``: Netflix timed-text rules."""
     c = Counter()
