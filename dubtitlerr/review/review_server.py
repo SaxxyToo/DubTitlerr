@@ -376,7 +376,7 @@ def queue_written_at(stem: str):
         updated_at = artifact_store.mtime(stem, unresolved.KIND)
         when = datetime.datetime.fromtimestamp(updated_at, datetime.timezone.utc) if updated_at else None
         value = when.strftime("%Y-%m-%dT%H:%M:%SZ") if when else None
-    except Exception:
+    except Exception:  # noqa: BLE001
         value = None
     _QUEUE_MTIME[stem] = value
     return value
@@ -1468,7 +1468,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         )
         self._send(status, payload, extra=extra)
 
-    def log_message(self, format: str, *args) -> None:  # noqa: A002 - the base class names it this
+    def log_message(self, format: str, *args) -> None:  # the base class names it this
         # Never log a query string: the webhook routes accept ?token=, and a token in the request line would reach the log.
         log("review server: " + _REQUEST_LINE_QUERY.sub(r"\1?[query hidden]", format % args))
 

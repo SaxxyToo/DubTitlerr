@@ -33,7 +33,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from dubtitlerr.pipeline import boilerplate  # noqa: E402
+from dubtitlerr.pipeline import boilerplate
 
 # The delivered sidecar names this pipeline writes. Backups and parked copies are skipped
 # by name, so a sweep over a directory that already holds one cannot re-report it.

@@ -225,7 +225,7 @@ def llm_ollama(prompt, model=None):
     body = llm_transport.ollama_body(prompt, model=model or MODEL)
     try:
         return llm_reply.subtitle_line(_post_json(OLLAMA, body).get("response", ""))
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         if _client_rejection(e):
             return ""
         log("  llm fail:", e)
@@ -241,7 +241,7 @@ def llm_llamacpp(prompt, model):
     try:
         content, _ = llm_transport.chat_choice(_post_json(LLAMACPP_URL, body))
         return llm_reply.subtitle_line(content)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         if _client_rejection(e):
             return ""
         log("  llm fail:", e)
@@ -286,7 +286,7 @@ def _post_with_transport_retries(url, body, headers, posts_left=None):
         _last_posts += 1
         try:
             return _post_json(url, body, headers=headers)
-        except Exception as e:  # noqa: BLE001 -- classified below, re-raised unchanged when not ours
+        except Exception as e:  # classified below, re-raised unchanged when not ours
             wait = 0.5 * 2**k
             if (
                 k < tries
@@ -542,7 +542,7 @@ def _ask_endpoint(prompt, ep, raw=False, episode_id=None):
                 log_once("retry-budget", "  llm: retry sleep budget spent for this episode (REPAIR_RETRY_SLEEP_BUDGET)")
             log(f"  llm fail: HTTP {e.status}")
             return "fail", f"HTTP {e.status}"
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             log(f"  llm fail: {type(e).__name__}")
             return "fail", type(e).__name__
     return "fail", "retries exhausted"

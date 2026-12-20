@@ -26,9 +26,9 @@ import time
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import quality as q  # noqa: E402
-import score as g  # noqa: E402
-import stats  # noqa: E402
+import quality as q
+import score as g
+import stats
 
 NEAR_DUP = 0.85  # word-sequence similarity at which a reference counts as a copy of the answer key;
 # real translation tracks measured at most 0.63 on the standard subset

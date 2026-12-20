@@ -48,7 +48,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from dubtitlerr.pipeline import hallucination  # noqa: E402
+from dubtitlerr.pipeline import hallucination
 
 # generate is imported LAZILY inside the functions that transcribe: it pulls in
 # faster_whisper at module scope, and the report-shaping half of this tool must stay
@@ -76,7 +76,7 @@ def vram_used_mib() -> int | None:
             timeout=15,
         )
         return int(out.stdout.strip().split("\n")[0])
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -127,7 +127,7 @@ def run_model(model_name: str, videos: list[str], compute_type: str, model_dir: 
     t_load = time.monotonic()
     try:
         wm = WhisperModel(model_name, device="cuda", compute_type=compute_type, download_root=model_dir)
-    except Exception as e:  # OOM or missing model IS the result for this entrant
+    except Exception as e:  # noqa: BLE001 -- OOM or missing model IS the result for this entrant
         result["error"] = f"{type(e).__name__}: {e}"
         result["verdict"] = "did not load"
         return result
@@ -174,7 +174,7 @@ def run_model(model_name: str, videos: list[str], compute_type: str, model_dir: 
                     texts.append(s.text)
                     n += 1
                 ep["segments"] = n
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             ep["error"] = f"{type(e).__name__}: {e}"
         ep["wall_s"] = round(time.monotonic() - t0, 1)
         peak = max(peak, vram_used_mib() or 0)

@@ -53,9 +53,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from dubtitlerr.core import artifact_store  # noqa: E402
-from dubtitlerr.core.common import MEDIA_GID, MEDIA_UID, atomic_write, read_conf, read_words, ts_srt, write_conf  # noqa: E402
-from dubtitlerr.glossary import glossary  # noqa: E402
+from dubtitlerr.core import artifact_store
+from dubtitlerr.core.common import MEDIA_GID, MEDIA_UID, atomic_write, read_conf, read_words, ts_srt, write_conf
+from dubtitlerr.glossary import glossary
 
 CONF_SUFFIX = ".dubtitles.conf.json"
 SRT_SUFFIX = ".eng.dubtitles.srt"

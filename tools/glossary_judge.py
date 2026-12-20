@@ -26,7 +26,7 @@ import re
 import sys
 
 sys.path.insert(0, ".")
-import tools.glossary_score as glossary_score  # noqa: E402
+import tools.glossary_score as glossary_score
 
 LABELS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 OUTSIDE = "(an answer outside the list)"

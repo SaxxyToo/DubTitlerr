@@ -261,7 +261,7 @@ def _ask(prompt: str, n_words: int) -> str:
             max_tokens=_max_tokens(n_words),
             first_line=False,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
         return ""
 
 

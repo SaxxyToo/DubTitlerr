@@ -198,7 +198,7 @@ def reset_connections() -> None:
         for conn in _CONNS.values():
             try:
                 conn.close()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
         _CONNS.clear()
 

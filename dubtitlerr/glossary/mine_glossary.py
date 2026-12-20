@@ -320,7 +320,7 @@ def eng_sub_text(video):
                 timeout=_extract_timeout(),
                 stdin=subprocess.DEVNULL,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             # A per-episode failure is a per-episode loss. This call was outside any try, so
             # a TimeoutExpired propagated out of main() and killed the whole run -- throwing
             # away every term mined from the episodes before it (E11 of Sword Art Online,
@@ -333,7 +333,7 @@ def eng_sub_text(video):
             return ""
         try:
             subs = pysubs2.load(out)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return ""
         # Skipping the furniture INSIDE the track, not just the wrong track. See
         # common.NON_DIALOGUE_STYLE for the measurement and for why this is a heuristic.
@@ -572,7 +572,7 @@ def _mine(show_dir, show, gpath, bootstrap=False, bootstrap_limit=DEFAULT_BOOTST
     if has_file:
         try:
             cfg.update(json.load(open(gpath)))  # noqa: SIM115
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             print("mine: bad glossary, starting fresh:", e)
     # ISSUE #319: the DEFAULT path auto-bootstraps a show with no glossary file. The
     # delivered-skip below admits nothing on a delivered show, and a sweep that admits nothing

@@ -28,10 +28,10 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import pysubs2  # noqa: E402
+import pysubs2
 
-from dubtitlerr.core.common import STYLE_NAME, extract_sub, is_our_track, log, stream_title, ts_srt  # noqa: E402
-from dubtitlerr.core.common import subprocess as _sp  # noqa: E402
+from dubtitlerr.core.common import STYLE_NAME, extract_sub, is_our_track, log, stream_title, ts_srt
+from dubtitlerr.core.common import subprocess as _sp
 
 
 def dub_events(ass_path, srt_origin=False):
@@ -48,7 +48,7 @@ def dub_events(ass_path, srt_origin=False):
     event counts."""
     try:
         subs = pysubs2.load(ass_path)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         log("  load fail", ass_path, e)
         return []
     events = [ev for ev in subs.events if not ev.is_comment and ev.plaintext.strip()]
@@ -110,7 +110,7 @@ def our_track_index(video):
             timeout=90,
         )
         streams = json.loads(r.stdout).get("streams", [])
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         log("ffprobe failed:", video, e)
         return (None, None)
     for st in streams:

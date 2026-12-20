@@ -193,7 +193,7 @@ def duration(path):
             timeout=60,
         )
         return float(r.stdout.strip() or 0)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return 0.0
 
 
@@ -234,7 +234,7 @@ def _ffprobe_video(path):
         )
         streams = json.loads(r.stdout).get("streams", [])
         return streams[0] if streams else {}
-    except Exception:
+    except Exception:  # noqa: BLE001
         return {}
 
 
@@ -262,7 +262,7 @@ def _ffprobe_video_packets(path, start):
             stdin=subprocess.DEVNULL,
             timeout=60,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
         return []
     rows = []
     for line in r.stdout.splitlines():
@@ -497,7 +497,7 @@ def held_for_review(stem):
     # entry". Good enough to surface a backlog; not a clock anything branches on.
     try:
         updated_at = artifact_store.mtime(stem, "unresolved")
-    except Exception:
+    except Exception:  # noqa: BLE001
         updated_at = None
     age_days = (time.time() - updated_at) / 86400.0 if updated_at else 0.0
     if age_days > REVIEW_GATE_STALE_DAYS:
@@ -979,7 +979,7 @@ def process(orig, apply):
             # this reach the crashed handler below would report the episode incomplete forever.
             log(f"  WARNING: muxed and stamped, but the mux 'ok' stage record could not be written ({e})")
         return "muxed"
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         if stamped:
             # written by THIS run for a rename that did not complete: not "done"
             artifact_store.delete(stem, "done")

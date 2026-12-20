@@ -782,7 +782,7 @@ def _probe_sender(url, headers, timeout, opener):
             return 0, None, "timed out"
         except urllib.error.URLError as e:
             return 0, None, "timed out" if isinstance(e.reason, TimeoutError) else "connection failed"
-        except Exception as e:  # a fake opener may raise anything; never let text through raw
+        except Exception as e:  # noqa: BLE001 -- a fake opener may raise anything; never let text through raw
             return 0, None, type(e).__name__
         if not 200 <= status < 300:
             return status, None, f"HTTP {status}"
@@ -872,7 +872,7 @@ def _models_request(url, headers, timeout, opener):
         if isinstance(e, ConnectionRefusedError) or e.errno == errno.ECONNREFUSED:
             return {"ok": False, "models": [], "latency_ms": 0, "error": "connection refused"}
         return {"ok": False, "models": [], "latency_ms": 0, "error": type(e).__name__}
-    except Exception as e:  # a fake opener may raise anything; never let text through raw
+    except Exception as e:  # noqa: BLE001 -- a fake opener may raise anything; never let text through raw
         return {"ok": False, "models": [], "latency_ms": 0, "error": type(e).__name__}
     if not 200 <= status < 300:
         return {"ok": False, "models": [], "latency_ms": latency_ms, "error": f"HTTP {status}"}

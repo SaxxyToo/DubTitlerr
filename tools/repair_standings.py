@@ -36,8 +36,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from dubtitlerr.glossary import glossary as glossary_mod  # noqa: E402
-from dubtitlerr.pipeline import repair  # noqa: E402
+from dubtitlerr.glossary import glossary as glossary_mod
+from dubtitlerr.pipeline import repair
 
 WORD = re.compile(r"[a-z']+")
 PUNCT_STRIP = re.compile(r"[^a-z0-9]")

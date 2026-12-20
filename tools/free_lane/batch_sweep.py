@@ -86,7 +86,7 @@ def parse_reply(txt, n):
     s = re.sub(r"^```(?:json)?|```$", "", s, flags=re.M).strip()
     try:
         data = json.loads(s)
-    except Exception:
+    except Exception:  # noqa: BLE001
         # A numbered plain-text reply is still evidence, but only a complete one can be
         # scored: a partial group has no honest per-line answer for the gaps.
         d = {}

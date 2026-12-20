@@ -172,7 +172,7 @@ def load(path: str) -> dict:
     if path and os.path.exists(path):
         try:
             return load_dict(json.load(open(path)))
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             print("glossary load failed:", path, e, flush=True)
     return load_dict({})
 

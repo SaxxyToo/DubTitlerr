@@ -64,7 +64,7 @@ def load(path: str, kind: str):
     """Read the row ``path`` names; None when absent or unreadable."""
     try:
         return artifact_store.get_json(stem_for(path, kind), kind)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 

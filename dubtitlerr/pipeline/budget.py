@@ -368,7 +368,7 @@ def combine_estimates(estimates, *, currency=None, fx=None) -> dict:
                 }
             try:
                 rate = decimal.Decimal(str(rate_raw))
-            except decimal.InvalidOperation as e:  # noqa: B023 - shadowed name is fine here
+            except decimal.InvalidOperation as e:  # shadowed name is fine here
                 raise PriceConfigError(f"fx {cur}->{target}: {rate_raw!r} is not a decimal rate") from e
             if not rate.is_finite() or rate <= 0:
                 raise PriceConfigError(f"fx {cur}->{target}: rate must be finite and positive")
@@ -415,7 +415,7 @@ def _tz(name: str):
     name = (name or DEFAULT_TIMEZONE).strip() or DEFAULT_TIMEZONE
     try:
         return datetime.timezone.utc if name.upper() in ("UTC", "Z") else __import__("zoneinfo").ZoneInfo(name)
-    except Exception as e:  # noqa: BLE001 - any invalid zone name is a config error
+    except Exception as e:  # any invalid zone name is a config error
         raise BudgetError(f"unknown budget timezone {name!r}") from e
 
 

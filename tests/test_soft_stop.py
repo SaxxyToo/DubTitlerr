@@ -30,7 +30,7 @@ def _stub_faster_whisper():
 
 _stub_faster_whisper()
 from dubtitlerr.pipeline import (  # noqa: E402
-    generate,  # noqa: E402
+    generate,
     generate_config,
 )
 

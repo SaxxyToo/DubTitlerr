@@ -209,7 +209,7 @@ def wiki_test(body):
         sitename = glossary_verify._http_json(api + "?action=query&meta=siteinfo&format=json")["query"]["general"]["sitename"]
     except KeyError:
         return 200, {"ok": False, "api": api, "error": "no MediaWiki siteinfo in the response"}
-    except Exception as exc:  # any fetch failure is a result for the operator, not a server error
+    except Exception as exc:  # noqa: BLE001 -- any fetch failure is a result for the operator, not a server error
         return 200, {"ok": False, "api": api, "error": (str(exc) or type(exc).__name__)[:200]}
     return 200, {"ok": True, "api": api, "sitename": sitename}
 

@@ -87,7 +87,7 @@ def _sanitize(text, key: str = "", url: str = "") -> str:
                 out = out.replace(userinfo, "[redacted]")
             if parts.query:
                 out = out.replace(parts.query, "[redacted]")
-        except Exception:
+        except Exception:  # noqa: BLE001
             # An unparseable value is returned untouched: a half-applied redaction would hide less than the regex sweep below.
             pass
     out = re.sub(r"://[^:/@]+:[^@]+@", "://[redacted]:[redacted]@", out)
@@ -186,7 +186,7 @@ def probe(url, headers, key="", timeout=5.0, opener=None):
         if isinstance(e, ConnectionRefusedError) or e.errno == errno.ECONNREFUSED:
             return {"ok": False, "latency_ms": 0, "error": "connection refused"}
         return {"ok": False, "latency_ms": 0, "error": _sanitize(type(e).__name__, key, url)}
-    except Exception as e:  # a fake opener may raise anything; never let text through raw
+    except Exception as e:  # noqa: BLE001 -- a fake opener may raise anything; never let text through raw
         return {"ok": False, "latency_ms": 0, "error": _sanitize(type(e).__name__, key, url)}
     if 200 <= status < 300:
         return {"ok": True, "latency_ms": latency_ms, "error": ""}

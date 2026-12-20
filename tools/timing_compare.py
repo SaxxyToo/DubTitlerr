@@ -43,10 +43,10 @@ import tempfile
 import pysubs2
 
 sys.path.insert(0, ".")
-import tools.vad as vad  # noqa: E402
-from dubtitlerr.core import artifact_store, common  # noqa: E402
+import tools.vad as vad
+from dubtitlerr.core import artifact_store, common
 from dubtitlerr.core.common import atomic_write
-from dubtitlerr.pipeline import hallucination  # noqa: E402  -- pure stdlib (see hallucination.py docstring), no GPU import
+from dubtitlerr.pipeline import hallucination  # pure stdlib (see hallucination.py docstring), no GPU import
 
 log = common.log
 
@@ -212,7 +212,7 @@ def _sub_codec_map(video: str) -> dict:
             timeout=90,
         )
         streams = json.loads(r.stdout).get("streams", [])
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         log("ffprobe failed:", video, e)
         return {}
     return {st["index"]: st.get("codec_name") for st in streams}
@@ -246,7 +246,7 @@ def select_reference_track(video: str, lang: set) -> tuple | None:
                 continue
             try:
                 events = pysubs2.load(ex).events
-            except Exception:
+            except Exception:  # noqa: BLE001
                 continue
         cue_count, plain_share = common.dialogue_density_score(events)
         if cue_count < min_cues or plain_share < min_plain_share:
@@ -574,7 +574,7 @@ def select_audio_stream(video: str):
             timeout=90,
         )
         streams = json.loads(r.stdout).get("streams", [])
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         log("ffprobe failed (audio):", video, e)
         return None
     eng = [s for s in streams if ((s.get("tags") or {}).get("language", "") or "").lower() in VAD_AUDIO_LANG]
@@ -622,7 +622,7 @@ def extract_audio_window(video: str, audio_idx: int, start_s: float, end_s: floa
     ]
     try:
         subprocess.run(cmd, capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         log("ffmpeg audio window extract failed:", video, start_s, end_s, e)
         return False
     return os.path.exists(out_wav) and os.path.getsize(out_wav) > 0

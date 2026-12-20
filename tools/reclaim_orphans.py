@@ -71,8 +71,8 @@ from dataclasses import dataclass
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from dubtitlerr.core import (
-    artifact_store,  # noqa: E402
-    common,  # noqa: E402
+    artifact_store,
+    common,
 )
 
 VIDEO_EXTS = (".mkv", ".mp4", ".m4v")
