@@ -127,7 +127,6 @@ HELD_BACK = {
     "RESCAN_INTERVAL",
     "GLOSSARY_LOCK_WAIT",
     "WIKI_ALLOW_HTTP",
-    "WIKI_HOST_ALLOW",
     "ACQUIRE_NO_CACHE",
     "VERIFY_NO_JOURNAL",
 }
@@ -357,3 +356,23 @@ def test_a_duplicate_or_mis_scoped_definition_is_refused_without_mutating_the_re
     with pytest.raises(ValueError, match="invalid definition for setting TEST_BAD_SCOPE"):
         reg._add("TEST_BAD_SCOPE", "general", "x", "y", "int", 1, "not-a-scope", "restart")
     assert reg.REGISTRY == before
+
+
+# --- #367: the sidecar suffix and the retired wiki allowlist ------------------------------
+
+
+def test_an_upper_case_dub_en_suffix_is_refused_too():
+    """The reserved check compares case-insensitively: a stored .DUB.EN resolves to the same
+    name mux refuses, and endswith() on the raw text would have let it through."""
+    for bad in (".dub.en", ".DUB.EN", ".Dub.En"):
+        with pytest.raises(reg.Invalid, match="reserved for sourced dubtitles"):
+            reg.validate("SIDECAR_SUFFIX", bad)
+    assert reg.validate("SIDECAR_SUFFIX", ".eng.dubtitles") == ".eng.dubtitles"
+
+
+def test_wiki_host_allow_is_retired_but_still_accepts_a_stored_value():
+    """Retired, not deleted: a deleted row drops a stored settings.json value silently."""
+    entry = reg.REGISTRY["WIKI_HOST_ALLOW"]
+    assert entry.get("managed_by") == "retired"
+    assert entry.get("editable") is False
+    assert reg.validate("WIKI_HOST_ALLOW", "wiki.example.org") == "wiki.example.org"
