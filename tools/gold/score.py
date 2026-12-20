@@ -477,6 +477,8 @@ def shipped_events(video, pysubs2):
         if os.path.exists(p):
             subs = pysubs2.load(p, encoding="utf-8")
             evs = [e for e in subs.events if not e.is_comment and (ext == ".srt" or e.style == "Dubtitles")]
+            if not evs and p.endswith(".dub.en.ass"):
+                continue  # a sourced file (no Dubtitles style) is not ours: no shipped column, not 100% deleted
             return ext, [(e.start / 1000, e.end / 1000, e.plaintext) for e in evs]
     return None, None
 
