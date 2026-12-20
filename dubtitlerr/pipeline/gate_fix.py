@@ -1268,10 +1268,11 @@ def attempt(stem, duration=None, max_line=GATE_MAX_LINE, dry_run=False):
         return _finish(stem, result, dry_run, parked=True)
 
     dur = duration if duration is not None else publish_gate.video_duration(stem)
+    src_end = publish_gate.caption_source_end(stem)
     gloss_path = publish_gate.glossary_for(stem)
     mishears = publish_gate.glossary_mishears(gloss_path) if gloss_path else []
     gloss = glossary_text.load(gloss_path) if gloss_path else {}
-    before = publish_gate.evaluate(cues, dur, mishears, max_line=max_line)
+    before = publish_gate.evaluate(cues, dur, mishears, max_line=max_line, source_end=src_end)
     result["fails"] = before
     if not before:
         result.update(code=0, outcome=OUTCOME_NOOP, summary=f"{os.path.basename(path)} already passes the gate")
@@ -1290,7 +1291,7 @@ def attempt(stem, duration=None, max_line=GATE_MAX_LINE, dry_run=False):
     if corrections:
         result["corrections"] = corrections
         corrected_text = render(cues, range(len(cues)), corrected)
-        after = publish_gate.evaluate(_parse_rendered(path, corrected_text), dur, mishears, max_line=max_line)
+        after = publish_gate.evaluate(_parse_rendered(path, corrected_text), dur, mishears, max_line=max_line, source_end=src_end)
         result["fails_after"] = after
         if not after:
             result.update(code=0, outcome=OUTCOME_CORRECTED, summary=_corrections_summary(corrections) + " — gate passes")
@@ -1343,7 +1344,7 @@ def attempt(stem, duration=None, max_line=GATE_MAX_LINE, dry_run=False):
     dropped = {a["index"] for a in actions if a["action"] == "drop-music"}
     new_text = render(new_cues, origin, touched, dropped)
     after_cues = _parse_rendered(path, new_text)
-    after = publish_gate.evaluate(after_cues, dur, mishears, max_line=max_line)
+    after = publish_gate.evaluate(after_cues, dur, mishears, max_line=max_line, source_end=src_end)
     result["fails_after"] = after
     if after:
         result.update(outcome=OUTCOME_STILL_FAILING, summary="fixed the layout but the gate still refuses: " + "; ".join(after))
