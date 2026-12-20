@@ -409,13 +409,27 @@ def load_text(db, stem, kind):
 def caption_lane(db, stem):
     """True when the episode's cards were built from its dub captions (#360).
 
-    Such an episode is scored against the very text it shipped, so it is no measure of the
-    transcript or of repair: the scorer and the harness leave it out and count it."""
+    Such an episode is scored against the very text it shipped, so its delivered stages are no
+    measure of the transcript or of repair: the scorer leaves it out and counts it. The e2e
+    harness measures transcript + repair on it from ``asr-conf`` (#382), see
+    :func:`transcript_conf`."""
     try:
         doc = json.loads(load_text(db, stem, "text-source") or "{}")
     except ValueError:
         return False
     return isinstance(doc, dict) and doc.get("source") == "dub-captions"
+
+
+def transcript_conf(db, stem):
+    """The transcript's own card list: ``conf``, or ``asr-conf`` on a caption-lane episode.
+
+    None when a caption-lane episode has no ``asr-conf`` (built before #382): its ``conf`` is
+    the captions, so there is nothing to measure."""
+    kind = "asr-conf" if caption_lane(db, stem) else "conf"
+    try:
+        return json.loads(load_text(db, stem, kind) or "null")
+    except ValueError:
+        return None
 
 
 def _artifact_doc(db, stem, kind):
