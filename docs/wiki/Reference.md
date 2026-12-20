@@ -685,8 +685,8 @@ disambiguation anchor, not the dub's text.
 
 | Step | Module | What it decides |
 | --- | --- | --- |
-| entry | `refs/match.py` | Is this the series, and the season? `Season 2`, `II`, `第2期`; a later cour (`Part 2`, 第2クール) never matches |
-| file | `refs/match.py` | Does the file name state **this** episode? `S01E05`, `1x05`, `- 05`, `第5話`, `05v2`, `01-04`; a season pack names no episode and is never used |
+| entry | `core/refs/match.py` | Is this the series, and the season? `Season 2`, `II`, `第2期`; a later cour (`Part 2`, 第2クール) never matches |
+| file | `core/refs/match.py` | Does the file name state **this** episode? `S01E05`, `1x05`, `- 05`, `第5話`, `05v2`, `01-04`; a season pack names no episode and is never used |
 | encoding | `core/subtitle_encoding.py` | BOM, then strict UTF-8, then the language's codecs (`ja`: cp932/Shift-JIS/EUC-JP/ISO-2022-JP), then scored legacy codepages |
 | admission | `core/subtitle_fit.py` | Overrun, coverage, and — when a witness exists — line-start agreement at the best offset |
 

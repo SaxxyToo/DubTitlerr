@@ -611,7 +611,7 @@ register_routes(
         ("GET", "/review/*"): "public",
         ("POST", "/api/webhook/sonarr"): "public",  # these two carry their own secret in the URL (decided 2026-10-13)
         ("POST", "/api/webhook/radarr"): "public",
-        ("GET", "/"): "user",  # the classic pages; Handler.do_GET asks role_for before it renders them
+        ("GET", "/"): "user",  # the classic pages
         ("GET", "/index.html"): "user",
         ("GET", "/shared"): "user",
         ("GET", "/api/audio"): "user",

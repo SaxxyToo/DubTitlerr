@@ -80,7 +80,7 @@ admitted edits that import reference wording and are review work, not auto-ships
 
 ## 5. What the 2026-12 run found
 
-See `docs/free-lane/FINDINGS-2026-12.md`. Short form, 370 CSM S01 lines:
+See `docs/research/2026-12/FINDINGS-2026-12.md`. Short form, 370 CSM S01 lines:
 
 | model | admitted | word-changing | name-touch | borrow |
 |---|---|---|---|---|
