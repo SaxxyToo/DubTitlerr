@@ -1010,14 +1010,36 @@ def _wiki_knows_title(api: str, title: str) -> bool:
     return bool(j.get("query", {}).get("search"))
 
 
+# An auto-resolved wiki this small is a stub or the wrong wiki. Measured 2026-12-20 on the
+# library's stored choices: violet.fandom.com (4 articles) and the.fandom.com (37) were picked
+# for Violet Evergarden and The Apothecary Diaries; every real show wiki in the library has 90+.
+WIKI_MIN_ARTICLES = int(os.environ.get("WIKI_MIN_ARTICLES", "50"))
+
+
+def _wiki_articles(query: dict) -> int | None:
+    """The wiki's article count from a siteinfo answer, or None when it did not say."""
+    try:
+        return int(query["statistics"]["articles"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def resolve_wiki(title: str, override: str | None = None) -> str | None:
-    """Resolve the show's Fandom MediaWiki API base (override wins; else probe candidates)."""
+    """Resolve the show's Fandom MediaWiki API base (override wins; else probe candidates).
+
+    An auto-resolved candidate must answer siteinfo, have a search hit for the title, and hold
+    at least WIKI_MIN_ARTICLES articles when it reports a count. An override is taken as given."""
     if override:
         return normalize_api(override)  # None for a file:// / ftp:// / garbage value: no wiki
     for api in wiki_candidates(title):
         try:
-            j = _http_json(api + "?action=query&meta=siteinfo&format=json")
-            if j.get("query", {}).get("general") and _wiki_knows_title(api, title):
+            q = _http_json(api + "?action=query&meta=siteinfo&siprop=general|statistics&format=json").get("query", {})
+            if not q.get("general"):
+                continue
+            n = _wiki_articles(q)
+            if n is not None and n < WIKI_MIN_ARTICLES:
+                continue  # a stub or a hostname collision, not the show's wiki
+            if _wiki_knows_title(api, title):
                 return api
         except Exception:
             continue

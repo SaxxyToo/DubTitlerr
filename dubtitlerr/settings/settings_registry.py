@@ -329,6 +329,7 @@ VERIFY_TIMEOUT^glossary^int^1200^gen^next_show^-^Verify timeout (s)^Wall-clock l
 VERIFY_WORKERS^glossary^int^4^gen^next_show^-^Verify workers^Parallel adjudications.
 VERIFY_WRITE_WHOLE_WORD^glossary^bool^true^gen^next_show^-^Write whole words^Only write whole-word glossary changes.
 WIKI_ALLOW_HTTP^glossary^bool^false^gen^next_show^-^Allow plain-http wikis^Allow a wiki over http instead of https.
+WIKI_MIN_ARTICLES^glossary^int^50^gen^next_show^-^Smallest auto-picked wiki^A wiki found automatically must hold at least this many articles; a set wiki is used as given.
 WIKI_CACHE_DIR^glossary^string^"/config/wiki_cache"^gen^next_show^-^Wiki cache folder^Where fetched wiki indexes are cached.
 WIKI_CACHE_TTL^glossary^int^2592000^gen^next_show^-^Wiki cache lifetime (s)^How long a cached wiki index is reused.
 WIKI_HOST_ALLOW^glossary^string^""^gen^next_show^-^Allowed wiki hosts^Comma-separated extra wiki hosts.

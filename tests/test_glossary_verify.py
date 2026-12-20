@@ -201,6 +201,38 @@ def test_resolve_wiki_keeps_a_candidate_when_the_search_probe_fails(monkeypatch)
     assert gv.resolve_wiki("Solo Leveling (2024) [tvdbid-389597]") == "https://sololeveling.fandom.com/api.php"
 
 
+def test_resolve_wiki_skips_a_stub_wiki_and_takes_the_next_candidate(monkeypatch):
+    """violet.fandom.com (4 articles) was stored for Violet Evergarden; violet-evergarden has 187."""
+
+    def fake(url):
+        if url.startswith("https://violetevergarden."):
+            raise ValueError("404")
+        if "siteinfo" in url:
+            n = 187 if url.startswith("https://violet-evergarden.") else 4
+            return {"query": {"general": {"sitename": "Wiki"}, "statistics": {"articles": n}}}
+        if "srsearch" in url:
+            return {"query": {"search": [{"title": "Violet Evergarden"}]}}
+        raise AssertionError("unexpected " + url)
+
+    monkeypatch.setattr(gv, "_http_json", fake)
+    assert gv.resolve_wiki("Violet Evergarden (2018)") == "https://violet-evergarden.fandom.com/api.php"
+
+
+def test_resolve_wiki_refuses_every_stub(monkeypatch):
+    def fake(url):
+        if "siteinfo" in url:
+            return {"query": {"general": {"sitename": "Wiki"}, "statistics": {"articles": 3}}}
+        return {"query": {"search": [{"title": "x"}]}}
+
+    monkeypatch.setattr(gv, "_http_json", fake)
+    assert gv.resolve_wiki("Violet Evergarden (2018)") is None
+
+
+def test_resolve_wiki_takes_an_override_whatever_its_size(monkeypatch):
+    monkeypatch.setattr(gv, "_http_json", lambda url: (_ for _ in ()).throw(AssertionError("no probe for an override")))
+    assert gv.resolve_wiki("Violet Evergarden (2018)", "https://violet.fandom.com") == "https://violet.fandom.com/api.php"
+
+
 def test_normalize_api_handles_bases_and_paths():
     assert gv.normalize_api("https://onepiece.fandom.com") == "https://onepiece.fandom.com/api.php"
     assert gv.normalize_api("https://onepiece.fandom.com/api.php").endswith("/api.php")

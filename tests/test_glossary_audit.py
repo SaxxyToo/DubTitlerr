@@ -239,6 +239,12 @@ def test_audit_reads_the_wiki_cache_by_show_key(tmp_path, monkeypatch):
     assert path.read_bytes() == before  # read-only: the glossary is untouched
 
 
+def test_audit_warns_about_a_stub_wiki(tmp_path):
+    path = write_gloss(tmp_path)
+    assert "wiki_warning" in ga.audit(str(path), titles=["Page"] * 4)
+    assert "wiki_warning" not in ga.audit(str(path), titles=[f"Page {i}" for i in range(gv.WIKI_MIN_ARTICLES)])
+
+
 def test_audit_without_a_cache_downgrades(tmp_path, monkeypatch):
     monkeypatch.setattr(gv, "CACHE_DIR", str(tmp_path / "no-cache"))
     rep = ga.audit(str(write_gloss(tmp_path)))
