@@ -41,7 +41,7 @@ from collections.abc import Collection
 
 import pysubs2
 
-from dubtitlerr.core import artifact_store
+from dubtitlerr.core import artifact_store, toolcheck
 from dubtitlerr.core.common import (
     NON_DIALOGUE_STYLE,
     SIGNS_TITLE,
@@ -55,6 +55,17 @@ EXTRA_DIRS = load_extras()  # data/extras.txt is the source (see common.load_ext
 
 GLOSS_DIR = os.environ.get("GLOSSARY_DIR", "/config/glossaries")
 MIN_COUNT = int(os.environ.get("MINE_MIN_COUNT", "3"))
+
+
+class MissingTool(RuntimeError):
+    """An external binary the run cannot proceed without is not on PATH.
+
+    Raised from the probe instead of returning "" so the caller can end the run with a named
+    reason: a missing tool is the host's problem, not this episode's, and retrying it per file
+    is how "12 probed / 0 mineable" came to look like an empty show.
+    """
+
+
 # Bootstrap's bound: the most recent N episode files, by path name. A rescue run exists to
 # create a first glossary cheaply; walking a 400-episode show at ~37 s each is the sweep
 # this bound prevents. Overridable per run with --bootstrap-limit.
@@ -260,6 +271,12 @@ def eng_sub_text(video):
         # SAID, not swallowed. "" is the right answer for a release with no fansub track,
         # and that is common -- but a broken probe must not be indistinguishable from it.
         # Silence is how a wrong argument list ran against the whole library unnoticed.
+        # A MISSING binary is a different thing again: it is not this episode's problem, it
+        # is the host's, so it aborts the run instead of being retried per file (measured
+        # 2026-12-20: a host without ffprobe reported 12 probed / 0 mineable, twice, and both
+        # shows stayed without a glossary).
+        if isinstance(exc, FileNotFoundError):
+            raise MissingTool("ffprobe") from exc
         print(f"mine: could not read subtitle streams from {video}: {exc}")
         return ""
     cand = [
@@ -516,7 +533,7 @@ def main(argv=None):
     gpath = os.path.join(GLOSS_DIR, show + ".json")
     from dubtitlerr.glossary import glossary_lock
 
-    with glossary_lock.locked(gpath, "mine") as ok:  # the whole read-count-write: a busy glossary skips this sweep's mining
+    with glossary_lock.locked(gpath, "mine") as ok:  # the whole read-count-write: a missing tool is checked first below
         if not ok:
             return 0
         if args.bootstrap and os.path.exists(gpath):
@@ -529,7 +546,17 @@ def main(argv=None):
                 "normal mining window (new episodes only) applies. Nothing was read or written."
             )
             return 2
-        _mine(show_dir, show, gpath, bootstrap=args.bootstrap, bootstrap_limit=_bootstrap_limit(args.bootstrap_limit))
+        try:
+            _mine(show_dir, show, gpath, bootstrap=args.bootstrap, bootstrap_limit=_bootstrap_limit(args.bootstrap_limit))
+        except MissingTool as exc:
+            # A host problem, not an episode problem: name the binary and stop, instead of
+            # summarising a dozen unreadable files as "NOTHING MINEABLE".
+            print(
+                f"mine[{show}]: {exc} is not on PATH -- nothing was read or written.\n"
+                f"  {toolcheck.describe({str(exc): toolcheck.TOOLS[str(exc)]})}\n"
+                "  The container image installs it (ffmpeg); a host needs the same package on PATH."
+            )
+            return 3
     return 0
 
 
