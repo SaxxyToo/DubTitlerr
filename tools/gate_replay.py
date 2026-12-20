@@ -20,7 +20,7 @@ means the role-aware path changed a translation-role decision and the diff is no
 The table prints COUNTS ONLY. Subtitle text is never written to stdout, a file, or a commit.
 
 Usage:
-    python3 tools/gate_replay.py "/mnt/tdarr-media/anime-tv" --dub-show "DAN DA DAN"
+    python3 tools/gate_replay.py /media/anime --dub-show "DAN DA DAN"
     python3 tools/gate_replay.py path/to/library-or-stem --verbose
 
 Exit status: 0 when every show replayed, 1 when a translation-role regression was found.
