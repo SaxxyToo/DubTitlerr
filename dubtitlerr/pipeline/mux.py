@@ -549,7 +549,7 @@ def original_state(stem: str, *, video: str | None = None) -> tuple[str, str]:
     """(state, reason) — the English-original gate for one stem, FAIL CLOSED (#307).
 
     ``state`` is one of ``media_select.ORIGINAL_*``: ``ORIGINAL_ENGLISH`` (every audio
-    track is English: the show has no dub, there is nothing to deliver),
+    track is English; processed and published like a dub since #415),
     ``ORIGINAL_DUBBED`` (process it), or ``ORIGINAL_PROBE_FAILED`` (ffprobe error/unknown:
     SKIP the episode this pass and retry later — one probe failure must never carry an
     English original through to repair and publish). The rule lives in
@@ -577,13 +577,13 @@ def record_original_state(stem: str, state: str, reason: str) -> None:
     """Write the gate's verdict to the episode's ``mux`` stage record.
 
     Both the publish gate and the pre-repair CLI record skipped episodes so the
-    census can report them. A store failure must preserve the probe verdict.
+    census can report them. Only a failed probe skips now: an English original is
+    processed like a dub (#415), so it records nothing here. A store failure must
+    preserve the probe verdict.
     """
     try:
         if state == media_select.ORIGINAL_PROBE_FAILED:
             write_stage(stem, "mux", "probe-failed", reason)
-        elif state == media_select.ORIGINAL_ENGLISH:
-            write_stage(stem, "mux", "english-original")
     except Exception:  # noqa: BLE001 - recording is best effort; the verdict above is not
         pass
 
@@ -832,10 +832,7 @@ def process(orig, apply):
         if apply:
             record_original_state(stem, state, reason)
         return "probe-failed"
-    if state == media_select.ORIGINAL_ENGLISH:
-        if apply:
-            record_original_state(stem, state, reason)
-        return "english-original"
+    # ORIGINAL_ENGLISH publishes like a dub (#415).
     if apply:
         cleanup_old_temps(stem)
     stamp = stem + STAMP_SUFFIX
@@ -1038,9 +1035,8 @@ def main(argv=None):
         "--english-original",
         metavar="STEM",
         help="classify one stem's original audio and record the verdict: exit 0 when it is "
-        "all English (no dub; merge_pass.sh skips the episode before repair), 1 when it is a "
-        "dub show, 2 when the probe failed (fail closed: merge_pass.sh skips and retries "
-        "next pass)",
+        "all English (processed like a dub since #415), 1 when it is a dub show, 2 when the "
+        "probe failed (fail closed: merge_pass.sh skips and retries next pass)",
     )
     ap.add_argument("paths", nargs="*", help="explicit video paths; else walk MUX_ROOTS")
     a = ap.parse_args(argv)

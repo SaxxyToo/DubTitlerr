@@ -118,14 +118,14 @@ def test_probe_failed_is_a_failed_stage_outcome():
 # --- the ordinary paths are unchanged -------------------------------------------------
 
 
-def test_process_refuses_to_publish_an_english_original_episode(tmp_path, monkeypatch):
+def test_an_english_original_now_runs_the_normal_path(tmp_path, monkeypatch):
+    """#415: the owner publishes English originals; the gate no longer stops them, and records
+    nothing for them (here: the no-sidecar answer, which sits after the gate)."""
     monkeypatch.setattr(common, "OUTPUT_ROOT", "")
     stem = _video(tmp_path)
-    (tmp_path / "Show" / "ep01.eng.dubtitles.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nhi\n\n")
     monkeypatch.setattr(media_select, "probe_audio_streams", lambda v, timeout: _tracks("eng"))
-    assert mux.process(stem + ".mkv", apply=True) == "english-original"
-    assert common.read_stages(stem)["mux"]["outcome"] == "english-original"
-    assert sorted(p.name for p in (tmp_path / "Show").iterdir()) == ["ep01.eng.dubtitles.srt", "ep01.mkv"]
+    assert mux.process(stem + ".mkv", apply=True) == "no-sub"
+    assert (common.read_stages(stem).get("mux") or {}).get("outcome") != "english-original"
 
 
 def test_a_dub_show_still_runs_the_normal_path(tmp_path, monkeypatch):
@@ -140,14 +140,14 @@ def test_a_dub_show_still_runs_the_normal_path(tmp_path, monkeypatch):
 
 
 def test_cli_answers_for_merge_pass(tmp_path, monkeypatch, capsys):
-    """Exit 0 = English original (skip), 1 = dub show (process), 2 = probe failed (fail
-    closed: skip and retry). Each verdict is recorded with its reason: merge_pass.sh
-    checks the printed state before allowing repair."""
+    """Exit 0 = English original, 1 = dub show (both processed since #415), 2 = probe failed
+    (fail closed: skip and retry, recorded with its reason). merge_pass.sh checks the printed
+    state with the exit code before allowing repair."""
     monkeypatch.setattr(common, "OUTPUT_ROOT", "")
     stem = _video(tmp_path)
     monkeypatch.setattr(media_select, "probe_audio_streams", lambda v, timeout: _tracks("eng"))
     assert mux.main(["--english-original", stem]) == 0
-    assert common.read_stages(stem)["mux"]["outcome"] == "english-original"
+    assert "mux" not in common.read_stages(stem)
 
     monkeypatch.setattr(media_select, "probe_audio_streams", lambda v, timeout: _tracks("jpn"))
     assert mux.main(["--english-original", stem]) == 1
@@ -186,8 +186,10 @@ def test_process_probes_the_actual_video_with_a_shared_stem(tmp_path, monkeypatc
 
     def probe(video, timeout):
         seen.append(video)
-        return _tracks("eng") if video.endswith(".MP4") else _tracks("jpn", "eng")
+        if not video.endswith(".MP4"):
+            raise media_select.MediaProbeError("the sibling must not be probed")
+        return _tracks("eng")
 
     monkeypatch.setattr(media_select, "probe_audio_streams", probe)
-    assert mux.process(stem + ".MP4", apply=False) == "english-original"
+    assert mux.process(stem + ".MP4", apply=False) != "probe-failed"  # the sibling .mkv would fail
     assert seen == [stem + ".MP4"]

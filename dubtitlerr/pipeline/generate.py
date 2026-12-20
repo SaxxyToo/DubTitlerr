@@ -302,9 +302,9 @@ def original_state(video):
     """(state, reason) — the English-original gate for one video, FAIL CLOSED (#307).
 
     ``state`` is one of ``media_select.ORIGINAL_*`` (see ``media_select.classify_original``,
-    the one rule shared with mux's publish gate). Blue Eye Samurai and Afro Samurai are
-    English-original and the library carried 13 dubtitle sidecars for them because nothing
-    asked this question. ``ORIGINAL_PROBE_FAILED`` (ffprobe error/unknown) is a SKIP this
+    the one rule shared with mux's publish gate). ``ORIGINAL_ENGLISH`` is processed like a
+    dub since #415 (the owner publishes English originals too; #307 had refused them).
+    ``ORIGINAL_PROBE_FAILED`` (ffprobe error/unknown) is a SKIP this
     pass, retried later -- the old fail-open answer (a probe failure read as "not English
     original", so process the show) let one ffprobe error carry an English original through
     to transcribe, repair and publish.
@@ -1748,8 +1748,8 @@ def process(video):
     if artifact_store.exists(stem, gc.NO_SPEECH_KIND):  # gave up: the endpoint reported no speech
         return "no-speech"  # clear the marker to retry
     state, eo_reason = original_state(video)
-    if state == media_select.ORIGINAL_ENGLISH:
-        return "english-original"  # the show's original audio is English: there is no dub to transcribe
+    # An English original (every audio track English) is transcribed like a dub (#415): the
+    # owner publishes those shows too. Only the probe's fail-closed answer still skips.
     if state == media_select.ORIGINAL_PROBE_FAILED:
         # FAIL CLOSED (#307): ffprobe could not establish the original language (error or
         # unknown). No wav is extracted and nothing is transcribed this pass; the next sweep
