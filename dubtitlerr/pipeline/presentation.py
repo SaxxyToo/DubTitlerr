@@ -136,7 +136,7 @@ CLAUSE = ",;:"
 _TRAILING_QUOTES = "\"'”’)]}*"
 _TURN_LINE = re.compile(r"^\s*-\s+")
 
-PRESENTATION_EPOCH = 5  # 5 = full line-break rules + song-span lyric styling
+PRESENTATION_EPOCH = 6  # 5 = full line-break rules + song-span lyric styling; 6 = short gaps chained (#283)
 STAMP_KIND = "presentation"
 
 
@@ -589,8 +589,8 @@ def _unit_cards(unit: list[dict], ranges: list[tuple[int, int] | None], words: l
 # --- timing -------------------------------------------------------------------------
 
 
-def _time_cards(cards: list[dict], audio_duration: float | None) -> tuple[list[dict], dict]:
-    """Assign display times from speech spans: lead-in, linger, floor, gap, ceiling.
+def _time_cards(cards: list[dict], audio_duration: float | None, silences=None) -> tuple[list[dict], dict]:
+    """Assign display times from speech spans: lead-in, linger, floor, gap, ceiling, chain.
 
     Starts are placed first (speech onset minus ``LEAD_IN``), then each end is the
     last thing that has to move: ``LINGER`` past the last word, raised to
@@ -598,8 +598,15 @@ def _time_cards(cards: list[dict], audio_duration: float | None) -> tuple[list[d
     ``MIN_GAP`` before the NEXT card's start -- which is what makes a <80 ms churn gap
     impossible. A card that cannot reach ``MIN_DISPLAY`` because its neighbour starts
     immediately is counted (``min_duration_clamps``) instead of pushing text forward.
+
+    Last, a short gap is chained (#283): a gap under ``reflow.CHAIN_GAP`` that is not a
+    measured pause is closed to ``MIN_GAP`` by holding the earlier card, exactly as
+    ``reflow._chain_short_gaps`` does at generate time. Without this, the re-pass undid
+    reflow's chaining on every delivered file. A card that already has half a second of
+    air keeps its end, the ceiling is ``MAX_DISPLAY``, and with no ``silences`` (no
+    measurement) nothing is chained, as in reflow.
     """
-    stats = {"min_duration_clamps": 0, "churn_clamps": 0, "lead_clamps": 0}
+    stats = {"min_duration_clamps": 0, "churn_clamps": 0, "lead_clamps": 0, "gaps_chained": 0}
     n = len(cards)
     for c in cards:
         c["start"] = max(0.0, c["speech_start"] - LEAD_IN)
@@ -629,6 +636,21 @@ def _time_cards(cards: list[dict], audio_duration: float | None) -> tuple[list[d
             cards[i]["start"] = floor
             stats["lead_clamps"] += 1
             cards[i]["end"] = place_end(i)
+    if silences:
+        for i in range(n - 1):
+            c, nxt = cards[i], cards[i + 1]
+            gap = nxt["start"] - c["end"]
+            if gap <= MIN_GAP + reflow.EPS or gap >= reflow.CHAIN_GAP - reflow.EPS:
+                continue
+            if reflow.gap_is_measured_pause(c["end"], nxt["start"], silences):
+                continue
+            speech_end = reflow._speech_end([{"end": c["speech_end"]}], silences)
+            if c["end"] - speech_end >= 0.5 - reflow.EPS:
+                continue  # already has its half-second of air
+            target = min(nxt["start"] - MIN_GAP, c["start"] + MAX_DISPLAY)
+            if target > c["end"]:
+                c["end"] = target
+                stats["gaps_chained"] += 1
     return cards, stats
 
 
@@ -790,13 +812,16 @@ def restructure(
     cards: list[dict],
     words: list[dict] | None = None,
     audio_duration: float | None = None,
+    silences: list[dict] | None = None,
 ) -> tuple[list[dict], dict]:
     """Rebuild card structure and timing; returns (new cards, report).
 
     ``cards`` are dicts with ``start``, ``end`` and ``text`` (a delivered file's own
     cues, or reflow's cards -- both shapes work; ``source_start``/``source_end`` are
     honoured when present). ``words`` is the episode's word list, or None for a
-    structure-only pass. Every returned card carries ``start``, ``end`` and ``text``;
+    structure-only pass. ``silences`` are the episode's measured silence regions (the
+    ``silence`` artifact, on the words' timeline); they only decide which short gaps
+    are chained, and None chains nothing. Every returned card carries ``start``, ``end`` and ``text``;
     the token sequence of the whole list is guaranteed identical to the input's.
     """
     report = {
@@ -810,6 +835,7 @@ def restructure(
         "min_duration_clamps": 0,
         "churn_clamps": 0,
         "lead_clamps": 0,
+        "gaps_chained": 0,
         "unmapped_cards": 0,
         "refused_units": 0,
         "stretched_segments": 0,
@@ -915,7 +941,7 @@ def restructure(
         laid.extend(cards_out)
 
     if repaired:
-        laid, tstats = _time_cards(laid, audio_duration)
+        laid, tstats = _time_cards(laid, audio_duration, silences)
         for k, v in tstats.items():
             report[k] += v
     else:
@@ -1097,6 +1123,22 @@ def _load_words(stem: str) -> dict | None:
     return doc
 
 
+def _load_silences(stem: str) -> list[dict] | None:
+    """The episode's stored silence regions, or None (no measurement: nothing is chained).
+
+    Read as stored: the regions sit on the same timeline as the word list they were
+    measured with, so no re-measure is needed here.
+    """
+    from dubtitlerr.core import artifact_store
+
+    try:
+        doc = artifact_store.get_json(stem, "silence")
+        regions = (doc or {}).get("regions")
+        return [{"start": float(r["start"]), "end": float(r["end"])} for r in regions] if regions else None
+    except Exception:  # noqa: BLE001 - unreadable regions only switch chaining off
+        return None
+
+
 def episode_path(stem: str) -> str | None:
     """The subtitle file to rebuild: the pipeline artifact, else the published sidecar.
 
@@ -1122,13 +1164,15 @@ def episode_path(stem: str) -> str | None:
     return None
 
 
-def restructure_file(path: str, words_doc: dict | None, audio_duration: float | None, dry_run: bool = False) -> tuple[dict, bool]:
+def restructure_file(
+    path: str, words_doc: dict | None, audio_duration: float | None, dry_run: bool = False, silences: list[dict] | None = None
+) -> tuple[dict, bool]:
     """Rebuild one subtitle file; writes only when the result differs and is safe."""
     lines, events, fields = read_ass(path) if path.endswith(".ass") else read_srt(path)
     if not events:
         return {"skipped": "no dialogue events"}, False
     cards = [{"start": e["start"], "end": e["end"], "text": e["text"]} for e in events]
-    new_cards, report = restructure(cards, (words_doc or {}).get("words"), audio_duration)
+    new_cards, report = restructure(cards, (words_doc or {}).get("words"), audio_duration, silences)
     if not report.get("words_preserved", True):
         report["skipped"] = "word sequence would change"
         return report, False
@@ -1286,7 +1330,7 @@ def apply_episode(stem: str, dry_run: bool = False, force: bool = False) -> dict
     # the input's problem (a later stage may repair them), never a reason to throw away
     # every other improvement. JJK S01E12 lost a 268 -> 215 card rebuild this way.
     fails_before = publish_gate.evaluate(publish_gate.load_cues(stem)[1], duration) if backup is not None else []
-    report, changed = restructure_file(path, words_doc, duration, dry_run=dry_run)
+    report, changed = restructure_file(path, words_doc, duration, dry_run=dry_run, silences=_load_silences(stem))
     report["path"] = os.path.basename(path)
     report["words_source"] = "words.json" if words_doc else "cues-only"
     if not changed:
