@@ -418,7 +418,35 @@ def _apply_audio_start_offset(words, segments, audio_duration, offset):
     return audio_duration
 
 
+def stream_channels(video, idx):
+    """Channel count of audio stream ``idx``, or 0 when ffprobe cannot tell (then the plain downmix is used)."""
+    try:
+        r = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", str(idx), "-show_entries", "stream=channels", "-of", "json", video],
+            capture_output=True,
+            text=True,
+            timeout=gc.FFPROBE_TIMEOUT,
+            stdin=subprocess.DEVNULL,
+        )
+        return int((json.loads(r.stdout).get("streams") or [{}])[0].get("channels") or 0)
+    except Exception:  # noqa: BLE001 -- a probe failure only means "no centre-channel extraction"
+        return 0
+
+
+CENTER_PAN = "pan=mono|c0=FC"
+
+
 def extract_wav(video, idx, wav):
+    """Decode stream ``idx`` to 16 kHz mono wav. Surround tracks give the front-centre (dialogue) channel
+    when WHISPER_DIALOGUE_CENTER is on; a layout with no centre channel falls back to the plain downmix."""
+    if gc.DIALOGUE_CENTER and stream_channels(video, idx) >= 3:
+        if _extract_wav(video, idx, wav, CENTER_PAN):
+            return True
+        log("no front-centre channel in this layout; using the plain mono downmix")
+    return _extract_wav(video, idx, wav, "")
+
+
+def _extract_wav(video, idx, wav, pan):
     cmd = [
         "ffmpeg",
         "-nostdin",
@@ -436,8 +464,9 @@ def extract_wav(video, idx, wav):
         "-c:a",
         "pcm_s16le",
     ]
-    if gc.AUDIO_FILTER:  # V2 A8: empty WHISPER_AUDIO_FILTER = no filter (pre-A8 behavior)
-        cmd += ["-af", gc.AUDIO_FILTER]
+    filters = [f for f in (pan, gc.AUDIO_FILTER) if f]  # V2 A8: empty WHISPER_AUDIO_FILTER = no filter
+    if filters:
+        cmd += ["-af", ",".join(filters)]
     cmd.append(wav)
     r = subprocess.run(cmd, capture_output=True, timeout=gc.FFMPEG_TIMEOUT, stdin=subprocess.DEVNULL)
     if r.returncode != 0:
