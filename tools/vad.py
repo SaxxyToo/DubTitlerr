@@ -74,7 +74,6 @@ def backend_available(backend: str) -> bool:
 SAMPLE_RATE = 16000  # extract_audio_window() (timing_compare.py) always
 SAMPLE_WIDTH = 2  # produces 16k mono pcm_s16le, matching generate.py's
 # extract_wav() convention.
-VALID_FRAME_MS = (10, 20, 30)  # the only frame durations webrtcvad accepts
 DEFAULT_FRAME_MS = 30
 
 # Fraction of frames a window needs flagged "voiced" (webrtcvad) -- or fraction of the

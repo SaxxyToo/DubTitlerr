@@ -20,9 +20,6 @@ CONTRACT_LINE = "it worked Now we run"  # synthetic: two sentences run together,
 PING_TOKENS = 64
 CONTRACT_TOKENS = 256
 
-THINKING_STATES = ("not_needed", "off", "cannot_disable", "on_despite_flag")
-CONTRACT_STATES = ("ok", "wrapped", "failed")
-
 
 def _message(kind, payload):
     """(content, finish_reason, reasoning seen) from one reply, or None when the reply has no usable shape."""
