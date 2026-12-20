@@ -39,8 +39,11 @@ Script stems are shorthand for the pipeline package: `generate.py` is `dubtitler
 `dubtitlerr/review/`, `settings_*` in `dubtitlerr/settings/`. The shells drive stages as
 `python3 -m dubtitlerr.<sub>.<module>`.
 
-`mine_glossary.py --bootstrap` is the one manual exception to that order: it re-mines a show's
-already-delivered episodes to create a first glossary, and gen_loop never passes it. See
+`mine_glossary.py` bootstraps a show that has no `<Show>.json`: its sweep re-mines the show's
+already-delivered episodes to create that first glossary (newest first, bounded to the most
+recent episodes that carry a mineable English track), so a delivered show is never stuck
+fileless. `--bootstrap` runs the same walk on demand (gen_loop never passes it) and refuses
+when a glossary file already exists. See
 [Bootstrap a glossary for a show that shipped without one](How-To-Guides.md#bootstrap-a-glossary-for-a-show-that-shipped-without-one).
 
 A failed repair or signs stage skips mux for that episode. The episode is retried on the next

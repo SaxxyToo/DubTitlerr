@@ -727,7 +727,10 @@ def _show_tree(tmp_path, monkeypatch):
 
 
 def test_a_delivered_episode_is_not_mined_again(tmp_path, monkeypatch):
+    # The skip holds for a show that HAS a glossary (issue #319 made the file-presence test
+    # the gate: without a file the default path bootstraps instead, see the bootstrap block).
     show, read = _show_tree(tmp_path, monkeypatch)
+    (tmp_path / "gloss" / "Some Show.json").write_text(json.dumps({"show": "Some Show", "names": ["Zoro"]}))
     artifact_store.put_json(str(show / "Season 02" / "Some Show - S02E01"), "done", {})  # delivered
     monkeypatch.delenv("GENERATE_ONLY_RE", raising=False)
     mine_glossary.main()
@@ -758,6 +761,12 @@ def test_an_invalid_scope_pattern_mines_nothing(tmp_path, monkeypatch):
 # a .eng.dubtitles.* sibling -- so once the show is delivered the mining window is closed for
 # good. `--bootstrap` re-opens it, but ONLY for a show with no glossary file: it exists to
 # create the first one, never to widen the normal mining window.
+#
+# Issue #319 (the t-280 gap: Death Note 37 eps, Vinland Saga 29 with no glossary file): that
+# skip plus the "a sweep that admits nothing writes no file" rule kept a delivered show
+# fileless forever, and --bootstrap is a manual rescue nobody ran. The DEFAULT path now
+# bootstraps by itself when <show>.json does not exist -- same walk, same bound, same gates --
+# and keeps the delivered-skip window unchanged once the file is there. No new switch.
 
 
 def _bootstrap_tree(tmp_path, monkeypatch, episodes=3, delivered=True, glossary=None):
@@ -826,15 +835,98 @@ def test_bootstrap_mines_delivered_episodes_when_no_glossary_exists(tmp_path, mo
     assert json.loads(gpath.read_text())["names"] == ["Brownbeard"]
 
 
-def test_the_normal_mining_path_still_skips_delivered_episodes(tmp_path, monkeypatch):
-    """Regression: without --bootstrap nothing changes. The per-episode skip is what stops the
-    re-mining loop, and bootstrap may not weaken it."""
-    show, gpath, read = _bootstrap_tree(tmp_path, monkeypatch, episodes=2)
+# --- issue #319: the DEFAULT path auto-bootstraps a fileless show ------------------------
+#
+# (a) no glossary file + delivered episodes -> the first file, without --bootstrap;
+# (b) glossary file present -> the new-episodes-only window is kept;
+# (c) nothing mineable -> no file, and the probe count says so;
+# plus the invariance checks: same bound and order as the explicit path, same admission
+# gates, and the show directory is never written.
+
+
+def test_the_default_path_creates_a_first_glossary_for_a_delivered_show(tmp_path, monkeypatch, capsys):
+    """(a) The t-280 gap: every episode delivered, no <Show>.json, so the delivered-skip walk
+    admitted nothing and a sweep that admits nothing writes no file -- the show stayed
+    fileless forever. With no file the default path must take the bootstrap walk."""
+    show, gpath, read = _bootstrap_tree(tmp_path, monkeypatch, episodes=2)  # both delivered
+    monkeypatch.setattr(sys, "argv", ["mine_glossary.py", str(show)])  # NO --bootstrap
+
+    assert mine_glossary.main() == 0
+    assert sorted(read) == ["Some Show - S01E01.mkv", "Some Show - S01E02.mkv"], (
+        "delivered episodes are mined when the show has no glossary"
+    )
+    assert json.loads(gpath.read_text())["names"] == ["Brownbeard"], "the first glossary file exists"
+    out = capsys.readouterr().out
+    assert "probed 2 / mineable 2" in out
+
+
+def test_the_default_path_keeps_the_new_episodes_only_window_once_a_glossary_exists(tmp_path, monkeypatch):
+    """(b) The auto-bootstrap is gated on the file being ABSENT. With a glossary present the
+    ordinary window applies: delivered episodes stay skipped (the anti-re-mine loop), new
+    episodes are still mined, and the default path never refuses -- that exit is for the
+    explicit --bootstrap flag only."""
+    cfg = {"show": "Some Show", "names": ["Zoro"], "hard_fixes": {}}
+    show, gpath, read = _bootstrap_tree(tmp_path, monkeypatch, episodes=3, delivered=False, glossary=cfg)
+    artifact_store.put_json(str(show / "Some Show - S01E01"), "done", {})  # E01 delivered,
+    (show / "Some Show - S01E01.eng.dubtitles.ass").write_text("")  # E02/E03 are new
+    monkeypatch.setattr(sys, "argv", ["mine_glossary.py", str(show)])
+
+    assert mine_glossary.main() == 0, "an existing glossary is not a refusal on the default path"
+    assert sorted(read) == ["Some Show - S01E02.mkv", "Some Show - S01E03.mkv"], (
+        "the delivered episode is skipped; only new episodes are mined"
+    )
+    assert json.loads(gpath.read_text())["names"] == ["Zoro", "Brownbeard"], "additive only: the curated name survives"
+
+
+def test_a_zero_mineable_default_sweep_writes_nothing_and_logs_the_probe_count(tmp_path, monkeypatch, capsys):
+    """(c) The DAN DA DAN shape: the newest releases carry no English subtitle track. The walk
+    probes past them (the bound counts mineable episodes, not files), but if nothing is
+    mineable it must write nothing AND say so -- "0 new ep(s), no new terms" reads like a
+    completed no-op and let a dead run look done."""
+    show, gpath, read = _bootstrap_tree(tmp_path, monkeypatch, episodes=4)
+    monkeypatch.setattr(mine_glossary, "eng_sub_text", lambda p: read.append(os.path.basename(p)) or "")
     monkeypatch.setattr(sys, "argv", ["mine_glossary.py", str(show)])
 
     assert mine_glossary.main() == 0
-    assert read == []
-    assert not gpath.exists(), "nothing mined, so no file is created"
+    assert sorted(read) == [f"Some Show - S01E{i:02d}.mkv" for i in (1, 2, 3, 4)], "every file is probed"
+    assert not gpath.exists(), "a zero-mineable sweep writes nothing"
+    out = capsys.readouterr().out
+    assert "probed 4 / mineable 0" in out, "the probe count makes the empty window visible"
+
+
+def test_the_auto_bootstrap_is_bounded_and_newest_first(tmp_path, monkeypatch):
+    """Invariance: the default path takes the SAME bounded walk as --bootstrap -- newest
+    first, DEFAULT_BOOTSTRAP_LIMIT mineable episodes -- so it cannot re-read a whole show."""
+    show, gpath, read = _bootstrap_tree(tmp_path, monkeypatch, episodes=15)
+    monkeypatch.setattr(sys, "argv", ["mine_glossary.py", str(show)])  # NO --bootstrap
+
+    assert mine_glossary.main() == 0
+    assert read[0] == "Some Show - S01E15.mkv", "newest first"
+    assert sorted(read) == [f"Some Show - S01E{i:02d}.mkv" for i in range(4, 16)], "12 episodes, not 15"
+
+
+def test_the_auto_bootstrap_applies_the_same_admission_gates(tmp_path, monkeypatch):
+    """Invariance: bootstrap widens the window, never the gates -- below-floor evidence must
+    not create a first glossary on the default path."""
+    show, gpath, read = _bootstrap_tree(tmp_path, monkeypatch, episodes=1)
+    monkeypatch.setattr(mine_glossary, "eng_sub_text", lambda p: "I saw Brownbeard once.")  # bare count 1 < 3
+    monkeypatch.setattr(sys, "argv", ["mine_glossary.py", str(show)])
+
+    assert mine_glossary.main() == 0
+    assert not gpath.exists(), "MINE_MIN_COUNT applies unchanged: no file from sub-floor evidence"
+
+
+def test_the_auto_bootstrap_writes_only_the_glossary_file(tmp_path, monkeypatch):
+    """Invariance, media guardrail: the bootstrap walk reads the show directory and writes
+    only the glossary -- the episodes it mines are delivered, so a stray write would land in
+    the library."""
+    show, gpath, read = _bootstrap_tree(tmp_path, monkeypatch, episodes=2)
+    before = {p.name for p in show.iterdir()}
+    monkeypatch.setattr(sys, "argv", ["mine_glossary.py", str(show)])
+
+    assert mine_glossary.main() == 0
+    assert {p.name for p in show.iterdir()} == before, "the show directory is never written"
+    assert gpath.exists() and gpath.parent == tmp_path / "gloss"
 
 
 def test_bootstrap_is_bounded_to_the_most_recent_episodes(tmp_path, monkeypatch):
@@ -964,8 +1056,7 @@ def test_prompt_never_splits_a_name_to_fit_the_budget():
 def test_rebuild_upgrades_an_old_machine_prompt_in_place():
     cfg = {
         "initial_prompt": (
-            "This is Frieren: Beyond Journeys End, a Japanese anime (English dub). "
-            "Spell names correctly: Frieren, Fern."
+            "This is Frieren: Beyond Journeys End, a Japanese anime (English dub). Spell names correctly: Frieren, Fern."
         ),
         "names": ["Frieren", "Fern", "Stark", "Voll"],
     }
