@@ -27,7 +27,7 @@ Upstream DubTitlerr bakes a Whisper model into a ~13 GB image, needs an NVIDIA G
 | --- | --- | --- |
 | **Endpoint ASR backend** (`ASR_BACKEND=endpoint`) | Transcribe through any OpenAI-compatible `/audio/transcriptions` — OpenRouter, a llama-swap whisper, a Nous gateway — so a node needs no model, no torch, no GPU and no CUDA | `dubtitlerr/pipeline/generate.py` |
 | **One under-1 GB image** (`Dockerfile`) | Instead of ~13 GB: no torch, no ctranslate2, no baked model. The pipeline, the merge tooling and the review UI, with ASR at an endpoint | `Dockerfile` |
-| **Sidecar delivery and adoption** (`OUTPUT_MODE=sidecar`, `ADOPT_DUB_EN=1`) | Publish `<episode><SIDECAR_SUFFIX>.ass` beside the video instead of rewriting it (default suffix `.eng.dubtitles`), and run an existing sidecar from another pipeline through repair + signs merge | `merge_pass.sh`, `dubtitlerr/pipeline/mux.py`, `dubtitlerr/pipeline/publish_gate.py` |
+| **Sidecar delivery** (`OUTPUT_MODE=sidecar`) | Publish `<episode><SIDECAR_SUFFIX>.ass` beside the video instead of rewriting it (default suffix `.eng.dubtitles`) | `merge_pass.sh`, `dubtitlerr/pipeline/mux.py`, `dubtitlerr/pipeline/publish_gate.py` |
 | **Outbound notifications** | Send Discord, ntfy or generic-webhook messages when a sweep or merge pass ends or fails, configured in Settings > Connect with a per-provider triggers list and Test button | `dubtitlerr/core/notify.py`, `web/src/pages/settings/NotificationsPanel.svelte` |
 | **Agent-facing `/api/v1`** | A versioned, additive REST surface with a served OpenAPI document, so an agent or script can read status, queue, history and library and issue `run.request` / `system.restart` / `notification.test` with `X-Api-Key` | `dubtitlerr/review/review_api_v1.py`, `dubtitlerr/review/openapi.json` |
 
@@ -161,7 +161,7 @@ The entrypoint is the supervisor and ignores arguments, so run a one-off command
 ```sh
 git clone https://github.com/SaxxyToo/DubTitlerr && cd DubTitlerr
 cp .env.example .env
-# edit .env: MEDIA_ROOT and ANIME_ROOT
+# edit .env: set MEDIA_ROOT (ANIME_ROOT only if your in-container path differs)
 docker compose pull && docker compose up -d
 ```
 
@@ -182,6 +182,7 @@ Then open `http://<host>:8842/review/setup` to create the admin account. You do 
 | [Choosing a repair model](docs/wiki/Choosing-a-repair-model.md) | What rewrites the doubtful lines, and why names decide it. |
 | [ASR bakeoff data](docs/wiki/ASR-bakeoff-data.md) | The measurements behind those defaults, per entrant and per card. |
 | [Design decisions](docs/wiki/Design-decisions.md) | The decisions that are expensive to rediscover. |
+| [Roadmap](docs/wiki/Roadmap.md) | What is next, and the deadlines that bound it. |
 | [Agent notes](AGENTS.md) | The rules for changing the code. |
 
 ## Status
