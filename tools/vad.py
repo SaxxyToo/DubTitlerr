@@ -49,7 +49,7 @@ except ImportError:  # pragma: no cover -- exercised for real in this dev venv
     webrtcvad = None
 
 sys.path.insert(0, ".")
-from dubtitlerr.core import common  # noqa: E402
+from dubtitlerr.core import common
 
 log = common.log
 
@@ -196,7 +196,7 @@ def _vad_probe_webrtcvad(
     try:
         vad = webrtcvad.Vad(aggressiveness)
         voiced = [bool(vad.is_speech(f, SAMPLE_RATE)) for f in frames]
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         log("webrtcvad probe failed:", wav_path, e)
         return None
     return voiced_ratio_to_verdict(voiced, min_voiced_ratio)
@@ -231,7 +231,7 @@ def _vad_probe_ffmpeg_silencedetect(
             stdin=subprocess.DEVNULL,
             timeout=60,
         )
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         log("ffmpeg silencedetect failed:", wav_path, e)
         return None
     if r.returncode != 0:
@@ -265,6 +265,6 @@ def vad_probe(
             return _vad_probe_ffmpeg_silencedetect(wav_path, min_voiced_ratio=min_voiced_ratio)
         log("vad_probe: unknown backend", backend)
         return None
-    except Exception as e:  # belt-and-suspenders: VAD must never crash the run (spec-v3.md)
+    except Exception as e:  # noqa: BLE001 -- belt-and-suspenders: VAD must never crash the run (spec-v3.md)
         log("vad_probe failed:", wav_path, backend, e)
         return None

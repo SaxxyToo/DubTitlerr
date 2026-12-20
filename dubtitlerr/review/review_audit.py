@@ -66,7 +66,7 @@ def _queue_audit_stems() -> list:
     for root in media_roots():
         try:
             stems += artifact_store.stems(root=root, kind=unresolved.AUDIT_KIND)
-        except Exception:
+        except Exception:  # noqa: BLE001
             # An unreadable store contributes no rows; the glossary files still do.
             pass
     return sorted(set(stems))

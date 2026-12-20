@@ -57,8 +57,8 @@ def _stub_faster_whisper():
 
 _stub_faster_whisper()
 from dubtitlerr.pipeline import (  # noqa: E402
-    generate,  # noqa: E402  (must follow the faster_whisper stub above)
-    generate_config,  # noqa: E402
+    generate,  # must follow the faster_whisper stub above
+    generate_config,
 )
 
 # Saved before any fixture can stub it: the gate tests below restore the REAL classifier
@@ -3255,7 +3255,7 @@ def test_the_endpoint_request_asks_for_segments_as_well_as_words(tmp_path, monke
     wav.write_bytes(b"RIFF")
     try:
         generate.endpoint_transcribe(str(wav))
-    except Exception:
+    except Exception:  # noqa: BLE001
         pass  # the shape of the reply is not what this test is about
 
     granules = [v for k, v in seen.get("fields", []) if k == "timestamp_granularities[]"]

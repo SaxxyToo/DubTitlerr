@@ -61,16 +61,16 @@ import time
 import urllib.error
 
 sys.path.insert(0, ".")
-from dubtitlerr.core import artifact_store, common, llm_transport  # noqa: E402
-from dubtitlerr.glossary import glossary  # noqa: E402
+from dubtitlerr.core import artifact_store, common, llm_transport
+from dubtitlerr.glossary import glossary
 from dubtitlerr.pipeline import (
-    hallucination,  # noqa: E402
-    ordering,  # noqa: E402
-    qc,  # noqa: E402
-    reflow,  # noqa: E402
-    repair,  # noqa: E402
+    hallucination,
+    ordering,
+    qc,
+    reflow,
+    repair,
 )
-from dubtitlerr.pipeline.guards.tokens import _proper_cores  # noqa: E402
+from dubtitlerr.pipeline.guards.tokens import _proper_cores
 
 CONF_SUFFIX = ".dubtitles.conf.json"
 
@@ -358,7 +358,7 @@ def ask_ollama(ollama, model, prompt):
     t0 = time.monotonic()
     try:
         out = _first_line(_post_json(ollama, body).get("response", "").strip())
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         out = f"<ERROR {e}>"
     return out, time.monotonic() - t0
 
@@ -371,7 +371,7 @@ def ask_llamacpp(url, prompt):
     t0 = time.monotonic()
     try:
         out = _first_line(_post_json(url, body).get("content", "").strip())
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         out = f"<ERROR {e}>"
     return out, time.monotonic() - t0
 
@@ -394,7 +394,7 @@ def ask_llamacpp_chat(url, prompt):
         if not out:
             why = "thinking not disabled?" if msg.get("reasoning_content") else "no content"
             out = f"<EMPTY {why}>"
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         out = f"<ERROR {e}>"
     return out, time.monotonic() - t0
 
@@ -509,7 +509,7 @@ def ask_openai(
                 else:
                     out = f"<ERROR {_error_label(e)}>"
                 break
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 out = f"<ERROR {_error_label(e)}>"
                 break
     if usage_sink is not None:

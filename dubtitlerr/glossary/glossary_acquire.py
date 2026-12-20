@@ -375,7 +375,7 @@ def adjudicate_merge(variant: str, canonical: str, ctx_v: list, ctx_c: list, sho
                 },
             )  # fmt: skip
         return _merge_via_llm(variant, canonical, ctx_v, ctx_c, show, backend)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         log("acquire: merge adjudication failed:", variant, e)
         return none
 
@@ -1276,7 +1276,7 @@ def _acquire(gloss_path: str, show_dir: str, apply: bool = False, override: str 
         return {"show": show, "note": "wiki unresolved", "files": files}
     try:
         titles = glossary_verify.fetch_titles(api, show)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         return {"show": show, "wiki": api, "note": f"titles-failed: {e}", "files": files}
     if not titles:
         return {"show": show, "wiki": api, "note": "no titles fetched", "files": files}
@@ -1327,7 +1327,7 @@ def _acquire(gloss_path: str, show_dir: str, apply: bool = False, override: str 
         if nfo_present and not nfo_parsed:
             log(f"  WARNING {show}: {nfo_present} .nfo file(s) found, 0 parsed -- check the per-episode .nfo naming convention")
 
-        def admission_fn(tok):  # noqa: F811 -- intentional shadow, only reachable when admission_active
+        def admission_fn(tok):  # intentional shadow, only reachable when admission_active
             stems = cands.get(tok, {}).get("contributing_stems", ())
             methods = {stem_admission[s][1] for s in stems if s in stem_admission}
             if not stems or not methods:
@@ -1399,7 +1399,7 @@ def _acquire(gloss_path: str, show_dir: str, apply: bool = False, override: str 
             adj = glossary_verify.adjudicate_journaled(
                 term, cands_b, show, journal, backend=glossary_verify.acquire_backend()
             )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             log("acquire: adjudicate failed:", term, e)
             continue
         if adj is None or adj.get("confidence") != "high" or not adj.get("canonical"):
@@ -1447,7 +1447,7 @@ def _acquire(gloss_path: str, show_dir: str, apply: bool = False, override: str 
             # to <glossary>.archived.jsonl beside the file.
             archived = glossary_verify.finalize_flags(out, gloss_path, titles)
             _write_json(gloss_path, out)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             try:
                 os.remove(gloss_path + ".tmp")
             except OSError:

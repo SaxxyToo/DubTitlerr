@@ -128,7 +128,7 @@ def list_attachment_filenames(video):
             atts = [att.get("file_name", "") for att in data.get("attachments", []) if att.get("file_name")]
             if atts:
                 return atts
-    except Exception:
+    except Exception:  # noqa: BLE001
         # No usable attachment list from mkvmerge: fall through to the ffprobe probe below.
         pass
     try:
@@ -153,7 +153,7 @@ def list_attachment_filenames(video):
         if r.returncode == 0:
             streams = json.loads(r.stdout).get("streams", [])
             return [(st.get("tags") or {}).get("filename", "") for st in streams if (st.get("tags") or {}).get("filename")]
-    except Exception:
+    except Exception:  # noqa: BLE001
         # Probe failed or carried no filenames: the caller treats that as 'no attachments'.
         pass
     return []
@@ -578,7 +578,7 @@ def build(video, dub_srt, out_ass):
                 continue
             try:
                 subs = pysubs2.load(ex)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 log("  load fail", idx, e)
                 failed_streams += 1
                 continue
@@ -819,7 +819,7 @@ def process_one(srt):
 
     try:
         res, signs, dub = build(video, srt, part)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         log("build error:", srt, e)
         _drop_part()
         write_stage(stem, "signs", "build-error", str(e))

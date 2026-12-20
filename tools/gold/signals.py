@@ -33,9 +33,9 @@ import sys
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import compare_runs as cr  # noqa: E402
-import quality as q  # noqa: E402
-import score as g  # noqa: E402
+import compare_runs as cr
+import quality as q
+import score as g
 
 LOW_PROB = 0.5  # a word whisper gave less than even odds
 # A show drifts when, between the old and the new store, any of these moves the wrong way by at

@@ -127,7 +127,7 @@ def _resolve_redirects(
     try:
         glossary_verify._http_json = fetch_json
         targets, redirs_ok = redirect_targets(wiki, titles)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return titles, False
     finally:
         glossary_verify._http_json = orig_http
@@ -455,7 +455,7 @@ def resolve_scope(
         url = f"{wiki}?action=parse&page={urllib.parse.quote(index_page)}&prop=wikitext&format=json"
         try:
             resp = fetch_json(url)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             msg = f"http error fetching index page {index_page}: {e}"
             return ScopeResult(titles=set(), complete=False, rung=rung, notes=[msg])
 
@@ -514,7 +514,7 @@ def resolve_scope(
             arc_url = f"{wiki}?action=parse&page={urllib.parse.quote(arc_title)}&prop=wikitext&format=json"
             try:
                 arc_resp = fetch_json(arc_url)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 complete = False
                 notes.append(f"http error fetching arc page {arc_title}: {e}")
                 continue
@@ -556,7 +556,7 @@ def resolve_scope(
         url = f"{wiki}?action=parse&page={urllib.parse.quote(page_title)}&prop=links|wikitext&format=json"
         try:
             resp = fetch_json(url)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             msg = f"http error fetching season page {page_title}: {e}"
             return ScopeResult(titles=set(), complete=False, rung=rung, notes=[msg])
 
@@ -588,7 +588,7 @@ def resolve_scope(
                     complete = False
                     err_msg = ep_resp.get("error") if ep_resp else "empty"
                     notes.append(f"error fetching episode_list_page {ep_list_page}: {err_msg}")
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 complete = False
                 notes.append(f"http error fetching episode_list_page {ep_list_page}: {e}")
         elif season_wt:
@@ -628,7 +628,7 @@ def resolve_scope(
             try:
                 resp = fetch_json(url)
                 pages_fetched += 1
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 complete = False
                 notes.append(f"http error fetching allpages (page {pages_fetched}): {e}")
                 break

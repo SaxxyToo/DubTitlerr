@@ -90,7 +90,7 @@ def post_json(url, body, headers=None, *, connect, read, deadline, pace=None):
         expired.set()
         try:
             sock[0].shutdown(socket.SHUT_RDWR)
-        except Exception:
+        except Exception:  # noqa: BLE001
             # The socket may never have connected, or is already shut down; the blocked read still wakes on `expired`.
             pass
 

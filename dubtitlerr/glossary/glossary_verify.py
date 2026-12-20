@@ -1005,7 +1005,7 @@ def _wiki_knows_title(api: str, title: str) -> bool:
     url = api + "?action=query&list=search&srlimit=1&format=json&srsearch=" + urllib.parse.quote(_clean_title(title))
     try:
         j = _http_json(url)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return True
     return bool(j.get("query", {}).get("search"))
 
@@ -1041,7 +1041,7 @@ def resolve_wiki(title: str, override: str | None = None) -> str | None:
                 continue  # a stub or a hostname collision, not the show's wiki
             if _wiki_knows_title(api, title):
                 return api
-        except Exception:
+        except Exception:  # noqa: BLE001
             continue
     return None
 
@@ -1064,7 +1064,7 @@ def arc_categories_checked(wiki_api: str, arc: str) -> tuple[list[str], bool]:
     url = wiki_api + "?action=query&list=search&srnamespace=14&srlimit=25&format=json&srsearch=" + urllib.parse.quote(arc)
     try:
         resp = _http_json(url)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return [], False
     out = []
     for hit in resp.get("query", {}).get("search", []):
@@ -1171,7 +1171,7 @@ def resolve_redirects(wiki_api: str, titles: set[str]) -> set[str]:
         )
         try:
             resp = _http_json(url)
-        except Exception:
+        except Exception:  # noqa: BLE001
             continue  # this chunk's titles stay unresolved, already in `out`
         q = resp.get("query", {})
         for r in q.get("redirects", []):
@@ -1210,7 +1210,7 @@ def fetch_episode_titles(wiki_api: str, show_key: str, page_title: str) -> list[
     url = wiki_api + "?action=parse&prop=wikitext&format=json&page=" + urllib.parse.quote(page_title)
     try:
         wt = _http_json(url)["parse"]["wikitext"]["*"]
-    except Exception:
+    except Exception:  # noqa: BLE001
         return []
     titles = sorted(resolve_redirects(wiki_api, plot_section_links(wt)))
     if titles:
@@ -1258,7 +1258,7 @@ def arc_page_links_checked(wiki_api: str, arc: str) -> tuple[set[str], bool]:
     # treated as no resolution rather than a plausible-looking cast.
     try:
         resp = _http_json(url)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return set(), False
     try:
         wt = resp["parse"]["wikitext"]["*"]
@@ -1295,7 +1295,7 @@ def fetch_arc_titles_checked(wiki_api: str, arc: str) -> tuple[set[str], bool]:
                 url += "&cmcontinue=" + urllib.parse.quote(cont)
             try:
                 resp = _http_json(url)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 complete = False
                 break
             titles |= {m["title"] for m in resp.get("query", {}).get("categorymembers", [])}
@@ -1321,7 +1321,7 @@ def redirect_targets(wiki_api: str, titles) -> tuple[dict[str, str], bool]:
         url = wiki_api + "?action=query&redirects=1&format=json&titles=" + urllib.parse.quote("|".join(items[k : k + 50]))
         try:
             resp = _http_json(url)
-        except Exception:
+        except Exception:  # noqa: BLE001
             complete = False
             continue
         # A MediaWiki API error arrives as HTTP 200 with an `error` object and no `query`: that chunk did not come back, whatever
@@ -1354,7 +1354,7 @@ def fetch_titles(wiki_api: str, show_key: str) -> list[str]:
     for _ in range(40):  # page cap (40 * 500 = 20k titles)
         try:
             resp = _http_json(allpages_url(wiki_api, cont))
-        except Exception:
+        except Exception:  # noqa: BLE001
             complete = False
             break
         ts, cont = parse_allpages(resp)

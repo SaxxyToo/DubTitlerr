@@ -346,7 +346,7 @@ def media_duration(path):
             stdin=subprocess.DEVNULL,
         )
         dur = float(json.loads(r.stdout)["format"]["duration"])
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         log("ffprobe duration failed", path, e)
         return None
     return dur if dur > 0 else None
@@ -383,7 +383,7 @@ def audio_start_time(video, idx):
         if stream is None:
             return None
         return float(stream["start_time"])
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         log("ffprobe audio start failed", video, e)
         return None
 
@@ -1878,7 +1878,7 @@ def process(video):
     # that says nothing looks identical to one that simply needed transcribing.
     try:
         write_words(stem, words, segments, audio_duration, initial_prompt=gc.INITIAL_PROMPT)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         rec.count("words_missing")
         log("words.json write failed (episode stays GPU-only):", stem, e)
     return text_stages(stem, words, segments, audio_duration, rec)
@@ -2077,7 +2077,7 @@ def main():
         try:
             statuses[v] = process_text(v)
             log("  ", statuses[v])
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             statuses[v] = f"error: {type(e).__name__}"
             log("  ERROR", type(e).__name__, e)  # one bad sidecar must not abort the show
     for v in transcribe_todo:
@@ -2097,7 +2097,7 @@ def main():
                 _clear_failure_markers(os.path.splitext(v)[0])
                 for k in totals:
                     totals[k] += _LAST_STATS.get(k, 0)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             statuses[v] = f"error: {type(e).__name__}"
             log("  ERROR", type(e).__name__, e)
             # V2 C15: gate on the exception TYPE, not a substring match on "cuda" in the

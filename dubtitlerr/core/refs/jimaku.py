@@ -68,7 +68,7 @@ class Response:
 def _urllib_opener(url, headers, timeout):
     request = urllib.request.Request(url, headers=headers, method="GET")
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - https enforced by _check_url
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # https enforced by _check_url
             start = response.geturl()
             _check_url(start)
             body = b""

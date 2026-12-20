@@ -36,7 +36,7 @@ from dubtitlerr.core import heartbeat as _heartbeat
 # import time cannot come from this module. Re-exported here because common is the shared
 # helper surface the rest of the pipeline imports.
 from dubtitlerr.core.atomic_file import MODE_KEEP, SIDECAR_MODE, atomic_write, atomic_write_bytes  # noqa: F401
-from dubtitlerr.core.media_types import VIDEO_EXTS  # noqa: F401 - re-exported as common.VIDEO_EXTS
+from dubtitlerr.core.media_types import VIDEO_EXTS  # re-exported as common.VIDEO_EXTS
 
 MEDIA_UID = int(os.environ.get("MEDIA_UID", "1000"))
 MEDIA_GID = int(os.environ.get("MEDIA_GID", "100"))
@@ -658,7 +658,7 @@ def read_stamp(path: str) -> dict | None:
     """The stored ``done`` artifact for a stamp path, or None when absent/corrupt."""
     try:
         return _store.get_json(_stamp_stem(path), "done")
-    except Exception:
+    except Exception:  # noqa: BLE001
         # Same fail-open contract as the old file reader: an unreadable stamp is a
         # missing stamp, so callers treat the episode as not-done rather than crashing.
         return None
@@ -797,7 +797,7 @@ def _read_stages_doc(stem: str) -> dict:
     # that is only asking whether a stage ran.
     try:
         data = _store.get_json(stem, "stages")
-    except Exception:
+    except Exception:  # noqa: BLE001
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -993,7 +993,7 @@ def _probe_sub_tracks(video, sub_langs):
             timeout=90,
         )
         streams = json.loads(r.stdout).get("streams", [])
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         log("ffprobe failed:", video, e)
         return []
     out = []
@@ -1142,7 +1142,7 @@ def _load_stream_events(video, idx):
             return []
         try:
             return pysubs2.load(ex).events
-        except Exception:
+        except Exception:  # noqa: BLE001
             return []
 
 
@@ -1373,7 +1373,7 @@ def llm_chat(
     try:
         data = _post_json(url, body)
         out = (llm_transport.chat_choice(data)[0] if backend == "llamacpp" else data.get("response", "")) or ""
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         log("  llm fail:", e)
         return ""
     return llm_reply.subtitle_line(out) if first_line else llm_reply.strip_reasoning(out)

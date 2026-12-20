@@ -72,7 +72,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from dubtitlerr.pipeline import (
     generate_config,
-    hallucination,  # noqa: E402
+    hallucination,
 )
 
 # generate is imported LAZILY inside the functions that transcribe: it pulls in
@@ -107,7 +107,7 @@ def vram_used_mib() -> int | None:
             timeout=15,
         )
         return int(out.stdout.strip().split("\n")[0])
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -499,7 +499,7 @@ def run_whisper(name: str, videos: list[str], compute_type: str, model_dir: str)
     t_load = time.monotonic()
     try:
         wm = WhisperModel(name, device="cuda", compute_type=compute_type, download_root=model_dir)
-    except Exception as e:  # OOM or missing model IS the result for this entrant
+    except Exception as e:  # noqa: BLE001 -- OOM or missing model IS the result for this entrant
         run.error = f"{type(e).__name__}: {e}"
         print(f"  {name}: LOAD FAILED: {run.error[:150]}", flush=True)
         return run
@@ -558,7 +558,7 @@ def run_whisper(name: str, videos: list[str], compute_type: str, model_dir: str)
                     # single-episode reference (e.g. a mislabelled-SDH dub script) can
                     # be scored against exactly the audio it actually covers.
                     ep["text"] = " ".join(ep_texts)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             ep["error"] = f"{type(e).__name__}: {e}"
         ep["wall_s"] = round(time.monotonic() - t0, 1)
         peak = max(peak, vram_used_mib() or 0)
@@ -592,7 +592,7 @@ def run_nemo(model_name: str, videos: list[str], device: str) -> NemoRun:
             # compute_type, so NeMo entrants need the same explicit precision choice
             # rather than silently taking 2x the VRAM of every other entrant here.
             model = model.half()
-    except Exception as e:  # OOM, offline, or missing model IS the result for this entrant
+    except Exception as e:  # noqa: BLE001 -- OOM, offline, or missing model IS the result for this entrant
         run.error = f"{type(e).__name__}: {e}"
         print(f"  {model_name}: LOAD FAILED: {run.error[:150]}", flush=True)
         return run
@@ -649,7 +649,7 @@ def run_nemo(model_name: str, videos: list[str], device: str) -> NemoRun:
                     ep["text"] = " ".join(ep_texts)
                     if not ep_texts:
                         ep["error"] = "empty-transcript"
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             ep["error"] = f"{type(e).__name__}: {e}"
         ep["wall_s"] = round(time.monotonic() - t0, 1)
         if device == "cuda":
@@ -732,7 +732,7 @@ def run_qwen(model_name: str, videos: list[str], device: str) -> QwenRun:
             dtype=torch.float16 if device == "cuda" else torch.float32,
             max_new_tokens=QWEN_MAX_NEW_TOKENS,
         )
-    except Exception as e:  # OOM, offline, or missing model IS the result for this entrant
+    except Exception as e:  # noqa: BLE001 -- OOM, offline, or missing model IS the result for this entrant
         run.error = f"{type(e).__name__}: {e}"
         print(f"  {model_name}: LOAD FAILED: {run.error[:150]}", flush=True)
         return run
@@ -774,7 +774,7 @@ def run_qwen(model_name: str, videos: list[str], device: str) -> QwenRun:
                     ep["text"] = " ".join(ep_texts)
                     if not ep_texts:
                         ep["error"] = "empty-transcript"
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             ep["error"] = f"{type(e).__name__}: {e}"
         ep["wall_s"] = round(time.monotonic() - t0, 1)
         if device == "cuda":
@@ -859,7 +859,7 @@ def run_endpoint(url: str, label: str, videos: list[str]) -> WhisperRun:
                         run.words.extend(ws)
                         ep["segments"] = len(segs)
                         ep["text"] = " ".join(s["text"] for s in segs)
-            except Exception as e:  # one bad episode must not throw away the endpoint's run
+            except Exception as e:  # noqa: BLE001 -- one bad episode must not throw away the endpoint's run
                 ep["error"] = f"{type(e).__name__}: {e}"
             ep["wall_s"] = round(time.monotonic() - t0, 1)
             run.episodes.append(ep)

@@ -33,7 +33,7 @@ def _stub_faster_whisper():
 _stub_faster_whisper()
 from dubtitlerr.core import artifact_store, common  # noqa: E402
 from dubtitlerr.pipeline import (  # noqa: E402
-    generate,  # noqa: E402
+    generate,
     generate_config,
 )
 from dubtitlerr.review import review_requests as rr  # noqa: E402

@@ -131,7 +131,7 @@ def one_call(model, prompt, key, limiter, cfg):
                 detail = ""
                 try:
                     detail = e.read().decode()[:400]
-                except Exception:
+                except Exception:  # noqa: BLE001
                     pass
                 last_err = f"HTTP {e.code} {detail}"
                 if e.code == 429:

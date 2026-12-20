@@ -1255,7 +1255,7 @@ def test_h1_safe_grammar_property_random_walk_timing():
         try:
             res = validate({"show": "One Pace", "episode_re": cand}, anime_root=None)
             accepted.append(res["episode_re"])
-        except Exception:
+        except Exception:  # noqa: BLE001
             continue
 
     assert len(accepted) == 300, f"Only generated {len(accepted)} patterns"

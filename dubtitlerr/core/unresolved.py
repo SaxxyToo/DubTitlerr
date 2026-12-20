@@ -131,7 +131,7 @@ def items(stem: str) -> list:
     torn or hand-edited payload costs that entry rather than the queue."""
     try:
         return artifact_store.read_jsonl(stem, KIND)
-    except Exception:
+    except Exception:  # noqa: BLE001
         # Observability, not a dependency: an unreadable store reads as an empty queue.
         return []
 
@@ -142,7 +142,7 @@ _WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)*")
 def _load_counters(stem: str) -> dict:
     try:
         doc = artifact_store.get_json(stem, COUNTER_KIND)
-    except Exception:
+    except Exception:  # noqa: BLE001
         doc = None
     if isinstance(doc, dict):
         for key in ("counts", "days", "sampled", "sample_day"):
@@ -165,7 +165,7 @@ def _save_counters(stem: str, doc: dict) -> bool:
     try:
         artifact_store.put_json(stem, COUNTER_KIND, doc)
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001
         # Same contract as the file writer: a counter that cannot be stored is a False
         # return, never an exception on an episode that otherwise generated.
         return False
@@ -216,7 +216,7 @@ def audit(stem: str, limit: int = 50) -> list:
     """Newest-first queue audit (expiry, undo), bounded by queue_policy.AUDIT_MAX."""
     try:
         return queue_policy.audit_records_read(artifact_store.read_jsonl(stem, AUDIT_KIND), limit)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return []
 
 
@@ -229,7 +229,7 @@ def _audit(stem: str, records: list) -> bool:
         existing = artifact_store.read_jsonl(stem, AUDIT_KIND)
         artifact_store.write_jsonl(stem, AUDIT_KIND, queue_policy.audit_records_append(existing, records))
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -561,7 +561,7 @@ def _rewrite(stem: str, doc: list) -> bool:
     try:
         artifact_store.write_jsonl(stem, KIND, doc)
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -586,7 +586,7 @@ def record(stem: str, stage: str, reason: str, **fields) -> bool:
         # bounded by P33, so rewriting the row is cheap at this size.
         artifact_store.append_jsonl(stem, KIND, entry)
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001
         # The module's contract: observability never fails an episode that otherwise
         # generated. Any store failure here is a False return, never a traceback.
         return False
@@ -733,7 +733,7 @@ def main(argv=None):
     # ``unresolved`` row under the target directory. A target that is itself a stem wins.
     try:
         stems = [a.target] if artifact_store.exists(a.target, KIND) else artifact_store.stems(root=a.target, kind=KIND)
-    except Exception:
+    except Exception:  # noqa: BLE001
         stems = []
     total = 0
     for stem in stems:

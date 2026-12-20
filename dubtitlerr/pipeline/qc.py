@@ -280,7 +280,7 @@ def write(path, doc):
         os.chmod(tmp, 0o664)
         os.replace(tmp, path)
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001
         if tmp is not None:
             try:
                 os.unlink(tmp)

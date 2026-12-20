@@ -57,7 +57,7 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from dubtitlerr.core import common, reftracks  # noqa: E402
+from dubtitlerr.core import common, reftracks
 
 SCHEMA = 1
 

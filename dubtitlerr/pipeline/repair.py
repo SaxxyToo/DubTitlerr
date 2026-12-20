@@ -189,7 +189,7 @@ from dubtitlerr.pipeline.repair_http import (  # noqa: F401 - re-exported: suite
 )
 from dubtitlerr.pipeline.repair_prompt import (
     GLOSSARY_DIR,  # noqa: F401 - re-exported: tools/gate_replay.py reads repair.GLOSSARY_DIR
-    _glossary_terms,  # noqa: F401 - re-exported: tests call repair._glossary_terms
+    _glossary_terms,  # re-exported: tests call repair._glossary_terms
     build_prompt,
     glossary_for,
 )
@@ -330,7 +330,7 @@ def prior_repairs(stem):
     zero, exactly like the old missing/corrupt file."""
     try:
         return int((artifact_store.get_json(stem, "repair-summary") or {}).get("repaired", 0))
-    except Exception:
+    except Exception:  # noqa: BLE001
         return 0
 
 

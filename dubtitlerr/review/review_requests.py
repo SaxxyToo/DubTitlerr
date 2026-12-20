@@ -53,12 +53,12 @@ def unresolved_pending_count(root: str) -> int:
     total = 0
     try:
         stems = artifact_store.stems(root=root, kind=UNRESOLVED_KIND)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return 0
     for stem in stems:
         try:
             entries = artifact_store.read_jsonl(stem, UNRESOLVED_KIND)
-        except Exception:
+        except Exception:  # noqa: BLE001
             continue
         total += sum(1 for entry in entries if isinstance(entry, dict) and not entry.get("resolved"))
     return total
@@ -1051,7 +1051,7 @@ def is_window_open(schedule_file: str | None = None, now: datetime.datetime | No
     try:
         with open(sfile, encoding="utf-8") as f:
             sched = json.load(f)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return True
 
     if not isinstance(sched, dict) or not sched.get("enabled", False):
@@ -1060,7 +1060,7 @@ def is_window_open(schedule_file: str | None = None, now: datetime.datetime | No
     tz_str = sched.get("tz", "UTC")
     try:
         tz = zoneinfo.ZoneInfo(tz_str)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         print(f"review_requests: warning: unknown or unresolvable timezone {tz_str}: {e}; failing open", file=sys.stderr)
         return True
 
@@ -1072,7 +1072,7 @@ def is_window_open(schedule_file: str | None = None, now: datetime.datetime | No
     try:
         oh, om = map(int, open_str.split(":"))
         ch, cm = map(int, close_str.split(":"))
-    except Exception:
+    except Exception:  # noqa: BLE001
         return True
 
     cur_min = cur_dt.hour * 60 + cur_dt.minute
@@ -1212,7 +1212,7 @@ def get_schedule(schedule_file: str | None = None) -> dict:
             "close": str(data.get("close", "00:00")),
             "tz": str(data.get("tz", "UTC")),
         }
-    except Exception:
+    except Exception:  # noqa: BLE001
         return dict(DEFAULT_SCHEDULE)
 
 
@@ -1248,7 +1248,7 @@ def validate_schedule(body: dict) -> dict:
 
     try:
         zoneinfo.ZoneInfo(tz)
-    except Exception:
+    except Exception:  # noqa: BLE001
         raise Refused(400, f"invalid timezone: {tz}") from None
 
     return {
@@ -1383,7 +1383,7 @@ def main() -> None:
                 }
                 print(json.dumps(out_doc))
                 break
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 print(f"skipping invalid request file {p}: {e}", file=sys.stderr)
                 finish(p, ok=False, error="invalid request file")
 
@@ -1403,7 +1403,7 @@ def main() -> None:
             sys.exit(1)
         try:
             mark_running(args[1])
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             print(f"error marking running: {e}", file=sys.stderr)
             sys.exit(1)
 
@@ -1413,7 +1413,7 @@ def main() -> None:
             sys.exit(1)
         try:
             requeue(args[1])
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             print(f"error requeuing request: {e}", file=sys.stderr)
             sys.exit(1)
 
@@ -1427,7 +1427,7 @@ def main() -> None:
         reason = args[3] if len(args) > 3 else None
         try:
             finish(path, ok=ok, error=reason)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             print(f"error finishing request: {e}", file=sys.stderr)
             sys.exit(1)
 
@@ -1449,7 +1449,7 @@ def main() -> None:
         ok, reason = verdict(report, rc)
         try:
             finish(path, ok=ok, error=reason, report=report)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             print(f"error finishing request: {e}", file=sys.stderr)
             sys.exit(1)
         print(f"request {'done' if ok else 'failed'}" + (f": {reason}" if reason else ""))

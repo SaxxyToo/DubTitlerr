@@ -33,8 +33,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from dubtitlerr.core import artifact_store, common, decisions  # noqa: E402
-from dubtitlerr.pipeline import repair  # noqa: E402
+from dubtitlerr.core import artifact_store, common, decisions
+from dubtitlerr.pipeline import repair
 
 JUDGED_REASONS = ("rejected_guard", "rejected_name_invented", "rejected_name_part")
 DEFAULT_DURATION = 6.0  # only for an entry whose conf.json lost the card; counted, never silent

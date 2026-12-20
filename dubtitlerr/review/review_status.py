@@ -69,7 +69,7 @@ def _read_repair_summary(stem: str) -> str | None:
     """Read the stored repair summary (kind ``repair-summary``) without an exists() probe."""
     try:
         data = artifact_store.get_json(stem, "repair-summary")
-    except Exception:
+    except Exception:  # noqa: BLE001
         # No status row, or an unreadable one: the caller reports 'unknown'.
         return None
     if isinstance(data, dict):
@@ -91,7 +91,7 @@ def _pending_count(stem: str, open_entries, stores: dict) -> int:
             stores[sh] = decisions.load(sh, decisions.DECISIONS_DIR) if sh else {}
         live = unresolved.undecided(entries, stores[sh])
         return len(live)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return 0
 
 
@@ -213,7 +213,7 @@ def _inspect_episode_safe(stem: str, open_entries, stores: dict) -> dict:
     show, season, episode = _stem_metadata(stem)
     try:
         return _inspect_episode(stem, open_entries, stores)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return {
             "show": show,
             "season": season,

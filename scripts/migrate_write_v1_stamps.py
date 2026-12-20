@@ -44,8 +44,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from dubtitlerr.core import artifact_store  # noqa: E402
-from dubtitlerr.core.common import (  # noqa: E402
+from dubtitlerr.core import artifact_store
+from dubtitlerr.core.common import (
     EXTRA_DIRS,
     GRANDFATHER_VERSION,
     STAMP_SUFFIX,
