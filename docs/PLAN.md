@@ -29,15 +29,17 @@ moves none of them is parked.** One scoreboard post a week shows whether we are 
 
 ## 2. Standing rules
 
-1. **One pipeline for every episode.** Same repair, same QC, no per-episode or per-show modes and
-   no new opt-in switches. Where a release ships a confirmed dub-caption track, captions-first is
-   built as a **measured lane**: caption words, our timing. Whisper still runs for word times;
-   punctuation restore and repair are skipped on those episodes. Unconfirmed tracks, thin
-   alignment and timing-cascade failures fall back to whisper plus repair. Each episode records
-   where its text came from, the scoreboard reports lane episodes apart from the rest, and the
-   harness keeps scoring whisper plus repair on them. Rule 5 stays: any change that uses the dub
-   captions must also be scored with the captions hidden. A new output version covers the affected
-   episodes.
+1. **One pipeline for every episode.** One transcript source: a measured dub-caption track when
+   the release carries one, otherwise the ASR pass. The same reflow, presentation and QC; no
+   per-episode or per-show modes and no new opt-in switches. A caption track qualifies only by
+   measurement — its word-bigram overlap with this episode's own transcript at
+   `reftracks.OVERLAP_MIN`; a title alone is not enough. Qualifying cards take the captions'
+   words, timed from the transcript (sound tags and speaker labels dropped; a speaker change
+   becomes a new card or a `- ` dash), and repair is skipped. Anything uncertain — unconfirmed
+   track, too few caption words, too few lining up, or cards that cannot be timed — falls back to
+   the transcript. Each episode records its text source; the scoreboard reports lane episodes
+   apart so whisper+repair stays measurable. Rule 5 stays: any change that uses the dub captions
+   must also be scored with the captions hidden.
 2. **Measure before shipping.** A change merges only with the scoreboard's before/after numbers,
    checked show by show. "Repaired N lines" or "admitted N" is not a result.
 3. **Fix the default path.** If an idea helps only some episodes, say so, but don't add a switch
@@ -154,7 +156,7 @@ same file, the issue says who goes first.
 
 | Date | Decision |
 |---|---|
-| 2026-12-20 | **Captions-first is the direction**, built as a **measured lane: caption words, our timing** (supersedes the 2026-12-19 rejection below). Owner decision on #360, 2026-12-20. Offline prototype on the gold set: 243 of 244 episodes, 11 dubbed shows, nothing in the library touched. Lane text differs from stripped captions by 0.00–0.54% per show; 95–99% of caption words take their time from the dub transcript, 1–5% spread inside their cue. Cards passing every presentation rule: lane 97.9%, captions as-is 44.8%, shipped files 73.8%, current text with this week's re-pass 98.3% — so the lane's gain is the words, not the layout. Subtitle starts match current main on 54,497 cues (median 0.21 s from caption start, 18.4% more than 0.5 s off). Upstream evidence: #285 (212 of 937, 3-gram coverage 0.613–0.810, none extracted), #288 (44-item blind A/B, captions right on 28 of 37 decisive items). |
+| 2026-12-20 | **Captions-first reconsidered (#360), superseding the 2026-12-19 rejection.** When the release carries a measured dub-caption track, the cards use the captions' words, timed from our transcript, then the normal reflow and presentation; repair is skipped. Automatic, not a setting; anything uncertain falls back to the transcript. Scorers and the harness leave these episodes out. |
 | 2026-12-20 | **Direction reset.** The goal is subtitles for dub audio that rival the official Netflix/Crunchyroll dub captions. Every change is judged on the four-number scoreboard (section 1). Work outside the work order is parked. |
 | 2026-12-20 | Personal deployment work (library runs, media renames, library research) is tracked in private notes, not on the public board. Jellyfin is the only player in the deployment. |
 | 2026-12-20 | Real subtitle text is removed from the repository's test fixtures (#336) and from its history. Fixtures are synthetic from now on. |
@@ -165,7 +167,7 @@ same file, the issue says who goes first.
 | 2026-12-19 | #307: an English-original probe failure is **fail closed** — skip the episode this pass and retry later, never process it on an unreadable track list. The fail-open alternative (process it and record why) is rejected: one ffprobe error would carry an English original through repair and publish. |
 | 2026-12-19 | This plan and its roles are approved. |
 | 2026-12-19 | One pipeline for every episode; no new modes or opt-in switches. |
-| 2026-12-19 | Captions-first is rejected. **Superseded 2026-12-20** — see the captions-first decision above. |
+| 2026-12-19 | Captions-first is rejected. (Superseded 2026-12-20, #360.) |
 | 2026-12-19 | One transcription pass by default; no multi-pass transcription. |
 | 2026-12-19 | Generate's repetition filter stays. The apparent words lost in generate were mostly a scorer artifact. |
 | 2026-12-19 | Pipeline stays stopped until Phase 1 lands. |

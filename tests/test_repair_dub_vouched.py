@@ -220,3 +220,22 @@ def test_process_still_queues_the_same_repair_under_a_translation_track(tmp_path
     reasons = [e.get("reason") for e in unresolved.items(stem)]
     assert reasons == ["rejected_name_invented"]
 
+
+
+def test_a_caption_lane_episode_is_not_repaired(tmp_path, monkeypatch):
+    """#360: the cards already carry the release's dub captions -- the text repair steers
+    toward -- so repair records why it skipped and never calls the model."""
+    from dubtitlerr.core import artifact_store
+    from dubtitlerr.pipeline import caption_lane
+
+    stem = str(tmp_path / "ep_r3_lane")
+    conf_path = _episode(tmp_path, monkeypatch, stem, DUB, "Anything.", "Anything.")
+    artifact_store.put_json(stem, caption_lane.TEXT_SOURCE_KIND, {"source": caption_lane.SOURCE_CAPTIONS})
+
+    def no_model(*a, **k):
+        raise AssertionError("repair must not call the model on a caption-lane episode")
+
+    monkeypatch.setattr(repair, "llm", no_model)
+    assert repair.process(conf_path) == "skip"
+    stage = artifact_store.get_json(stem, "stages")["repair"]
+    assert (stage["outcome"], stage["detail"]) == ("ok", "caption-lane")

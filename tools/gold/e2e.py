@@ -289,6 +289,8 @@ def cmd_subset(a):
         stem = c["stem"]
         if not os.path.exists(os.path.join(g.cache_dir(a.cache, stem), "meta.json")):
             continue
+        if g.caption_lane(db, stem):  # cards are the answer key itself (#360): nothing to measure
+            continue
         if _gold_for(rt, pysubs2, a.cache, db, stem) is None:
             continue
         conf = json.loads(g.load_text(db, stem, "conf"))
@@ -338,6 +340,12 @@ def cmd_run(a):
     src = sqlite3.connect(f"file:{a.db}?mode=ro", uri=True)
     video_of = {c["stem"]: c["video"] for c in _load(a.candidates)}
     stems = _load(a.subset)[: a.limit or None]
+    lane = [s for s in stems if g.caption_lane(src, s)]
+    if lane:
+        raise SystemExit(
+            f"{len(lane)} subset episodes were built from their dub captions (#360): their stored cards are "
+            "the answer key, not a transcript. Rebuild the subset from a store taken before the caption lane."
+        )
     results, t_all = {}, time.time()
     for n, stem in enumerate(stems, 1):
         sb = os.path.join(sb_root, _h(stem), "ep")

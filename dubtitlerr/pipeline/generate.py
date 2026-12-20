@@ -73,7 +73,18 @@ from dubtitlerr.core.common import (
     ts_srt,
 )
 from dubtitlerr.glossary import glossary
-from dubtitlerr.pipeline import boilerplate, budget, hallucination, ordering, punctuation, qc, reflow, silence, word_span
+from dubtitlerr.pipeline import (
+    boilerplate,
+    budget,
+    caption_lane,
+    hallucination,
+    ordering,
+    punctuation,
+    qc,
+    reflow,
+    silence,
+    word_span,
+)
 from dubtitlerr.pipeline import generate_config as gc
 from dubtitlerr.pipeline.generate_artifacts import (
     _clear_failure_markers,
@@ -764,9 +775,54 @@ def _cascade_infeasible(stem, exc):
     return "cascade-infeasible"
 
 
+_LANE_INFEASIBLE = "caption-lane-infeasible"
+
+
 def text_stages(stem, words, segments, audio_duration, rec):
+    """Everything downstream of the word list, from the caption lane's words when it applies.
+
+    When the video carries a measured dub-caption track (#360) the cards are built from the
+    captions' words, timed from this transcript; otherwise, or when the lane cannot time its
+    cards, from the transcript itself. Either way the same :func:`_text_stages` runs, and the
+    ``text-source`` row records which one this episode shipped and why.
+    """
+    lane, why = caption_lane.prepare(_video_for(stem), words)
+    if lane is not None:
+        log(
+            f"  caption lane: track {lane.info['track_index']} (overlap {lane.info['overlap']}), "
+            f"{lane.info['timed_words']}/{lane.info['caption_words']} words timed from the transcript"
+        )
+        result = _text_stages(stem, lane.words, lane.segments, audio_duration, rec, lane=lane)
+        if result != _LANE_INFEASIBLE:
+            return result
+        why = "reflow could not time the caption cards"
+        log("  caption lane: " + why + "; using the transcript")
+        rec.count("caption_lane_fallback")
+    return _text_stages(stem, words, segments, audio_duration, rec, lane=None, lane_reason=why)
+
+
+def _record_text_source(stem, lane, reason):
+    """Store where this episode's card text came from; the lane's timed words go with it.
+
+    The presentation re-pass re-times cards from ``caption-words`` when it exists, so a build
+    from the transcript must delete a row left by an earlier caption build.
+    """
+    if lane is not None:
+        artifact_store.put_json(stem, caption_lane.WORDS_KIND, {"words": lane.words, "segments": lane.segments})
+        artifact_store.put_json(stem, caption_lane.TEXT_SOURCE_KIND, {"source": caption_lane.SOURCE_CAPTIONS, **lane.info})
+    else:
+        artifact_store.delete(stem, caption_lane.WORDS_KIND)
+        artifact_store.put_json(stem, caption_lane.TEXT_SOURCE_KIND, {"source": caption_lane.SOURCE_ASR, "lane": reason})
+
+
+def _text_stages(stem, words, segments, audio_duration, rec, lane=None, lane_reason=None):
     """Everything downstream of the word list: reflow, glossary correction, the
     hallucination gate, layout re-validation, and the srt/conf write.
+
+    ``lane`` (the caption lane, #360): the words are the release's own dub captions, so
+    the checks written for transcript noise -- hallucination drops and flags, repeat
+    collapsing, glossary name fixes -- are skipped; leading/trailing boilerplate is still
+    removed and layout is still re-validated.
 
     Extracted so a CACHED re-run and a fresh transcription execute the SAME code. Two
     copies would drift, and the drift would be a replay that quietly produces different
@@ -803,11 +859,13 @@ def text_stages(stem, words, segments, audio_duration, rec):
             silences=regions,
         )
     except reflow.CascadeInfeasible as e:
+        if lane is not None:
+            return _LANE_INFEASIBLE
         return _cascade_infeasible(stem, e)
     kept, fixes, dropped = [], 0, 0
     known = [*gc.GLOSS["names"], *gc.GLOSS.get("phrases", [])]
     # a word looped across many short cards is invisible to the per-card rules; glossary names and phrases are exempt
-    loops, trims = hallucination.repeat_loops(cards, known=known)
+    loops, trims = hallucination.repeat_loops(cards, known=known) if lane is None else (set(), {})
     # a real sentence that ends in the loop word keeps its real words
     if trims:
         cards = [{**c, "text": trims[idx]} if idx in trims else c for idx, c in enumerate(cards)]
@@ -815,7 +873,7 @@ def text_stages(stem, words, segments, audio_duration, rec):
     # readable ~6 repeats before anything else reads the text: the gate refuses the raw
     # token on line length, and wrapping has no boundary to break it on. Text only; the
     # card keeps its timing.
-    cards, token_runs = hallucination.reduce_token_runs(cards, known=known)
+    cards, token_runs = hallucination.reduce_token_runs(cards, known=known) if lane is None else (cards, [])
     for r in token_runs:
         log(
             f"  token-run reduced at {float(r['start'] or 0.0):.3f}s: "
@@ -834,22 +892,23 @@ def text_stages(stem, words, segments, audio_duration, rec):
             log(f"  boilerplate mid-file cue KEPT at {float(a['start'] or 0.0):.3f}s: {a['text']!r}")
     for idx, c in enumerate(cards):
         # repeat-loop / boilerplate / blocklist / repetition -> drop
-        if idx in loops or idx in boiler_drops or hallucination.drop_reason(c, rec=rec):
+        if idx in boiler_drops or (lane is None and (idx in loops or hallucination.drop_reason(c, rec=rec))):
             dropped += 1
             continue
-        lines, n = [], 0
-        for ln in c["text"].split("\n"):  # correct per line so the wrap is preserved
-            fixed, k = glossary.correct(ln, gc.GLOSS)
-            lines.append(fixed)
-            n += k
-        fixes += n
         kc = dict(c)
-        kc["text"] = "\n".join(lines)
         kc["pre_correction_text"] = c["text"]  # C7 tells a broken layout from an inherited one
-        kc["flag"] = hallucination.flag_reason(c, rec=rec)  # weaker single signal -> kept but marked
-        kc["word_probs"] = _card_word_probs(c, words, rec=rec)  # V2 A6: per-word confidence for repair
+        if lane is None:
+            lines, n = [], 0
+            for ln in c["text"].split("\n"):  # correct per line so the wrap is preserved
+                fixed, k = glossary.correct(ln, gc.GLOSS)
+                lines.append(fixed)
+                n += k
+            fixes += n
+            kc["text"] = "\n".join(lines)
+            kc["flag"] = hallucination.flag_reason(c, rec=rec)  # weaker single signal -> kept but marked
+            kc["word_probs"] = _card_word_probs(c, words, rec=rec)  # V2 A6: per-word confidence for repair
         kept.append(kc)
-    collapsed = hallucination.collapse_runs(kept)
+    collapsed = hallucination.collapse_runs(kept) if lane is None else kept
     # C7: layout was decided before the glossary rewrote the text -- re-wrap and
     # re-validate the corrected cards before anything is written. (`rec` was opened before
     # the restoration pass so its counters land in this same sidecar.)
@@ -888,6 +947,8 @@ def text_stages(stem, words, segments, audio_duration, rec):
     # left write_stamp() and presentation.is_stale() with no marker to read, so a delivery
     # republishing older cards stamped them as current -- issue #160's failure mode.
     common.write_conf(stem, conf)
+    _record_text_source(stem, lane, lane_reason)
+    rec.count("caption_lane", 1 if lane is not None else 0)
     try:
         os.chown(srt, gc.UID, gc.GID)
     except OSError as e:

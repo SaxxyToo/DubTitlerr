@@ -4,6 +4,7 @@ Default 0 = the legacy single attempt. No network: _post_json is a fake."""
 import http.client
 import json
 import socket
+import time
 import urllib.error
 
 import pytest
@@ -371,6 +372,11 @@ def test_a_send_failure_after_the_body_reached_the_server_is_not_resent(env, mon
         monkeypatch.setenv("REPAIR_TRANSPORT_RETRIES", "2")
         monkeypatch.setattr(repair_http.http.client, "HTTPConnection", AmbiguousSend)
         result = repair.llm_openai("exact duplicated prompt", None)
+        # The client returns as soon as its send raises; under load the server thread may not have
+        # accepted the queued connection yet, and shutdown() would close it unread (seen on CI).
+        deadline = time.monotonic() + 5
+        while not received and time.monotonic() < deadline:
+            time.sleep(0.01)
     finally:
         server.shutdown()
         server.server_close()
