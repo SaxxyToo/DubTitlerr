@@ -35,12 +35,18 @@ error is measured against it, show by show.
 | After generate (glossary, filters) | 7.3% |
 | After repair = shipped | 6.8% |
 
+The shipped row pools delivered files built at three text versions (16, 18 and 21 on the 212
+tuning episodes), against cards that are all version 21. On the 92 same-version episodes delivery
+adds one net error; the rest of the gap is version drift, not a pipeline stage (#321). Treat the
+shipped figure as legacy until the library is re-run on one configuration (#291); the raw,
+generated and repaired rows are one lineage.
+
 - About 40% of the remaining error is words the transcription never wrote. No text step can
   recover those.
 - With one pass, the levers left are **name matching**, **which lines go to repair
   (targeting)**, and **the repair model**.
-- The answer key is not yet calibrated. Some "errors" are places where the captions paraphrase
-  the audio.
+- The answer key is calibrated (#288): on contested lines the captions were right about three
+  times in four. Some "errors" are still places where the captions paraphrase the audio.
 - **Final holdout:** two of the gold shows are reserved and never used for tuning or fitting.
   A fitted or tuned change reports its result on them separately before it merges.
 - **Per-show report:** every accuracy PR reports, per show and before/after, deleted, inserted
@@ -53,10 +59,10 @@ error is measured against it, show by show.
 
 ### Phase 0: Consolidate
 
-- [ ] Back up all unpushed local work to `archive/*` branches.
-- [ ] Move the ground-truth scorer and the end-to-end harness into `tools/gold/` (code only; no
-      caption text or databases ever enter the tree).
-- [ ] Prune stale remote branches after checking each is merged or dead.
+- [x] Back up all unpushed local work to `archive/*` branches (#274).
+- [x] Move the ground-truth scorer and the end-to-end harness into `tools/gold/` (code only; no
+      caption text or databases ever enter the tree) (#275; harness safety #309).
+- [x] Prune stale remote branches after checking each is merged or dead (#276).
 - The pipeline **stays stopped** until Phase 1 lands. [owner, decided 2026-12-19]
 
 ### Phase 1: Land the measured one-path accuracy changes
@@ -76,12 +82,19 @@ description.
    scored with the dub captions hidden before merging.
 5. **English originals are never repaired or published.** [owner, decided 2026-12-19]
 
+**Status (2026-12-20):** items 1–5 are merged: the scorer (#277), offset sync (#278), name
+matching (#279, with follow-up #324 / #318), scored targeting (#280 via #315), and English
+originals (#281). The repair guard against unsupported deletions and additions (#293 via #320)
+also landed. Still open before Phase 1 is done: the English-original probe hardening (#307) and
+the scorer's lineage check (#321).
+
 **Parked, not merged** (they conflict with rule 1): extra transcription passes ("second
 opinions"), voting between passes, showing other passes to repair, and a gate that only applies
 under dub-caption references.
 
 **Step 3 (#271, #272):** re-score on the gold harness after item 4. Merge only if shipped word
-error drops; otherwise close.
+error drops; otherwise close. **Closed (#282):** it scored worse (+1.0 pts tuning, +1.2 pts
+holdout).
 
 ### Phase 2: Presentation
 
@@ -124,10 +137,11 @@ choice, and the library re-run waits for Phase 4's safeguards. [owner, decided 2
 
 ### Phase 4: Reliability
 
-Built locally and waiting for rebase onto `main`, review and push: the deterministic
-crash-resume test (#229), per-episode quality report and API, the ASR-backend preflight, and
-budget estimates with caps. Still to do: storage and publication hardening, and the quota day
-boundary (provider resets aren't at UTC midnight).
+Merged (#287): the deterministic crash-resume test (#229, #289), per-episode quality reports
+(#292, #310), the ASR-backend preflight (#294), and budget estimates with caps (#311, with the
+retry fix #322). Also merged: storage and publication hardening (#313, with the suffix-ownership
+fix #323) and the quota day boundary (#312). Still to do before the library re-run: deploy them
+(owner-approved).
 
 ### Phase 5: Words the transcription never wrote
 
