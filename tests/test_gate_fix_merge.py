@@ -36,6 +36,7 @@ name = {name!r}
 if "--delivered" in sys.argv:
     sys.exit(0 if artifact_store.exists(sys.argv[sys.argv.index("--delivered") + 1], "done") else 1)
 if "--english-original" in sys.argv:  # stub episodes are dubbed shows
+    print("dubbed")
     sys.exit(1)
 arg = sys.argv[-1]
 stem = arg

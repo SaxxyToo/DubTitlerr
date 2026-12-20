@@ -16,7 +16,7 @@ from dubtitlerr.pipeline import mux
 def _dubbed_show(monkeypatch):
     """These suites fake mkvmerge through subprocess.run; the English-original probe (ffprobe)
     has its own tests in test_mux_english_original.py."""
-    monkeypatch.setattr(mux, "original_state", lambda stem: (media_select.ORIGINAL_DUBBED, ""))
+    monkeypatch.setattr(mux, "original_state", lambda stem, *, video=None: (media_select.ORIGINAL_DUBBED, ""))
 
 
 def sub(lang="", name=""):

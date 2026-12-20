@@ -142,8 +142,8 @@ def test_apostrophe_stem_records_real_crash_fallback(tmp_path, monkeypatch):
         # The English-original gate must classify the fake mkv as a dub show (its real probe
         # cannot read fake bytes), exactly as test_gate_fix_merge's stub episodes do (#307
         # fails closed: an unclassifiable episode is skipped, never muxed).
-        '  *dubtitlerr.pipeline.mux*--english-original*) exit 1 ;;\n'
-        '  *dubtitlerr.pipeline.mux*--apply*) exit 1 ;;\nesac\n'
+        "  *dubtitlerr.pipeline.mux*--english-original*) echo dubbed; exit 1 ;;\n"
+        "  *dubtitlerr.pipeline.mux*--apply*) exit 1 ;;\nesac\n"
         f'exec {shlex.quote(sys.executable)} "$@"\n'
     )
     wrapper.chmod(wrapper.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
@@ -185,7 +185,15 @@ def _stage():
         from dubtitlerr.pipeline import mux as _real_mux
         sys.exit(0 if _real_mux.delivered(sys.argv[sys.argv.index("--delivered") + 1]) else 1)
     if "--english-original" in sys.argv:  # the probe needs a real video; tests choose the answer
-        sys.exit(0 if os.environ.get("STUB_ENGLISH_ORIGINAL") == "1" else 1)
+        mode = os.environ.get("STUB_ENGLISH_ORIGINAL")
+        if mode == "crash":
+            sys.exit(1)
+        if mode == "killed":
+            sys.exit(137)
+        if mode == "1":
+            sys.exit(0)
+        print("dubbed")
+        sys.exit(1)
     name = {name!r}
     arg = sys.argv[-1]
     stem = arg
@@ -862,3 +870,14 @@ def test_an_english_original_episode_is_skipped_before_repair(tmp_path):
     assert calls == [], (calls, res.stdout, res.stderr)
     assert "skip: english-original" in res.stdout
     assert "MERGE PASS COMPLETE" in res.stdout
+
+
+def test_missing_probe_verdict_stops_before_repair(tmp_path):
+    root, stem = _episode(tmp_path)
+    for mode in ("crash", "killed"):
+        res, calls = _gated_run(tmp_path, root, english_original=mode)
+        assert calls == [], (mode, calls)
+        assert "MERGE PASS INCOMPLETE" in res.stdout
+        assert common.read_stages(stem)["mux"]["outcome"] == "probe-failed"
+    res, calls = _gated_run(tmp_path, root)
+    assert calls and "MERGE PASS COMPLETE" in res.stdout

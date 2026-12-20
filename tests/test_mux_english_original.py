@@ -139,10 +139,10 @@ def test_a_dub_show_still_runs_the_normal_path(tmp_path, monkeypatch):
 # --- the pre-repair gate merge_pass.sh drives -----------------------------------------
 
 
-def test_cli_answers_for_merge_pass(tmp_path, monkeypatch):
+def test_cli_answers_for_merge_pass(tmp_path, monkeypatch, capsys):
     """Exit 0 = English original (skip), 1 = dub show (process), 2 = probe failed (fail
     closed: skip and retry). Each verdict is recorded with its reason: merge_pass.sh
-    discards this CLI's output and its skip means mux never runs for the stem."""
+    checks the printed state before allowing repair."""
     monkeypatch.setattr(common, "OUTPUT_ROOT", "")
     stem = _video(tmp_path)
     monkeypatch.setattr(media_select, "probe_audio_streams", lambda v, timeout: _tracks("eng"))
@@ -151,6 +151,7 @@ def test_cli_answers_for_merge_pass(tmp_path, monkeypatch):
 
     monkeypatch.setattr(media_select, "probe_audio_streams", lambda v, timeout: _tracks("jpn"))
     assert mux.main(["--english-original", stem]) == 1
+    assert capsys.readouterr().out.splitlines() == ["english-original", "dubbed"]
 
     monkeypatch.setattr(media_select, "probe_audio_streams", _boom)
     assert mux.main(["--english-original", stem]) == 2
@@ -161,7 +162,7 @@ def test_cli_answers_for_merge_pass(tmp_path, monkeypatch):
 
 def test_the_gate_answer_survives_a_store_that_cannot_record(tmp_path, monkeypatch):
     """A recording failure must never flip fail-closed into fail-open: merge_pass.sh reads
-    only the exit code, and a traceback would exit 1 ("dub show, process it")."""
+    the verdict and exit code together."""
     monkeypatch.setattr(common, "OUTPUT_ROOT", "")
     stem = _video(tmp_path)
     monkeypatch.setattr(media_select, "probe_audio_streams", _boom)
@@ -171,3 +172,22 @@ def test_the_gate_answer_survives_a_store_that_cannot_record(tmp_path, monkeypat
 
     monkeypatch.setattr(mux, "write_stage", broken)
     assert mux.main(["--english-original", stem]) == 2
+
+
+def test_find_video_does_not_fold_the_episode_name(tmp_path):
+    stem = _video(tmp_path, "EP01.MKV")
+    assert common.find_video(stem) is None
+
+
+def test_process_probes_the_actual_video_with_a_shared_stem(tmp_path, monkeypatch):
+    stem = _video(tmp_path)
+    _video(tmp_path, "ep01.MP4")
+    seen = []
+
+    def probe(video, timeout):
+        seen.append(video)
+        return _tracks("eng") if video.endswith(".MP4") else _tracks("jpn", "eng")
+
+    monkeypatch.setattr(media_select, "probe_audio_streams", probe)
+    assert mux.process(stem + ".MP4", apply=False) == "english-original"
+    assert seen == [stem + ".MP4"]

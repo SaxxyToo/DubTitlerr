@@ -21,7 +21,7 @@ def _dubbed_show(monkeypatch):
     """Every episode here is a dub show; the English-original probe (ffprobe) has its own
     tests in test_mux_english_original.py (#307 fails closed on fake files, so left real
     these episodes would all skip as unclassifiable)."""
-    monkeypatch.setattr(mux, "original_state", lambda stem: (media_select.ORIGINAL_DUBBED, ""))
+    monkeypatch.setattr(mux, "original_state", lambda stem, *, video=None: (media_select.ORIGINAL_DUBBED, ""))
 
 
 def _video(tmp_path, name="ep01.mkv"):
@@ -302,7 +302,7 @@ def test_a_changed_suffix_cannot_overwrite_an_unrelated_file(tmp_path, monkeypat
     must not let an old stamp authorize replacing whatever is at the new destination."""
     monkeypatch.setattr(common, "OUTPUT_ROOT", "")
     monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
-    monkeypatch.setattr(mux, "original_state", lambda stem: (media_select.ORIGINAL_DUBBED, ""))
+    monkeypatch.setattr(mux, "original_state", lambda stem, *, video=None: (media_select.ORIGINAL_DUBBED, ""))
     monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".previous")
     v = _video(tmp_path)
     stem = os.path.splitext(v)[0]
@@ -330,7 +330,7 @@ def test_a_changed_suffix_cannot_overwrite_an_unrelated_file(tmp_path, monkeypat
 def test_the_same_suffix_still_replaces_its_own_delivery_with_a_matching_stamp(tmp_path, monkeypatch):
     monkeypatch.setattr(common, "OUTPUT_ROOT", "")
     monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
-    monkeypatch.setattr(mux, "original_state", lambda stem: (media_select.ORIGINAL_DUBBED, ""))
+    monkeypatch.setattr(mux, "original_state", lambda stem, *, video=None: (media_select.ORIGINAL_DUBBED, ""))
     monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".custom")
     v = _video(tmp_path)
     stem = os.path.splitext(v)[0]
@@ -356,7 +356,7 @@ def test_an_old_stamp_without_output_identity_does_not_authorize_overwriting(tmp
     """Stamps written before output identity existed cannot claim a foreign destination."""
     monkeypatch.setattr(common, "OUTPUT_ROOT", "")
     monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
-    monkeypatch.setattr(mux, "original_state", lambda stem: (media_select.ORIGINAL_DUBBED, ""))
+    monkeypatch.setattr(mux, "original_state", lambda stem, *, video=None: (media_select.ORIGINAL_DUBBED, ""))
     monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".custom")
     v = _video(tmp_path)
     stem = os.path.splitext(v)[0]

@@ -545,7 +545,7 @@ def delivered(stem: str) -> bool:
     return already_delivered(read_stamp(stem + STAMP_SUFFIX), video)
 
 
-def original_state(stem: str) -> tuple[str, str]:
+def original_state(stem: str, *, video: str | None = None) -> tuple[str, str]:
     """(state, reason) — the English-original gate for one stem, FAIL CLOSED (#307).
 
     ``state`` is one of ``media_select.ORIGINAL_*``: ``ORIGINAL_ENGLISH`` (every audio
@@ -556,7 +556,8 @@ def original_state(stem: str) -> tuple[str, str]:
     ``media_select.classify_original`` and generate asks it too, so the two gates cannot
     diverge.
 
-    The video is found with ``common.find_video``: extensions are matched case-insensitively
+    Publication supplies the exact video being processed, since a sibling with the same
+    stem can have different audio. Stem-only callers use ``common.find_video`` with case-insensitive extensions
     (``.MKV`` is probed exactly like ``.mkv``), closing the hole where an any-case extension
     was never probed and the episode was simply processed. No video at all is
     ``ORIGINAL_DUBBED`` — there is nothing to probe and nothing this gate can decide; the
@@ -565,7 +566,8 @@ def original_state(stem: str) -> tuple[str, str]:
     2026-12-17, Blue Eye Samurai (8) and Afro Samurai (5) were repaired and muxed again);
     asking at the publishing step covers every way a sidecar can reach it.
     """
-    video = find_video(stem)
+    if video is None:
+        video = find_video(stem)
     if video is None:
         return media_select.ORIGINAL_DUBBED, ""
     return media_select.classify_original(video, timeout=int(os.environ.get("FFPROBE_TIMEOUT", "60")))
@@ -574,14 +576,8 @@ def original_state(stem: str) -> tuple[str, str]:
 def record_original_state(stem: str, state: str, reason: str) -> None:
     """Write the gate's verdict to the episode's ``mux`` stage record.
 
-    Both places that ask the question record the same outcomes (the publish gate in
-    ``process()`` and the pre-repair gate behind ``--english-original``, whose output
-    merge_pass.sh discards and whose skip means mux never runs): without this, a stem held
-    back by a failed probe is invisible to the census — stuck with no recorded reason. A
-    record failure must never change the classification's answer -- least of all turn the
-    fail-closed exit into a crash traceback that merge_pass.sh reads as "dubbed" -- so it
-    is swallowed here (an unwritable store costs the pass its INCOMPLETE note, exactly like
-    the other best-effort stage writes).
+    Both the publish gate and the pre-repair CLI record skipped episodes so the
+    census can report them. A store failure must preserve the probe verdict.
     """
     try:
         if state == media_select.ORIGINAL_PROBE_FAILED:
@@ -826,7 +822,7 @@ def process(orig, apply):
                 # Nothing was executed here: a failed stage write only costs this pass its INCOMPLETE note.
                 pass
         return "recovery-pending"
-    state, reason = original_state(stem)
+    state, reason = original_state(stem, video=orig)
     if state == media_select.ORIGINAL_PROBE_FAILED:
         # FAIL CLOSED (#307): the probe could not establish the original language (ffprobe
         # error/unknown). Touch nothing -- no mux, no sidecar rename, no stamp -- and let the
@@ -1051,12 +1047,11 @@ def main(argv=None):
     if a.delivered:
         return 0 if delivered(a.delivered) else 1
     if a.english_original:
-        # The pre-repair gate: its stdout is discarded and its skip means mux never runs for
-        # this stem, so the verdict is recorded HERE or nothing records why the episode is
-        # held (see record_original_state). Recording is best effort -- the exit code is the
-        # gate and must survive an unwritable store.
+        # Record skips here because they never reach publication. The shell requires
+        # the printed verdict as well as the exit code before starting repair.
         state, reason = original_state(a.english_original)
         record_original_state(a.english_original, state, reason)
+        print(state)
         if state == media_select.ORIGINAL_PROBE_FAILED:
             return 2
         return 0 if state == media_select.ORIGINAL_ENGLISH else 1

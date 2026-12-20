@@ -925,7 +925,7 @@ def find_video(stem):
     for e in VIDEO_EXTS:
         if os.path.exists(stem + e):
             return stem + e
-    base = os.path.basename(stem).lower()
+    base = os.path.basename(stem)
     parent = os.path.dirname(stem) or "."
     try:
         names = sorted(os.listdir(parent))
@@ -934,7 +934,7 @@ def find_video(stem):
     found = {}
     for name in names:
         name_stem, ext = os.path.splitext(name)
-        if name_stem.lower() == base and ext.lower() in VIDEO_EXTS:
+        if name_stem == base and ext.lower() in VIDEO_EXTS:
             found.setdefault(ext.lower(), os.path.join(parent, name))
     for e in VIDEO_EXTS:
         if e in found:
