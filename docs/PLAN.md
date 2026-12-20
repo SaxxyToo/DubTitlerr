@@ -25,6 +25,22 @@ There are two goals, one per kind of episode:
   words kept exactly, with our timing and presentation, and a safe fallback to goal A whenever the
   track is uncertain. Correcting the captions toward the audio is not a goal.
 
+**How the caption lane works** (confirmed in the interview):
+
+- A track qualifies only by measurement: word-pair overlap with our transcript at least 0.55
+  (`reftracks.OVERLAP_MIN`), official or fan-edited alike. Dub tracks measured 0.65–0.90,
+  translation tracks 0.11–0.43.
+- It falls back to goal A if the track has under 100 words, under 85% of its words line up with
+  our recognition, or its cards cannot be timed.
+- The captions' words are never changed: no repair, no glossary.
+- Sound tags are stripped. Speaker labels stay exactly where the captions put them.
+- Each word takes its time from our recognition. Words we did not hear are spread inside their
+  caption's own window. The normal presentation pass then runs.
+- A speaker change inside one caption becomes a new card or a `- ` dash, even past the reading
+  speed limit.
+- Signs and song lyrics come from the translation track, as on whisper episodes, plus any the
+  caption track draws itself.
+
 ### Headline score (goal A)
 
 The answer key is the official dub captions on the gold set (the library episodes that carry them).
@@ -46,7 +62,8 @@ against that baseline.
 ### Other rows
 
 - **Caption lane (goal B):** share of caption episodes that use the lane, why the rest fell back,
-  caption words kept (must stay 100%), and measure 4.
+  caption words kept (must stay 100%), and measure 4. There is no answer key for lane timing, so a
+  small owner listening check **[owner]** follows each timing change.
 - **English originals:** scored as their own row, never mixed into the headline.
 - **Non-gold signals:** on episodes without captions there is no answer key, so we watch signals
   that need none: ASR confidence, agreement with the translation track, measure 4, and fallback
@@ -128,7 +145,9 @@ headline score under rule 3.
    card timing. On whisper episodes, carry the translation track's signs and song lyrics into the
    dubtitle track as the release draws them. On caption-lane episodes deliver one generated track
    instead of sourced and generated side by side.
-9. **English originals.** Publish them through the same pipeline: the caption lane if the release
+9. **Caption-lane speaker labels.** Keep speaker labels on lane episodes (today they are
+   stripped with the sound tags), and carry translation-track signs and songs there too (step 8).
+10. **English originals.** Publish them through the same pipeline: the caption lane if the release
    has qualifying English captions, else whisper and repair. Scored as their own row. The probe
    that detects them stays fail-closed for dubs.
 
@@ -203,6 +222,7 @@ come from the owner's plan interview on 2026-12-20 (#388) unless dated otherwise
 | 2026-12-20 | **Translation track** is used for names, repair hints, sentence ends and timing checks; on whisper episodes its signs and song lyrics are carried into the dubtitle track. |
 | 2026-12-20 | **One pipeline, automatic branches allowed** on a measured property with a safe fallback; no switches. Gates that only apply under dub-caption references are no longer a rule of their own: rule 1 covers them. |
 | 2026-12-20 | **Caption lane:** any measured dub-caption track qualifies, official or fan-edited. On lane episodes one generated track is delivered instead of sourced and generated side by side. |
+| 2026-12-20 | **Caption lane reviewed:** overlap threshold 0.55, fallback limits (100 words, 85% lined up, timing) and our word timing kept; caption words stay untouched; sound tags stripped but speaker labels kept; speaker-turn dashes even past reading speed; signs and songs from the translation track; checked by a scoreboard row plus an owner listening check after timing changes. |
 | 2026-12-20 | **English originals are published** through the same pipeline and scored as their own row. The probe stays fail-closed (#307). |
 | 2026-12-20 | **Timing changes:** only those that alter how subtitles feel need the owner; small fixes that raise measure 4 merge normally. |
 | 2026-12-20 | **Upkeep** (maintenance, safety, reliability) is no longer parked. |
