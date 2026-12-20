@@ -144,8 +144,9 @@ _TRAILING_QUOTES = "\"'”’)]}*"
 _TURN_LINE = re.compile(r"^\s*-\s+")
 
 # 5 = full line-break rules + song-span lyric styling; 6 = short gaps chained;
-# 7 = short cards reach 20 frames, every gap under 12 frames closed (#283), cleaned word onsets (#290)
-PRESENTATION_EPOCH = 7
+# 7 = short cards reach 20 frames, every gap under 12 frames closed (#283), cleaned word onsets (#290);
+# 8 = a segment's stretched first word after a pause keeps only its last ONSET_KEEP seconds (#290)
+PRESENTATION_EPOCH = 8
 STAMP_KIND = "presentation"
 
 
@@ -1201,7 +1202,38 @@ def clean_word_times(words: list[dict], regions: list[dict] | None) -> list[dict
     """
     from dubtitlerr.pipeline import silence, word_span
 
-    return silence.snap_onsets(word_span.sanitise(words), regions or [])
+    return trim_stretched_onsets(silence.snap_onsets(word_span.sanitise(words), regions or []))
+
+
+# A segment's first word that starts after a pause and claims this long is usually whisper
+# pinning the word back to the segment start, in audio silence measures do not catch.
+ONSET_GAP = 1.0  # pause before the word, from the previous word's end
+ONSET_STRETCH = 0.8  # the word's own claimed length
+ONSET_KEEP = 0.5  # what it keeps: its last half second
+
+
+def trim_stretched_onsets(words: list[dict]) -> list[dict]:
+    """Start a stretched first word of a segment ``ONSET_KEEP`` before its end (#290).
+
+    Whisper often pins the first word after a pause to the start of its segment, so the
+    word claims a second or more of the silence before the line and the card shows early.
+    A word qualifies when it opens a new segment, at least ``ONSET_GAP`` after the previous
+    word ended, and spans at least ``ONSET_STRETCH``; its start moves to ``end - ONSET_KEEP``.
+    Only that start moves: ends and every other word stay. The rule and its values are
+    from Codex's replay (2026-12-19), not tuned here. On the tuning shows, on top of the
+    cleaned timeline, it moved 1,168 card onsets: 1,090 closer to the caption onset, 78
+    farther; 9 of 9 shows net closer. Pure: the input list is never mutated.
+    """
+    out = list(words)
+    prev = None
+    for i, w in enumerate(words):
+        a, b = w.get("start"), w.get("end")
+        if a is None or b is None:
+            continue
+        if prev is not None and w.get("seg") != prev.get("seg") and a - prev["end"] >= ONSET_GAP and b - a >= ONSET_STRETCH:
+            out[i] = {**w, "start": b - ONSET_KEEP}
+        prev = w
+    return out
 
 
 def _load_silences(stem: str) -> list[dict] | None:
