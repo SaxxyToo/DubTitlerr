@@ -1,21 +1,26 @@
-"""External tools the pipeline shells out to, checked once instead of per episode.
+"""External tools and packages the pipeline needs, checked once instead of per episode.
 
 Thirty-odd call sites look a binary up on PATH at the moment they need it, so a host that is
 missing one fails inside a single episode and the failure can read as ordinary work ("nothing
 mined", "no streams"). Measured 2026-12-20: a host without ffprobe made mine_glossary report
-`probed 12 / mineable 0 -- NOTHING MINEABLE` for two shows that do carry subtitle tracks, and
-both stayed without a glossary until someone ran it by hand and read the warning.
+`probed 12 / mineable 0 -- NOTHING MINEABLE` for two shows that do carry subtitles, and both
+stayed without a glossary until someone ran it by hand and read the warning.
 
-Two tiers, because the four tools are not equally load-bearing:
+Tiers, because the requirements are not equally strict:
 
-  REQUIRED  ffmpeg, ffprobe, mkvmerge -- without any of these the pipeline cannot produce or
-            deliver a file at all, so a container missing one should not start.
-  OPTIONAL  bsdtar -- only opens the .rar reference packs Jimaku ships (core/refs/acquire.py
+  REQUIRED  ffmpeg, ffprobe, mkvmerge — the binary cannot be produced or delivered without
+            them, so a container missing one should not start.
+  OPTIONAL  bsdtar — only opens the .rar reference packs Jimaku ships (core/refs/acquire.py
             raises a scoped JimakuError per archive and moves on). Losing it costs those
-            candidates, not the library, so it is reported and never blocks boot.
+            candidates, not the library: reported, never fatal.
 
-The container image installs all four (Dockerfile: ffmpeg, mkvtoolnix, libarchive-tools).
-A host install needs the same packages; this module only says which one is missing.
+  REQUIRED_MODULES  jellyfish — a declared dependency (pyproject: jellyfish>=1.0, pinned in
+            the Dockerfile), so its absence is a broken install rather than a choice. The
+            import is guarded in glossary.py, which means a missing package silently drops
+            the phonetic tier and every far mishear (Spondum -> Spandam) goes uncorrected.
+
+The container image installs all of it (Dockerfile: ffmpeg, mkvtoolnix, libarchive-tools,
+jellyfish). A host install needs the same; this module only says which piece is missing.
 """
 
 from __future__ import annotations
@@ -35,13 +40,14 @@ OPTIONAL: dict[str, str] = {
 }
 TOOLS: dict[str, str] = {**REQUIRED, **OPTIONAL}
 
-# Python packages whose absence removes a capability instead of raising. jellyfish is imported
-# inside a try/except in glossary.py: without it the phonetic name tier simply stops running,
-# so a name that only matches by sound (Kraft/Kraftt, Fern/Ferne) is never corrected and nothing
-# in the log says why. Same shape as a missing binary, one layer down.
-OPTIONAL_MODULES: dict[str, str] = {
-    "jellyfish": "phonetic name matching in the glossary tier (exact and fuzzy tiers still run)",
+# Declared dependencies whose absence is swallowed by a guarded import somewhere in the tree.
+# glossary.py wraps `import jellyfish` in try/except, so without the package the phonetic name
+# tier stops running and nothing in the log says so: a name that only matches by sound is never
+# corrected. It is in pyproject and pinned in the image, so a tree without it is misbuilt.
+REQUIRED_MODULES: dict[str, str] = {
+    "jellyfish": "phonetic name matching in the glossary tier (declared in pyproject.toml)",
 }
+OPTIONAL_MODULES: dict[str, str] = {}
 
 
 def _has_module(name: str) -> bool:
@@ -52,7 +58,10 @@ def _has_module(name: str) -> bool:
 
 
 def missing_modules(mods: dict[str, str] | None = None) -> dict[str, str]:
-    """Optional importable capabilities that are not installed, mapped to what is lost."""
+    """Importable packages that are not installed, mapped to what is lost.
+
+    Defaults to the optional tier; pass REQUIRED_MODULES to ask the question that blocks boot.
+    """
     wanted = OPTIONAL_MODULES if mods is None else mods
     return {name: why for name, why in wanted.items() if not _has_module(name)}
 
@@ -64,12 +73,12 @@ def missing_tools(tools: dict[str, str] | None = None) -> dict[str, str]:
 
 
 def describe(missing: dict[str, str]) -> str:
-    """One line per missing tool: `ffprobe: reading a video's stream ...`."""
+    """One line per missing entry: `ffprobe: reading a video's stream ...`."""
     return "\n".join(f"  {name}: {why}" for name, why in sorted(missing.items()))
 
 
 def require(tools: dict[str, str] | None = None) -> None:
-    """Raise RuntimeError naming every missing REQUIRED tool. Use where a caller can abort loudly."""
+    """Raise RuntimeError naming every missing REQUIRED tool or package."""
     missing = missing_tools(REQUIRED if tools is None else tools)
     if missing:
         raise RuntimeError(
@@ -79,28 +88,37 @@ def require(tools: dict[str, str] | None = None) -> None:
             "libarchive-tools). On a host install, install the same packages or put a static "
             "build on PATH."
         )
+    missing_pkgs = missing_modules(REQUIRED_MODULES)
+    if missing_pkgs:
+        raise RuntimeError(
+            "missing required package(s):\n"
+            f"{describe(missing_pkgs)}\n"
+            "  These are declared dependencies; `uv sync` (or the image) installs them."
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Exit 1 when a required tool is missing, naming it; warn about optional ones and pass."""
+    """Exit 1 when a required tool or package is missing, naming it. Optional gaps only warn."""
     missing = missing_tools(REQUIRED)
-    if missing:
-        print(
-            "boot check: missing REQUIRED external tool(s):\n"
-            f"{describe(missing)}\n"
-            "  The image installs these; a host without them fails one episode at a time instead.",
-            file=sys.stderr,
-        )
+    missing_pkgs = missing_modules(REQUIRED_MODULES)
+    if missing or missing_pkgs:
+        lines = ["boot check: missing REQUIRED component(s):"]
+        if missing:
+            lines.append(describe(missing))
+        if missing_pkgs:
+            lines.append(describe(missing_pkgs))
+        lines.append("  The image installs these; a host without them fails one episode at a time instead.")
+        print("\n".join(lines), file=sys.stderr)
         return 1
     lines = []
     optional = missing_tools(OPTIONAL)
     if optional:
         lines.append("optional tool(s) absent, related work will be skipped:")
         lines.append(describe(optional))
-    missing_mods = missing_modules()
-    if missing_mods:
+    optional_pkgs = missing_modules()
+    if optional_pkgs:
         lines.append("optional capability absent, matching will be narrower:")
-        lines.append(describe(missing_mods))
+        lines.append(describe(optional_pkgs))
     if lines:
         print("boot check: " + "\n".join(lines), file=sys.stderr)
     return 0
