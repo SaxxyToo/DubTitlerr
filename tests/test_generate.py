@@ -491,7 +491,7 @@ def test_extract_wav_appends_audio_filter_by_default(monkeypatch, tmp_path):
     wav = tmp_path / "a.wav"
     wav.write_bytes(b"x" * 2000)  # extract_wav's success check is stat-only; run() is faked
     assert generate.extract_wav("ep.mkv", 1, str(wav)) is True
-    cmd = calls[0]
+    cmd = next(c for c in calls if c[0] == "ffmpeg")  # a channel probe may run first
     assert cmd[-1] == str(wav)
     assert cmd[-3:-1] == ["-af", generate.AUDIO_FILTER]
     assert generate.AUDIO_FILTER.startswith("highpass=f=80")  # matches the spec's Data contracts default
@@ -2226,7 +2226,7 @@ def test_extract_wav_timeout_comes_from_ffmpeg_timeout(monkeypatch, tmp_path):
     wav = tmp_path / "a.wav"
     wav.write_bytes(b"x" * 2000)  # success check is stat-only; run() is faked
     generate.extract_wav("ep.mkv", 1, str(wav))
-    assert calls[0]["timeout"] == 1234
+    assert calls[-1]["timeout"] == 1234  # the decode is the last call; a channel probe may run first
 
 
 def test_eng_audio_index_timeout_comes_from_ffprobe_timeout(monkeypatch):
@@ -3585,3 +3585,59 @@ def test_main_treats_a_local_backend_configerror_during_the_loop_as_fatal(monkey
         generate.main()
     assert ei.value.code == 2
     assert "FATAL" in capsys.readouterr().out
+
+
+# ---- #290: centre-channel extraction for surround dub tracks --------------------------------
+
+
+def _capture_ffmpeg(monkeypatch, channels, fail_pan=False):
+    calls = []
+
+    def run(cmd, **kw):
+        if cmd[0] == "ffprobe":
+            return types.SimpleNamespace(returncode=0, stdout=json.dumps({"streams": [{"channels": channels}]}), stderr="")
+        calls.append(cmd)
+        af = cmd[cmd.index("-af") + 1] if "-af" in cmd else ""
+        if fail_pan and generate.CENTER_PAN in af:
+            return types.SimpleNamespace(returncode=1, stdout=b"", stderr=b"")
+        pathlib.Path(cmd[-1]).write_bytes(b"x" * 2000)
+        return types.SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
+
+    monkeypatch.setattr(generate.subprocess, "run", run)
+    return calls
+
+
+def _af(cmd):
+    return cmd[cmd.index("-af") + 1] if "-af" in cmd else ""
+
+
+def test_surround_audio_is_transcribed_from_the_centre_channel_before_the_filter(monkeypatch, tmp_path):
+    monkeypatch.setattr(generate.gc, "DIALOGUE_CENTER", True)
+    monkeypatch.setattr(generate.gc, "AUDIO_FILTER", "highpass=f=80")
+    calls = _capture_ffmpeg(monkeypatch, channels=6)
+    assert generate.extract_wav("ep.mkv", 1, str(tmp_path / "a.wav"))
+    assert len(calls) == 1 and _af(calls[0]) == f"{generate.CENTER_PAN},highpass=f=80"
+
+
+def test_stereo_audio_keeps_the_plain_downmix(monkeypatch, tmp_path):
+    monkeypatch.setattr(generate.gc, "DIALOGUE_CENTER", True)
+    monkeypatch.setattr(generate.gc, "AUDIO_FILTER", "")
+    calls = _capture_ffmpeg(monkeypatch, channels=2)
+    assert generate.extract_wav("ep.mkv", 1, str(tmp_path / "a.wav"))
+    assert len(calls) == 1 and "-af" not in calls[0]
+
+
+def test_a_layout_without_a_centre_channel_falls_back_to_the_downmix(monkeypatch, tmp_path):
+    monkeypatch.setattr(generate.gc, "DIALOGUE_CENTER", True)
+    monkeypatch.setattr(generate.gc, "AUDIO_FILTER", "highpass=f=80")
+    calls = _capture_ffmpeg(monkeypatch, channels=4, fail_pan=True)
+    assert generate.extract_wav("ep.mkv", 1, str(tmp_path / "a.wav"))
+    assert [_af(c) for c in calls] == [f"{generate.CENTER_PAN},highpass=f=80", "highpass=f=80"]
+
+
+def test_the_setting_turns_centre_extraction_off(monkeypatch, tmp_path):
+    monkeypatch.setattr(generate.gc, "DIALOGUE_CENTER", False)
+    monkeypatch.setattr(generate.gc, "AUDIO_FILTER", "highpass=f=80")
+    calls = _capture_ffmpeg(monkeypatch, channels=6)
+    assert generate.extract_wav("ep.mkv", 1, str(tmp_path / "a.wav"))
+    assert [_af(c) for c in calls] == ["highpass=f=80"]

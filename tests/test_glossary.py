@@ -92,6 +92,38 @@ def test_correct_guarded_fuzzy_fires_on_non_english_substitution_misspelling():
     assert glossary.correct("bound for Arabasta", g)[0] == "bound for Alabasta"
 
 
+@pytest.mark.parametrize(
+    "line, want",
+    [
+        ("the full metal alchemist", "the Fullmetal alchemist"),
+        ("Full Metal's coat", "Fullmetal's coat"),
+        ('"spa ndam," he said', '"Spandam," he said'),
+        ("then spa n dam left", "then Spandam left"),
+    ],
+)
+def test_correct_rejoins_a_name_split_into_words(line, want):
+    g = gloss(names=["Fullmetal", "Spandam"])
+    assert glossary.correct(line, g) == (want, 1)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "full, metal",  # punctuation between the parts
+        "full metals",  # not an exact join
+        "pi rates",  # target is an English word (not joinable)
+        "spa 4dam",  # digits are not letters
+    ],
+)
+def test_correct_leaves_near_joins_alone(line):
+    g = gloss(names=["Fullmetal", "Spandam", "Pirates"])
+    assert glossary.rejoin_split_names(line, g["names"]) == (line, 0)
+
+
+def test_rejoin_ignores_short_and_english_name_words():
+    assert glossary._rejoin_targets(["Ed", "Fullmetal Pirates", "Mao"]) == {"fullmetal": "Fullmetal"}
+
+
 def test_correct_fixes_a_one_char_indel_from_a_name():
     g = gloss(names=["Spandam"])
     assert glossary.correct("it was Spandm", g) == ("it was Spandam", 1)

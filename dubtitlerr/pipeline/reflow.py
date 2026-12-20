@@ -673,17 +673,15 @@ def _chain_short_gaps(st: list[float], en: list[float], groups: list[list[dict]]
 
     A subtitle area that blinks off for 0.1-0.4 s reads as amateur; Netflix closes
     every 3-11 frame gap to two frames. Only display time is added, never overlap:
-    the end stops two frames before the successor's start and at MAX_DUR, and a gap
-    that VAD identified as real silence is left alone.
+    the end stops two frames before the successor's start and at MAX_DUR. A measured
+    pause is closed too (#283): the official dub captions close or span most of them,
+    and the presentation re-pass applies the same rule. ``groups``/``silences`` are
+    kept for the call site's signature.
     """
     for i in range(len(st) - 1):
         gap = st[i + 1] - en[i]
         if gap <= MIN_GAP + EPS or gap >= CHAIN_GAP - EPS:
             continue
-        if gap_is_measured_pause(en[i], st[i + 1], silences):
-            continue
-        if en[i] - _speech_end(groups[i], silences) >= 0.5 - EPS:
-            continue  # already has its half-second of air
         candidate = min(st[i + 1] - MIN_GAP, st[i] + MAX_DUR)
         if candidate > en[i]:
             en[i] = candidate
