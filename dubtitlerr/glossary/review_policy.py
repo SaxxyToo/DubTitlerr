@@ -34,7 +34,7 @@ the report. Shape shared with the P33 audit view (one JSON object per line)::
 
   decision  "dismiss" | "apply"
   applied   "hard_fix" when a correction was written, else null
-  guard     why a resolution was refused ("wiki-title", "curated-conflict", ...), else null
+  guard     why a resolution was refused ("wiki-title", "curated-conflict", "term-is-an-inflection", ...), else null
   by        "auto" | "operator"
   policy    POLICY_VERSION
 
@@ -166,7 +166,40 @@ def _known_canonicals(gloss) -> set[str]:
     return out
 
 
-def _tier2(term: str, meta: dict, gloss: dict):
+def _distinct_term(term: str, canon: str, title_keys=None):
+    """Why `term` may be a correct word in its own right, so rewriting it into `canon` is not a spelling fix.
+
+    Measured on the gold set: auto-approved respellings rewrote correct text, e.g. a singular into its
+    plural, a people into its place, one character into another, an English word into a name. A person
+    can still approve any of these; the policy only stops applying them unasked. None when it is safe.
+    """
+    t, c = _fold(term), _fold(canon)
+    if not t or t == c:
+        return None
+    if " " not in t:
+        from dubtitlerr.glossary import glossary  # call time: keeps this module import-light
+
+        if glossary.is_ordinary_word(t):
+            return "term-is-an-english-word"
+    if title_keys and t in title_keys:
+        return "term-is-a-wiki-title"
+    short, long_ = sorted((t, c), key=len)
+    if (
+        len(short) >= 4
+        and (
+            (long_.startswith(short) and long_[len(short) :] in _INFLECTIONS)  # Gojos/Gojo, Marleyans/Marley
+            or (short.endswith("i") and long_ == short[:-1] + "us")  # Homunculus/Homunculi
+        )
+    ):
+        return "term-is-an-inflection"
+    return None
+
+
+# Endings that make another correct word from a name: plurals, possessives, peoples and adjectives.
+_INFLECTIONS = frozenset({"s", "es", "'s", "n", "an", "ans", "ns", "ian", "ians", "ese", "ic"})
+
+
+def _tier2(term: str, meta: dict, gloss: dict, title_keys=None):
     """(action, applied, guard) for one tier-2 entry. Never invents a correction."""
     canon = str(meta.get("canonical") or "").strip()
     if canon:
@@ -177,6 +210,9 @@ def _tier2(term: str, meta: dict, gloss: dict):
             return QUEUE, None, "curated-conflict"
         if _fold(canon) not in _known_canonicals(gloss):
             return QUEUE, None, "uncorroborated-canonical"
+        why = _distinct_term(term, canon, title_keys)
+        if why:
+            return QUEUE, None, why
         # Call time: glossary_acquire imports this module transitively through verify.
         from dubtitlerr.glossary.glossary_acquire import accept_effect
 
@@ -353,7 +389,7 @@ def apply_policy(gloss: dict, gloss_path: str | None = None, titles=None, now=No
             continue
 
         # tier 2
-        outcome, applied, guard = _tier2(term, record, gloss)
+        outcome, applied, guard = _tier2(term, record, gloss, title_keys)
         if outcome == DISMISS:
             rulings[key] = _ruling(reason, DISMISS, canon, now)
             counts[reason] = counts.get(reason, 0) + 1
