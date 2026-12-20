@@ -299,7 +299,8 @@ outcome, so a sweep records a legitimate skip instead of a failure that would bl
   it holds for any library layout.
 - An `und`/untagged track never counts as English: unknown is not English, and a lone untagged
   track is the `UND_AUDIO_AS_DUB` case rather than evidence about the show.
-- A probe failure answers False — the existing paths already handle an unreadable file, and
-  refusing a whole show on a failed ffprobe would be a worse failure than the one this prevents.
+- A probe failure answered False (fail-open) at first; #307 changed it to **fail closed**: an
+  unreadable track list skips the episode this pass and retries later, recording the reason —
+  one ffprobe error must never let an English original through to repair and publish.
 
 Tests: `tests/test_english_original.py` (4) + three `process()` cases in `tests/test_generate.py`.

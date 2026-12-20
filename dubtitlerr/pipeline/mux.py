@@ -63,6 +63,7 @@ from dubtitlerr.core.common import (
     SIDECAR_MODE,
     STAMP_SUFFIX,
     TRACK_NAME,
+    find_video,
     is_our_track,
     log,
     read_stages,
@@ -538,33 +539,53 @@ def delivered(stem: str) -> bool:
     rather than re-derived. A dropped or invalidated stamp (review verdicts,
     tools/reapply_glossary.py, tools/reopen_for_signs.py) makes this False again.
     """
-    for ext in (".mkv", ".mp4", ".m4v"):
-        video = stem + ext
-        if os.path.exists(video):
-            return already_delivered(read_stamp(stem + STAMP_SUFFIX), video)
-    return False
+    video = find_video(stem)
+    if video is None:
+        return False
+    return already_delivered(read_stamp(stem + STAMP_SUFFIX), video)
 
 
-def english_original(stem: str) -> bool:
-    """True when the episode's video has only English audio tracks: the show has no dub, so
-    there is nothing to deliver.
+def original_state(stem: str, *, video: str | None = None) -> tuple[str, str]:
+    """(state, reason) — the English-original gate for one stem, FAIL CLOSED (#307).
 
-    generate already refuses such an episode (``generate.english_original``, the same
-    ``media_select`` predicate), but only when it transcribes. Sidecars written before that
-    check existed kept flowing through repair, signs and mux on every pass: on the library
-    2026-12-17, Blue Eye Samurai (8) and Afro Samurai (5) were repaired and muxed again. Asking
-    here, at the publishing step, covers every way a sidecar can reach it. A probe failure
-    answers False, the same choice generate makes.
+    ``state`` is one of ``media_select.ORIGINAL_*``: ``ORIGINAL_ENGLISH`` (every audio
+    track is English: the show has no dub, there is nothing to deliver),
+    ``ORIGINAL_DUBBED`` (process it), or ``ORIGINAL_PROBE_FAILED`` (ffprobe error/unknown:
+    SKIP the episode this pass and retry later — one probe failure must never carry an
+    English original through to repair and publish). The rule lives in
+    ``media_select.classify_original`` and generate asks it too, so the two gates cannot
+    diverge.
+
+    Publication supplies the exact video being processed, since a sibling with the same
+    stem can have different audio. Stem-only callers use ``common.find_video`` with case-insensitive extensions
+    (``.MKV`` is probed exactly like ``.mkv``), closing the hole where an any-case extension
+    was never probed and the episode was simply processed. No video at all is
+    ``ORIGINAL_DUBBED`` — there is nothing to probe and nothing this gate can decide; the
+    stage that went looking is the one that records "no-video". Sidecars written before the
+    check existed kept flowing through repair, signs and mux on every pass (on the library
+    2026-12-17, Blue Eye Samurai (8) and Afro Samurai (5) were repaired and muxed again);
+    asking at the publishing step covers every way a sidecar can reach it.
     """
-    for ext in (".mkv", ".mp4", ".m4v"):
-        video = stem + ext
-        if os.path.exists(video):
-            try:
-                streams = media_select.probe_audio_streams(video, timeout=int(os.environ.get("FFPROBE_TIMEOUT", "60")))
-            except media_select.MediaProbeError:
-                return False
-            return bool(streams) and media_select.english_original(streams)
-    return False
+    if video is None:
+        video = find_video(stem)
+    if video is None:
+        return media_select.ORIGINAL_DUBBED, ""
+    return media_select.classify_original(video, timeout=int(os.environ.get("FFPROBE_TIMEOUT", "60")))
+
+
+def record_original_state(stem: str, state: str, reason: str) -> None:
+    """Write the gate's verdict to the episode's ``mux`` stage record.
+
+    Both the publish gate and the pre-repair CLI record skipped episodes so the
+    census can report them. A store failure must preserve the probe verdict.
+    """
+    try:
+        if state == media_select.ORIGINAL_PROBE_FAILED:
+            write_stage(stem, "mux", "probe-failed", reason)
+        elif state == media_select.ORIGINAL_ENGLISH:
+            write_stage(stem, "mux", "english-original")
+    except Exception:  # noqa: BLE001 - recording is best effort; the verdict above is not
+        pass
 
 
 def sidecar_target(stem: str, src: str) -> str:
@@ -801,9 +822,19 @@ def process(orig, apply):
                 # Nothing was executed here: a failed stage write only costs this pass its INCOMPLETE note.
                 pass
         return "recovery-pending"
-    if english_original(stem):
+    state, reason = original_state(stem, video=orig)
+    if state == media_select.ORIGINAL_PROBE_FAILED:
+        # FAIL CLOSED (#307): the probe could not establish the original language (ffprobe
+        # error/unknown). Touch nothing -- no mux, no sidecar rename, no stamp -- and let the
+        # next pass re-probe; one probe failure must never carry an English original through
+        # to publish.
+        log(f"  skip (English-original probe failed, retry next pass): {os.path.basename(orig)}: {reason}")
         if apply:
-            write_stage(stem, "mux", "english-original")
+            record_original_state(stem, state, reason)
+        return "probe-failed"
+    if state == media_select.ORIGINAL_ENGLISH:
+        if apply:
+            record_original_state(stem, state, reason)
         return "english-original"
     if apply:
         cleanup_old_temps(stem)
@@ -1006,14 +1037,24 @@ def main(argv=None):
     ap.add_argument(
         "--english-original",
         metavar="STEM",
-        help="exit 0 when this stem's audio is all English (no dub); merge_pass.sh skips it before repair",
+        help="classify one stem's original audio and record the verdict: exit 0 when it is "
+        "all English (no dub; merge_pass.sh skips the episode before repair), 1 when it is a "
+        "dub show, 2 when the probe failed (fail closed: merge_pass.sh skips and retries "
+        "next pass)",
     )
     ap.add_argument("paths", nargs="*", help="explicit video paths; else walk MUX_ROOTS")
     a = ap.parse_args(argv)
     if a.delivered:
         return 0 if delivered(a.delivered) else 1
     if a.english_original:
-        return 0 if english_original(a.english_original) else 1
+        # Record skips here because they never reach publication. The shell requires
+        # the printed verdict as well as the exit code before starting repair.
+        state, reason = original_state(a.english_original)
+        record_original_state(a.english_original, state, reason)
+        print(state)
+        if state == media_select.ORIGINAL_PROBE_FAILED:
+            return 2
+        return 0 if state == media_select.ORIGINAL_ENGLISH else 1
     if a.apply and os.geteuid() != 0:
         log("WARNING: not root — atomic replace may fail (mergerfs perms).")
     vids = list(a.paths)

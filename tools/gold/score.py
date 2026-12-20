@@ -406,6 +406,68 @@ def load_text(db, stem, kind):
     return p.decode("utf-8") if isinstance(p, bytes) else p
 
 
+def _artifact_doc(db, stem, kind):
+    try:
+        doc = json.loads(load_text(db, stem, kind) or "{}")
+    except ValueError:
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def _version_of(doc, *keys):
+    for k in keys:
+        v = doc.get(k)
+        if isinstance(v, bool):
+            return None
+        if isinstance(v, int):
+            return v
+    return None
+
+
+def stage_lineage(db, stem):
+    """Text-version lineage of one episode's delivered column: the version its cards were
+    BUILT at (the ``text-build`` marker) against the version its ``done`` stamp records for
+    the DELIVERED file. The shipped column is only one lineage when the two agree: a delivery
+    that republishes older cards, or a stamp that cannot say, makes any pooled figure measure
+    version drift instead of what the pipeline did (#321, #277). Internal JSON rows only; no
+    subtitle text is read here."""
+    build = _version_of(_artifact_doc(db, stem, "text-build"), "text_version")
+    delivered = _version_of(_artifact_doc(db, stem, "done"), "text_version", "version")
+    return {"text_build": build, "delivered": delivered, "verified": build is not None and build == delivered}
+
+
+def repair_problem(db, stem):
+    """Detect incompatible cached repairs. Timestamp order alone cannot prove shared provenance."""
+    times = dict(
+        db.execute(
+            "SELECT kind, updated_at FROM artifacts WHERE stem=? AND kind IN ('conf','repair.csv','repair-summary')",
+            (stem,),
+        )
+    )
+    if len(times) != 3 or any(t is None for t in times.values()):
+        return "incomplete"
+    if min(times["repair.csv"], times["repair-summary"]) < times["conf"]:
+        return "stale"
+    raw = load_text(db, stem, "stages")
+    if raw is not None:
+        try:
+            record = json.loads(raw).get("repair", {})
+            outcome = record.get("outcome")
+        except (AttributeError, ValueError):
+            return "malformed"
+        if outcome == "backend-unreachable":
+            return "backend-unreachable"
+        if outcome != "ok":
+            return "unconfirmed"
+    return None
+
+
+def deliverable(lin, allow_mixed=False):
+    """Whether one episode may carry the shipped (D) column: only a same-version lineage pair,
+    unless the operator passed --allow-mixed (exploration only; the report labels those)."""
+    return bool(lin.get("verified")) or allow_mixed
+
+
 def shipped_events(video, pysubs2):
     base = video.rsplit(".", 1)[0] + ".dub.en"
     for ext in (".srt", ".ass"):
@@ -424,21 +486,22 @@ def _matched(Lev, hyp, ref):
 
 def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss_cache):
     stem, video = item["stem"], item["video"]
+    lin = stage_lineage(db, stem)
     d = cache_dir(a.cache, stem)
     mp = os.path.join(d, "meta.json")
     if not os.path.exists(mp):
-        return {"stem": stem, "status": "not-extracted"}
+        return {"stem": stem, "status": "not-extracted", "lineage": lin}
     meta = _load_json(mp)
     words_doc = json.loads(load_text(db, stem, "words") or "null")
     conf = json.loads(load_text(db, stem, "conf") or "null")
     summ = json.loads(load_text(db, stem, "repair-summary") or "{}")
     if not words_doc or not conf:
-        return {"stem": stem, "status": "no-asr-artifacts"}
+        return {"stem": stem, "status": "no-asr-artifacts", "lineage": lin}
     raw_words = words_doc.get("words") or []
     sample_text = " ".join(w.get("text", "") for w in raw_words)
     gold = pick_gold(meta, d, sample_text, rt, pysubs2)
     if not gold:
-        return {"stem": stem, "status": "no-dub-track"}
+        return {"stem": stem, "status": "no-dub-track", "lineage": lin}
     gold_ev = [e for e in gold["events"] if not is_song(e.text)]
     # Some caption tracks are offset from the audio (Death Note: ~6 s). Estimate the offset from
     # raw ASR word onsets at cue starts both sides agree on, and shift the captions onto the audio.
@@ -466,6 +529,23 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
     # A raw: word-level timing
     A_units = [((w["start"] + w["end"]) / 2, w.get("text", "")) for w in raw_words]
     A = [w for t, txt in A_units if covered(cov, t) for w in norm_words(txt)]
+
+    # A refused retry deliberately leaves the previous repair log in place.
+    # Retain offsets for fresh harness runs even when cached comparisons are unsafe.
+    problem = repair_problem(db, stem)
+    if problem:
+        lin["repair_problem"] = problem
+        if not a.allow_mixed:
+            return {
+                "stem": stem,
+                "status": "unverified repair: " + problem,
+                "lineage": lin,
+                "gold_offset_s": offset,
+                "A": wer_counts(Lev, A, ref),
+                "B": wer_counts(Lev, [w for c in conf for w in timed_words(c["start"], c["end"], c["text"], cov)], ref),
+                "C": None,
+                "D": None,
+            }
 
     # B/C: conf rows, plus repair.csv applied in order
     rep_rows = list(csv.DictReader(io.StringIO(load_text(db, stem, "repair.csv") or "")))
@@ -546,7 +626,8 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
         "A": wer_counts(Lev, A, ref),
         "B": wer_counts(Lev, B, ref),
         "C": wer_counts(Lev, C, ref),
-        "D": wer_counts(Lev, D, ref) if D is not None else None,
+        "D": wer_counts(Lev, D, ref) if D is not None and deliverable(lin, a.allow_mixed) else None,
+        "lineage": lin,
         "timing": res_timing,
     }
 
@@ -625,7 +706,7 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
             lc["target_wrong_left"] += 1
     names = {w for n in gloss.get("names") or [] for w in norm_words(str(n))}
     for stage, hyp in (("B", B), ("C", C), ("D", D)):
-        if hyp is None:
+        if hyp is None or res[stage] is None:  # D withheld: unverified lineage is not named either
             continue
         hit = set()
         for op in Lev.opcodes(hyp, ref):
@@ -695,6 +776,9 @@ def show_of(stem):
 def report(rows):
     st = Counter(r["status"] for r in rows)
     print("episodes:", dict(st))
+    forced = sum(1 for r in rows if r.get("C") and (r.get("lineage") or {}).get("repair_problem"))
+    if forced:
+        print(f"UNVERIFIED LINEAGE: {forced} cached repair scores included for exploration only")
     ok = [r for r in rows if r["status"] == "ok"]
     suspect = [r for r in ok if wer(r["B"]) > SUSPECT_WER]
     good = [r for r in ok if wer(r["B"]) <= SUSPECT_WER]
@@ -730,14 +814,14 @@ def report(rows):
 
     def stage_line(label, group):
         parts = []
-        for s in "ABCD":
+        for s in "ABC":
             c = agg(group, s)
             parts.append(f"{wer(c) * 100:5.1f}%" if c["ref"] else "    -")
         n = sum(r["gold_words"] for r in group)
         print(f"{label[:34]:34} {len(group):4} {n:8}  " + "  ".join(parts))
 
-    print("\n== word error rate by stage (A raw ASR, B before repair, C after repair, D shipped)")
-    print(f"{'':34} {'eps':>4} {'goldwds':>8}  {'A raw':>6} {'B conf':>6} {'C rep':>6} {'D ship':>6}")
+    print("\n== word error rate by stage (A raw ASR, B before repair, C after repair, D shipped separately below)")
+    print(f"{'':34} {'eps':>4} {'goldwds':>8}  {'A raw':>6} {'B conf':>6} {'C rep':>6}")
     stage_line("ALL", good)
     for m in sorted({r["model"] for r in good}):
         stage_line("model " + m, [r for r in good if r["model"] == m])
@@ -745,14 +829,28 @@ def report(rows):
     for sh in sorted({show_of(r["stem"]) for r in good}):
         stage_line(sh, [r for r in good if show_of(r["stem"]) == sh])
 
+    # The delivered column is one lineage per text version only. Where the card build and the
+    # delivery stamp disagree (or cannot say), the column is withheld and counted here -- the
+    # shipped figure must never pool one version's file against another version's cards (#321).
+    unver = [r for r in good if not (r.get("lineage") or {}).get("verified")]
+    print("\n== delivered (D) column by text version (card build vs delivery stamp; never pooled across versions)")
+    label = "includes exploratory scores" if any(r.get("D") for r in unver) else "shipped column withheld"
+    print(f"unverified lineage: {len(unver)} of {len(good)} episodes ({label})")
+    for (v, verified), rs in _delivery_groups(good).items():
+        c = agg(rs, "D")
+        n_have = sum(1 for r in rs if r.get("D"))
+        forced = n_have if not verified else 0
+        rate = f"{wer(c) * 100:5.2f}%" if c["ref"] else "    -"
+        note = "" if n_have == len(rs) else f"  ({len(rs) - n_have} with no shipped column)"
+        if forced:
+            note += f"  UNVERIFIED LINEAGE: {forced} shipped by --allow-mixed"
+        print(f"  delivered text version {v if v is not None else 'unknown'}: {len(rs):4} eps  D {rate}{note}")
+
     c = agg(good, "B")
     print(
         f"\n== error mix before repair (B): substitutions {c['sub']}  missing words {c['del']}  "
         f"extra words {c['ins']}  of {c['ref']} gold words"
     )
-    cd = agg(good, "D")
-    if cd["ref"]:
-        print(f"   shipped (D): substitutions {cd['sub']}  missing {cd['del']}  extra {cd['ins']}")
 
     L = Counter()
     for r in good:
@@ -773,7 +871,37 @@ def report(rows):
         f"fully fixed {L['rep_fixed_fully']}  broke a correct card {L['rep_broke_correct']}  "
         f"net word errors removed {L['rep_words_gained']}"
     )
-    ws = sorted(wer(r["D"] or r["C"]) for r in good)
+    un = sum(r.get("repair_unmatched", 0) for r in good)
+    ap = sum(r.get("repair_applied", 0) for r in good)
+    print(f"(repair.csv changes mapped onto cards: {ap}, unmatched {un})")
+    _delivery_reports("tuning shows", good)
+    if held:
+        _delivery_reports("FINAL HOLDOUT shows (do not tune on these)", held)
+
+
+def _delivery_groups(rows):
+    """Separate versions and keep exploratory rows out of verified comparisons."""
+    groups = {}
+    for row in rows:
+        lin = row.get("lineage") or {}
+        version = _version_of(lin, "delivered")
+        key = (version, bool(lin.get("verified") and version is not None))
+        groups.setdefault(key, []).append(row)
+    return groups
+
+
+def _delivery_reports(title, rows):
+    """Both sides of each comparison must cover the same episodes."""
+    for (version, verified), group in _delivery_groups(r for r in rows if _shipped(r)).items():
+        label = f"{title}, delivered text version {version if version is not None else 'unknown'}"
+        if not verified:
+            label += " (UNVERIFIED LINEAGE)"
+        per_show_report(label, group)
+        _delivery_stats(group)
+
+
+def _delivery_stats(good):
+    ws = sorted(wer(r["D"]) for r in good)
     if ws:
         q = lambda p: ws[int(p * (len(ws) - 1))] * 100  # noqa: E731
         print(
@@ -810,16 +938,10 @@ def report(rows):
         v = [x for r in good if show_of(r["stem"]) == sh and r.get("timing") for x in r["timing"]["start"]]
         print(f"  {sh[:30]:30} starts " + tstats(v))
 
-    un = sum(r.get("repair_unmatched", 0) for r in good)
-    ap = sum(r.get("repair_applied", 0) for r in good)
-    print(f"(repair.csv changes mapped onto cards: {ap}, unmatched {un})")
-    per_show_report("tuning shows", good)
-    if held:
-        per_show_report("FINAL HOLDOUT shows (do not tune on these)", held)
-
 
 def _shipped(r):
-    return r["D"] or r["C"]
+    """A repaired card is not evidence of delivery."""
+    return r.get("D")
 
 
 def episode_label(stem):
@@ -908,6 +1030,11 @@ def main(argv=None):
         s.add_argument(k, required=True)
     s.add_argument("--repo", default=None, help="a DubTitlerr checkout (default: the one holding this tool)")
     s.add_argument("--limit", type=int, default=0)
+    s.add_argument(
+        "--allow-mixed",
+        action="store_true",
+        help="deliver the shipped (D) column even when the lineage text versions differ or are missing (exploration only)",
+    )
     r = sub.add_parser("report")
     r.add_argument("--out", required=True)
     a = ap.parse_args(argv)
