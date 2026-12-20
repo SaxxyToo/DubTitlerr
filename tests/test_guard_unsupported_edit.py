@@ -1,5 +1,7 @@
 """#293: a rewrite with nothing from the reference behind it may substitute, not delete or add."""
 
+import pytest
+
 from dubtitlerr.pipeline.guards import chain
 
 GLOSS = {"names": [], "phrases": [], "token_fixes": {}, "phrase_fixes": {}, "show": "x"}
@@ -57,6 +59,20 @@ def test_asr_debris_removal_still_ships():
     assert not chain.unsupported_edit("th warted", "warted", "")
     assert not chain.unsupported_edit("gi give it back", "give it back", "")
     assert chain.unsupported_edit("You've really got to go.", "You've got to go.", "")
+
+
+@pytest.mark.parametrize(
+    "orig, new",
+    [
+        ("we were ready to go", "were ready to go"),
+        ("he heard it too", "heard it too"),
+        ("I imagine so", "imagine so"),
+        ("I need 3 of them", "I need of them"),
+        ("Mr Tanaka is here", "Tanaka is here"),
+    ],
+)
+def test_a_real_word_digit_or_abbreviation_is_not_debris(orig, new):
+    assert chain.unsupported_edit(orig, new, "")
 
 
 def test_a_respacing_is_not_a_rewrite():
