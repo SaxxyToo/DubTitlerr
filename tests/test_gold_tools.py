@@ -109,3 +109,76 @@ def test_isolation_guard_refuses_the_answer_key_and_copies_of_it():
         e2e.isolation_check([_track(5, line.upper() + "!")], gold)
     with pytest.raises(RuntimeError, match="no answer-key"):
         e2e.isolation_check([], None)
+
+
+def test_e2e_arm_names_are_validated_and_cleanup_stays_inside_the_workdir(tmp_path):
+    from tools.gold import e2e
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("keep")
+    for bad in ("../outside", "a/b", "", "..", "bad name"):
+        with pytest.raises(SystemExit):
+            e2e.validate_arm(bad)
+    with pytest.raises(SystemExit):
+        e2e.parse_arms("base,../escape")
+    with pytest.raises(SystemExit):
+        e2e.arm_dir(str(tmp_path), "../outside")
+    e2e_dir = tmp_path / "e2e"
+    e2e_dir.mkdir(exist_ok=True)
+    (e2e_dir / "evil").symlink_to(outside)
+    with pytest.raises(SystemExit):
+        e2e.prepare_arm_dir(str(tmp_path), "evil")
+    assert (outside / "keep.txt").exists()
+
+    made = e2e.prepare_arm_dir(str(tmp_path), "base")
+    assert made == str((e2e_dir / "base").resolve())
+    (e2e_dir / "base" / "owned.txt").write_text("x")
+    e2e.prepare_arm_dir(str(tmp_path), "base")
+    assert not (e2e_dir / "base" / "owned.txt").exists()
+    assert (outside / "keep.txt").exists()
+
+
+def test_e2e_lineage_requires_complete_summaries_and_matching_reference_identity():
+    from tools.gold import e2e
+
+    arms = ["base", "candidate"]
+    subset = ["s1", "s2"]
+    good = {a: {s: {"refs_fp": "abc" if s == "s1" else "def"} for s in subset} for a in arms}
+    e2e.validate_lineage(good, arms, subset)
+    incomplete = {"base": good["base"], "candidate": {"s1": {"refs_fp": "abc"}}}
+    with pytest.raises(SystemExit, match="incomplete summary"):
+        e2e.validate_lineage(incomplete, arms, subset)
+    with pytest.raises(SystemExit, match="missing summary"):
+        e2e.validate_lineage({"base": good["base"]}, arms, subset)
+    mismatch = {a: {s: {"refs_fp": "abc"} for s in subset} for a in arms}
+    mismatch["candidate"]["s2"]["refs_fp"] = "different"
+    with pytest.raises(SystemExit, match="reference identity differs"):
+        e2e.validate_lineage(mismatch, arms, subset)
+    no_fp = {a: {s: {} for s in subset} for a in arms}
+    with pytest.raises(SystemExit, match="missing reference identity"):
+        e2e.validate_lineage(no_fp, arms, subset)
+
+
+def test_routine_scoring_withholds_holdout_episodes(monkeypatch):
+    from tools.gold import e2e, stats
+
+    held_show = "Held Show (2020)"
+    free_show = "Unheld Show (2021)"
+    monkeypatch.setattr(e2e.stats, "holdout_keys", lambda: {stats.show_key(held_show)})
+    subset = [
+        f"/library/{held_show}/Season 1/ep01",
+        f"/library/{free_show}/Season 1/ep02",
+    ]
+    kept, withheld = e2e.filter_subset_for_scoring(subset, include_holdout=False)
+    assert kept == [subset[1]] and withheld == 1
+    kept_all, withheld_all = e2e.filter_subset_for_scoring(subset, include_holdout=True)
+    assert kept_all == subset and withheld_all == 0
+
+
+def test_reference_offsets_are_loaded_at_full_precision(tmp_path):
+    from tools.gold import e2e
+
+    f = tmp_path / "scores.json"
+    f.write_text(json.dumps([{"stem": "s", "gold_offset_s": 1.23456789}]))
+    assert e2e.load_offsets(str(f))["s"] == 1.23456789

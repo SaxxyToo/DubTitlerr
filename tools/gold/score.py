@@ -536,7 +536,7 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
         "gold_overlap": gold["overlap"],
         "gold_words": len(ref),
         "gold_cues": len(gold_ev),
-        "gold_offset_s": round(offset, 2),
+        "gold_offset_s": offset,
         "asr_words_total": len(raw_words),
         "asr_words_in_coverage": len(A),
         "repair_rows": len(rep_rows),

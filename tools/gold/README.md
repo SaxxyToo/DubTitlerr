@@ -39,7 +39,9 @@ leaky; judge repair changes with the harness below.
 
 **Exclusions and the holdout.** English originals (every audio track English) have no dub and
 are never published, so they are excluded and counted. `holdout.json` names two shows, by
-hash, as the final holdout. Their results are printed in their own block. Never tune a
+hash, as the final holdout. `e2e.py score` withholds holdout episodes from routine output (it
+prints only how many were withheld); pass `--include-holdout` only for a final report, which
+prints them in their own block. Never tune a
 threshold, fit a weight or choose a variant on them; read them once, at the end. The shows
 were chosen by `stats.pick_holdout` (lowest-sorting hash), blind to results.
 
@@ -71,9 +73,12 @@ would reach repair. Real translation tracks measured at most 0.63. The answer-ke
 recorded per episode, and `score` stops if it has changed since the run.
 
 Run one arm on `main` and one on the branch under test (or with `--regenerate-glossary` when the
-change is in the glossary pass), then score both. `score` stops if any arm is missing an
-episode. It reports translation-reference and no-reference episodes separately, and the holdout
-shows in their own block. Each block gives pooled and equal-weighted word error per arm, paired
+change is in the glossary pass), then score both. Arm names are restricted to simple path
+components; run cleanup is confined to `<workdir>/e2e/<arm>`, and `score` stops if any arm is
+missing an episode or summary, or if the arms used different reference-track identities for
+an episode. Reference offsets are kept at full precision. It reports translation-reference
+and no-reference episodes separately, and the holdout shows in their own block only when
+`--include-holdout` is passed. Each block gives pooled and equal-weighted word error per arm, paired
 95% intervals (before to each arm, and first arm to each other arm), and per card how many
 lines each arm helped, hurt or broke. It also gives net errors removed per attempted line, so
 arms with different budgets compare fairly, and the worst episodes. An arm that changed the card

@@ -18,6 +18,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import sys
@@ -40,6 +41,103 @@ def _load(path):
 
 def _h(stem):
     return hashlib.sha1(stem.encode()).hexdigest()[:16]
+
+
+_ARM_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def validate_arm(name):
+    """Arm names become path components: only a simple name is allowed."""
+    if not isinstance(name, str) or not _ARM_RE.match(name):
+        raise SystemExit(f"invalid arm name {name!r}")
+    return name
+
+
+def parse_arms(value):
+    names = [x.strip() for x in str(value or "").split(",") if x.strip()]
+    if not names:
+        raise SystemExit("no arms given")
+    for n in names:
+        validate_arm(n)
+    if len(set(names)) != len(names):
+        raise SystemExit(f"duplicate arm name in {value!r}")
+    return names
+
+
+def arm_dir(workdir, arm):
+    """Resolved arm output directory, strictly inside <workdir>/e2e."""
+    validate_arm(arm)
+    root = os.path.realpath(os.path.join(workdir, "e2e"))
+    target = os.path.realpath(os.path.join(root, arm))
+    try:
+        inside = os.path.commonpath([root, target]) == root and target != root
+    except ValueError:
+        inside = False
+    if not inside:
+        raise SystemExit(f"arm {arm!r} escapes the work directory")
+    return target
+
+
+def prepare_arm_dir(workdir, arm):
+    """Validate, clear ONLY this arm's owned output, and return it.
+
+    Refuses symlinked arm paths and anything resolving outside <workdir>/e2e; the
+    recursive delete runs only after containment is proven.
+    """
+    validate_arm(arm)
+    root = os.path.realpath(os.path.join(workdir, "e2e"))
+    raw = os.path.join(root, arm)
+    if os.path.islink(raw):
+        raise SystemExit(f"arm {arm!r} is a symlink; refusing to clean it")
+    target = arm_dir(workdir, arm)
+    if os.path.isdir(target):
+        shutil.rmtree(target)
+    elif os.path.exists(target):
+        raise SystemExit(f"arm path {arm!r} is not a directory")
+    os.makedirs(target)
+    return target
+
+
+def refs_fingerprint(tracks):
+    """Stable identity of the translation references an arm used for one episode."""
+    payload = [
+        (t.index, t.lang, t.role, [(round(e.start, 3), round(e.end, 3), e.text) for e in t.events])
+        for t in sorted(tracks, key=lambda t: (t.index, t.lang, t.role))
+    ]
+    return hashlib.sha256(json.dumps(payload, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
+
+def validate_lineage(summaries, arms, subset):
+    """Every arm must have a complete summary and the same reference identity per episode."""
+    for arm in arms:
+        if arm not in summaries or not isinstance(summaries[arm], dict):
+            raise SystemExit(f"missing summary for arm {arm}")
+        missing = [s for s in subset if s not in summaries[arm]]
+        if missing:
+            raise SystemExit(f"incomplete summary for arm {arm}: {len(missing)} episodes missing")
+    for stem in subset:
+        fps = {}
+        for arm in arms:
+            fp = (summaries[arm].get(stem) or {}).get("refs_fp")
+            if not fp:
+                raise SystemExit(f"missing reference identity for arm {arm}")
+            fps.setdefault(fp, []).append(arm)
+        if len(fps) > 1:
+            raise SystemExit("reference identity differs across arms for an episode")
+
+
+def filter_subset_for_scoring(subset, include_holdout=False):
+    """Routine scoring never sees holdout episodes; returns (scored_stems, withheld_count)."""
+    hk = stats.holdout_keys()
+    if include_holdout:
+        return list(subset), 0
+    keep = [s for s in subset if stats.show_key(g.show_of(s)) not in hk]
+    return keep, len(subset) - len(keep)
+
+
+def load_offsets(path):
+    """Per-episode caption offsets at full stored precision (no rounding)."""
+    return {r["stem"]: float(r.get("gold_offset_s") or 0.0) for r in _load(path)}
 
 
 def translation_tracks(rt, pysubs2, cache, stem, sample_text):
@@ -130,8 +228,8 @@ def cmd_subset(a):
 
 
 def cmd_run(a):
-    sb_root = os.path.join(a.workdir, "e2e", a.arm)
-    shutil.rmtree(sb_root, ignore_errors=True)
+    validate_arm(a.arm)
+    sb_root = prepare_arm_dir(a.workdir, a.arm)
     os.makedirs(os.path.join(sb_root, "decisions"), mode=0o700)
     shutil.copytree(os.path.join(a.config, "glossaries"), os.path.join(sb_root, "glossaries"))
     # Environment first: the pipeline modules read it at import time.
@@ -172,6 +270,7 @@ def cmd_run(a):
             for i, c in enumerate(conf, 1):
                 f.write(f"{i}\n{common.ts_srt(c['start'])} --> {common.ts_srt(c['end'])}\n{c['text']}\n\n")
         tracks = translation_tracks(reftracks, pysubs2, a.cache, stem, " ".join(c["text"] for c in conf))
+        refs_fp = refs_fingerprint(tracks)
         gold = _gold_for(reftracks, pysubs2, a.cache, src, stem)
         isolation_check(tracks, gold)
         repair.find_video = lambda s, v=video_of[stem]: v
@@ -185,13 +284,21 @@ def cmd_run(a):
         times = [(e.start / 1000, e.end / 1000) for e in evs]
         with open(os.path.join(sb_root, _h(stem), "out.json"), "w", encoding="utf-8") as f:
             json.dump(
-                {"stem": stem, "gold_index": gold["index"], "before": [c["text"] for c in conf], "texts": texts, "times": times},
+                {
+                    "stem": stem,
+                    "gold_index": gold["index"],
+                    "refs_fp": refs_fp,
+                    "before": [c["text"] for c in conf],
+                    "texts": texts,
+                    "times": times,
+                },
                 f,
             )
         r = results[stem] = {
             "outcome": outcome,
             "secs": round(time.time() - t0, 1),
             "refs": len(tracks),
+            "refs_fp": refs_fp,
             "gold_index": gold["index"],
             **{k: summ.get(k) for k in SUMMARY_KEYS},
         }
@@ -215,9 +322,9 @@ def cmd_score(a):
 
     from dubtitlerr.core import reftracks as rt
 
-    arms = a.arms.split(",")
+    arms = parse_arms(a.arms)
     db = sqlite3.connect(f"file:{a.db}?mode=ro", uri=True)
-    offsets = {r["stem"]: r.get("gold_offset_s") or 0.0 for r in _load(a.scores)}
+    offsets = load_offsets(a.scores)
     subset = _load(a.subset)
     missing = [
         (arm, s) for s in subset for arm in arms if not os.path.exists(os.path.join(a.workdir, "e2e", arm, _h(s), "out.json"))
@@ -227,10 +334,16 @@ def cmd_score(a):
     summaries = {}
     for arm in arms:
         p = os.path.join(a.workdir, "e2e", f"{arm}_summary.json")
-        summaries[arm] = _load(p) if os.path.exists(p) else {}
+        if not os.path.exists(p):
+            raise SystemExit(f"missing summary for arm {arm}")
+        summaries[arm] = _load(p)
+    validate_lineage(summaries, arms, subset)
+    scored_subset, withheld = filter_subset_for_scoring(subset, include_holdout=a.include_holdout)
+    if withheld:
+        print(f"holdout episodes withheld from routine scoring: {withheld} (pass --include-holdout for the final report)")
     hk = stats.holdout_keys()
     eps = []
-    for stem in subset:
+    for stem in scored_subset:
         outs = {arm: _load(os.path.join(a.workdir, "e2e", arm, _h(stem), "out.json")) for arm in arms}
         conf = json.loads(g.load_text(db, stem, "conf"))
         gold = _gold_for(rt, pysubs2, a.cache, db, stem)
@@ -364,6 +477,11 @@ def main(argv=None):
         else:
             p.add_argument("--arms", required=True, help="comma-separated arm names")
             p.add_argument("--scores", required=True, help="score.py output (for per-episode caption offsets)")
+            p.add_argument(
+                "--include-holdout",
+                action="store_true",
+                help="include the final-holdout block in the report (final evaluation only)",
+            )
     a = ap.parse_args(argv)
     return {"subset": cmd_subset, "run": cmd_run, "score": cmd_score}[a.cmd](a)
 
