@@ -50,14 +50,15 @@ captions. Every number is reported show by show.
 
 | # | Measure | How it is scored against the hidden dub captions | Now | Next milestone | Target |
 |---|---|---|---|---|---|
-| 1 | **Words** | Word error rate (case- and punctuation-blind) | ~6.5–9% (old measure) | **5%** | ≤ 3% |
-| 2 | **Names** | Character and world names in the captions that our text spells exactly right | 56–62% (old measure) | **80%** | ≥ 98% |
-| 3 | **Punctuation, grammar, capitalisation** | On aligned words: sentence ends (`.` `?` `!`), commas, capital letters | ends F1 87%, commas F1 75%, capitals 96% | ends 92%, commas 82%, capitals 97% | ends ≥ 95%, commas ≥ 90%, capitals ≥ 98% |
+| 1 | **Words** | Word error rate (case- and punctuation-blind) | 7.2% | **5%** | ≤ 3% |
+| 2 | **Names** | Character and world names in the captions that our text spells exactly right | 70% | **80%** | ≥ 98% |
+| 3 | **Punctuation, grammar, capitalisation** | On aligned words: sentence ends (`.` `?` `!`), commas, capital letters | ends F1 88%, commas F1 77%, capitals 96% | ends 92%, commas 82%, capitals 97% | ends ≥ 95%, commas ≥ 90%, capitals ≥ 98% |
 | 4 | **Presentation** | Netflix timed-text rules: ≤ 42 characters a line, ≤ 2 lines, 20 frames to 7 s, 2-frame gaps | 98% of cards (current `main`, not yet in the library) | **99%** | 100% |
 
-"Now" comes from the earlier scoreboard, which did not hide the dub captions from every stage the
-same way. Work-order step 1 replaces it with the headline baseline; the milestones are checked
-against that baseline.
+"Now" for measures 1–3 is the headline baseline of 2026-12-20 (#391): current `main` on 44
+episodes from 11 shows, after repair. Repair lowers word error by 0.39 points there and lifts names
+from 62% to 70%; with no translation track it changes nothing. The milestones stand against this
+baseline.
 
 ### Other rows
 
@@ -98,13 +99,12 @@ scoreboard post a week shows whether we are getting closer.
 
 - **Caption lane** is merged (#381, #384): about one episode in five with a qualifying track gets
   the captions' words with our timing. Not yet in the library.
-- **Words.** On the gold set the whisper path sits around 6.5% after repair. Repair itself adds
-  little (8.7% → 8.1% on 111 episodes). About 40% of the remaining error is words the
+- **Words.** On the headline score the whisper path is at 7.2% after repair (7.6% before; #391). About 40% of the remaining error is words the
   transcription never wrote. Transcribing the front-centre channel of surround dubs helps (#344).
 - **Disagreement with the captions** sits where whisper is unsure: its confidence on disputed
   words is 29–51%, against 78–90% overall, and a second whisper model sides with the captions on
   17–42% of disputed caption words. This is the case for a second opinion.
-- **Names** are the weakest measure: 56% tuning, 25–72% by show. Glossary coverage is the gap,
+- **Names** are the weakest measure: 70% after repair, 62% before. Glossary coverage is the gap,
   partly from a stub wiki picked instead of the real one (#349).
 - **Punctuation:** restoration lifts sentence ends 88.2% → 92.2% F1. Speaker-change, loudness
   and prompt trials failed (#351); most missed ends are inside one transcript segment.
@@ -118,7 +118,7 @@ scoreboard post a week shows whether we are getting closer.
 In this order. Each step names the number it moves. Every trial ships only if it wins on the
 headline score under rule 3.
 
-1. **Headline score** (Claude). Scorer and harness run the whisper path with the dub captions
+1. **Headline score** (Claude; baseline done in #391, rows in #393 and to come). Scorer and harness run the whisper path with the dub captions
    hidden and the translation track visible; add the caption-lane, English-original and non-gold
    rows. Baseline in the PR, then confirm or adjust the milestones.
 2. **Library pilot [owner]** (Hermes; alongside step 1). Back up the current output, deploy current
