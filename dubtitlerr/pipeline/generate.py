@@ -58,7 +58,7 @@ except ImportError:  # pragma: no cover - endpoint-only deployments
     WhisperModel = None
 
 
-from dubtitlerr.core import artifact_store, common, media_select, names
+from dubtitlerr.core import artifact_store, common, media_select, names, reftracks
 from dubtitlerr.core.common import (
     STAMP_SUFFIX,
     VIDEO_EXTS,
@@ -78,6 +78,7 @@ from dubtitlerr.pipeline import (
     boilerplate,
     budget,
     hallucination,
+    names_pass,
     ordering,
     punctuation,
     qc,
@@ -117,6 +118,8 @@ _CONFIG_NAMES = frozenset(
         "ASR_DEVICE",
         "ASR_KEY_ENV",
         "ASR_MODEL",
+        "ASR_NAMES_MODEL",
+        "ASR_NAMES_URL",
         "ASR_REFERER",
         "ASR_TIMEOUT",
         "ASR_URL",
@@ -1296,7 +1299,7 @@ def _attach_billable(exc, billable):
         pass
 
 
-def _post_with_retries(fields, filename, payload, headers):
+def _post_with_retries(fields, filename, payload, headers, url=None):
     """POST one piece of audio, retrying what is transient: HTTP 429, any 5xx, and a connection
     that dropped or timed out. A 4xx other than 429 is the request's own fault and is raised at
     once. When the retries run out the ORIGINAL error is raised -- not EndpointAsrError, so a
@@ -1306,7 +1309,7 @@ def _post_with_retries(fields, filename, payload, headers):
     billable = 0  # earlier attempts that may have been billed by the provider
     for attempt in range(gc.ENDPOINT_RETRIES + 1):
         try:
-            status, raw = _post_multipart(gc.ASR_URL, fields, filename, payload, "audio/mpeg", headers, gc.ASR_TIMEOUT)
+            status, raw = _post_multipart(url or gc.ASR_URL, fields, filename, payload, "audio/mpeg", headers, gc.ASR_TIMEOUT)
             return status, raw, billable + 1  # the successful request itself counts once
         except urllib.error.HTTPError as e:
             if e.code >= 500:
@@ -1417,17 +1420,20 @@ def _asr_budget_failed(entry, exc):
         log(f"warning: budget update failed for {rid}: {type(e).__name__}")
 
 
-def _endpoint_request(wav, fields, headers, episode_id=None):
-    """One POST: the mapped (segments, words) for a single piece of audio."""
+def _endpoint_request(wav, fields, headers, episode_id=None, url=None):
+    """One POST: the mapped (segments, words) for a single piece of audio.
+
+    ``url`` set means the names pass (#466): its own keyless endpoint, outside the paid-audio budget.
+    """
     mp3 = wav + ".mp3"
     if not _mp3_for_upload(wav, mp3):
         raise EndpointAsrError("could not build the upload mp3 from the extracted wav")
     try:
         with open(mp3, "rb") as fh:
             payload = fh.read()
-        budget_entry = _asr_budget_begin(wav, payload, episode_id)
+        budget_entry = None if url else _asr_budget_begin(wav, payload, episode_id)
         try:
-            _status, raw, billable_attempts = _post_with_retries(fields, os.path.basename(mp3), payload, headers)
+            _status, raw, billable_attempts = _post_with_retries(fields, os.path.basename(mp3), payload, headers, url=url)
         except BaseException as exc:
             _asr_budget_failed(budget_entry, exc)
             raise
@@ -1462,8 +1468,11 @@ def keyless_warning() -> str:
     return "warning: ASR_BACKEND=endpoint: keyless endpoint (ASR_KEY_ENV is empty) — sending no key"
 
 
-def endpoint_transcribe(wav, *, episode_id=None):
+def endpoint_transcribe(wav, *, episode_id=None, names_pass_prompt=None):
     """Transcribe via an OpenAI-compatible endpoint; return the local decoder's shapes.
+
+    ``names_pass_prompt`` set runs the names pass instead (#466): ASR_NAMES_URL and
+    ASR_NAMES_MODEL with that prompt, no key and no paid-audio budget.
 
     (segments: [{start,end,no_speech_prob}], words: [{text,start,end,prob,seg}])
 
@@ -1472,16 +1481,18 @@ def endpoint_transcribe(wav, *, episode_id=None):
     preferences: the upload cap (32 kbps mp3 puts a two-hour film at ~29 MB, past
     OpenRouter's 25 MB) and the endpoint's own request timeout on hours of audio.
     """
-    problem = endpoint_key_problem()
+    is_names = names_pass_prompt is not None
+    url = gc.ASR_NAMES_URL if is_names else None
+    problem = "" if is_names else endpoint_key_problem()
     if problem:
         raise EndpointConfigError(f"refusing to send the endpoint key: {problem}")
-    key = _asr_key()
-    if not key:
+    key = "" if is_names else _asr_key()
+    if not key and not is_names:
         # Keyless endpoints exist (a llama-swap whisper on the LAN). Don't refuse here:
         # an endpoint that wants a key answers 401 and the error carries that.
         log(keyless_warning())
     fields = [
-        ("model", gc.ASR_MODEL),
+        ("model", (gc.ASR_NAMES_MODEL or gc.ASR_MODEL) if is_names else gc.ASR_MODEL),
         ("language", "en"),
         ("response_format", "verbose_json"),
         # BOTH granularities, deliberately. no_speech_prob lives only on segments, and
@@ -1495,10 +1506,11 @@ def endpoint_transcribe(wav, *, episode_id=None):
         ("timestamp_granularities[]", "word"),
         ("timestamp_granularities[]", "segment"),
     ]
-    if gc.INITIAL_PROMPT:
-        fields.append(("prompt", gc.INITIAL_PROMPT))
+    prompt = names_pass_prompt if is_names else gc.INITIAL_PROMPT
+    if prompt:
+        fields.append(("prompt", prompt))
     headers = {"Authorization": "Bearer " + key} if key else {}
-    if key and "openrouter.ai" in gc.ASR_URL:
+    if key and "openrouter.ai" in (url or gc.ASR_URL):
         headers["HTTP-Referer"] = gc.ASR_REFERER
         headers["X-Title"] = "DubTitlerr"
 
@@ -1509,7 +1521,7 @@ def endpoint_transcribe(wav, *, episode_id=None):
         pieces = [(0.0, duration)]
     if len(pieces) == 1:
         try:
-            return _endpoint_request(wav, fields, headers, episode_id=episode_id)
+            return _endpoint_request(wav, fields, headers, episode_id=episode_id, url=url)
         except EndpointNoSpeech as e:
             raise EndpointAsrError(f"endpoint returned no segments: {e}") from e
 
@@ -1520,7 +1532,7 @@ def endpoint_transcribe(wav, *, episode_id=None):
         if not _cut_chunk(wav, start, end, chunk):
             raise EndpointAsrError(f"could not cut piece {i} ({start:.0f}-{end:.0f}s) for the endpoint")
         try:
-            segs, ws = _endpoint_request(chunk, fields, headers, episode_id=episode_id)
+            segs, ws = _endpoint_request(chunk, fields, headers, episode_id=episode_id, url=url)
         except EndpointNoSpeech:
             # A ~10-minute piece with nothing said in it (silence, an instrumental stretch) is
             # an empty piece, not a failed episode. Failing here retried the whole episode and
@@ -1669,8 +1681,38 @@ def _map_endpoint_doc(segs, top_words):
     return segments, words
 
 
+def _names_pass(video, wav, stem, words):
+    """#466: transcribe again with a names prompt and carry its name spellings into ``words``.
+
+    Off (returns {}) unless ASR_NAMES_URL is set. Never fatal: the main transcript is already
+    complete, so a failed second pass costs only the respelling, and is counted.
+    """
+    if not gc.ASR_NAMES_URL:
+        return {}
+    names_list = [n for n in (gc.GLOSS.get("names") or []) if n]
+    if not names_list:
+        return {"names_pass_no_names": 1}
+    texts = []
+    try:  # the episode's translation subtitles rank the names; the dub's own captions never do
+        sample = " ".join(w.get("text", "") for w in words)
+        for track in reftracks.references(video, sample_text=sample):
+            if track.role == reftracks.ROLE_TRANSLATION:
+                texts.extend(ev.text for ev in track.events)
+    except Exception as e:  # noqa: BLE001 -- ranking is a refinement; glossary order stands in
+        log("names pass: translation tracks unreadable, using glossary order:", e)
+    show = os.environ.get("SHOW_NAME", "") or gc.GLOSS.get("show", "")
+    prompt = names_pass.build_prompt(show, names_pass.rank_names(names_list, texts))
+    try:
+        _segs, other = endpoint_transcribe(wav, episode_id=stem, names_pass_prompt=prompt)
+    except Exception as e:  # noqa: BLE001 -- see docstring: the main transcript stands
+        log("names pass failed; keeping the main transcript's spellings:", stem, e)
+        return {"names_pass_failed": 1}
+    return {"names_pass_run": 1, "names_pass_respelled": names_pass.respell(words, other, names_list)}
+
+
 def process(video):
     stem = os.path.splitext(video)[0]
+    names_outcome = {}
     # The version-aware stamp (common.stamp_valid) is the ONLY "already muxed" guard.
     # The old SKIP_IF_MUXED ffprobe backstop is retired: an embedded Dubtitles track no
     # longer means "done", because mux.py now drops-and-replaces that track, so a
@@ -1744,6 +1786,7 @@ def process(video):
             log(f"  WARNING: could not write the in-flight marker ({type(exc).__name__}); a crash here will not be remembered")
         if gc.ASR_BACKEND == "endpoint":
             segments, words = endpoint_transcribe(wav, episode_id=stem)
+            names_outcome = _names_pass(video, wav, stem, words)
         else:
             if WMODEL is None:
                 raise LocalBackendError(
@@ -1818,6 +1861,8 @@ def process(video):
     # balance instead -- mid-phrase, across speaker changes). Any failure is a no-op; see
     # punctuation.restore's docstring.
     rec = qc.Recorder()
+    for key, n in names_outcome.items():
+        rec.count(key, n)
     punctuation.restore(words, segments, rec, stem=stem)
     # S-2: persist the word list HERE -- after restore() has mutated word["text"] in
     # place, before reflow splits anything -- so a text-tier re-run replays these exact

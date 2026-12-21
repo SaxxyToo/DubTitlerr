@@ -73,6 +73,14 @@ ASR_MODEL = os.environ.get("ASR_MODEL", "whisper-large-v3-turbo").strip()
 ASR_KEY_ENV = os.environ.get("ASR_KEY_ENV", "").strip()
 
 
+# #466 names pass: a second, keyless endpoint that keeps a names prompt (whisper.cpp with
+# --max-context 64 --carry-initial-prompt). Empty = off. Only name spellings are taken from it.
+ASR_NAMES_URL = os.environ.get("ASR_NAMES_URL", "").strip()
+
+
+ASR_NAMES_MODEL = os.environ.get("ASR_NAMES_MODEL", "").strip()
+
+
 ASR_TIMEOUT = int(os.environ.get("ASR_TIMEOUT", "900"))
 
 
