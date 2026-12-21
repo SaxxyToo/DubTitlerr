@@ -403,7 +403,12 @@ def load_text(db, stem, kind):
     if not r:
         return None
     p = r[0]
-    return p.decode("utf-8") if isinstance(p, bytes) else p
+    if isinstance(p, str):
+        return p
+    sys.path.insert(0, REPO)
+    from dubtitlerr.core.artifact_store import decode_payload  # format-2 stores compress large payloads
+
+    return decode_payload(p).decode("utf-8")
 
 
 def caption_lane(db, stem):

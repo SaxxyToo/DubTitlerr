@@ -250,6 +250,36 @@ is the episode path without its extension — the same key the pipeline already 
 `common.out_for` — and `kind` is the suffix class (`conf`, `words`, `stages`, `done`,
 `unresolved`, …). There is no service to run and no port to open.
 
+**Format versions and compression.** The store records its on-disk format in `PRAGMA user_version`.
+Format 2 stores any payload of 1 KiB or more zlib-compressed (behind a short marker) when that
+saves at least a tenth; small rows such as stamps and stage records stay plain, so the `sqlite3`
+CLI can still read them. Every reader in `artifact_store` returns the original bytes, and tools
+that query a copy of the store with their own SQL decode with `artifact_store.decode_payload`.
+On start the pipeline upgrades an older store in place without rewriting rows, and refuses a
+store written by a newer format instead of misreading it.
+
+Rows written before format 2 stay plain until you compact them. On a production-sized copy
+(15,667 rows) compaction rewrote 9,825 rows in about 8 s and shrank the file from 561 MB to
+112 MB. Reads of the largest kind (`words`) went from about 0.05 ms to 0.6 ms; writes spend
+about 5 ms compressing a 350 KB transcript. Rows are rewritten in batches of 200, each its own
+short transaction, so the pipeline can keep running; a row another writer changes meanwhile
+is left to that writer.
+
+```bash
+python3 -m dubtitlerr.core.artifact_store version                    # store format and the code's format
+python3 -m dubtitlerr.core.artifact_store compact                    # dry run: rows and bytes it would change
+python3 -m dubtitlerr.core.artifact_store compact --apply --vacuum   # rewrite, then return the freed space
+```
+
+`--vacuum` rebuilds the file to hand the freed pages back to the disk. It needs free space
+about the size of the store and briefly blocks writers, so run it while the pipeline is paused.
+
+**Rolling back past format 2.** Code from before format 2 reads a compressed row as damaged
+and treats it as absent, which would send those episodes back through transcription. Before
+rolling back to such a version, stop the pipeline and run
+`python3 -m dubtitlerr.core.artifact_store expand --apply` with the current version: it stores
+every row plain again and marks the store format 1.
+
 **`artifacts.db` is the one file that must be in the config-volume backup.** Before P39 the
 per-episode state lived beside the media, so a media-tree backup carried it; now a media backup
 carries only the media and the delivered subtitles. Losing the config volume costs a full
