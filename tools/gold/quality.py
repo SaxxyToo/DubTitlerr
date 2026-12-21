@@ -228,7 +228,7 @@ def presentation_counts(events):
             gap = ev[i + 1][0] - e
             c["gaps"] += 1
             # Half a frame of slack each way: delivered times are rounded to centiseconds.
-            bad_gap = 0 <= gap < MIN_GAP - FRAME / 2 or MIN_GAP + FRAME / 2 < gap < CHAIN_BELOW
+            bad_gap = gap < MIN_GAP - FRAME / 2 or MIN_GAP + FRAME / 2 < gap < CHAIN_BELOW
             c["gap_fault"] += bad_gap
         c["cards_ok"] += not (long_line or many or short or longd or bad_gap)
     return dict(c)

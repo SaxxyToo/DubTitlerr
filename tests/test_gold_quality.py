@@ -116,3 +116,9 @@ def test_name_changes_counts_a_name_put_where_the_captions_have_none():
     c = q.name_changes(Lev, before, after, ref, {"corda"})
     assert c["inserted"] == 1 and c["net"] == -1
     assert q.name_changes(Lev, after, after, ref, {"corda"})["inserted"] == 0
+
+
+def test_overlapping_dialogue_fails_the_gap_rule():
+    counts = q.presentation_counts([(0, 2, "First"), (1.9, 4, "Second")])
+    assert counts["gap_fault"] == 1
+    assert counts["cards_ok"] == 1

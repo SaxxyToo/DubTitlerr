@@ -38,8 +38,7 @@ except ImportError:  # run as a script from tools/gold
     import score as g
     import stats
 
-DUB_STYLE = "Dubtitles"
-OURS = (".eng.dubtitles.ass", ".eng.dubtitles.srt", ".dub.en.ass", ".embedded.dubtitles.ass")
+OURS = (*g.DELIVERY_SUFFIXES, ".embedded.dubtitles.ass")
 
 
 def read_events(path, pysubs2):
@@ -49,11 +48,8 @@ def read_events(path, pysubs2):
         subs = pysubs2.load(path, encoding="utf-8")
     except Exception:  # noqa: BLE001 - an unreadable file is reported as missing, not fatal
         return None
-    srt = path.lower().endswith(".srt")
-    evs = [e for e in subs.events if not e.is_comment and (srt or e.style == DUB_STYLE)]
-    if not evs:
-        return None
-    return sorted(((e.start / 1000, e.end / 1000, e.plaintext) for e in evs), key=lambda x: x[0])
+    evs = g.delivered_dialogue(subs, os.path.splitext(path)[1].lower())
+    return sorted(evs, key=lambda x: x[0]) or None
 
 
 def find_file(video_rel, pysubs2, root):
@@ -87,20 +83,7 @@ def text_version_of(manifest, video_rel, old_path, archive):
     return "unknown"
 
 
-_GLOSS: dict = {}
-
-
-def glossary_names(config, show):
-    """The show's glossary names from a config snapshot, if given (caption names cover the rest)."""
-    if not config:
-        return []
-    if show not in _GLOSS:
-        path = os.path.join(config, "glossaries", show + ".json")
-        try:
-            _GLOSS[show] = list(g._load_json(path).get("names") or []) if os.path.exists(path) else []
-        except (OSError, ValueError):
-            _GLOSS[show] = []
-    return _GLOSS[show]
+glossary_names = g.glossary_names
 
 
 def score_side(Lev, evs, gev, cov, ref, ref_rich, names):
@@ -138,13 +121,25 @@ def changes(Lev, old, new):
     return c, shifts
 
 
+def scored_events(meta, cache, index, rt, pysubs2):
+    """Use the reference paired with the saved offset, independent of either delivery."""
+    for track in meta["tracks"]:
+        if track.get("ok") and track["index"] == index:
+            try:
+                subs = pysubs2.load(os.path.join(cache, track["file"]), encoding="utf-8")
+            except Exception:  # noqa: BLE001 - count unreadable references as missing
+                return None
+            return rt._dialogue_events(subs)
+    return None
+
+
 def compare(a, pysubs2, Lev, rt):
-    offsets = {r["stem"]: float(r.get("gold_offset_s") or 0.0) for r in g._load_json(a.scores)}
+    scores = {r["stem"]: r for r in g._load_json(a.scores)}
     manifest = load_manifest(a.manifest)
     db = sqlite3.connect(f"file:{a.db}?mode=ro", uri=True) if a.db else None
     eps, skipped = [], Counter()
     for it in g._load_json(a.candidates):
-        if str(it.get("english_original")) == "True":
+        if g.is_original(it):
             skipped["english_original"] += 1
             continue
         video = it["video"]
@@ -166,12 +161,16 @@ def compare(a, pysubs2, Lev, rt):
         if not os.path.exists(mp):
             skipped["no_gold"] += 1
             continue
-        gold = g.pick_gold(g._load_json(mp), d, " ".join(t for _s, _e, t in new), rt, pysubs2)
-        if not gold:
+        score = scores.get(it["stem"], {})
+        if score.get("gold_index") is None or score.get("gold_offset_s") is None:
+            skipped["missing_scored_reference"] += 1
+            continue
+        events = scored_events(g._load_json(mp), d, score["gold_index"], rt, pysubs2)
+        if not events:
             skipped["no_gold"] += 1
             continue
-        off = offsets.get(it["stem"], 0.0)
-        gev = [(e.start + off, e.end + off, e.text) for e in gold["events"] if not g.is_song(e.text)]
+        off = float(score["gold_offset_s"])
+        gev = [(e.start + off, e.end + off, e.text) for e in events if not g.is_song(e.text)]
         cov = g.merge_intervals([(s - g.PAD, e + g.PAD) for s, e, _t in gev])
         ref = [w for _s, _e, t in gev for w in g.norm_words(t)]
         ref_rich = [x for _s, _e, t in gev for x in q.rich_words(t)]
@@ -185,7 +184,7 @@ def compare(a, pysubs2, Lev, rt):
         eps.append(
             {
                 "show": show,
-                "lane": g.caption_lane(db, it["stem"]) if db is not None else None,
+                "lane": g.recorded_lane(db, it["stem"]) if db is not None else None,
                 "text_version": text_version_of(manifest, rel, old_path, a.archive),
                 "old": so,
                 "new": sn,
@@ -228,10 +227,11 @@ def _errs(c):
 def report(eps, skipped):
     print(f"episodes compared: {len(eps)}; skipped: {dict(skipped)}")
     if any(e.get("lane") is None for e in eps):
-        print("WARNING: no --db given, so caption-lane episodes cannot be told apart; their caption text would read as a gain")
+        print("WARNING: no --db given or incomplete source records. Unknown episodes are grouped separately.")
     blocks = (
-        ("transcript episodes (whisper + repair)", [e for e in eps if not e.get("lane")]),
-        ("caption-lane episodes (new text is the dub captions: not a transcript gain)", [e for e in eps if e.get("lane")]),
+        ("transcript episodes (whisper + repair)", [e for e in eps if e.get("lane") is False]),
+        ("unknown source (excluded from transcript gains)", [e for e in eps if e.get("lane") is None]),
+        ("built from dub captions by the removed lane (#479): not a transcript gain", [e for e in eps if e.get("lane")]),
     )
     for title, grp in blocks:
         if grp:
@@ -262,9 +262,9 @@ def main(argv=None):
     ap.add_argument("--manifest", default="", help="the archive's manifest.tsv (text_version per episode)")
     ap.add_argument("--candidates", required=True)
     ap.add_argument("--cache", required=True)
-    ap.add_argument("--scores", required=True, help="score.py output (per-episode caption offsets)")
+    ap.add_argument("--scores", required=True, help="score.py output with gold_index and gold_offset_s per episode")
     ap.add_argument("--config", default="", help="config snapshot with glossaries/ (glossary names join the names measure)")
-    ap.add_argument("--db", default="", help="a copy of the new artifact store: caption-lane episodes are reported apart")
+    ap.add_argument("--db", default="", help="a copy of the new artifact store: old caption-lane builds are reported apart")
     ap.add_argument("--repo", default=None, help="a DubTitlerr checkout (default: the one holding this tool)")
     ap.add_argument("--out", default="", help="write per-episode counts as JSON (counts only)")
     a = ap.parse_args(argv)

@@ -112,3 +112,40 @@ def test_a_duplicate_episode_key_is_reported_not_overwritten(tmp_path, capsys):
     m.main(["build", "--key", str(tmp_path / "k"), "--candidates", cands, "--cache", cache, "--db", db, "--out", str(out)])
     assert len(json.loads(out.read_text())["episodes"]) == 1
     assert "1 duplicate episode key" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("problem", ["empty", "duplicate", "missing", "uncached", "no_reference"])
+def test_verify_requires_complete_unambiguous_coverage(tmp_path, problem):
+    cache, db, cands = _setup(tmp_path)
+    out = tmp_path / "gold_set.json"
+    key = str(tmp_path / "manifest.key")
+    args = ["--key", key, "--candidates", cands, "--cache", cache]
+    m.main(["build", *args, "--db", db, "--out", str(out)])
+    if problem == "empty":
+        (tmp_path / "candidates.json").write_text("[]")
+    elif problem == "duplicate":
+        (tmp_path / "candidates.json").write_text(json.dumps([{"stem": STEM}] * 2))
+    elif problem == "missing":
+        doc = json.loads(out.read_text())
+        doc["episodes"].append({**doc["episodes"][0], "key": "other"})
+        out.write_text(json.dumps(doc))
+    elif problem == "uncached":
+        (tmp_path / "cache" / os.path.basename(g.cache_dir(cache, STEM)) / "s4.srt").unlink()
+    else:
+        doc = json.loads(out.read_text())
+        doc["episodes"][0]["gold_index"] = None
+        out.write_text(json.dumps(doc))
+    assert m.main(["verify", *args, "--manifest", str(out)]) == 1
+
+
+@pytest.mark.parametrize("flag", ["False", False, True, "True"])
+def test_rebuilt_candidates_reach_the_correct_subset(tmp_path, flag):
+    from tools.gold import e2e
+
+    cache, db, cands = _setup(tmp_path)
+    with sqlite3.connect(db) as conn:
+        conn.execute("UPDATE artifacts SET payload=? WHERE kind='conf'", (json.dumps([{"text": DUB}]),))
+    (tmp_path / "candidates.json").write_text(json.dumps([{"stem": STEM, "english_original": flag}]))
+    out = tmp_path / "subset.json"
+    assert e2e.main(["subset", "--db", db, "--cache", cache, "--candidates", cands, "--out", str(out)]) == 0
+    assert json.loads(out.read_text()) == ([] if str(flag) == "True" else [STEM])
