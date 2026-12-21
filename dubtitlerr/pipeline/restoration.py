@@ -115,6 +115,7 @@ import time
 
 from dubtitlerr.core import names
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write
+from dubtitlerr.core.common import llm_last_outcome
 from dubtitlerr.pipeline import presentation, punctuation
 
 RESTORATION_EPOCH = 3  # 3 = one-card renumbered answers. The zero-ten number rule is
@@ -641,6 +642,7 @@ def restore_cards(cards: list[dict], ask=None, stem: str | None = None) -> tuple
                     original_text=flatten(new[batch[0]]["text"])[:300],
                     cards=[batch[0], batch[-1] + 1],
                     words=n_words,
+                    llm_outcome=(llm_last_outcome() or None) if ask is _ask else None,
                 )
             continue
         parsed = parse_reply(reply, set(batch))
