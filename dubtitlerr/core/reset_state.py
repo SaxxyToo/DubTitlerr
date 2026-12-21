@@ -10,7 +10,7 @@ What a reset does, inside the scope:
 
 * **Always: derived outputs.** Every stored artifact built after transcription is deleted:
   cards, repair, restoration, presentation, gate-fix, park records, the review queue
-  (``unresolved``) and its audit, caption-lane records, and any ``.parked`` copy. The transcript
+  (``unresolved``) and its audit, rows the removed caption lane left, and any ``.parked`` copy. The transcript
   (``words``) and the audio analyses (``silence``, ``cuts``) are kept, and the episode's ``done``
   stamp is marked text-stale (``text_version`` 0) rather than deleted, so the next pass rebuilds
   the text from the stored words on the CPU. Deleting the stamp would re-transcribe on the GPU.

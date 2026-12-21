@@ -359,11 +359,6 @@ def process(target):
     seconds, default 600) starts full for this episode and is lifted again afterwards.
     """
     stem = _stem_for(target)
-    # Caption lane (#360): the cards already carry the release's own dub captions, which are
-    # what repair would steer toward. Nothing to repair, and no model call to pay for.
-    if _caption_lane(stem):
-        write_stage(stem, "repair", "ok", "caption-lane")
-        return "skip"
     rt.retry_budget_left = float(env_int("REPAIR_RETRY_SLEEP_BUDGET", 600, lo=0))
     limit = env_int("REPAIR_EPISODE_DEADLINE", 3600, lo=0)  # 0 disables
     rt.episode_started_at, rt.episode_limit_s = rt.time.monotonic(), limit
@@ -447,17 +442,6 @@ def _stem_for(target):
     """The episode stem behind a CLI target: a legacy ``<stem>.dubtitles.conf.json`` path is
     accepted so old invocations keep working, but the conf itself always comes from the store."""
     return target[: -len(CONF_SUFFIX)] if target.endswith(CONF_SUFFIX) else target
-
-
-def _caption_lane(stem):
-    from dubtitlerr.core import artifact_store
-    from dubtitlerr.pipeline import caption_lane
-
-    try:
-        doc = artifact_store.get_json(stem, caption_lane.TEXT_SOURCE_KIND) or {}
-    except Exception:  # noqa: BLE001 - unreadable provenance: repair as usual
-        return False
-    return doc.get("source") == caption_lane.SOURCE_CAPTIONS
 
 
 def _respell_from_translation(conf, ref_tracks, gloss, rec):

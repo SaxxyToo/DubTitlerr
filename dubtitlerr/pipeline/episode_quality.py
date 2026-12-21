@@ -722,7 +722,7 @@ def collect_evidence(stem, cues) -> dict:
         gp = publish_gate.glossary_for(stem)
         if gp and os.path.exists(gp):
             glossary_path = gp
-            glossary_mishears = publish_gate.mishears_for(stem, gp)
+            glossary_mishears = publish_gate.glossary_mishears(gp)
     except Exception:  # noqa: BLE001 - a broken glossary is unavailable evidence
         glossary_mishears = None
 

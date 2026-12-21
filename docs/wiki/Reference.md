@@ -1094,7 +1094,7 @@ The muxed `Dubtitles` track is appended last and flagged default, so the relativ
 
 | Var          | Default | Meaning                                                                                                                                                            |
 | ------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `LOG_DETAIL` | `off`   | Print extra detail in the container log: the publish-gate checklist, the caption-lane match, gate_fix attempts and repair decisions (Settings > General). Off keeps the normal output |
+| `LOG_DETAIL` | `off`   | Print extra detail in the container log: the publish-gate checklist, gate_fix attempts and repair decisions (Settings > General). Off keeps the normal output |
 
 ### Ordering and watch queue
 

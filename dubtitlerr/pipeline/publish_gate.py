@@ -132,47 +132,6 @@ def load_cues(stem, *, include_sourced=True):
     return None, []
 
 
-def built_from_captions(stem):
-    """True when ``stem``'s card text is the release's own dub captions (the caption lane, #360).
-
-    Those words are the reference, not a transcript: a glossary mishear key found in them is
-    the caption spelling, so the known-mishear check and the correction lane must not act on
-    it (#426). Best-effort: a store read failure answers False, the transcript rules."""
-    from dubtitlerr.core import artifact_store
-    from dubtitlerr.pipeline import caption_lane
-
-    try:
-        src = artifact_store.get_json(stem, caption_lane.TEXT_SOURCE_KIND) or {}
-    except Exception:  # noqa: BLE001 -- a store read failure keeps the transcript rules
-        return False
-    return src.get("source") == caption_lane.SOURCE_CAPTIONS
-
-
-def mishears_for(stem, gloss_path):
-    """The glossary mishear keys the gate checks ``stem`` against: none for a caption-lane episode."""
-    if not gloss_path or built_from_captions(stem):
-        return []
-    return glossary_mishears(gloss_path)
-
-
-def caption_source_end(stem):
-    """The end of the last timed caption word when ``stem`` was built from its dub captions, else None.
-
-    Best-effort: any failure reading the store answers None, which keeps the whole-file rule."""
-    from dubtitlerr.core import artifact_store
-    from dubtitlerr.pipeline import caption_lane
-
-    try:
-        src = artifact_store.get_json(stem, caption_lane.TEXT_SOURCE_KIND) or {}
-        if src.get("source") != caption_lane.SOURCE_CAPTIONS:
-            return None
-        words = (artifact_store.get_json(stem, caption_lane.WORDS_KIND) or {}).get("words") or []
-    except Exception:  # noqa: BLE001 -- a store read failure keeps the stricter whole-file rule
-        return None
-    ends = [w["end"] for w in words if isinstance(w, dict) and isinstance(w.get("end"), (int, float))]
-    return max(ends) if ends else None
-
-
 def video_duration(stem):
     for ext in ("mkv", "mp4", "m4v"):
         path = f"{stem}.{ext}"
@@ -223,7 +182,7 @@ def glossary_mishears(path):
     )
 
 
-def evaluate(cues, duration=None, mishears=(), max_chars=MAX_CHARS, max_line=MAX_LINE, source_end=None):
+def evaluate(cues, duration=None, mishears=(), max_chars=MAX_CHARS, max_line=MAX_LINE):
     """Return the list of reasons this sidecar must not be published (empty = pass).
 
     Song spans are not dialogue. A dub re-uses the Japanese OP/ED, and the English ASR
@@ -231,21 +190,14 @@ def evaluate(cues, duration=None, mishears=(), max_chars=MAX_CHARS, max_line=MAX
     (``core/song_spans``). Those cards carry no English to check, so they are left out of
     the punctuation, layout and mishear checks rather than being counted as failures --
     the voice-orchestra lyric region parked Frieren S02E01 forever otherwise.
-
-    ``source_end`` is where the episode's text source itself ends, when that is known to stop
-    short of the file (``caption_source_end``). Coverage is measured against it instead of the
-    whole file: the rule catches a transcript cut off mid-episode, and a dub-caption track that
-    ends before the ending song and credits is complete, not cut off (#396).
     """
     fails = []
     if not cues:
         return ["no cues"]
     if duration:
-        target = min(duration, source_end) if source_end and source_end > 0 else duration
-        cover = cues[-1][1] / target
+        cover = cues[-1][1] / duration
         if cover < MIN_COVER:
-            of = f"{target:.1f}s of the captions" if target != duration else f"{duration:.1f}s"
-            fails.append(f"coverage {cover * 100:.0f}% (last cue {cues[-1][1]:.1f}s of {of})")
+            fails.append(f"coverage {cover * 100:.0f}% (last cue {cues[-1][1]:.1f}s of {duration:.1f}s)")
         per_min = len(cues) / (duration / 60.0)
         if per_min < MIN_CARDS_PER_MIN:
             fails.append(f"{per_min:.1f} cards per minute")
@@ -406,8 +358,8 @@ def main(argv=None):
         return 2
     duration = a.duration or video_duration(a.stem)
     gloss_path = a.glossary or glossary_for(a.stem, a.glossary_dir)
-    mishears = mishears_for(a.stem, gloss_path)
-    fails = evaluate(cues, duration, mishears, max_line=a.max_line, source_end=caption_source_end(a.stem))
+    mishears = glossary_mishears(gloss_path) if gloss_path else []
+    fails = evaluate(cues, duration, mishears, max_line=a.max_line)
     songs = song_spans.describe(cues)
     if detail.enabled():
         print(f"gate: detail {os.path.basename(path)} " + json.dumps(stats(cues, duration), sort_keys=True))

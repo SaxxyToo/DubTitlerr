@@ -1241,17 +1241,8 @@ def _render(path: str, lines: list[str], events: list[dict], fields: list[str], 
 
 
 def _load_words(stem: str) -> dict | None:
-    from dubtitlerr.core import artifact_store, common
-    from dubtitlerr.pipeline import caption_lane
+    from dubtitlerr.core import common
 
-    # A caption-lane episode's cards hold the captions' words, so they are re-timed from the
-    # lane's own timed word list; the transcript would leave every differing card unmapped.
-    try:
-        doc = artifact_store.get_json(stem, caption_lane.WORDS_KIND)
-    except Exception:  # noqa: BLE001 - unreadable: fall through to the transcript
-        doc = None
-    if doc and doc.get("words"):
-        return {**doc, "words": clean_word_times(doc["words"], _load_silences(stem))}
     try:
         doc = common.read_words(stem)
     except Exception:  # noqa: BLE001 - a missing/unreadable word list is structure-only
@@ -1511,11 +1502,7 @@ def apply_episode(stem: str, dry_run: bool = False, force: bool = False) -> dict
     # than this is kept even when the file still refuses: the refusals already in hand are
     # the input's problem (a later stage may repair them), never a reason to throw away
     # every other improvement. JJK S01E12 lost a 268 -> 215 card rebuild this way.
-    fails_before = (
-        publish_gate.evaluate(publish_gate.load_cues(stem)[1], duration, source_end=publish_gate.caption_source_end(stem))
-        if backup is not None
-        else []
-    )
+    fails_before = publish_gate.evaluate(publish_gate.load_cues(stem)[1], duration) if backup is not None else []
     report, changed = restructure_file(path, words_doc, duration, dry_run=dry_run)
     report["path"] = os.path.basename(path)
     report["words_source"] = "words.json" if words_doc else "cues-only"
@@ -1527,7 +1514,7 @@ def apply_episode(stem: str, dry_run: bool = False, force: bool = False) -> dict
     # Fail-closed: re-gate the file we just wrote. A refusal that is NEW or WORSE than the
     # one the input carried means the rebuild made the file less publishable, so the
     # previous bytes go back and the epoch is not advanced.
-    fails = publish_gate.evaluate(publish_gate.load_cues(stem)[1], duration, source_end=publish_gate.caption_source_end(stem))
+    fails = publish_gate.evaluate(publish_gate.load_cues(stem)[1], duration)
     worse = publish_gate.regressions(fails_before, fails)
     if worse:
         if backup is not None:
