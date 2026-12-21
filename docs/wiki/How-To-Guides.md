@@ -807,13 +807,13 @@ If `users.json` is unreadable or corrupt, the tool moves the file aside as `user
 - The generation loop disables root library walks and only processes requests waiting in the run queue.
 - The merge pass only checks show directories with requests that are pending, running, or finished in the last 7 days, leaving the rest of the library untouched.
 
-**3. Queue episodes.** Open the **Runs** page (`#/runs`) to queue a show, season, or episode regex, or trigger runs automatically through Sonarr and Radarr webhooks.
+**3. Queue episodes.** Open the **Runs** page (`#/runs`) to queue a show, season, or episode regex, or trigger runs automatically through the Sonarr, Radarr and Scryer webhooks.
 
 ---
 
-## Connect Sonarr and Radarr
+## Connect Sonarr, Radarr and Scryer
 
-**Problem:** you want newly downloaded episodes queued automatically when Sonarr or Radarr imports them.
+**Problem:** you want newly downloaded episodes queued automatically when Sonarr, Radarr or Scryer imports them.
 
 **1. Set the webhook token.** In `compose.yaml` (or in Settings > Connect > Webhook), set `WEBHOOK_TOKEN`:
 
@@ -823,7 +823,7 @@ WEBHOOK_TOKEN: your-secret-webhook-token
 
 When this variable is unset, webhook routes return 404.
 
-**2. Map remote paths if needed.** If Sonarr or Radarr runs with different mount paths, set `REMOTE_PATH_MAPPINGS`:
+**2. Map remote paths if needed.** If Sonarr, Radarr or Scryer runs with different mount paths, set `REMOTE_PATH_MAPPINGS`:
 
 ```yaml
 REMOTE_PATH_MAPPINGS: "/data/anime=/media/Anime Library;/downloads=/media/downloads"
@@ -838,6 +838,14 @@ Go to **Settings > Connect > Add Notification > Webhook**:
 - **Triggers:** enable **On Download** and **On Upgrade**.
 
 Click **Test** in Sonarr or Radarr to confirm the connection.
+
+**4. Optional: add the webhook notification in Scryer.** Point Scryer's webhook plugin at:
+
+`http://<host>:8842/api/webhook/scryer?token=your-secret-webhook-token`
+
+Put the token in the URL: Scryer's plugin cannot send headers. Scryer's `import_complete` event queues a Download, or an Upgrade when `import.upgrade` is true; its `upgrade` event queues an Upgrade. Other Scryer events return 200 and are ignored, with one log line naming the event type and reason. A Scryer test event returns `webhook works, nothing enqueued`.
+
+On all three routes, a payload that cannot be read returns `200 ignored` with reason `unusable payload`, deeply nested JSON returns `400`, and a failed queue write returns `500` with `queue unavailable`. The log line for these names only the source and the exception class.
 
 ---
 

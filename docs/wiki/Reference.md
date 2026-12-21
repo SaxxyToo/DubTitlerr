@@ -1460,6 +1460,7 @@ Access is controlled by `ROUTE_ROLES`. Every route requires a specific role: `pu
 | GET    | `/review`, `/review/*`    | `public`  | Single-page application assets and review workspace                      |
 | POST   | `/api/webhook/sonarr`     | `public`* | Sonarr webhook receiver (*requires `WEBHOOK_TOKEN` header or query)      |
 | POST   | `/api/webhook/radarr`     | `public`* | Radarr webhook receiver (*requires `WEBHOOK_TOKEN` header or query)      |
+| POST   | `/api/webhook/scryer`     | `public`* | Scryer webhook receiver (*requires `WEBHOOK_TOKEN`; Scryer sends it as `?token=`) |
 | GET    | `/`, `/index.html`        | `public`  | Redirects to `/review/`; the server-rendered page is gone                |
 | GET    | `/shared`                 | `public`  | Redirects to `/review/#/shared`                                          |
 | GET    | `/api/audio`              | `user`    | Audio dialogue clip playback for cue review                              |
