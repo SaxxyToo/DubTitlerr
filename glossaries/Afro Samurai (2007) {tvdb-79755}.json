@@ -1,0 +1,37 @@
+{
+  "hard_fixes": {
+    "Elfro": "Afro"
+  },
+  "initial_prompt": "This is Afro Samurai, a Japanese anime (English dub). Spell names correctly: Afro, Jinno, Samurai, Otsuru, Sasuke, Afrodroid, East, Holy, Okiku, Swordmaster, Holmes, Ivanov.",
+  "known": [
+    "Brother",
+    "Geno",
+    "Master",
+    "Samurai"
+  ],
+  "names": [
+    "Afro",
+    "Afrodroid",
+    "Holmes",
+    "Ivanov",
+    "Jinno",
+    "Okiku",
+    "Otsuru",
+    "Sasuke",
+    "Swordmaster"
+  ],
+  "phrases": [],
+  "show": "Afro Samurai (2007) [tvdbid-79755]",
+  "verified": [
+    "Afro",
+    "Afrodroid",
+    "Holmes",
+    "Ivanov",
+    "Jinno",
+    "Okiku",
+    "Otsuru",
+    "Sasuke",
+    "Swordmaster"
+  ],
+  "wiki": "https://afrosamurai.fandom.com/api.php"
+}
