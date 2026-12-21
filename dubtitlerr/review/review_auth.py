@@ -605,8 +605,9 @@ register_routes(
         ("POST", "/api/setup"): "public",
         ("GET", "/review"): "public",
         ("GET", "/review/*"): "public",
-        ("POST", "/api/webhook/sonarr"): "public",  # these two carry their own secret in the URL (decided 2026-10-13)
+        ("POST", "/api/webhook/sonarr"): "public",  # the webhook routes carry their own secret (decided 2026-10-13)
         ("POST", "/api/webhook/radarr"): "public",
+        ("POST", "/api/webhook/scryer"): "public",
         ("GET", "/"): "user",  # the classic pages
         ("GET", "/index.html"): "user",
         ("GET", "/shared"): "user",
