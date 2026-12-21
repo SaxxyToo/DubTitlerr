@@ -76,6 +76,7 @@ REASON_TIERS = {
     "unseen-needs-evidence": (TIER3, QUEUE),
     "conflicts-with-curated-fix": (TIER3, QUEUE),
     "no-wiki-match": (TIER3, QUEUE),
+    "awaiting-approval": (TIER3, QUEUE),  # glossary.APPROVAL_REASON (#450): always a person's call
 }
 # P24's collapse classes: nothing a person can accept or reject, so counts instead of entries.
 COLLAPSE_REASONS = frozenset({"common-word", "no-match"})
@@ -298,6 +299,9 @@ def apply_policy(gloss: dict, gloss_path: str | None = None, titles=None, now=No
     (guard "no-wiki-cache"), because the exact-title exemption cannot be applied.
     """
     now = time.time() if now is None else now
+    from dubtitlerr.glossary import glossary  # at call time: glossary imports are heavy here
+
+    approving = glossary.approval_required()
     show = str(gloss.get("show") or "")
     raw_flagged = gloss.get("flagged")
     if raw_flagged is not None and not isinstance(raw_flagged, dict):
@@ -339,6 +343,11 @@ def apply_policy(gloss: dict, gloss_path: str | None = None, titles=None, now=No
         key = _fold(term)
 
         prior = rulings.get(key)
+        if approving and isinstance(prior, dict) and prior.get("decision") == APPLY and prior.get("by") != "human":
+            # #450: an automatic apply ruling is not a person's approval; the term waits in the queue.
+            tiers["queue"]["queued"] += 1
+            queued.append({"term": term, "reason": reason, "why": "awaiting-approval"})
+            continue
         if isinstance(prior, dict) and prior.get("decision") in (DISMISS, APPLY):
             # Re-apply only the SAME canonical the ruling was made for, and only when no
             # person owns a fix for the term: a later re-flag carrying a different canonical
@@ -385,6 +394,11 @@ def apply_policy(gloss: dict, gloss_path: str | None = None, titles=None, now=No
             continue
 
         # tier 2
+        if approving:
+            # #450: tier 2 would apply a fix without a person; with approval on it is queued instead.
+            tiers["apply"]["queued"] += 1
+            queued.append({"term": term, "reason": reason, "why": "awaiting-approval"})
+            continue
         outcome, applied, guard = _tier2(term, record, gloss, title_keys)
         if outcome == DISMISS:
             rulings[key] = _ruling(reason, DISMISS, canon, now)

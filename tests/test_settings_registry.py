@@ -35,6 +35,7 @@ FIRST_WAVE = {
         "ACQUIRE",
         "ACQUIRE_APPLY",
         "GLOSSARY_ARC_TAGS",
+        "GLOSSARY_APPROVAL",
         "VERIFY_ARC_GATE",
         "MINE_MIN_COUNT",
         "ACQUIRE_MIN_SIM",

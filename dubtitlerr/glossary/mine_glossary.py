@@ -50,6 +50,7 @@ from dubtitlerr.core.common import (
     stop_requested,
     stream_title,
 )
+from dubtitlerr.glossary import glossary
 
 EXTRA_DIRS = load_extras()  # data/extras.txt is the source (see common.load_extras)
 
@@ -630,6 +631,10 @@ def _mine(show_dir, show, gpath, bootstrap=False, bootstrap_limit=DEFAULT_BOOTST
     if not has_file:
         bootstrap = True
     existing = {n.lower() for n in cfg.get("names", [])}
+    if glossary.approval_required():
+        # #450: a name a person rejected (known) or that already waits in the queue is not proposed again.
+        existing |= {str(n).lower() for n in cfg.get("known") or []}
+        existing |= {str(n).lower() for n in (cfg.get("flagged") or {})}
 
     counter, poss, mid, lower = {}, {}, set(), {}
     mined_eps = 0
@@ -736,6 +741,15 @@ def _mine(show_dir, show, gpath, bootstrap=False, bootstrap_limit=DEFAULT_BOOTST
             print(f"mine[{show}]: review policy skipped: {type(e).__name__}: {e}")
         still = cfg.get("flagged") or {}
         queued = [t for t in queued if any(str(k).lower() == t.lower() for k in still)]
+    if glossary.approval_required() and new:
+        # #450: a mined name is a proposal until a person accepts it on the review page.
+        flagged = cfg.get("flagged") or {}
+        for term in new:
+            if not any(str(k).lower() == term.lower() for k in flagged):
+                flagged[term] = glossary.proposal(term, variant_count=counter.get(term))
+        cfg["flagged"] = flagged
+        queued = sorted(set(queued) | set(new))
+        new = []
     cfg["names"] = cfg.get("names", []) + new
     prompt_rebuilt = rebuild_machine_prompt(cfg, show, counter)
     if not new and not queued and not prompt_rebuilt:
