@@ -906,7 +906,9 @@ def _write_product(path, new_text):
 
 
 def _fmt_ass(t):
-    t = max(0.0, t)
+    # Round to centiseconds FIRST: formatting the seconds field alone rounds 59.996 up to
+    # "60.00" with no carry into the minute (#424).
+    t = round(max(0.0, t), 2)
     h = int(t // 3600)
     m = int((t - h * 3600) // 60)
     s = t - h * 3600 - m * 60
@@ -1032,8 +1034,12 @@ def render_srt(text, cues, origin, touched, dropped=frozenset()):
 
 
 def load_artifact(stem):
-    """The file the gate scored: (path, cues, renderer) or (None, [], None)."""
-    path, cues = publish_gate.load_cues(stem)
+    """Our own subtitle file: (path, cues, renderer) or (None, [], None).
+
+    Sourced ``.dub.en.*`` files are never ours to rewrite, so they are not a fallback here
+    even though the gate's CLI can read them (#424).
+    """
+    path, cues = publish_gate.load_cues(stem, include_sourced=False)
     if not path:
         return None, [], None
     text = open(path, encoding="utf-8-sig", errors="replace").read()  # noqa: SIM115
