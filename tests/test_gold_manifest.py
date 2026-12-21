@@ -1,7 +1,10 @@
 """tools/gold/manifest.py: the committed gold set holds keys, counts and fingerprints, never text."""
 
 import json
+import os
 import sqlite3
+
+import pytest
 
 from tools.gold import manifest as m
 from tools.gold import score as g
@@ -56,21 +59,56 @@ def test_the_key_hides_the_show_and_keeps_the_episode_code():
 def test_build_records_the_answer_key_track_and_no_text(tmp_path):
     cache, db, cands = _setup(tmp_path)
     out = tmp_path / "gold_set.json"
-    assert m.main(["build", "--candidates", cands, "--cache", cache, "--db", db, "--out", str(out)]) == 0
+    key = str(tmp_path / "manifest.key")
+    assert m.main(["build", "--key", key, "--candidates", cands, "--cache", cache, "--db", db, "--out", str(out)]) == 0
     text = out.read_text()
     assert "Some Show" not in text and "media" not in text and "friend" not in text and "Greetings" not in text
     (ep,) = json.loads(text)["episodes"]
     assert ep["gold_index"] == 4
-    assert {t["index"] for t in ep["tracks"]} == {3, 4} and all(len(t["sha256"]) == 64 for t in ep["tracks"])
+    assert {t["index"] for t in ep["tracks"]} == {3, 4} and all(len(t["fingerprint"]) == 64 for t in ep["tracks"])
+    assert "sha256" not in ep["tracks"][0]
+    assert oct(os.stat(key).st_mode & 0o777) == "0o600"
 
 
 def test_verify_matches_the_cache_and_catches_a_changed_track(tmp_path, capsys):
     cache, db, cands = _setup(tmp_path)
     out = tmp_path / "gold_set.json"
-    m.main(["build", "--candidates", cands, "--cache", cache, "--db", db, "--out", str(out)])
-    assert m.main(["verify", "--manifest", str(out), "--candidates", cands, "--cache", cache]) == 0
+    key = str(tmp_path / "manifest.key")
+    m.main(["build", "--key", key, "--candidates", cands, "--cache", cache, "--db", db, "--out", str(out)])
+    assert m.main(["verify", "--key", key, "--manifest", str(out), "--candidates", cands, "--cache", cache]) == 0
     assert "match 1" in capsys.readouterr().out
     import os
 
     _srt(os.path.join(g.cache_dir(cache, STEM), "s4.srt"), [DUB + " Changed."] * 6)
-    assert m.main(["verify", "--manifest", str(out), "--candidates", cands, "--cache", cache]) == 1
+    assert m.main(["verify", "--key", key, "--manifest", str(out), "--candidates", cands, "--cache", cache]) == 1
+
+
+def test_a_fingerprint_cannot_be_matched_without_the_key(tmp_path):
+    """The point of the key: a plain hash of a release's track is matchable by anyone holding the
+    same release. The committed value must not equal it."""
+    import hashlib
+
+    track = tmp_path / "t.srt"
+    track.write_bytes(b"same bytes in every copy of this release")
+    k1, k2 = tmp_path / "k1", tmp_path / "k2"
+    fp1 = m.fingerprint(str(track), m.load_key(str(k1), create=True))
+    assert fp1 != hashlib.sha256(track.read_bytes()).hexdigest()
+    assert fp1 != m.fingerprint(str(track), m.load_key(str(k2), create=True))
+
+
+def test_verify_refuses_without_the_key(tmp_path):
+    cache, db, cands = _setup(tmp_path)
+    out = tmp_path / "gold_set.json"
+    m.main(["build", "--key", str(tmp_path / "k"), "--candidates", cands, "--cache", cache, "--db", db, "--out", str(out)])
+    with pytest.raises(SystemExit):
+        m.main(["verify", "--key", str(tmp_path / "missing"), "--manifest", str(out), "--candidates", cands, "--cache", cache])
+
+
+def test_a_duplicate_episode_key_is_reported_not_overwritten(tmp_path, capsys):
+    cache, db, cands = _setup(tmp_path)
+    rows = json.loads(open(cands).read())
+    open(cands, "w").write(json.dumps(rows + rows))
+    out = tmp_path / "gold_set.json"
+    m.main(["build", "--key", str(tmp_path / "k"), "--candidates", cands, "--cache", cache, "--db", db, "--out", str(out)])
+    assert len(json.loads(out.read_text())["episodes"]) == 1
+    assert "1 duplicate episode key" in capsys.readouterr().out
