@@ -56,6 +56,7 @@ from dubtitlerr.core.common import (
     out_for,
     signs_sub_streams,
     signs_track_dedicated,
+    signs_track_is_text,
     write_stage,
 )
 from dubtitlerr.core.common import extract_sub as extract
@@ -220,6 +221,8 @@ SUB_LANGS = set(os.environ.get("SUB_LANGS", "eng,en,und,").split(","))
 DRAWING_TAG = re.compile(r"\\p[1-9]")
 CLIP_TAG = re.compile(r"\\i?clip\(")
 ANIMATED = re.compile(r"\\t\(|\\fade?\(|\\move\(")
+# Any explicit placement in a line from a plain-text signs track (#414); a line without one is lifted to the top.
+PLACED = re.compile(r"\\(?:pos|move)\(|\\an?\d")
 # KARAOKE and POSITIONED are common's: is_dialogue_event() applies the same two tests when it
 # picks repair references, and two copies of one regex had already drifted into carrying the
 # same typo.
@@ -570,6 +573,7 @@ def build(video, dub_srt, out_ass):
     # every track read here is a dialogue track carrying signs (see keep_event).
     named_signs_track = signs_track_dedicated(video, SUB_LANGS)
     mixed_track = not named_signs_track
+    text_track = named_signs_track and signs_track_is_text(video, SUB_LANGS)
     for idx in signs_sub_streams(video, SUB_LANGS):
         with tempfile.TemporaryDirectory() as td:
             ex = os.path.join(td, "s.ass")
@@ -593,6 +597,8 @@ def build(video, dub_srt, out_ass):
             if key in seen_intra:
                 continue
             seen_intra.add(key)
+            if text_track and not PLACED.search(ev.text):
+                ev.text = "{\\an8}" + ev.text  # a plain-text sign has no position: keep it off the dialogue (#414)
             kept_events.append(ev)
         loaded_tracks.append(
             {

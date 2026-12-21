@@ -765,6 +765,26 @@ def test_signs_streams_prefers_the_dedicated_signs_track(monkeypatch):
     assert common.signs_sub_streams("fake.mkv", {"eng"}) == [3]
 
 
+def test_a_text_forced_track_is_the_signs_source_only_when_the_release_has_no_ass(monkeypatch):
+    """#414: streaming rips ship SubRip/WebVTT only, so their forced track was never read."""
+    text_only = [_sub(2, codec="subrip", title="Dub (SDH)"), _sub(3, codec="subrip", title="Forced")]
+    monkeypatch.setattr(common, "subprocess", _fake_ffprobe(text_only))
+    assert common.signs_sub_streams("fake.mkv", {"eng"}) == [3]
+    assert common.signs_track_dedicated("fake.mkv", {"eng"}) is True
+    assert common.signs_track_is_text("fake.mkv", {"eng"}) is True
+    # a text DIALOGUE track alone is never read: plain text cannot tell its signs from its lines
+    monkeypatch.setattr(common, "subprocess", _fake_ffprobe([_sub(2, codec="subrip", title="English")]))
+    assert common.signs_sub_streams("fake.mkv", {"eng"}) == []
+    # any ASS track keeps the historic plan, and the text track is ignored
+    mixed = [_sub(2, codec="ass", title="English"), _sub(3, codec="subrip", title="Forced")]
+    monkeypatch.setattr(common, "subprocess", _fake_ffprobe(mixed))
+    assert common.signs_sub_streams("fake.mkv", {"eng"}) == [2]
+    assert common.signs_track_is_text("fake.mkv", {"eng"}) is False
+    # text tracks never become repair/dialogue context
+    monkeypatch.setattr(common, "subprocess", _fake_ffprobe(text_only))
+    assert common.eng_sub_streams("fake.mkv", {"eng"}) == []
+
+
 def test_signs_track_dedicated_says_whether_a_track_names_itself_as_the_signs_track(monkeypatch):
     # dub_signs_merge classifies a mixed dialogue+signs track more strictly than a curated
     # signs track, so it has to know which of the two signs_sub_streams() handed it.

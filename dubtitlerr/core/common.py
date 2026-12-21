@@ -975,8 +975,13 @@ def eng_sub_streams(video, sub_langs):
     return [idx for idx, _title in eng_sub_tracks(video, sub_langs)]
 
 
-def _probe_sub_tracks(video, sub_langs):
-    """``(index, title, language)`` for each usable ASS/SSA stream in ``sub_langs``.
+# Plain-text subtitle codecs. Only the signs planner reads them, and only a track that names
+# itself as the signs/forced track on a release with no ASS at all (#414).
+TEXT_SUB_CODECS = ("subrip", "srt", "webvtt", "mov_text", "text")
+
+
+def _probe_sub_tracks(video, sub_langs, codecs=("ass", "ssa")):
+    """``(index, title, language)`` for each usable stream of ``codecs`` (ASS/SSA by default) in ``sub_langs``.
 
     The shared probe behind eng_sub_tracks() and the signs planner. Only the planner needs
     the language, but all of them must apply the same is_our_track() exclusion, so the
@@ -1007,7 +1012,7 @@ def _probe_sub_tracks(video, sub_langs):
         return []
     out = []
     for st in streams:
-        if st.get("codec_name") not in ("ass", "ssa"):
+        if st.get("codec_name") not in codecs:
             continue
         if is_our_track(stream_title(st)):  # our own old output — never context
             continue
@@ -1054,7 +1059,7 @@ NON_DIALOGUE_STYLE = re.compile(
 
 
 def _signs_plan(video, sub_langs):
-    """``(stream_indices, dedicated)`` for the signs/songs merge.
+    """``(stream_indices, dedicated, text)`` for the signs/songs merge.
 
     Releases routinely ship the SAME signs typeset into several English tracks — a full
     dialogue track, a signs/songs track, sometimes a CC track (39 of this library's 79
@@ -1074,16 +1079,29 @@ def _signs_plan(video, sub_langs):
     Releases that name nothing usefully fall back to the historic behaviour — every
     in-scope track, classified per event by keep_event() — which is how a single mixed
     dialogue+signs track has always been handled.
+
+    A release with NO ASS track at all (streaming rips ship SubRip/WebVTT) used to yield
+    nothing, so its signs never reached the dubtitle track (#414). There, a text track that
+    names itself as the signs/forced track is the curated list, read whole (``text`` is True
+    so the merge can lift its unplaced lines clear of the dialogue). A text DIALOGUE track is
+    never read: plain text carries no style to tell its signs from its dialogue.
     """
-    tracks = _probe_sub_tracks(video, set(sub_langs) | {"zxx"})
+    langs = set(sub_langs) | {"zxx"}
+    tracks = _probe_sub_tracks(video, langs)
     in_scope = [(idx, title) for idx, title, lang in tracks if lang in sub_langs]
     named = [idx for idx, title in in_scope if SIGNS_TITLE.search(title or "")]
     if named:
-        return [named[0]], True
+        return [named[0]], True, False
     zxx_named = [idx for idx, title, lang in tracks if lang == "zxx" and SIGNS_TITLE.search(title or "")]
     if zxx_named:
-        return [zxx_named[0]], True
-    return [idx for idx, _ in in_scope], False
+        return [zxx_named[0]], True, False
+    if not tracks:
+        text_named = [
+            idx for idx, title, _lang in _probe_sub_tracks(video, langs, TEXT_SUB_CODECS) if SIGNS_TITLE.search(title or "")
+        ]
+        if text_named:
+            return [text_named[0]], True, True
+    return [idx for idx, _ in in_scope], False, False
 
 
 def signs_sub_streams(video, sub_langs):
@@ -1101,6 +1119,12 @@ def signs_track_dedicated(video, sub_langs) -> bool:
     (see dub_signs_merge.keep_event). A failed probe reads as False -- the stricter side.
     """
     return _signs_plan(video, sub_langs)[1]
+
+
+def signs_track_is_text(video, sub_langs) -> bool:
+    """True when the signs source is a plain-text signs/forced track (#414): its lines carry no
+    style, so the merge places any line without a position at the top, clear of the dialogue."""
+    return _signs_plan(video, sub_langs)[2]
 
 
 def extract_sub(video, idx, out):
