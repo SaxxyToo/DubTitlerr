@@ -30,6 +30,7 @@ import argparse
 import glob
 import json
 import os
+import re
 
 
 def _runtime_terms(g: dict) -> set:
@@ -86,16 +87,30 @@ def drop_prompt_terms(g: dict, terms: list, reason: str) -> tuple[dict, list]:
 
     prompt = out.get("initial_prompt", "")
     if prompt:
-        # keep the sentence structure: split on commas, drop matching fields, rejoin
-        head, sep, tail = prompt.partition("Attack names:")
-        target = tail if sep else prompt
+        # Keep the sentence structure: split on commas, drop matching fields, rejoin. Three prompt
+        # shapes exist in the library -- rev 3's bare list after the head sentence, rev 2's
+        # "Spell names correctly:" clause, and the older "Attack names:" one -- and a drop must
+        # remove the term from whichever shape the file actually carries.
+        head, sep, target = "", "", prompt
+        for marker in ("Spell names correctly: ", "Attack names:"):
+            if marker in prompt:
+                head, sep, target = prompt.partition(marker)
+                if sep.endswith(":"):
+                    sep, target = sep + " ", target.lstrip()
+                break
+        else:
+            m = re.match(r"^(.*?(?:dub\)\.|\.)\s+)", prompt)
+            if m:
+                head, target = m.group(1), prompt[m.end() :]
         fields = [f.strip() for f in target.replace(".", ",").split(",")]
         kept = [f for f in fields if f and f.lower() not in want]
         for f in fields:
             if f and f.lower() in want:
                 dropped.append(f)
         if sep:
-            out["initial_prompt"] = (head + (sep + " " + ", ".join(kept) + "." if kept else "")).strip()
+            out["initial_prompt"] = (head + (sep + ", ".join(kept) + "." if kept else "")).strip()
+        elif head:
+            out["initial_prompt"] = (head + (", ".join(kept) + "." if kept else "")).strip()
         else:
             out["initial_prompt"] = ", ".join(kept)
 

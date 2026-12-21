@@ -71,73 +71,119 @@ class MissingTool(RuntimeError):
 # this bound prevents. Overridable per run with --bootstrap-limit.
 DEFAULT_BOOTSTRAP_LIMIT = 12
 
-PROMPT_REV = 2  # machine-prompt revision 2: fit the FULL name list to a token-safe
-# budget, instead of the historical top-30-by-count cut. "Voll" ranked #31+ on Frieren
-# and never reached whisper, which then heard "full" for the name and shipped
-# "Old Man full" / "Man Voll" as subtitles (issue #166). A stored machine prompt with
-# no prompt_rev (or < PROMPT_REV) is rebuilt in place on the show's next mine sweep --
-# the prompt STRING is what stale_tier() compares, so the rebuild marks exactly those
-# episodes transcribe-stale, without a global TRANSCRIBE_VERSION bump.
+PROMPT_REV = 3  # machine-prompt revision 3: the list is canonical spellings ONLY (the
+# "Spell names correctly:" clause is a message to a language model, and the decoder consumes the
+# string as prior text), multi-word terms lead, and the prompt is rebuilt whenever the glossary
+# changes instead of only when this constant moves.
+#
+# Rev 2 fit the FULL name list to a token-safe budget instead of the historical top-30-by-count
+# cut: "Voll" ranked #31+ on Frieren, never reached whisper, which then heard "full" and shipped
+# "Old Man full" / "Man Voll" (issue #166). Rev 2 fixed the cut but introduced a freeze: once a
+# file was at rev 2 the rebuild short-circuited, so names mined later never reached the decoder and
+# names removed later kept biasing it. Measured on the 127 glossaries on hand: 79 list terms the
+# glossary no longer has (Steins;Gate still biases "IBN 5100", "El Psy Kongroo"), 72 hold
+# in-service names the prompt never mentions.
+#
+# The prompt STRING is what stale_tier() compares, so a rebuild marks exactly the episodes whose
+# transcript came from a different prompt transcribe-stale -- no global TRANSCRIBE_VERSION bump.
 MAX_PROMPT_CHARS = 700  # whisper accepts ~224 prompt tokens; 700 ASCII chars of names
 # stays inside it. A name is never split to fit: the list is cut between names only.
 
 _MACHINE_PROMPT = re.compile(r"^This is .+, a Japanese anime \(English dub\)\.")
 
 
-def build_machine_prompt(show: str, names: list[str], keep_first=None) -> str:
-    """The show's machine ``initial_prompt``, fitted to MAX_PROMPT_CHARS.
+def build_machine_prompt(show: str, names: list[str], keep_first=None, phrases=()) -> str:
+    """The show's machine ``initial_prompt``: canonical spellings, fitted to MAX_PROMPT_CHARS.
 
-    ``keep_first`` preserves an existing prompt's own order -- its head names are
-    usually the count-ranked core cast -- and the remaining names follow in glossary
-    order. Whole names only: a name that would overflow the budget is excluded, never
-    cut mid-token (a half name biases whisper toward a wrong spelling).
+    Multi-word terms lead, then ``keep_first`` (an existing prompt's own order -- usually the
+    count-ranked core cast), then the remaining names. Two reasons for that order: a multi-word
+    canonical is what the decoder actually mangles, and a bare surname list never fixes it; and
+    whatever sorts last is dropped by the budget, so the least useful bias must sort last.
+
+    Whole terms only: a term that would overflow the budget is excluded, never cut mid-token (a
+    half name biases whisper toward a wrong spelling). Repeats are collapsed case-insensitively,
+    so a name that is also a phrase is offered once.
     """
     title = re.sub(r"\s*\[tvdb-\d+\]|\s*\{tvdb-\d+\}|\s*\(\d{4}\)", "", show)
-    head = f"This is {title}, a Japanese anime (English dub). Spell names correctly: "
+    head = f"This is {title}, a Japanese anime (English dub)."
     order: list[str] = []
     seen: set[str] = set()
-    for n in list(keep_first or []) + list(names):
-        n = str(n).strip()
-        if n and n not in seen:
-            seen.add(n)
-            order.append(n)
+    for n in list(phrases or []) + list(keep_first or []) + list(names):
+        text = str(n).strip()
+        key = " ".join(text.split()).casefold()
+        if text and key not in seen:
+            seen.add(key)
+            order.append(text)
     chosen: list[str] = []
     for n in order:
-        candidate = head + ", ".join(chosen + [n]) + "."
-        if chosen and len(candidate) > MAX_PROMPT_CHARS:
-            break
+        candidate = head + " " + ", ".join(chosen + [n]) + "."
+        if len(candidate) > MAX_PROMPT_CHARS:
+            continue  # skip this term, keep trying shorter ones: order is preference, not a cut
         chosen.append(n)
     if not chosen:
-        return f"This is {title}, a Japanese anime (English dub)."
-    return head + ", ".join(chosen) + "."
+        return head
+    return head + " " + ", ".join(chosen) + "."
+
+
+def prompt_terms(text: str) -> list[str]:
+    """The term list inside a machine prompt, for either shape this file has produced.
+
+    Rev 2 wrote ``…(English dub). Spell names correctly: A, B, C.``; rev 3 writes
+    ``…(English dub). A, B, C.``. Parsing both is what lets a rebuild keep the head order across
+    the revision instead of re-sorting every show from scratch.
+    """
+    txt = str(text or "")
+    for marker in ("Spell names correctly: ", "Attack names: "):
+        if marker in txt:
+            tail = txt.split(marker, 1)[1]
+            break
+    else:
+        m = re.match(r"^This is .+?\(English dub\)\.\s*(.*)$", txt)
+        tail = m.group(1) if m else txt
+    return [t.strip() for t in tail.rstrip(".").split(",") if t.strip()]
 
 
 def rebuild_machine_prompt(cfg: dict, show: str, counter=None) -> bool:
-    """Rebuild ``cfg["initial_prompt"]`` in place when it is a machine prompt older than
-    PROMPT_REV. Returns True when the file needs writing.
+    """Rebuild ``cfg["initial_prompt"]`` in place when the glossary has moved. Returns True when
+    the file needs writing.
 
-    A curated (non-machine-shaped) prompt is preserved untouched -- the mining tool's
-    central promise. The rebuild keeps the existing prompt's own names first, so the
-    count-ranked core cast that was already biasing whisper stays at the head.
+    A rebuild happens for either of two reasons, and the second is the fix this exists for:
+
+    * the stored prompt is older than PROMPT_REV (a composition change), or
+    * the rendered prompt DIFFERS from the stored one (a term was mined or dropped since).
+
+    Rev 2 only had the first, so after its one rebuild every machine prompt froze: names added
+    later never reached whisper and names removed later kept biasing it. Rendering is cheap and
+    deterministic, so comparing the string is both the cheapest and the only complete test.
+
+    A curated (non-machine-shaped) prompt is preserved untouched -- the mining tool's central
+    promise. The rebuild keeps the existing prompt's own order first, so the count-ranked core
+    cast that was already biasing whisper stays at the head.
     """
     prompt = cfg.get("initial_prompt")
     rev = int(cfg.get("prompt_rev") or 1)
+    names = list(cfg.get("names") or [])
+    phrases = list(cfg.get("phrases") or [])
     if not prompt:
-        if not cfg.get("names"):
+        if not names and not phrases:
             # A show with no glossary and nothing mined gets no file from a no-op sweep
             # (the mining contract); the prompt is created at its first real mine.
             return False
-        names = sorted(cfg.get("names") or [], key=lambda n: -counter.get(n, 0)) if counter else list(cfg.get("names") or [])
-        cfg["initial_prompt"] = build_machine_prompt(show, names)
+        ordered = sorted(names, key=lambda n: -counter.get(n, 0)) if counter else names
+        cfg["initial_prompt"] = build_machine_prompt(show, ordered, phrases=phrases)
         cfg["prompt_rev"] = PROMPT_REV
         return True
-    if not _MACHINE_PROMPT.match(str(prompt)) or rev >= PROMPT_REV:
-        return False
     txt = str(prompt)
-    keep: list[str] = []
-    if "Spell names correctly: " in txt:
-        keep = [n.strip() for n in txt.split("Spell names correctly: ", 1)[1].rstrip(".").split(",") if n.strip()]
-    cfg["initial_prompt"] = build_machine_prompt(show, cfg.get("names") or [], keep_first=keep)
+    if not _MACHINE_PROMPT.match(txt):
+        return False
+    # Keep the old prompt's ORDER, but only for terms the glossary still carries: an ordering hint
+    # must never resurrect a name that was removed, which is exactly the stale-bias bug.
+    allowed = {" ".join(str(t).split()).casefold() for t in names + phrases}
+    keep = [t for t in prompt_terms(txt) if " ".join(t.split()).casefold() in allowed]
+    rebuilt = build_machine_prompt(show, names, keep_first=keep, phrases=phrases)
+    if rebuilt == txt and rev >= PROMPT_REV:
+        return False
+    cfg["initial_prompt"] = rebuilt
     cfg["prompt_rev"] = PROMPT_REV
     return True
 
