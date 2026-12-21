@@ -129,7 +129,8 @@ def report(rows: list[dict], examples: dict[tuple[str, str], list], quiet: bool)
             example = (examples.get((lane, rule)) or [{}])[0]
             where = f"{example.get('file', '')} @{example.get('at', '')}" if example else ""
             detail = f"{example.get('before', '')!r} -> {example.get('after', '')!r}" if example else ""
-            print(f"   {rule:<26}{count:>7}{share:>8}   {where} {detail}")
+            mark = "" if mechanics.applies(rule) else " !"
+            print(f"   {rule:<26}{count:>7}{share:>8}{mark:<2} {where} {detail}")
 
     quiet or print(f"\nscanned {len(rows)} files, {sum(events.values())} events")
 
@@ -148,7 +149,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.list_rules:
         width = max(len(name) for name in mechanics.rule_names())
         for rule in mechanics.RULES:
-            print(f"{rule.name:<{width}}  {rule.why}")
+            mark = " " if rule.applies else "!"
+            print(f"{mark} {rule.name:<{width}}  {rule.why}")
+        print("  (! = report only: fires on a defect the rule cannot repair)")
         print(f"{mechanics.ITALIC_RULE:<{width}}  an \\i1 or <i> with no matching off tag")
         return 0
 

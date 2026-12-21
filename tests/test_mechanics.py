@@ -132,6 +132,16 @@ def test_apply_keeps_tags_and_breaks():
     assert counts == {"space_before_punct": 1, "double_space": 1}
 
 
+def test_apply_skips_report_only_rules():
+    # "through. the crowd" is a stray period, not a casing defect: capitalising hides it.
+    text = "a big attack through. the crowd"
+    assert m.apply(text) == (text, {})
+
+
+def test_report_only_rules_still_report():
+    assert "caps_after_period" in m.audit("a big attack through. the crowd")
+
+
 def test_apply_only_runs_the_named_rules():
     text = "go , now . and i"
     fixed, counts = m.apply(text, only=("lone_lower_i",))

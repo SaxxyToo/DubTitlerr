@@ -47,11 +47,17 @@ _QUOTE_OR_BRACKET = "\"'”’)]"
 
 @dataclass(frozen=True)
 class Rule:
-    """One mechanical fix: a name, the reason it exists, and the function that applies it."""
+    """One mechanical fix: a name, the reason it exists, and the function that applies it.
+
+    ``applies`` False marks a rule that is a *flag*, not a fix: it fires on a real defect the
+    rule cannot repair, and "fixing" it would hide the defect or make the text worse. The
+    library run is what separated the two -- see each rule's note.
+    """
 
     name: str
     why: str
     fix: Callable[[str], str]
+    applies: bool = True
 
 
 def _sentence_case(text: str) -> str:
@@ -139,17 +145,28 @@ def _paren_space(text: str) -> str:
 
 
 RULES: tuple[Rule, ...] = (
-    Rule("caps_after_period", "a lowercase letter after a sentence end inside one line", _sentence_case),
+    # Report-only: the library's hits are a stray period the punctuation stage inserted
+    # mid-sentence ("a big attack through. the crowd"), and capitalising "the" would hide the
+    # defect while leaving the sentence broken. The defect is the period, not the case.
+    Rule(
+        "caps_after_period",
+        "a lowercase letter after a period inside one line (usually a stray period)",
+        _sentence_case,
+        applies=False,
+    ),
     Rule("comma_run", "a doubled or spaced comma", _comma_run),
     Rule("space_before_punct", "a space before , . ; : ! ?", _space_before_punct),
     Rule("missing_space_after_punct", "a letter running into , ? ! :", _missing_space_after_punct),
     Rule("double_space", "two spaces inside a line", _double_space),
     Rule("lone_lower_i", "a standalone lowercase i / i'm", _lone_lower_i),
-    Rule("uppercase_i_inside_word", "an I between lowercase letters", _uppercase_i_inside_word),
+    # Report-only: fires on names as readily as on typos ("McIntyre" -> "Mcintyre").
+    Rule("uppercase_i_inside_word", "an I between lowercase letters (name or typo)", _uppercase_i_inside_word, applies=False),
     Rule("double_apostrophe", "two apostrophes in a row", _double_apostrophe),
     Rule("ellipsis_run", "three or more periods (Netflix: single U+2026)", _ellipsis_run),
     Rule("ellipsis_overlong", "four or more periods", _ellipsis_overlong),
-    Rule("leading_dots", "a line opening with dots", _leading_dots),
+    # Report-only: the library's hits are mostly a card whose whole text is "." -- that card
+    # belongs to presentation's junk filter, and emptying it here would leave an empty event.
+    Rule("leading_dots", "a line opening with dots (a '.'-only card is presentation's to drop)", _leading_dots, applies=False),
     Rule("double_greater", "a teletext >> continuation marker", _double_greater),
     Rule("paren_space", "a space inside brackets", _paren_space),
 )
@@ -181,7 +198,7 @@ def apply(text: str, only: tuple[str, ...] | None = None) -> tuple[str, dict[str
     Idempotent: every rule's output is a fixed point of itself, which the tests pin. Italics
     are not applied -- that rule is structural and only reports.
     """
-    wanted = [rule for rule in RULES if only is None or rule.name in only]
+    wanted = [rule for rule in RULES if rule.applies and (only is None or rule.name in only)]
     if not wanted:
         return text, {}
     pieces = re.split(r"(\{[^}]*\}|\\[Nn])", text)
@@ -221,6 +238,14 @@ def audit(text: str) -> dict[str, tuple[str, str]]:
         mark = _ITALIC_ON.search(text).group(0)
         hits[ITALIC_RULE] = (f"{mark} opens {len(_ITALIC_ON.findall(text))}", f"closes {len(_ITALIC_OFF.findall(text))}")
     return hits
+
+
+def applies(name: str) -> bool:
+    """True when a rule is a fix rather than a flag. Unknown names count as fixes."""
+    for rule in RULES:
+        if rule.name == name:
+            return rule.applies
+    return True
 
 
 def rule_names() -> tuple[str, ...]:
