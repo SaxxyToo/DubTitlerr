@@ -379,3 +379,70 @@ def migrate(cfg: dict) -> tuple[dict, dict]:
     out["status"] = status_map(out, in_service, flagged)
     out["schema"] = 3
     return out, {"before": before, "after": coverage(out), "promoted_to_phrases": reg["promoted_to_phrases"]}
+
+
+# --- the batched classifier (decision: a model names the kind, the editor can overrule) ---------
+
+KIND_HELP = (
+    "person = a character: given name, surname or full name (Shinji, Asuka Langley Soryu).\n"
+    "place = a location (Tokyo-3, the GeoFront).\n"
+    "org = an organisation, corps, clan, army, agency or faction (NERV, SEELE, the Survey Corps).\n"
+    "thing = an object, machine, weapon, artifact or creature (EVA-01, Prog Knife, AT Field, LCL).\n"
+    "technique = a named move, spell, style or form (Domain Expansion, Water Breathing).\n"
+    "honorific = a title or rank a dub capitalises at the front of a name (senpai, sensei, captain)."
+)
+
+
+def kind_prompt(terms_in: list[str], show: str = "") -> str:
+    """One batched request: name the kind of every term, one per line.
+
+    A list, not JSON: the repair and verify prompts in this pipeline already speak numbered lines
+    and the models answer them reliably; a JSON object invites prose, quoting and truncation. One
+    term per line also means a malformed answer loses one term instead of the whole reply.
+    """
+    listing = "\n".join(f"- {t}" for t in terms_in)
+    return (
+        f"Classify each English-dub name or term from the anime {show or 'this show'}. "
+        "Answer with one line per input, in the same order, as NAME: KIND. No other text.\n"
+        f"{KIND_HELP}\n"
+        "Use unknown when the term alone does not decide it.\n\n"
+        f"{listing}"
+    )
+
+
+def parse_kinds(reply: str, candidates: list[str]) -> dict:
+    """``{fold(term): kind}`` from a ``NAME: KIND`` reply. Unparsed lines and invalid kinds are
+    dropped, never guessed: an unanswered term stays unknown, which is the safe state."""
+    by_fold = {fold(t): t for t in candidates}
+    out: dict[str, str] = {}
+    for line in (reply or "").splitlines():
+        line = line.strip().lstrip("-*•").strip()
+        if ":" not in line:
+            continue
+        name, _, kind = line.rpartition(":")
+        key = fold(name)
+        if kind.strip().casefold() in KINDS and key in by_fold:
+            out[key] = kind.strip().casefold()
+    return out
+
+
+def classify_terms(terms_in: list[str], show: str = "", llm=None, batch: int = 40) -> tuple[dict, list]:
+    """Classify ``terms_in`` in batches. Returns ``({fold(term): kind}, unanswered_terms)``.
+
+    ``llm`` is a callable taking one prompt and returning the model's text; the CLI passes the
+    pipeline's own ``common.llm_chat`` with the verify stage's settings, and a test passes a fake.
+    A term the model does not answer for stays ``unknown`` and is returned in ``unanswered`` so a
+    reviewer sees what the pass could not name instead of assuming it was answered.
+    """
+    if llm is None:
+        raise ValueError("classify_terms needs an llm callable; the CLI supplies the verify backend")
+    kinds: dict[str, str] = {}
+    unanswered: list[str] = []
+    queue = [str(t) for t in terms_in if str(t).strip()]
+    for start in range(0, len(queue), max(1, batch)):
+        chunk = queue[start : start + max(1, batch)]
+        reply = llm(kind_prompt(chunk, show)) or ""
+        got = parse_kinds(reply, chunk)
+        kinds.update(got)
+        unanswered.extend(t for t in chunk if fold(t) not in got)
+    return kinds, unanswered
