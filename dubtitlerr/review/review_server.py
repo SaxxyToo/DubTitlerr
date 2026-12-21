@@ -65,6 +65,7 @@ from dubtitlerr.review import (
     review_audit,
     review_auth,
     review_glossary,
+    review_held,
     review_requests,
     review_status,
     review_webhooks,
@@ -1209,6 +1210,9 @@ def _route(method: str, path: str, bare: str, body: dict, decision, client: str,
         return review_audit.undo(str(body.get("id") or ""))
     if method == "GET" and path == "/api/queues":
         return 200, review_audit.queues()
+    if method == "GET" and path == "/api/held":
+        # #450: episodes the final check held back. They keep their previous subtitle.
+        return 200, review_held.held(roots=ROOTS)
     if method == "POST" and path == "/api/shared":
         d = body.get("decisions")
         return 200, handle_shared_decide(d if isinstance(d, list) else [])

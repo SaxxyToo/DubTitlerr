@@ -1431,7 +1431,15 @@ every automatic decision is inspectable and reversible from the workspace.
 
 The review workspace opens on **Recent decisions** (`#/audit`): what the app decided, why, and a
 one-tap undo. The pending queues (`#/inbox`, `/api/episode`) are the exception list. Undo restores
-the prior state and records the reversal (`decision: "restore"`, `by: "operator"`):
+the prior state and records the reversal (`decision: "restore"`, `by: "operator"`).
+
+At the top of that page, **Held episodes** (`GET /api/held`) lists every episode the final check
+refused, newest first, with its show, when it was held and a one-line reason: gate_fix's summary when
+it parked the episode, else "the final check refused it". A held episode keeps the subtitle it had
+before; only the publish step writes the delivered file, and it does not run for a refused episode.
+The list is read-only; an episode leaves it when a later pass delivers it.
+
+The queue hygiene sweep:
 
 ```sh
 python3 -m dubtitlerr.core.queue_hygiene [--glossary-dir DIR] [--media-root DIR] [--dry-run] [--json] [--notify]

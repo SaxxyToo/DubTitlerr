@@ -4,7 +4,15 @@
   // reversible in one tap, and the reversal is recorded server-side. The pending queues are
   // the exception list, reached from the header, and they are bounded and expire on their own.
   import { onMount } from 'svelte';
-  import { CheckCircle2, Clock, History, RefreshCw, RotateCcw, ShieldCheck } from '@lucide/svelte';
+  import {
+    CheckCircle2,
+    Clock,
+    History,
+    PauseCircle,
+    RefreshCw,
+    RotateCcw,
+    ShieldCheck,
+  } from '@lucide/svelte';
   import {
     auditSummary,
     classRows,
@@ -43,6 +51,18 @@
     undoable: boolean;
   };
 
+  // #450: episodes the final check held back. They keep their previous subtitle.
+  type HeldItem = {
+    show: string;
+    episode: string;
+    kind: 'parked' | 'refused';
+    at: number | null;
+    reason: string;
+    faults: number | null;
+  };
+  let held = $state<HeldItem[]>([]);
+  let heldTotal = $state(0);
+
   let decisions = $state<AuditItem[]>([]);
   let counts = $state<Record<string, number>>({});
   let queues = $state<any>(null);
@@ -58,6 +78,14 @@
       decisions = feed.decisions ?? [];
       counts = feed.counts ?? {};
       queues = await api('/api/queues');
+      try {
+        const h = await api('/api/held');
+        held = h.held ?? [];
+        heldTotal = h.total ?? held.length;
+      } catch {
+        held = []; // an older server has no /api/held; the rest of the page still loads
+        heldTotal = 0;
+      }
     } catch (exc) {
       error = exc instanceof Error ? exc.message : 'Could not load the audit feed.';
     } finally {
@@ -110,6 +138,35 @@
 {#if error}<div class="notice failure" role="alert">
     <ShieldCheck size={18} /><span>{error}</span>
   </div>{/if}
+
+<section class="held-episodes" aria-label="Held episodes">
+  <div class="panel-title">
+    <h2>Held episodes</h2>
+    <span class="count">{formatCount(heldTotal)} held</span>
+  </div>
+  {#if !loading && held.length}
+    <p class="page-sub">
+      The final check refused these. Each keeps the subtitle it had before; nothing new was published.
+    </p>
+    <ul class="held-list">
+      {#each held as item (item.show + '/' + item.episode)}
+        <li>
+          <PauseCircle size={16} aria-hidden="true" />
+          <div class="held-main">
+            <span class="held-name"><strong>{item.show}</strong> · {item.episode}</span>
+            <span class="held-reason">{item.reason}</span>
+          </div>
+          {#if item.at}<span class="held-when">{relativeTime(item.at)}</span>{/if}
+        </li>
+      {/each}
+    </ul>
+    {#if heldTotal > held.length}<p class="empty-small">
+        Showing the {formatCount(held.length)} most recent of {formatCount(heldTotal)}.
+      </p>{/if}
+  {:else if !loading}
+    <p class="empty-small">No episode is held. Every refused episode would be listed here.</p>
+  {/if}
+</section>
 
 <section class="queue-health" aria-label="Queue health">
   <div class="panel-title">
@@ -170,9 +227,47 @@
     gap: 0.5em;
     flex-wrap: wrap;
   }
+  .held-episodes,
   .queue-health,
   .audit-feed {
     margin-top: 1.25em;
+  }
+  .held-list {
+    list-style: none;
+    margin: 0.5em 0 0;
+    padding: 0;
+    display: grid;
+    gap: 0.5em;
+  }
+  .held-list li {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6em;
+  }
+  .held-list li > :global(svg) {
+    flex: none;
+    margin-top: 0.2em;
+    color: var(--warn);
+  }
+  .held-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+  }
+  .held-name {
+    overflow-wrap: anywhere;
+  }
+  .held-reason {
+    color: var(--muted);
+    font-size: 0.92em;
+    overflow-wrap: anywhere;
+  }
+  .held-when {
+    flex: none;
+    color: var(--muted);
+    font-size: 0.85em;
+    white-space: nowrap;
   }
   .class-list {
     list-style: none;

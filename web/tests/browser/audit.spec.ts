@@ -67,3 +67,28 @@ test('a deep link to the inbox is still the inbox', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Review inbox', level: 1 })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Recent decisions', level: 1 })).toHaveCount(0);
 });
+
+test('held episodes are listed first, with the reason, and the section passes axe', async ({ page }) => {
+  await openSignedIn(page, '');
+  const held = page.getByRole('region', { name: 'Held episodes' });
+  await expect(held).toBeVisible();
+  await expect(held.getByText('1 held')).toBeVisible();
+  await expect(held.getByText('Neon Harbor - S01E09')).toBeVisible();
+  await expect(held.getByText('card #4 cannot be normalized: too long for its duration')).toBeVisible();
+  await expect(held.getByText('2 h ago')).toBeVisible();
+  await expectNoAxeViolations(page);
+});
+
+test('with nothing held the section says so', async ({ page }) => {
+  await page.route('**/api/held', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ held: [], total: 0 }),
+    }),
+  );
+  await openSignedIn(page, '');
+  await expect(
+    page.getByRole('region', { name: 'Held episodes' }).getByText('No episode is held.'),
+  ).toBeVisible();
+});

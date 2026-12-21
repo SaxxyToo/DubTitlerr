@@ -226,6 +226,19 @@ def main():
                 stdin=subprocess.DEVNULL,
             )
 
+        # #450: one episode the final check held back, for the Held episodes list.
+        artifact_store.put_json(
+            str(media / "Neon Harbor" / "Season 01" / "Neon Harbor - S01E09"),
+            "parked",
+            {
+                "parked": True,
+                "at": time.time() - 7200,
+                "outcome": "gave-up",
+                "summary": "card #4 cannot be normalized: too long for its duration",
+                "fails": ["a", "b"],
+            },
+        )
+
         class FixtureHandler(rs.Handler):
             def do_GET(self):
                 # Model listings for the Fetch models button. Only the fixture serves these unauthenticated: a real

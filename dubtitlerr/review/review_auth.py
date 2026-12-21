@@ -621,6 +621,7 @@ register_routes(
         ("GET", "/api/audit"): "user",
         ("POST", "/api/audit/undo"): "user",
         ("GET", "/api/queues"): "user",
+        ("GET", "/api/held"): "user",
         ("POST", "/api/apply"): "user",
         ("GET", "/api/requests"): "user",
         ("GET", "/api/schedule"): "user",
