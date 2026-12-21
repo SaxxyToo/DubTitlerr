@@ -22,7 +22,13 @@ Repository = "https://github.com/SaxxyToo/DubTitlerr"
 Issues = "https://github.com/SaxxyToo/DubTitlerr/issues"
 
 [project.optional-dependencies]
-dev = ["pytest", "ruff"]
+# rapidfuzz is NOT a runtime dependency: the live pipeline uses difflib for ratios and
+# jellyfish for the phonetic tiers, and tools/gold (the scorer that judges accuracy) is the
+# only code that imports it. It lives in `dev` because two test modules gate on
+# pytest.importorskip("rapidfuzz") -- with it absent the gate silently SKIPS the scorer's
+# comparison tests and passes, so the harness that decides whether a change helped was
+# never exercised.
+dev = ["pytest", "ruff", "rapidfuzz>=3.0"]
 # faster-whisper for ASR_BACKEND=local (in-process transcription). The lite image and a
 # contributor's first `pip install -e ".[dev]"` skip it; a machine that runs the local
 # backend installs `.[local]` (or the builder image, which ships it already).
