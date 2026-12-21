@@ -72,12 +72,17 @@ def test_paren_space_fires():
     assert m.audit("( yes )")["paren_space"][1] == "(yes)"
 
 
-def test_unclosed_italic_fires():
-    assert m.is_unclosed_italic(r"{\i1}hello")
+def test_unclosed_italic_fires_on_html():
+    assert m.is_unclosed_italic("<i>hello")
 
 
-def test_unclosed_italic_balanced_is_quiet():
-    assert not m.is_unclosed_italic(r"{\i1}hello{\i0}")
+def test_unclosed_italic_balanced_html_is_quiet():
+    assert not m.is_unclosed_italic("<i>hello</i>")
+
+
+def test_ass_italic_is_not_flagged():
+    # \i1 is scoped to its own event in ASS: unclosed is normal and renders correctly.
+    assert not m.is_unclosed_italic(r"{\i1}hello")
 
 
 # --- the control: text the official captions would ship stays clean ---------

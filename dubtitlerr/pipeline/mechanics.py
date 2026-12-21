@@ -154,10 +154,13 @@ RULES: tuple[Rule, ...] = (
     Rule("paren_space", "a space inside brackets", _paren_space),
 )
 
-# Italic tags are structural, not text: an \i1 with no \i0 in the event leaks italic into
-# every later card, so it is audited at the event level rather than per plain run.
-_ITALIC_ON = re.compile(r"\\i1(?![0-9])|<i>", re.IGNORECASE)
-_ITALIC_OFF = re.compile(r"\\i0(?![0-9])|</i>", re.IGNORECASE)
+# Italics are structural, so this is audited on the event rather than per plain run. Only the
+# HTML form counts: an ASS ``\i1`` is scoped to its own event and cannot leak into the next
+# card, so "unbalanced" ``\i1`` is normal in a sign or song line (measured: all 62 hits on the
+# library's signs were this shape, and none of them render wrong). An ``<i>`` in an SRT or a
+# WebVTT line has no such scope and does.
+_ITALIC_ON = re.compile(r"<i>", re.IGNORECASE)
+_ITALIC_OFF = re.compile(r"</i>", re.IGNORECASE)
 
 ITALIC_RULE = "unclosed_italic"
 

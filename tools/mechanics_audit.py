@@ -26,6 +26,7 @@ optional JSON; no file is modified.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import sys
@@ -48,12 +49,23 @@ def lane_of(path: str, subs: pysubs2.SSAFile) -> str:
     directory, where the sourced lane is named for what it is (``*_sourced.ass``) -- and it
     carries the same ``Dubtitles`` style as our own output, so the name has to win there.
     """
-    if "sourced" in os.path.basename(path).lower():
+    name = os.path.basename(path).lower()
+    if "sourced" in name:
         return "reference"
+    if name.endswith(".srt"):
+        # The .srt sidecar is only ever ours (``<stem>.eng.dubtitles.srt``, dialogue-only
+        # episodes); a style cannot say so, because SRT carries none.
+        return "ours"
     return "ours" if OURS_STYLE in subs.styles else "reference"
 
 
-def files_under(paths: list[str]) -> list[str]:
+def files_under(paths: list[str], patterns: list[str] | None = None) -> list[str]:
+    """Every subtitle file under ``paths``; ``patterns`` (fnmatch globs) filter by basename.
+
+    The library keeps work files and backups beside the delivered sidecar (``.work``,
+    ``.pre-gate-fix.bak``), and a season can hold other subtitle files entirely, so a name
+    filter is how a scan says "delivered dubtitles only" instead of trusting the extension.
+    """
     found: list[str] = []
     for path in paths:
         if os.path.isdir(path):
@@ -61,6 +73,8 @@ def files_under(paths: list[str]) -> list[str]:
                 found.extend(os.path.join(root, name) for name in names if name.lower().endswith(SUFFIXES))
         elif path.lower().endswith(SUFFIXES):
             found.append(path)
+    if patterns:
+        found = [p for p in found if any(fnmatch.fnmatch(os.path.basename(p), pat) for pat in patterns)]
     return sorted(found)
 
 
@@ -127,6 +141,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--examples", type=int, default=2, help="examples kept per rule (default 2)")
     parser.add_argument("--quiet", action="store_true", help="totals only, no per-rule table")
     parser.add_argument("--list-rules", action="store_true", help="print the audited rules and what each fixes")
+    parser.add_argument("--name", action="append", default=[], help="only basenames matching this glob (repeatable)")
+    parser.add_argument("--limit", type=int, default=0, help="scan at most this many files")
     args = parser.parse_args(argv)
 
     if args.list_rules:
@@ -141,7 +157,10 @@ def main(argv: list[str] | None = None) -> int:
 
     examples: dict[tuple[str, str], list] = defaultdict(list)
     rows = []
-    for path in files_under(args.paths):
+    paths = files_under(args.paths, args.name)
+    if args.limit:
+        paths = paths[: args.limit]
+    for path in paths:
         try:
             rows.append(scan(path, args.examples, examples))
         except Exception as error:  # noqa: BLE001 - a file pysubs2 cannot read is reported, not fatal
@@ -149,7 +168,10 @@ def main(argv: list[str] | None = None) -> int:
 
     report(rows, examples, args.quiet)
     if args.json_path:
-        payload = {"files": rows, "examples": dict(examples)}
+        payload = {
+            "files": rows,
+            "examples": {f"{lane}/{rule}": hits for (lane, rule), hits in examples.items()},
+        }
         with open(args.json_path, "w", encoding="utf-8") as handle:
             json.dump(payload, handle, ensure_ascii=False, indent=1)
         print(f"wrote {args.json_path}")
