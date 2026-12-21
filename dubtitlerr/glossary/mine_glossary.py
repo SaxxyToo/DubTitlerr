@@ -78,11 +78,11 @@ PROMPT_REV = 3  # machine-prompt revision 3: the list is canonical spellings ONL
 # changes instead of only when this constant moves.
 #
 # Rev 2 fit the FULL name list to a token-safe budget instead of the historical top-30-by-count
-# cut: "Voll" ranked #31+ on Frieren, never reached whisper, which then heard "full" and shipped
-# "Old Man full" / "Man Voll" (issue #166). Rev 2 fixed the cut but introduced a freeze: once a
+# cut: a name rank 31+ never reached whisper, which then heard a similar-sounding common word and
+# shipped it (issue #166). Rev 2 fixed the cut but introduced a freeze: once a
 # file was at rev 2 the rebuild short-circuited, so names mined later never reached the decoder and
 # names removed later kept biasing it. Measured on the 127 glossaries on hand: 79 list terms the
-# glossary no longer has (Steins;Gate still biases "IBN 5100", "El Psy Kongroo"), 72 hold
+# glossary no longer has (several still bias terms they dropped), 72 hold
 # in-service names the prompt never mentions.
 #
 # The prompt STRING is what stale_tier() compares, so a rebuild marks exactly the episodes whose
@@ -448,11 +448,11 @@ def mine_text(text, bare, poss, midsentence, forms=None, lower=None):
 
     `lower` (optional) counts the all-lowercase tokens the candidate regex would accept in
     capitalised form ({"like": n}) -- the evidence admit() uses to tell an ordinary word
-    ("Like") from a name ("Zoro", which the text never writes lowercase). Observational
+    ("Like") from a name ("Alice", which the text never writes lowercase). Observational
     only, and off by default."""
     for sent in re.split(r"[.!?…]+|\n", text):
         # Position is judged from the match span in `sent`, not from an index over the
-        # >=3-char matches: a name preceded only by short words ("My Zoro", "Oh Zoro") had
+        # >=3-char matches: a name preceded only by short words ("My Alice", "Oh Alice") had
         # i == 0 and was never admitted. An opening quote is not a preceding word.
         for m in re.finditer(r"[A-Za-z][A-Za-z'’\-]{2,}", sent):
             w = m.group(0)

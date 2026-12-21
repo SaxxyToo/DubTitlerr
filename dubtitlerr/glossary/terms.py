@@ -4,8 +4,8 @@ A glossary today is four objects sharing one file: an ASR bias string, a correct
 list for the repair LLM, and a review ledger. They disagree because each stores the same concept
 in a different shape:
 
-* ``Asuka``, ``Sook`` and ``Soryu`` sit in ``names`` as if they were three people,
-* ``Asuka Langley Soryu`` sits in ``phrases`` as the whole person,
+* a given name, a surname and a full name sit in ``names`` as if they were three people,
+* the full name sits in ``phrases`` as the whole person,
 * three ``hard_fixes`` entries re-spell the parts,
 * and ``verified`` holds a fourth copy nothing reads.
 
@@ -22,7 +22,7 @@ Kinds decide behaviour, not just labels:
 
 * ``honorific`` -- a common noun the dub capitalises at a sentence start. It must never enter the
   corrector or the prompt: ``senpai -> Sensei`` show-wide is exactly what "words are sacred"
-  forbids, and Jujutsu Kaisen's live glossary carries that entry today.
+  forbids, and a live glossary carries that entry today.
 * ``person``/``place``/``org``/``thing``/``technique`` -- the five kinds a prompt can name, so the
   model is told what it is looking at instead of being handed one undifferentiated list.
 * ``unknown`` -- the default. Nothing is guessed into a kind that changes behaviour.
@@ -177,7 +177,7 @@ def classify(canonical: str, recorded: str | None = None) -> str:
     words = _words(term)
     if len(words) == 1 and words[0] in _HONORIFIC:
         return "honorific"
-    # An acronym: NERV, SEELE, MAGI, LCL. All-alpha only: EVA-01 is a designation, not an org.
+    # An acronym: ACME, OMEGA, ORACLE, XYZ. All-alpha only: Mech-01 is a designation, not an org.
     if term.isalpha() and len(term) >= 3 and term.upper() == term:
         return "org"
     last = words[-1] if words else ""
@@ -187,7 +187,7 @@ def classify(canonical: str, recorded: str | None = None) -> str:
         return "org"
     if last in _TECH_TAIL:
         return "technique"
-    # A numbered designation (EVA-01, Tokyo-3, Unit 01) is a machine OR a place, and nothing on
+    # A numbered designation (Mech-01, Grid-7, Unit 01) is a machine OR a place, and nothing on
     # the string decides which. `unknown` keeps the record honest; the batched classifier or a
     # human in the editor supplies the kind. Guessing here would put a place in the Things group
     # of a prompt with no evidence behind it.
@@ -221,9 +221,9 @@ def normalize(cfg: dict) -> dict:
     kinds = {fold(k): v for k, v in (cfg.get("kinds") or {}).items() if v in KINDS}
     statuses = {fold(k): v for k, v in (cfg.get("status") or {}).items() if v in STATUSES}
     # Only a RECORDED status buries a term. `flagged` is deliberately NOT read here: measured on the
-    # 80 glossaries on hand, 25 carry flagged entries that are still live names (jinshi, kagura,
-    # tamayo), because the queue holds review work, not verdicts. Hiding on that evidence would stop
-    # correcting real characters show-wide on an upgrade nobody approved.
+    # 80 glossaries on hand, 25 carry flagged entries that are still live names, because the queue
+    # holds review work, not verdicts. Hiding on that evidence would stop correcting real characters
+    # show-wide on an upgrade nobody approved.
     blocked = {key for key, value in statuses.items() if value in BURIED}
     forms_in = cfg.get("forms") or {}
     forms = {}
@@ -266,9 +266,9 @@ def normalize(cfg: dict) -> dict:
         seen_names.add(key)
         names.append(n)
 
-    # A fix whose CANONICAL is buried is dropped with its term: keeping "zolo -> Zoro" alive after
-    # Zoro is retired would resurrect exactly what was retired. A buried VARIANT keeps its fix:
-    # retiring the misheard "Zolo" is precisely the case where "zolo -> Zoro" must go on working.
+    # A fix whose CANONICAL is buried is dropped with its term: keeping "misa -> Mira" alive after
+    # Mira is retired would resurrect exactly what was retired. A buried VARIANT keeps its fix:
+    # retiring the misheard "misa" is precisely the case where "misa -> Mira" must go on working.
     fixes = {k: v for k, v in fixes.items() if fold(str(v)) not in blocked}
 
     live = set(seen_names) | seen_phrases
@@ -385,7 +385,7 @@ def migrate(cfg: dict) -> tuple[dict, dict]:
     for key, meta in reg["terms"].items():
         kinds.setdefault(key, meta["kind"])
 
-    # A case-only hard_fix ("shinji" -> "Shinji") is a FORM of the term, not a mishear: record it
+    # A case-only hard_fix ("bob" -> "Bob") is a FORM of the term, not a mishear: record it
     # as a form so the fix keeps working while the file stops looking like 57 edit decisions.
     forms = {fold(k): list(v) for k, v in (out.get("forms") or {}).items()}
     for key, value in (out.get("hard_fixes") or {}).items():
@@ -411,11 +411,11 @@ def migrate(cfg: dict) -> tuple[dict, dict]:
 # --- the batched classifier (decision: a model names the kind, the editor can overrule) ---------
 
 KIND_HELP = (
-    "person = a character: given name, surname or full name (Shinji, Asuka Langley Soryu).\n"
-    "place = a location (Tokyo-3, the GeoFront).\n"
-    "org = an organisation, corps, clan, army, agency or faction (NERV, SEELE, the Survey Corps).\n"
-    "thing = an object, machine, weapon, artifact or creature (EVA-01, Prog Knife, AT Field, LCL).\n"
-    "technique = a named move, spell, style or form (Domain Expansion, Water Breathing).\n"
+    "person = a character: given name, surname or full name (Bob, Alice Example).\n"
+    "place = a location (Grid-7, Example City).\n"
+    "org = an organisation, corps, clan, army, agency or faction (ACME, OMEGA, the Example Corps).\n"
+    "thing = an object, machine, weapon, artifact or creature (Mech-01, Widget Tool, Barrier Field, XYZ).\n"
+    "technique = a named move, spell, style or form (Iron Form, Iron Form).\n"
     "honorific = a title or rank a dub capitalises at the front of a name (senpai, sensei, captain)."
 )
 
