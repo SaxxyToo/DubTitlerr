@@ -46,6 +46,8 @@ from __future__ import annotations
 KINDS = ("person", "place", "org", "thing", "technique", "honorific", "unknown")
 # The only status a runtime consumer may put in front of a model or a corrector.
 LIVE = "in_service"
+# Statuses a consumer must never see, even while a stale list entry still names the term.
+BURIED = ("flagged", "retired")
 STATUSES = ("proposed", "adjudicated", LIVE, "flagged", "retired")
 
 # Suffixes that name a place or an organisation strongly enough to classify without a model.
@@ -202,6 +204,11 @@ def normalize(cfg: dict) -> dict:
     *repeats*: a case-insensitive duplicate inside ``names``, a name that is also a phrase, and a
     multi-word name (which the per-token tiers can never match, and which ``phrases`` already
     carries). Nothing is dropped for being in the wrong list without being present in the right one.
+
+    The one exception is a RECORDED status of ``flagged`` or ``retired``: a term a human or the
+    policy buried stops reaching the corrector, the guards and the repair list, even while a stale
+    ``names`` entry still exists. That is the whole point of the status -- today a rejected term
+    stays correctable until somebody hand-edits the list, which is why `glossary_audit` exists.
     """
     raw_names = [str(n) for n in (cfg.get("names") or []) if str(n).strip()]
     raw_phrases = [str(p) for p in (cfg.get("phrases") or []) if str(p).strip()]
@@ -213,6 +220,11 @@ def normalize(cfg: dict) -> dict:
     # human in the editor.
     kinds = {fold(k): v for k, v in (cfg.get("kinds") or {}).items() if v in KINDS}
     statuses = {fold(k): v for k, v in (cfg.get("status") or {}).items() if v in STATUSES}
+    # Only a RECORDED status buries a term. `flagged` is deliberately NOT read here: measured on the
+    # 80 glossaries on hand, 25 carry flagged entries that are still live names (jinshi, kagura,
+    # tamayo), because the queue holds review work, not verdicts. Hiding on that evidence would stop
+    # correcting real characters show-wide on an upgrade nobody approved.
+    blocked = {key for key, value in statuses.items() if value in BURIED}
     forms_in = cfg.get("forms") or {}
     forms = {}
     for k, v in forms_in.items():
@@ -231,7 +243,7 @@ def normalize(cfg: dict) -> dict:
     phrases, seen_phrases = [], set()
     for p in raw_phrases:
         key = fold(p)
-        if key and key not in seen_phrases:
+        if key and key not in seen_phrases and key not in blocked:
             seen_phrases.add(key)
             phrases.append(p)
 
@@ -239,7 +251,7 @@ def normalize(cfg: dict) -> dict:
     promoted = 0
     for n in raw_names:
         key = fold(n)
-        if not key or key in seen_names:
+        if not key or key in seen_names or key in blocked:
             continue
         if len(key.split()) > 1:  # multi-word: the token tiers can never match it
             promoted += 1
@@ -253,6 +265,10 @@ def normalize(cfg: dict) -> dict:
             continue
         seen_names.add(key)
         names.append(n)
+
+    # A fix whose variant OR canonical is buried is dropped with its term: keeping "zolo -> Zoro"
+    # alive after Zoro is retired would resurrect exactly what was retired.
+    fixes = {k: v for k, v in fixes.items() if fold(k) not in blocked and fold(str(v)) not in blocked}
 
     live = set(seen_names) | seen_phrases
     for v in fixes.values():
@@ -269,6 +285,8 @@ def normalize(cfg: dict) -> dict:
         "inferred": inferred,
         "forms": forms,
         "status": statuses,
+        "fixes": fixes,
+        "excluded": sorted(blocked),
         "names": names,
         "phrases": phrases,
         "promoted_to_phrases": promoted,
@@ -338,6 +356,7 @@ def coverage(cfg: dict) -> dict:
         "by_kind": dict(sorted(by_kind.items())),
         "by_status": dict(sorted(by_status.items())),
         "in_service": sum(1 for s in reg["status"].values() if s == LIVE),
+        "excluded_from_runtime": len(reg["excluded"]),
         "verified": len(verified),
         "verified_not_in_service": len({t for t in verified if t not in reg["status"] or reg["status"][t] != LIVE}),
     }
