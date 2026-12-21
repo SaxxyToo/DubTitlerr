@@ -1053,7 +1053,8 @@ def test_adoption_constants_do_not_retranscribe_the_library():
     and only text-stale, so they migrate at watch-gated pace. Setting both to 8 would
     re-transcribe them all -- roughly two GPU-days for a bookkeeping change. Asserted on
     the real constants so that mistake cannot land quietly. TEXT_VERSION rises with every
-    text-tier change (22 = the caption lane; 21 = the dangling-tail guard; 20 = source-line merge through 0.9 s;
+    text-tier change (23 = source tracks resampled into the video's coordinate space;
+    22 = the caption lane; 21 = the dangling-tail guard; 20 = source-line merge through 0.9 s;
     19 = split/merge fixes;
     18 = syntax-aware line breaks + gap chaining + end trim;
     17 = measured-pause splits + leading-silence start trim + pronoun
@@ -1065,7 +1066,7 @@ def test_adoption_constants_do_not_retranscribe_the_library():
     Updating TEXT_VERSION here is expected and is what this test is for -- the assertion
     that matters is the one below it, which must stay at 4 through every text bump."""
     assert common.TRANSCRIBE_VERSION == 4
-    assert common.TEXT_VERSION == 22
+    assert common.TEXT_VERSION == 23
 
 
 def test_a_v2_stamp_is_stale_in_both_tiers(tmp_path):

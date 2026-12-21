@@ -61,7 +61,7 @@ from dubtitlerr.core.common import (
     write_stage,
 )
 from dubtitlerr.core.common import extract_sub as extract
-from dubtitlerr.pipeline import dialogue_style
+from dubtitlerr.pipeline import ass_resample, dialogue_style
 
 SAFE_FONTS = {
     "Arial",
@@ -586,6 +586,40 @@ def _parse_playres(value, default):
     return n if n > 0 else default
 
 
+def video_size(video):
+    """(width, height) of the video stream, or None when ffprobe cannot say.
+
+    This is the space the delivered script should be authored in: every source track is
+    resampled into it before anything is classified or compared, so a track that declares
+    1920x1080 and a track that declares 1280x720 stop meaning different things. None keeps the
+    old behaviour -- work in whatever the base track declares, 384x288 when it declares nothing.
+    """
+    try:
+        r = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=width,height",
+                "-of",
+                "csv=p=0",
+                video,
+            ],
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+            timeout=60,
+        )
+        w, h = (r.stdout or "").strip().splitlines()[0].split(",")[:2]
+        width, height = int(float(w)), int(float(h))
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+    return (width, height) if width > 0 and height > 0 else None
+
+
 def _get_pos(text):
     m = re.search(r"\\pos\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)", text or "")
     if m:
@@ -713,6 +747,10 @@ def build(video, dub_srt, out_ass):
     # every track read here is a dialogue track carrying signs (see keep_event).
     named_signs_track = signs_track_dedicated(video, SUB_LANGS)
     mixed_track = not named_signs_track
+    # One space for the whole episode (D5): every track is resampled into the video's own
+    # resolution as it is loaded, so signs from tracks that disagree land where their typesetter
+    # put them instead of 1.5x off, and the merged header can declare a real space.
+    target = video_size(video)
     text_track = named_signs_track and signs_track_is_text(video, SUB_LANGS)
     for idx in signs_sub_streams(video, SUB_LANGS):
         with tempfile.TemporaryDirectory() as td:
@@ -726,8 +764,11 @@ def build(video, dub_srt, out_ass):
                 log("  load fail", idx, e)
                 failed_streams += 1
                 continue
+        declared = (subs.info.get("PlayResX"), subs.info.get("PlayResY"))
+        resolutions.append(declared)
+        if target:
+            ass_resample.resample_subs(subs, target)
         src_events = list(subs.events)
-        resolutions.append((subs.info.get("PlayResX"), subs.info.get("PlayResY")))
         seen_intra = set()
         kept_events = []
         for ev in src_events:
@@ -759,7 +800,13 @@ def build(video, dub_srt, out_ass):
         return ("extract-failed" if failed_streams else "no-signs"), 0, 0
 
     if len(set(resolutions)) > 1:
-        log("WARNING: resolution mismatch between subtitle tracks — signs may be mispositioned")
+        if target:
+            log(f"  tracks declared different resolutions {sorted(set(resolutions))} — each resampled into {target}")
+        else:
+            log(
+                "WARNING: resolution mismatch between subtitle tracks, and the video's own size is "
+                "unknown — signs may be mispositioned"
+            )
 
     if not cross_track_dedup_enabled():
         primary_track = loaded_tracks[0]
@@ -860,9 +907,10 @@ def build(video, dub_srt, out_ass):
     # correctly from this same code. Declaring 384x288 explicitly makes the assumption and
     # the output agree; it is the space the inherited events are already in, so no sign moves.
     #
-    # Declaring the video's PROBED resolution would be more correct, but only together with a
-    # transform of every inherited sign coordinate into the new space -- the transform D5
-    # above still defers to V3. Until that lands, the assumed space is the honest one.
+    # D5 landed (2026-12-21, TEXT_VERSION 23): the transform is ass_resample, applied to every
+    # track as it loads, so the inherited coordinates are ALREADY in the video's space and the
+    # header says so. This fallback now covers only the case where ffprobe could not report a
+    # size: then nothing was resampled and the tracks are in whatever space they declared.
     play_y = _parse_playres(base.info.get("PlayResY"), 0)
     if not play_y:
         base.info["PlayResX"], base.info["PlayResY"] = "384", "288"

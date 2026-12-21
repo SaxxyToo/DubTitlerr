@@ -326,8 +326,17 @@ STYLE_NAME = "Dubtitles"
 # repair is skipped; speaker changes the captions mark start a new card or get dashes. Every
 # other episode builds exactly as before (no transcript word carries the new turn flag).
 # Text tier only: re-derives from the stored words, no ASR.
+# v23 (2026-12-21): every source track is resampled into the video's PROBED resolution before
+# anything is classified or compared (dub_signs_merge.video_size + pipeline.ass_resample, a port
+# of Subtitle Edit's ASS resampler). Before this, a signs track declaring 1920x1080 merged into a
+# 720p base kept its own coordinates: \pos(960,930) is off the bottom of a 720-high canvas, and
+# the merge only logged "resolution mismatch" and carried on. The merged header now declares the
+# space the coordinates are actually in, so the dialogue style is sized for the video too. Text
+# tier only (re-derives from the stored words, no ASR); delivered files re-merge because the
+# delivery stamp carries this version. Only episodes whose tracks disagreed with the video change
+# bytes -- the rest resample onto themselves.
 TRANSCRIBE_VERSION = 4
-TEXT_VERSION = 22
+TEXT_VERSION = 23
 # GRANDFATHER_VERSION: fixed constant, never changes. The version assumed for a stamp
 # written before versioning existed (no "version" key). At introduction it equalled
 # the pipeline version, so that rollout regenerated nothing.
