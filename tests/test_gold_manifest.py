@@ -1,0 +1,76 @@
+"""tools/gold/manifest.py: the committed gold set holds keys, counts and fingerprints, never text."""
+
+import json
+import sqlite3
+
+from tools.gold import manifest as m
+from tools.gold import score as g
+
+STEM = "/media/anime-tv/Some Show (2020) [tvdbid-1]/Season 01/Some Show (2020) - S01E02 - Title"
+DUB = "Hello there, my friend. We should go home now. It is getting late."
+TRANSLATION = "Greetings, comrade. Time to head back. Night is falling."
+
+
+def _srt(path, lines):
+    with open(path, "w", encoding="utf-8") as f:
+        for i, t in enumerate(lines, 1):
+            f.write(f"{i}\n00:00:{i:02d},000 --> 00:00:{i:02d},900\n{t}\n\n")
+
+
+def _setup(tmp_path):
+    cache = tmp_path / "cache"
+    d = g.cache_dir(str(cache), STEM)
+    import os
+
+    os.makedirs(d)
+    _srt(os.path.join(d, "s3.srt"), [TRANSLATION] * 6)
+    _srt(os.path.join(d, "s4.srt"), [DUB] * 6)
+    meta = {
+        "stem": STEM,
+        "video": "/x.mkv",
+        "tracks": [
+            {"index": 3, "codec": "subrip", "title": "English", "file": "s3.srt", "ok": True},
+            {"index": 4, "codec": "subrip", "title": "English (CC)", "file": "s4.srt", "ok": True},
+        ],
+    }
+    with open(os.path.join(d, "meta.json"), "w") as f:
+        json.dump(meta, f)
+    dbp = tmp_path / "a.db"
+    db = sqlite3.connect(dbp)
+    db.execute("CREATE TABLE artifacts (stem TEXT, kind TEXT, payload BLOB, meta TEXT, updated_at REAL)")
+    words = {"words": [{"text": " " + w} for w in (DUB.split() * 6)]}
+    for kind, doc in (("conf", []), ("words", words)):
+        db.execute("INSERT INTO artifacts VALUES (?,?,?,?,?)", (STEM, kind, json.dumps(doc), "{}", 0.0))
+    db.commit()
+    cands = tmp_path / "candidates.json"
+    cands.write_text(json.dumps([{"stem": STEM, "video": "/x.mkv", "english_original": "False"}]))
+    return str(cache), str(dbp), str(cands)
+
+
+def test_the_key_hides_the_show_and_keeps_the_episode_code():
+    key = m.key_of(STEM)
+    assert key.endswith("/S01E02") and "Some Show" not in key
+    assert m.episode_code("no code here") is None
+
+
+def test_build_records_the_answer_key_track_and_no_text(tmp_path):
+    cache, db, cands = _setup(tmp_path)
+    out = tmp_path / "gold_set.json"
+    assert m.main(["build", "--candidates", cands, "--cache", cache, "--db", db, "--out", str(out)]) == 0
+    text = out.read_text()
+    assert "Some Show" not in text and "media" not in text and "friend" not in text and "Greetings" not in text
+    (ep,) = json.loads(text)["episodes"]
+    assert ep["gold_index"] == 4
+    assert {t["index"] for t in ep["tracks"]} == {3, 4} and all(len(t["sha256"]) == 64 for t in ep["tracks"])
+
+
+def test_verify_matches_the_cache_and_catches_a_changed_track(tmp_path, capsys):
+    cache, db, cands = _setup(tmp_path)
+    out = tmp_path / "gold_set.json"
+    m.main(["build", "--candidates", cands, "--cache", cache, "--db", db, "--out", str(out)])
+    assert m.main(["verify", "--manifest", str(out), "--candidates", cands, "--cache", cache]) == 0
+    assert "match 1" in capsys.readouterr().out
+    import os
+
+    _srt(os.path.join(g.cache_dir(cache, STEM), "s4.srt"), [DUB + " Changed."] * 6)
+    assert m.main(["verify", "--manifest", str(out), "--candidates", cands, "--cache", cache]) == 1

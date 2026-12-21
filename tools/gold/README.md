@@ -14,6 +14,30 @@ written beside the media. Set `WORDLIST_PATH` to the same word list the containe
 (Debian `wamerican`); without it the glossary falls back to a small built-in list and name
 matching behaves unlike production.
 
+## The gold set in the repo
+
+`tools/gold/gold_set.json` is the gold set as a manifest: 257 episodes from 13 shows, each with
+the caption track the scorer uses as its answer key. It holds **no subtitle text, show names,
+file names or paths**. An episode is keyed by `show_key(show)` (a hash) and its episode code
+(`S02E03`). Each of its English text tracks is recorded by stream index, codec, cue and word
+counts and the sha256 of the extracted bytes, together with the chosen `gold_index`, its
+overlap with the transcript, and the subsets it belongs to (`wide` 52, `e2e` 26, `asr` 26).
+
+To rebuild the identical set from a library that holds these releases, and prove it is
+identical:
+
+```sh
+python3 tools/gold/manifest.py candidates --manifest tools/gold/gold_set.json --db COPY.db \
+    --media-map /media=/where/you/mount/it --out $GOLD_DIR/candidates.json
+python3 tools/gold/score.py extract --candidates $GOLD_DIR/candidates.json --cache $GOLD_DIR/cache
+python3 tools/gold/manifest.py verify --manifest tools/gold/gold_set.json \
+    --candidates $GOLD_DIR/candidates.json --cache $GOLD_DIR/cache   # match N, differs 0
+```
+
+After the gold set changes (new episodes, a re-extract), regenerate the manifest with
+`manifest.py build` (see its docstring) and commit it, so every scored number names the set it
+was measured on.
+
 ## Workflow
 
 ```sh
