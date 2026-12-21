@@ -20,7 +20,10 @@ What stays on the media tree, deliberately:
     (``common.write_stamp``/``read_stamp``), and its recorded size+mtime still answers
     "does this stamp describe this file?".
 
-Stdlib only (sqlite3), on purpose: the shell loops' CLIs import pipeline helpers from a
+Large payloads are stored zlib-compressed (format version 2, below); every reader and writer
+in this module packs and unpacks transparently, so callers still see the original bytes.
+
+Stdlib only (sqlite3, zlib), on purpose: the shell loops' CLIs import pipeline helpers from a
 minimal app directory with no pysubs2, and this module is on that path. Do not add a
 ``common`` import here.
 
@@ -44,6 +47,20 @@ CLI::
     python3 -m dubtitlerr.core.artifact_store has    --stem S --kind K
     python3 -m dubtitlerr.core.artifact_store get    --stem S --kind K
     python3 -m dubtitlerr.core.artifact_store put    --stem S --kind K  (payload on stdin)
+    python3 -m dubtitlerr.core.artifact_store compact [--apply] [--vacuum]
+    python3 -m dubtitlerr.core.artifact_store expand  [--apply] [--vacuum]
+    python3 -m dubtitlerr.core.artifact_store version
+
+On-disk format versions (``PRAGMA user_version``)::
+
+    0  a store created before versioning: read as version 1
+    1  the P39 table above, every payload stored as-is
+    2  payloads of COMPRESS_MIN bytes or more may be stored zlib-compressed behind MAGIC
+
+``_connect`` upgrades an older store in place (inside ``BEGIN IMMEDIATE``, so two processes
+starting together cannot both run a step) and refuses a store newer than ``FORMAT_VERSION``
+with :class:`StoreVersionError` instead of misreading it. Code from before versioning cannot
+read compressed rows: run ``expand --apply`` before rolling back past version 2.
 
 Every mutating subcommand is DRY RUN unless ``--apply`` is passed. Sweep and import are the
 two destructive ones (they delete files from the media tree and, for import, take a copy
@@ -59,6 +76,7 @@ import sqlite3
 import sys
 import threading
 import time
+import zlib
 
 DB_FILENAME = "artifacts.db"
 DB_MODE = 0o600
@@ -73,6 +91,78 @@ CREATE TABLE IF NOT EXISTS artifacts (
 );
 CREATE INDEX IF NOT EXISTS artifacts_kind ON artifacts (kind);
 """
+
+FORMAT_VERSION = 2
+# A stored payload that starts with MAGIC is zlib data. No artifact this store holds is
+# text that starts with a NUL byte, and _pack wraps any payload that does, so the prefix is
+# unambiguous.
+MAGIC = b"\x00dtz\x01"
+COMPRESS_MIN = 1024  # smaller payloads (stamps, markers) stay readable with the sqlite3 CLI
+COMPRESS_LEVEL = 6
+
+
+class StoreVersionError(RuntimeError):
+    """The store was written by a newer format than this code understands."""
+
+
+def _pack(raw: bytes) -> bytes:
+    """The bytes to store for ``raw``: compressed when that saves at least a tenth."""
+    if len(raw) >= COMPRESS_MIN or raw.startswith(b"\x00"):
+        packed = MAGIC + zlib.compress(raw, COMPRESS_LEVEL)
+        if raw.startswith(b"\x00") or len(packed) <= len(raw) * 0.9:
+            return packed
+    return raw
+
+
+def decode_payload(stored) -> bytes:
+    """The original bytes of one stored payload. Raises ValueError for damaged zlib data.
+
+    Public for tools that read a copy of the store with their own SQL (tools/gold); a row
+    from a version-1 store passes through unchanged.
+    """
+    blob = bytes(stored)
+    if not blob.startswith(MAGIC):
+        return blob
+    try:
+        return zlib.decompress(blob[len(MAGIC) :])
+    except zlib.error as e:
+        raise ValueError(f"damaged compressed payload: {e}") from e
+
+
+def _store_version(conn: sqlite3.Connection) -> int:
+    return int(conn.execute("PRAGMA user_version").fetchone()[0])
+
+
+# Format upgrades, keyed by the version they produce. Each runs inside the caller's
+# BEGIN IMMEDIATE transaction and must not commit. 1 -> 2 changes no rows: compressed
+# payloads only appear once code that can read them is writing.
+MIGRATIONS = {
+    2: lambda conn: None,
+}
+
+
+def _upgrade(conn: sqlite3.Connection, path: str) -> None:
+    """Bring ``conn``'s store to FORMAT_VERSION, or refuse a newer one."""
+    if _store_version(conn) == FORMAT_VERSION:
+        return
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        version = _store_version(conn)  # re-read under the write lock: another process may have upgraded
+        if version > FORMAT_VERSION:
+            raise StoreVersionError(
+                f"{path} is store format {version}; this code reads up to {FORMAT_VERSION}. Run the newer version, "
+                "or run its `artifact_store expand --apply` before rolling back."
+            )
+        version = max(version, 1)
+        while version < FORMAT_VERSION:
+            version += 1
+            MIGRATIONS[version](conn)
+        conn.execute(f"PRAGMA user_version = {FORMAT_VERSION}")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
 
 # kind -> filename suffix. Longest suffix wins on import (``.unresolved.counters.json``
 # before ``.unresolved.jsonl`` is irrelevant -- different tails -- but ``repair-summary.json``
@@ -190,6 +280,11 @@ def _connect(path: str | None = None) -> sqlite3.Connection:
         conn.execute("PRAGMA busy_timeout=30000")
         conn.executescript(SCHEMA)
         conn.commit()
+        try:
+            _upgrade(conn, path)
+        except Exception:
+            conn.close()
+            raise
         if created:
             try:
                 os.chmod(path, DB_MODE)
@@ -279,7 +374,7 @@ def put(stem: str, kind: str, data, meta: dict | None = None, path: str | None =
             "INSERT INTO artifacts (stem, kind, payload, meta, updated_at) VALUES (?,?,?,?,?) "
             "ON CONFLICT(stem, kind) DO UPDATE SET payload=excluded.payload, meta=excluded.meta, "
             "updated_at=excluded.updated_at",
-            (key, kind, _encode(data), json.dumps(doc, sort_keys=True), time.time()),
+            (key, kind, _pack(_encode(data)), json.dumps(doc, sort_keys=True), time.time()),
         )
         conn.commit()
     except Exception:
@@ -307,7 +402,7 @@ def append_jsonl(stem: str, kind: str, obj, path: str | None = None) -> None:
     try:
         conn.execute("BEGIN IMMEDIATE")  # the read-modify-write must not interleave with another writer
         row = conn.execute("SELECT payload, meta FROM artifacts WHERE stem=? AND kind=?", (key, kind)).fetchone()
-        body = row[0] if row else b""
+        body = decode_payload(row[0]) if row else b""
         try:
             meta = json.loads(row[1]) if row else {}
         except ValueError:
@@ -318,7 +413,7 @@ def append_jsonl(stem: str, kind: str, obj, path: str | None = None) -> None:
             "INSERT INTO artifacts (stem, kind, payload, meta, updated_at) VALUES (?,?,?,?,?) "
             "ON CONFLICT(stem, kind) DO UPDATE SET payload=excluded.payload, meta=excluded.meta, "
             "updated_at=excluded.updated_at",
-            (key, kind, new, json.dumps(meta, sort_keys=True), time.time()),
+            (key, kind, _pack(new), json.dumps(meta, sort_keys=True), time.time()),
         )
         conn.commit()
     except Exception:
@@ -347,7 +442,7 @@ def update_json(stem: str, kind: str, fn, path: str | None = None):
     try:
         conn.execute("BEGIN IMMEDIATE")  # the read-modify-write must not interleave with another writer
         row = conn.execute("SELECT payload, meta FROM artifacts WHERE stem=? AND kind=?", (key, kind)).fetchone()
-        current = json.loads(row[0]) if row is not None else None
+        current = json.loads(decode_payload(row[0])) if row is not None else None
         new = fn(current)
         if new is UNCHANGED:
             conn.commit()
@@ -368,7 +463,7 @@ def update_json(stem: str, kind: str, fn, path: str | None = None):
             "INSERT INTO artifacts (stem, kind, payload, meta, updated_at) VALUES (?,?,?,?,?) "
             "ON CONFLICT(stem, kind) DO UPDATE SET payload=excluded.payload, meta=excluded.meta, "
             "updated_at=excluded.updated_at",
-            (key, kind, _encode(json.dumps(new)), json.dumps(meta, sort_keys=True), time.time()),
+            (key, kind, _pack(_encode(json.dumps(new))), json.dumps(meta, sort_keys=True), time.time()),
         )
         conn.commit()
         return new
@@ -456,24 +551,26 @@ def has_parked(stem: str, kind: str, path: str | None = None) -> bool:
 
 
 def get(stem: str, kind: str, path: str | None = None) -> bytes | None:
+    """The original payload bytes, or None when absent. Damaged compressed data raises ValueError."""
     conn = _connect(path)
     row = conn.execute("SELECT payload FROM artifacts WHERE stem=? AND kind=?", (_norm(stem), kind)).fetchone()
-    return None if row is None else bytes(row[0])
+    return None if row is None else decode_payload(row[0])
 
 
 def get_text(stem: str, kind: str, path: str | None = None) -> str | None:
-    raw = get(stem, kind, path=path)
+    try:
+        raw = get(stem, kind, path=path)
+    except ValueError:
+        return None
     return None if raw is None else _decode_text(raw)
 
 
 def get_json(stem: str, kind: str, path: str | None = None):
     """Parsed payload or None. A corrupt payload reads as absent, never as an exception: this
     sits in the hot path of stage and review readers, which must fail open."""
-    raw = get(stem, kind, path=path)
-    if raw is None:
-        return None
     try:
-        return json.loads(raw)
+        raw = get(stem, kind, path=path)
+        return None if raw is None else json.loads(raw)
     except ValueError:
         return None
 
@@ -603,7 +700,7 @@ def list_meta(
 
 
 def stats(root: str | None = None, path: str | None = None) -> dict:
-    """Row counts and payload bytes per kind, optionally limited to one tree."""
+    """Row counts and STORED payload bytes per kind (after compression), optionally limited to one tree."""
     conn = _connect(path)
     sql = "SELECT kind, COUNT(*), COALESCE(SUM(LENGTH(payload)), 0) FROM artifacts"
     args = []
@@ -615,6 +712,97 @@ def stats(root: str | None = None, path: str | None = None) -> dict:
     sql += " GROUP BY kind ORDER BY kind"
     rows = conn.execute(sql, args).fetchall()
     return {"kinds": {r[0]: {"count": r[1], "bytes": r[2]} for r in rows}, "rows": sum(r[1] for r in rows)}
+
+
+def _same_payload(stored, raw: bytes) -> bool:
+    try:
+        return decode_payload(stored) == raw
+    except ValueError:
+        return False
+
+
+def _recode(compress: bool, apply: bool, vacuum: bool, path: str | None, batch: int) -> dict:
+    """Rewrite stored payloads packed (``compress``) or as-is, in short transactions.
+
+    Each batch is its own ``BEGIN IMMEDIATE`` so the pipeline and the review server keep
+    writing between batches; a row changed meanwhile is simply re-read by the next pass.
+    ``vacuum`` then rebuilds the file to hand the freed pages back to the disk -- that step
+    needs free space about the size of the store and briefly blocks writers.
+    """
+    conn = _connect(path)
+    if compress:
+        where = "length(payload) >= ? AND substr(payload, 1, ?) != ?"
+        args = [COMPRESS_MIN, len(MAGIC), MAGIC]
+    else:
+        where = "substr(payload, 1, ?) = ?"
+        args = [len(MAGIC), MAGIC]
+    before = os.path.getsize(conn.execute("PRAGMA database_list").fetchone()[2] or path or store_path())
+    seen = changed = stored_before = stored_after = failed = 0
+    last = 0
+    while True:
+        rows = conn.execute(
+            f"SELECT rowid, payload FROM artifacts WHERE rowid > ? AND {where} ORDER BY rowid LIMIT ?",
+            [last, *args, batch],
+        ).fetchall()
+        if not rows:
+            break
+        last = rows[-1][0]
+        updates = []
+        for rowid, stored in rows:
+            seen += 1
+            try:
+                raw = decode_payload(stored)
+            except ValueError:
+                failed += 1
+                continue
+            new = _pack(raw) if compress else raw
+            stored_before += len(stored)
+            stored_after += len(new)
+            if new != bytes(stored):
+                updates.append((new, rowid, bytes(stored)))
+        if apply and updates:
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                for new, rowid, old in updates:
+                    # Only if the row still holds what was read: a concurrent writer wins.
+                    cur = conn.execute("UPDATE artifacts SET payload=? WHERE rowid=? AND payload=?", (new, rowid, old))
+                    changed += cur.rowcount
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+        elif not apply:
+            changed += len(updates)
+    if apply and not compress:
+        conn.execute("PRAGMA user_version = 1")  # every row is plain again: readable by pre-versioning code
+        conn.commit()
+    if apply and vacuum:
+        conn.commit()
+        conn.execute("VACUUM")
+    after = os.path.getsize(conn.execute("PRAGMA database_list").fetchone()[2] or path or store_path())
+    return {
+        "applied": apply,
+        "rows": seen,
+        "changed": changed,
+        "failed": failed,
+        "stored_bytes_before": stored_before,
+        "stored_bytes_after": stored_after,
+        "file_bytes_before": before,
+        "file_bytes_after": after,
+    }
+
+
+def compact(apply: bool = False, vacuum: bool = False, path: str | None = None, batch: int = 200) -> dict:
+    """Compress every large payload still stored as-is (rows written before format 2)."""
+    return _recode(True, apply, vacuum, path, batch)
+
+
+def expand(apply: bool = False, vacuum: bool = False, path: str | None = None, batch: int = 200) -> dict:
+    """Store every payload as-is again and mark the store format 1: the rollback path.
+
+    Stop the pipeline first, or rows it writes afterwards are compressed again.
+    """
+    return _recode(False, apply, vacuum, path, batch)
 
 
 # --- suffix <-> kind --------------------------------------------------------------
@@ -699,7 +887,7 @@ def import_tree(root: str, apply: bool = False, path: str | None = None) -> dict
             except ValueError:
                 prev_meta = {}
             same = (
-                bytes(row[0]) == payload
+                _same_payload(row[0], payload)
                 and prev_meta.get("size") == st.st_size
                 and abs(float(prev_meta.get("mtime") or 0) - st.st_mtime) < 0.001
             )
@@ -763,13 +951,14 @@ def export_tree(root: str | None = None, apply: bool = False, path: str | None =
     if where:
         sql += " WHERE " + " AND ".join(where)
     sql += " ORDER BY stem, kind"
-    for stem, row_kind, payload, meta_raw in conn.execute(sql, args):
+    for stem, row_kind, stored, meta_raw in conn.execute(sql, args):
         if row_kind not in KIND_SUFFIXES:
             # Parked rows (``<kind>.parked``) are store-only bookkeeping; there is no filename
             # to reconstruct, so export leaves them in place.
             continue
         suffix = suffix_for_kind(row_kind)
         target = stem + suffix
+        payload = decode_payload(stored)
         rows.append({"path": target, "kind": row_kind, "bytes": len(payload)})
         if not apply:
             continue
@@ -920,6 +1109,18 @@ def main(argv=None) -> int:
     p = sub.add_parser("kinds", help="list the artifact kinds one stem holds")
     p.add_argument("--stem", required=True)
 
+    for name, help_text in (
+        ("compact", "compress large payloads still stored as-is"),
+        ("expand", "store every payload as-is again (before rolling back to pre-versioning code)"),
+    ):
+        p = sub.add_parser(name, help=help_text)
+        p.add_argument("--apply", action="store_true", help="actually rewrite rows (default: dry run)")
+        p.add_argument(
+            "--vacuum", action="store_true", help="then rebuild the file to return freed space (needs free disk ~ store size)"
+        )
+
+    sub.add_parser("version", help="print the store format version")
+
     args = ap.parse_args(argv)
     store = args.store
 
@@ -963,6 +1164,22 @@ def main(argv=None) -> int:
     if args.cmd == "kinds":
         for kind in kinds(args.stem, path=store):
             print(kind)
+        return 0
+    if args.cmd in ("compact", "expand"):
+        fn = compact if args.cmd == "compact" else expand
+        result = fn(apply=args.apply, vacuum=args.vacuum and args.apply, path=store)
+        print(
+            f"{args.cmd}: {result['changed']} of {result['rows']} row(s) "
+            f"{'rewritten' if result['applied'] else 'would be rewritten'}; "
+            f"payload bytes {result['stored_bytes_before']:,} -> {result['stored_bytes_after']:,}; "
+            f"file bytes {result['file_bytes_before']:,} -> {result['file_bytes_after']:,}; failed={result['failed']}"
+        )
+        if not result["applied"]:
+            print("dry run: pass --apply to rewrite the rows (and --vacuum to shrink the file)")
+        return 1 if result["failed"] else 0
+    if args.cmd == "version":
+        conn = _connect(store)
+        print(f"store format {_store_version(conn)}; this code writes format {FORMAT_VERSION}")
         return 0
     return 2
 
