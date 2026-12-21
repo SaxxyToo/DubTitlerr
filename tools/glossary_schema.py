@@ -59,6 +59,45 @@ def _load(path: str) -> dict | None:
     return cfg
 
 
+def _llm(prompt: str) -> str:
+    """One request through the pipeline's own adjudication transport (the verify backend and its
+    settings), so this tool inherits whatever model, key and fallbacks the stages already use."""
+    from dubtitlerr.core import common
+    from dubtitlerr.glossary import glossary_verify
+
+    settings = dict(glossary_verify.llm_settings())
+    settings["max_tokens"] = 1200
+    settings["first_line"] = False
+    settings["openai_extra_body"] = settings.get("openai_extra_body") or '{"thinking": false}'
+    return common.llm_chat(prompt, **settings) or ""
+
+
+def classify(path: str, cfg: dict, write: bool) -> dict:
+    """Name the kind of every term that has none recorded. One batched request per chunk."""
+    reg = terms.normalize(cfg)
+    known = set(reg["kinds"])
+    candidates: list[str] = []
+    seen = set()
+    for text in list(cfg.get("names") or []) + list(cfg.get("phrases") or []) + list(cfg.get("verified") or []):
+        key = terms.fold(str(text))
+        if key and key not in known and key not in seen:
+            seen.add(key)
+            candidates.append(str(text))
+    if not candidates:
+        return {"asked": 0, "named": 0, "unanswered": 0}
+    kinds_new, unanswered = terms.classify_terms(candidates, cfg.get("show") or os.path.basename(path)[:-5], llm=_llm)
+    if write and kinds_new:
+        merged = dict(cfg.get("kinds") or {})
+        merged.update(kinds_new)
+        new = dict(cfg)
+        new["kinds"] = dict(sorted(merged.items()))
+        with glossary_lock.locked(path, "schema-classify", announce=True) as held:
+            if not held:
+                return {"asked": len(candidates), "named": 0, "unanswered": len(candidates), "busy": True}
+            glossary_acquire._write_json(path, new)
+    return {"asked": len(candidates), "named": len(kinds_new), "unanswered": len(unanswered)}
+
+
 def report(path: str, cfg: dict) -> dict:
     """One glossary's registry numbers. Pure."""
     cov = terms.coverage(cfg)
@@ -101,6 +140,7 @@ def main(argv=None) -> int:
     ap.add_argument("target", help="a glossary .json or a directory of them")
     ap.add_argument("--migrate", action="store_true", help="show the schema-3 migration result")
     ap.add_argument("--write", action="store_true", help="with --migrate: write the migrated file")
+    ap.add_argument("--classify", action="store_true", help="ask the model to name each term's kind")
     ap.add_argument("--json", action="store_true", help="machine-readable report")
     args = ap.parse_args(argv)
 
@@ -115,6 +155,8 @@ def main(argv=None) -> int:
         if cfg is None:
             continue
         row = report(path, cfg)
+        if args.classify:
+            row["classify"] = classify(path, cfg, args.write)
         if args.migrate:
             new, rep = terms.migrate(cfg)
             row["migrate"] = {"promoted_to_phrases": rep["promoted_to_phrases"], "before": rep["before"], "after": rep["after"]}
@@ -133,6 +175,9 @@ def main(argv=None) -> int:
         print(f"{len(rows)} glossary file(s) under {args.target}")
         for row in rows:
             print(_fmt(row))
+            if "classify" in row:
+                c = row["classify"]
+                print(f"    classify: asked {c['asked']}, named {c['named']}, unanswered {c['unanswered']}")
             if "migrate" in row:
                 after = row["migrate"]["after"]
                 print(f"    -> migrated: in-service {after['in_service']}, kinds {after['by_kind']}, status {after['by_status']}")
