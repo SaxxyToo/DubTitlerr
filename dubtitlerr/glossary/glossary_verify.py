@@ -1049,7 +1049,7 @@ def resolve_wiki(title: str, override: str | None = None) -> str | None:
                 continue  # a stub or a hostname collision, not the show's wiki
             if _wiki_knows_title(api, title):
                 return api
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S112
             continue
     return None
 
@@ -1179,7 +1179,7 @@ def resolve_redirects(wiki_api: str, titles: set[str]) -> set[str]:
         )
         try:
             resp = _http_json(url)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S112
             continue  # this chunk's titles stay unresolved, already in `out`
         q = resp.get("query", {})
         for r in q.get("redirects", []):

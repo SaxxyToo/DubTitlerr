@@ -157,8 +157,8 @@ def park_stale_sidecars(stem):
                 continue  # absent, or newer than the stamp -> this run's work
             if artifact_store.park(stem, kind):
                 log("  parked stale-version artifact", kind)
-        except Exception:  # noqa: BLE001 - parking is opportunistic; a store hiccup must not abort the sweep
-            pass
+        except Exception as exc:  # noqa: BLE001 - parking is opportunistic; a store hiccup must not abort the sweep
+            log(f"  WARNING: could not park stale artifact {kind} ({type(exc).__name__})")
     for suff in gc.FILE_SIDECAR_SUFFIXES:
         p = stem + suff
         try:
@@ -189,7 +189,7 @@ def drop_parked_sidecars(stem):
     for kind in gc.STORE_SIDECAR_KINDS:
         try:
             artifact_store.delete(stem, artifact_store.parked_kind(kind))
-        except Exception:  # noqa: BLE001 - an unreachable parked copy is harmless; cleanup must never fail the run
+        except Exception:  # noqa: BLE001, S110 - an unreachable parked copy is harmless; cleanup must never fail the run
             pass
     for suff in _PARKABLE_FILES:
         try:
@@ -275,7 +275,7 @@ def _clear_failure_markers(stem):
     for kind in (gc.CRASH_KIND, gc.NO_SPEECH_KIND):
         try:
             artifact_store.delete(stem, kind)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             # Both markers are advisory; one that cannot be removed is retried next pass rather than failing a run that delivered.
             pass
 

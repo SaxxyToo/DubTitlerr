@@ -747,9 +747,9 @@ def _cascade_infeasible(stem, exc):
     The QC sidecar is still written: a failed episode is when the evidence matters most."""
     try:
         artifact_store.put(stem, gc.FAIL_KIND, "")
-    except Exception:  # noqa: BLE001 - best effort: an unwritable marker only means the episode re-runs
+    except Exception as exc:  # noqa: BLE001 - best effort: an unwritable marker only means the episode re-runs
         # If the marker cannot be written the episode simply re-runs; the caller's exception must still propagate.
-        pass
+        log(f"  WARNING: could not write the failure marker ({type(exc).__name__}); the episode will re-run")
     rec = qc.Recorder()
     rec.count("cascade_infeasible")
     # What survived: on a version bump this episode's previous srt/conf are parked
@@ -1146,7 +1146,7 @@ def scene_cuts(video):
         return []
     try:
         artifact_store.put_json(stem, "cuts", {"version": gc.CUTS_VERSION, "threshold": gc.SCENE_THRESHOLD, "cuts": cuts})
-    except Exception:  # noqa: BLE001 - the cache is an optimisation only: the cuts are already in hand, so a failed write does not change this run
+    except Exception:  # noqa: BLE001, S110 - the cache is an optimisation only: the cuts are already in hand, so a failed write does not change this run
         pass
     return cuts
 
@@ -1292,7 +1292,7 @@ def _attach_billable(exc, billable):
     """Carry the count of earlier attempts that may have been billed on the raised error."""
     try:
         exc.billable_attempts = int(billable)
-    except Exception:  # noqa: BLE001 - a slotted/odd exception must not mask the real failure
+    except Exception:  # noqa: BLE001, S110 - a slotted/odd exception must not mask the real failure
         pass
 
 
@@ -1698,8 +1698,8 @@ def process(video):
                 gc.CRASH_KIND,
                 {"path": video, "exc_type": "EnglishOriginalProbe", "msg": eo_reason, "time": time.time(), "attempts": 0},
             )
-        except Exception:  # noqa: BLE001 - evidence only; the skip stands when the store cannot take it
-            pass
+        except Exception as exc:  # noqa: BLE001 - evidence only; the skip stands when the store cannot take it
+            log(f"  WARNING: could not record the probe failure ({type(exc).__name__})")
         return "probe-failed"
     idx = eng_audio_index(video)
     if idx is None:
@@ -1726,9 +1726,9 @@ def process(video):
         audio_duration = media_duration(wav)  # measured while the wav still exists
 
         try:
-            artifact_store.put(stem, gc.FAIL_KIND, "")  # mark in-flight (a segfault here leaves the
-        except Exception:  # noqa: BLE001
-            pass  # marker, so a resume skips this poison file)
+            artifact_store.put(stem, gc.FAIL_KIND, "")  # in-flight: a segfault leaves it, so a resume skips this file
+        except Exception as exc:  # noqa: BLE001
+            log(f"  WARNING: could not write the in-flight marker ({type(exc).__name__}); a crash here will not be remembered")
         if gc.ASR_BACKEND == "endpoint":
             segments, words = endpoint_transcribe(wav, episode_id=stem)
         else:
@@ -1795,7 +1795,7 @@ def process(video):
         audio_duration = _apply_audio_start_offset(words, segments, audio_duration, audio_start_time(video, idx))
     try:
         artifact_store.delete(stem, gc.FAIL_KIND)  # transcription finished -> clear in-flight mark
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         # Best effort: a marker that cannot be cleared ages out via the stale-file sweep.
         pass
     # A0: restore sentence punctuation to the WORD LIST before anything splits it. This has
@@ -2084,7 +2084,7 @@ def main():
                 statuses[v] = f"budget-hold:{reason}"
                 try:
                     artifact_store.delete(os.path.splitext(v)[0], gc.FAIL_KIND)
-                except Exception:  # noqa: BLE001 - the marker delete is best effort
+                except Exception:  # noqa: BLE001, S110 - the marker delete is best effort
                     pass
                 if reason in ("day_cap", "month_cap"):
                     # The cap is exhausted for every remaining episode this period: stop the
@@ -2112,7 +2112,7 @@ def main():
                         attempts = 1
             try:
                 artifact_store.delete(stem, gc.FAIL_KIND)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 # Best effort: the marker is advisory -- the crash counter below is what gates the next attempt.
                 pass
             if isinstance(e, EndpointAsrError) and attempts >= gc.ENDPOINT_MAX_ATTEMPTS:
@@ -2127,9 +2127,9 @@ def main():
                             {"path": v, "attempts": attempts, "exc_type": type(e).__name__, "msg": str(e), "time": time.time()}
                         ),
                     )
-                except Exception:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001
                     # Evidence only: the episode still retires through the marker/counter path if the sidecar cannot be written.
-                    pass
+                    log(f"  WARNING: could not record the no-speech result ({type(exc).__name__})")
                 log(f"  endpoint failed {attempts}x -> marked no-speech, no further retries: {os.path.basename(v)}")
             else:
                 try:
@@ -2140,9 +2140,9 @@ def main():
                             {"path": v, "exc_type": type(e).__name__, "msg": str(e), "time": time.time(), "attempts": attempts}
                         ),
                     )
-                except Exception:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001
                     # A crash record that cannot be written must not turn a handled failure into an unhandled one.
-                    pass
+                    log(f"  WARNING: could not record the crash ({type(exc).__name__})")
         finally:
             os.close(claim)
     # V2 C1: per-show run summary (glossaries/<show>.lastrun.json) -- one file per --root

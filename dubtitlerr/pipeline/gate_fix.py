@@ -1183,7 +1183,7 @@ def clear_park(stem):
 
     try:
         artifact_store.delete(stem, PARK_KIND)
-    except Exception:  # noqa: BLE001 - 'never raises' is this function's whole contract.
+    except Exception:  # noqa: BLE001, S110 - 'never raises' is this function's whole contract.
         # Already absent, or a store that cannot be reached: nothing left to clear.
         pass
 

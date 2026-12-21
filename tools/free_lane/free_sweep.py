@@ -131,7 +131,7 @@ def one_call(model, prompt, key, limiter, cfg):
                 detail = ""
                 try:
                     detail = e.read().decode()[:400]
-                except Exception:  # noqa: BLE001
+                except Exception:  # noqa: BLE001, S110
                     pass
                 last_err = f"HTTP {e.code} {detail}"
                 if e.code == 429:
@@ -311,7 +311,7 @@ def main():
                 try:
                     r = json.loads(line)
                     done.add((r["model"], r["ep"], r["idx"]))
-                except Exception:  # noqa: BLE001 - a torn line must not stop a resume
+                except Exception:  # noqa: BLE001, S110 - a torn line must not stop a resume
                     pass
     work = [w for w in work if (w["model"], w["ep"], w["idx"]) not in done]
     print(f"work items: {len(work)} ({len(done)} already done)", flush=True)

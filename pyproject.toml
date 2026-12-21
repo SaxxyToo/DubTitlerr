@@ -82,7 +82,7 @@ target-version = "py39"
 extend-exclude = ["*.md"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "W", "UP", "B", "SIM115", "C901", "BLE001", "RUF100"]
+select = ["E", "F", "I", "W", "UP", "B", "SIM115", "C901", "BLE001", "RUF100", "S110", "S112"]
 # The existing scripts use a deliberate terse one-liner house style
 # (`if x: return`, `a; b`). Keep the real-bug rules; don't fight the style.
 ignore = ["E701", "E702"]
@@ -100,8 +100,14 @@ ignore = ["E701", "E702"]
 # reason. When you touch one, narrow the exception or replace the bare directive with
 # `# noqa: BLE001 -- <why catching everything is right here>`.
 
+# S110/S112 (an except body that is only `pass` or `continue`) are gated too (#361): a swallowed
+# failure must either log a WARNING or say, in its directive, why silence is right. Tests are exempt.
+# Considered and not adopted (#361): PTH (about 1,100 hits outside tests, all the house os.path
+# style, no bug class), ERA001 (every hit on the tree is an explanatory comment that looks like
+# code), and full SIM (contextlib.suppress and str.split suggestions: style, not defects).
+
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["SIM115"]
+"tests/**" = ["SIM115", "S110", "S112"]
 # review_apply.py's single site stays out of the line-level baseline deliberately: line 95 carries a
 # dismissed CodeQL py/path-injection alert (#27, false positive -- the stem is validated upstream by
 # review_server._resolve), and editing that line makes CodeQL report the alert as *new* for the PR

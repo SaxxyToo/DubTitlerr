@@ -356,7 +356,7 @@ def _stages_ran(stem: str, src: str) -> dict:
         if isinstance(doc, dict):
             counters = doc.get("counters") or {}
             st["punctuation"] = counters.get("restore_runs_sent", 0) > 0
-    except Exception:  # noqa: BLE001 - no qc artifact (pre-QC episode) -> cannot tell, so say nothing
+    except Exception:  # noqa: BLE001, S110 - no qc artifact (pre-QC episode) -> cannot tell, so say nothing
         pass
     return st
 
@@ -626,8 +626,8 @@ def record_original_state(stem: str, state: str, reason: str) -> None:
     try:
         if state == media_select.ORIGINAL_PROBE_FAILED:
             write_stage(stem, "mux", "probe-failed", reason)
-    except Exception:  # noqa: BLE001 - recording is best effort; the verdict above is not
-        pass
+    except Exception as exc:  # noqa: BLE001 - recording is best effort; the verdict above is not
+        log(f"  WARNING: could not record the probe-failed stage ({type(exc).__name__})")
 
 
 def sidecar_target(stem: str, src: str) -> str:

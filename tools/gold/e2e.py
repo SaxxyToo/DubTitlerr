@@ -230,7 +230,7 @@ def translation_tracks(rt, pysubs2, cache, stem, sample_text):
             continue
         try:
             subs = pysubs2.load(os.path.join(d, w["file"]), encoding="utf-8")
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S112
             continue
         ev = rt._dialogue_events(subs)
         ov = rt.overlap_score(ev, sample_text)
