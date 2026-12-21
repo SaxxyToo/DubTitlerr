@@ -118,7 +118,7 @@ from dubtitlerr.core.common import (
     write_stage,
 )
 from dubtitlerr.glossary import glossary
-from dubtitlerr.pipeline import card_split, hallucination, ordering, qc, reflow
+from dubtitlerr.pipeline import card_split, hallucination, ordering, qc, reflow, translation_names
 from dubtitlerr.pipeline import repair_batch as rbt
 from dubtitlerr.pipeline import repair_http as rh
 from dubtitlerr.pipeline import repair_runtime as rt
@@ -458,6 +458,17 @@ def _caption_lane(stem):
     except Exception:  # noqa: BLE001 - unreadable provenance: repair as usual
         return False
     return doc.get("source") == caption_lane.SOURCE_CAPTIONS
+
+
+def _respell_from_translation(conf, ref_tracks, gloss, rec):
+    """#339: a near-miss name the translation track spells a few seconds away takes that
+    spelling. Deterministic, dictionary words never change; see translation_names."""
+    if not ref_tracks or not env_int("REPAIR_TRANSLATION_NAMES", 1, lo=0, hi=1):
+        return
+    respelled = translation_names.apply(conf, ref_tracks, gloss.get("names") or (), glossary.ordinary_words())
+    if respelled:
+        log(f"  translation names: {respelled} word(s) respelled from the translation track")
+        rec.count("translation_names", respelled)
 
 
 def _process_episode(target):
@@ -1030,6 +1041,7 @@ def _process_episode(target):
         )
         write_stage(stem, "repair", "refused", "prior-repairs")
         return "refused"
+    _respell_from_translation(conf, ref_tracks, gloss, rec)
     # rewrite srt from (possibly repaired) conf rows. conf.json stores text FLATTENED
     # (generate.py replaces '\n' with ' '), so re-wrap here or every episode that
     # passes through repair ships as unwrapped single lines -- which is exactly what

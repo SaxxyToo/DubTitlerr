@@ -1,0 +1,59 @@
+"""#339: near-miss names respelled from the translation track (deterministic, no model)."""
+
+from dubtitlerr.core import reftracks
+from dubtitlerr.pipeline import translation_names as tn
+
+ORDINARY = {"the", "she", "said", "near", "light", "is", "here", "and", "met", "at", "station", "was", "with"}
+
+
+def _track(*events, role=reftracks.ROLE_TRANSLATION):
+    return reftracks.Track(
+        index=3,
+        codec="ass",
+        lang="eng",
+        title="English",
+        provenance=reftracks.PROVENANCE_NATIVE,
+        role=role,
+        role_confirmed=True,
+        role_overlap=0.3,
+        events=tuple(reftracks.Event(s, e, t) for s, e, t in events),
+    )
+
+
+def _cards(*rows):
+    return [{"start": s, "end": e, "text": t} for s, e, t in rows]
+
+
+def test_a_near_miss_takes_the_translations_spelling():
+    cards = _cards((10.0, 12.0, "Amani's here."))
+    n = tn.apply(cards, [_track((11.0, 13.0, "I met Amane at the station."))], [], ORDINARY)
+    assert n == 1 and cards[0]["text"] == "Amane's here."
+
+
+def test_dictionary_words_and_far_away_names_never_change():
+    cards = _cards((10.0, 12.0, "She is near the light."), (40.0, 42.0, "Amani said."))
+    tr = _track((11.0, 13.0, "And then Near met Light at the station."))
+    assert tn.apply(cards, [tr], [], ORDINARY) == 0
+    assert cards[0]["text"] == "She is near the light." and cards[1]["text"] == "Amani said."
+
+
+def test_a_long_vowel_spelling_keeps_the_dubs_romanisation():
+    cards = _cards((10.0, 12.0, "Ryuzaki was here."))
+    assert tn.apply(cards, [_track((10.0, 12.0, "And Ryuuzaki was with him."))], [], ORDINARY) == 0
+    assert cards[0]["text"] == "Ryuzaki was here."
+
+
+def test_a_glossary_name_is_left_alone():
+    cards = _cards((10.0, 12.0, "Matsuda was here."))
+    assert tn.apply(cards, [_track((10.0, 12.0, "And Matsui was with him."))], ["Matsuda"], ORDINARY) == 0
+
+
+def test_a_lowercase_name_gets_its_capital():
+    cards = _cards((10.0, 12.0, "kira was here."))
+    assert tn.apply(cards, [_track((10.0, 12.0, "They call him Kira now."))], [], ORDINARY) == 1
+    assert cards[0]["text"] == "Kira was here."
+
+
+def test_only_translation_tracks_are_read():
+    cards = _cards((10.0, 12.0, "Amani's here."))
+    assert tn.apply(cards, [_track((11.0, 13.0, "I met Amane."), role=reftracks.ROLE_DUB)], [], ORDINARY) == 0

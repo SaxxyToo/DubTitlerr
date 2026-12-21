@@ -206,6 +206,7 @@ _wave('REPAIR_UNANCHORED', 'repair', 'Unanchored repair', 'Let repair fix lines 
 _wave('REPAIR_UNANCHORED_NO_TRACK', 'repair', 'Repair episodes with no subtitles', 'Repair an episode that has no English subtitle track at all from the glossary and transcript alone.', 'bool', True, 'merge', 'next_merge_pass')
 _wave('RESTORE_PUNCTUATION', 'repair', 'Restore punctuation', 'Run the pass that puts punctuation back into transcribed dialogue.', 'bool', True, ['gen', 'merge'], 'next_show')
 _wave('REPAIR_AUTO_DISMISS_WORDS', 'repair', 'Auto-dismiss word change', 'Word-change size above which a rejected repair or punctuation proposal is hidden from the review queue.', 'int', 6, ['gen', 'merge'], 'next_show', min=0, max=1000)
+_wave('REPAIR_TRANSLATION_NAMES', 'repair', 'Names from the translation track', 'Respell a near-miss name the way the translation subtitles spell it a few seconds away. No model call; dictionary words never change.', 'bool', True, 'merge', 'next_merge_pass')
 _wave('REPAIR_KEEP_NAME_PARTS', 'repair', 'Keep name parts', 'Stop repair from dropping part of a multi-word name the glossary knows.', 'bool', True, 'merge', 'next_merge_pass')
 _wave('REPAIR_EPISODE_DEADLINE', 'repair', 'Episode repair deadline (s)', 'Seconds repair may spend on one episode before giving up; 0 disables the limit.', 'int', 3600, 'merge', 'next_merge_pass', advanced=True, min=0, max=604800)
 _wave('DUB_FANSUB_FONT', 'output', 'Match the fansub font', 'Reuse the font the original fansub track asked for on merged signs.', 'bool', True, 'merge', 'next_merge_pass')
