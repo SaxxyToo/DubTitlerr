@@ -376,7 +376,7 @@ def _sign_track(style_name="Sign", fontname="Arial", fontsize=40.0, text="a sign
 
 def test_style_conflict_logged_when_font_or_size_differ(tmp_path, monkeypatch, capsys):
     track0 = _sign_track(fontname="Arial", fontsize=40.0, text="first")
-    track1 = _sign_track(fontname="Comic Sans MS", fontsize=50.0, text="second")
+    track1 = _sign_track(fontname="Verdana", fontsize=50.0, text="second")
 
     status, *_ = _two_track_build(tmp_path, monkeypatch, track0, track1)
 
@@ -397,7 +397,7 @@ def test_style_no_conflict_logged_when_identical(tmp_path, monkeypatch, capsys):
 
 def test_style_conflict_keeps_first_definition(tmp_path, monkeypatch):
     track0 = _sign_track(fontname="Arial", fontsize=40.0, text="first")
-    track1 = _sign_track(fontname="Comic Sans MS", fontsize=50.0, text="second")
+    track1 = _sign_track(fontname="Verdana", fontsize=50.0, text="second")
 
     status, _signs, _dub, out_ass = _two_track_build(tmp_path, monkeypatch, track0, track1)
 
@@ -794,12 +794,12 @@ def test_narration_over_an_opening_is_dropped_known_ceiling(tmp_path, monkeypatc
 
 
 def test_cross_track_dedup_two_groups_same_sign(tmp_path, monkeypatch, capsys):
-    track0 = _sign_track(style_name="Sign1", fontname="FontA", fontsize=35.0, text="Tokyo Tower")
+    track0 = _sign_track(style_name="Sign1", fontname="Verdana", fontsize=35.0, text="Tokyo Tower")
     track0.events[0].text = r"{\pos(100,200)\fs35}Tokyo Tower"
     track0.events[0].start = 1000
     track0.events[0].end = 3000
 
-    track1 = _sign_track(style_name="Sign2", fontname="FontB", fontsize=45.0, text="Tokyo Tower")
+    track1 = _sign_track(style_name="Sign2", fontname="Tahoma", fontsize=45.0, text="Tokyo Tower")
     track1.events[0].text = r"{\pos(120,210)\fs45\c&H00FFFF&}Tokyo Tower"
     track1.events[0].start = 1100
     track1.events[0].end = 2900
@@ -848,7 +848,7 @@ def test_cross_track_dedup_sign_only_in_second_track_kept(tmp_path, monkeypatch)
     track1.events[0].start = 1000
     track1.events[0].end = 3000
     ev_unique = pysubs2.SSAEvent(start=5000, end=7000, style="UniqueSign", text=r"{\pos(50,50)}Unique Second Track Sign")
-    track1.styles["UniqueSign"] = pysubs2.SSAStyle(fontname="UniqueFont")
+    track1.styles["UniqueSign"] = pysubs2.SSAStyle(fontname="Georgia")
     track1.events.append(ev_unique)
 
     status, signs, dub, out_ass = _two_track_build(tmp_path, monkeypatch, track0, track1)
@@ -941,7 +941,7 @@ def test_single_track_releases_byte_identical_output(tmp_path, monkeypatch):
 def _track_with_dialogue(fontname="Arial", style_name="Default"):
     t = pysubs2.SSAFile()
     t.styles[style_name] = pysubs2.SSAStyle(fontname=fontname)
-    t.styles["Sign"] = pysubs2.SSAStyle(fontname="SignFont")
+    t.styles["Sign"] = pysubs2.SSAStyle(fontname="Georgia")
     t.events = [
         pysubs2.SSAEvent(start=1000, end=3000, style=style_name, text="Spoken dialogue line 1"),
         pysubs2.SSAEvent(start=3500, end=5500, style=style_name, text="Spoken dialogue line 2"),
@@ -1018,7 +1018,7 @@ def test_fansub_font_leading_at_symbol_stripped(tmp_path, monkeypatch):
 
 def test_fansub_font_no_dialogue_style_falls_back_to_arial(tmp_path, monkeypatch):
     track = pysubs2.SSAFile()
-    track.styles["Sign"] = pysubs2.SSAStyle(fontname="SomeFont")
+    track.styles["Sign"] = pysubs2.SSAStyle(fontname="Arial")
     track.events = [pysubs2.SSAEvent(start=1000, end=2000, style="Sign", text=r"{\pos(10,10)}Sign only")]
 
     monkeypatch.setattr(dsm, "signs_sub_streams", lambda video, langs: [0])
@@ -1249,8 +1249,8 @@ def test_secondary_sign_layer_preserved_and_style_conflict_logged(tmp_path, monk
     ]
 
     track1 = pysubs2.SSAFile()
-    track1.styles["Sign"] = pysubs2.SSAStyle(fontname="Comic Sans MS", fontsize=50.0)
-    track1.styles["OtherSign"] = pysubs2.SSAStyle(fontname="Impact", fontsize=60.0)
+    track1.styles["Sign"] = pysubs2.SSAStyle(fontname="Verdana", fontsize=50.0)
+    track1.styles["OtherSign"] = pysubs2.SSAStyle(fontname="Tahoma", fontsize=60.0)
     track1.events = [
         # Surviving secondary sign at the SAME time interval (1000-3000), higher layer (layer 2)
         pysubs2.SSAEvent(start=1000, end=3000, style="Sign", layer=2, text=r"{\pos(400,200)}Secondary Text"),
@@ -1908,3 +1908,52 @@ def test_a_source_sentence_merges_across_a_0_6s_inter_line_gap():
 
     cards = _merge_short_source_lines([_ev(1.0, 1.9, "I"), _ev(3.2, 3.6, "did.")])
     assert len(cards) == 2  # 1.3 s is a separate utterance
+
+
+# --- #422: a sign in the release's own font is dropped (the sidecar carries no fonts) -------
+
+
+def test_safe_style_font_keeps_safe_unknown_and_empty_fonts():
+    styles = {
+        "ArialSign": pysubs2.SSAStyle(fontname="Arial"),
+        "VerdanaSign": pysubs2.SSAStyle(fontname="Verdana"),
+        "NoFont": pysubs2.SSAStyle(fontname=""),
+    }
+    assert dsm.safe_style_font("ArialSign", styles)
+    assert dsm.safe_style_font("VerdanaSign", styles)
+    assert dsm.safe_style_font("NoFont", styles)
+    assert dsm.safe_style_font("Undefined", styles)  # no style definition -> the player's default face
+
+
+def test_safe_style_font_rejects_the_release_face():
+    styles = {"OP_ROM": pysubs2.SSAStyle(fontname="Gupter Medium"), "ED_ENG": pysubs2.SSAStyle(fontname="Keage No Moon")}
+    assert not dsm.safe_style_font("OP_ROM", styles)
+    assert not dsm.safe_style_font("ED_ENG", styles)
+
+
+def test_build_drops_karaoke_in_the_release_font_and_keeps_the_safe_sign(tmp_path, monkeypatch):
+    track = pysubs2.SSAFile()
+    track.styles["OP_ROM"] = pysubs2.SSAStyle(fontname="Gupter Medium")
+    track.styles["Sign"] = pysubs2.SSAStyle(fontname="Arial")
+    track.events = [
+        pysubs2.SSAEvent(start=1000, end=3000, style="OP_ROM", text=r"{\pos(400,80)}U"),
+        pysubs2.SSAEvent(start=1000, end=3000, style="OP_ROM", text=r"{\pos(420,80)}n"),
+        pysubs2.SSAEvent(start=5000, end=7000, style="Sign", text=r"{\pos(100,200)}Ohashi Inn"),
+    ]
+
+    monkeypatch.setattr(dsm, "signs_sub_streams", lambda video, langs: [0])
+    monkeypatch.setattr(dsm, "extract", lambda video, idx, out: track.save(out) or True)
+    monkeypatch.setattr(dsm, "list_attachment_filenames", lambda video: [])
+    monkeypatch.setattr(dsm, "signs_track_dedicated", lambda video, langs: True)
+    monkeypatch.setattr(dsm, "signs_track_is_text", lambda video, langs: False)
+
+    dub_srt = tmp_path / "dub.srt"
+    dub_srt.write_text("1\n00:00:01,000 --> 00:00:02,000\nDub line\n\n", encoding="utf-8")
+    out_ass = str(tmp_path / "out.ass")
+
+    status, signs, dub = dsm.build("fake.mkv", str(dub_srt), out_ass)
+    assert status == "ok"
+    assert signs == 1
+    res = pysubs2.load(out_ass)
+    sign_texts = [e.plaintext.strip() for e in res.events if e.style != "Dubtitles"]
+    assert sign_texts == ["Ohashi Inn"]

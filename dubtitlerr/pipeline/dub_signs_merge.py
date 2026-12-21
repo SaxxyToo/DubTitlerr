@@ -76,6 +76,23 @@ SAFE_FONTS = {
     "Roboto",
 }
 SAFE_FONTS_LOWER = {f.lower() for f in SAFE_FONTS}
+
+
+def safe_style_font(style_name, styles):
+    """True when a sign's style names a font the client has without the release's own fonts (#422).
+
+    The sidecar .ass carries no fonts. A sign typeset in the release's own face renders in a
+    fallback face, and a per-syllable OP/ED karaoke (one positioned event per syllable -- 11,900 events in
+    one file) comes out overlapping. Only safe-font styles are kept; a style with no definition
+    or no font name falls back to the player's default and is kept.
+    """
+    sty = styles.get(style_name) if styles else None
+    if sty is None:
+        return True
+    font = (getattr(sty, "fontname", "") or "").strip().lstrip("@")
+    return not font or font.lower() in SAFE_FONTS_LOWER
+
+
 # Arial is the client-safe default: fontconfig aliases it to the metric-compatible
 # Liberation Sans on Linux, and Windows/macOS/Android all carry a compatible grotesque.
 # Trebuchet MS has no metric-compatible substitute outside Windows, so a client without
@@ -593,6 +610,8 @@ def build(video, dub_srt, out_ass):
         for ev in src_events:
             if not keep_event(ev, mixed_track, named_signs_track):
                 continue
+            if not safe_style_font(ev.style, subs.styles):
+                continue  # #422: the sidecar carries no fonts -- a sign in the release's own face garbles
             key = (int(ev.start), int(ev.end), ev.style, ev.layer, ev.text)
             if key in seen_intra:
                 continue
