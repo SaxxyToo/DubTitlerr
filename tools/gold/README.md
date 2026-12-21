@@ -33,7 +33,7 @@ restricted to caption-time coverage. Numbers are read as words ("2" and "two" sc
 It also prints, for each show: deleted, inserted and substituted words before repair and as
 shipped, glossary-name errors, and correct words that repair damaged. Each block gives pooled
 (every word counts once) and equal-weighted (every show counts once) rates, the change with a
-95% paired bootstrap interval (episodes resampled), results by reference condition, and the
+95% paired bootstrap interval (whole shows resampled), results by reference condition, and the
 worst episodes. Live repair saw the dub captions, so the library's own repair numbers are
 leaky; judge repair changes with the harness below.
 

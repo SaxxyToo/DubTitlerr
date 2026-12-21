@@ -204,7 +204,10 @@ def _line(title, eps, check=False):
     wo, wn = _sum(eps, "old", "W"), _sum(eps, "new", "W")
     qo, qn = q.summary(_sum(eps, "old", "Q")), q.summary(_sum(eps, "new", "Q"))
     po, pn = _sum(eps, "old", "P"), _sum(eps, "new", "P")
-    ch, lo, hi = stats.paired_ci([(_errs(e["old"]["W"]), _errs(e["new"]["W"]), e["new"]["W"]["ref"]) for e in eps])
+    ch, lo, hi = stats.paired_ci(
+        [(_errs(e["old"]["W"]), _errs(e["new"]["W"]), e["new"]["W"]["ref"]) for e in eps],
+        groups=[e["show"] for e in eps],
+    )
     better = sum(_errs(e["new"]["W"]) < _errs(e["old"]["W"]) for e in eps)
     worse = sum(_errs(e["new"]["W"]) > _errs(e["old"]["W"]) for e in eps)
     pct = lambda p: 100 * p["cards_ok"] / p["cards"] if p.get("cards") else float("nan")  # noqa: E731

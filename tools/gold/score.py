@@ -1164,13 +1164,14 @@ def per_show_report(title, group):
         + "  ".join(f"{k} {100 * stats.equal_weighted(rates[k]):5.2f}%" for k in ("B", "C", "D"))
     )
     for k, lab in (("C", "after repair"), ("D", "shipped")):
-        pairs = []
+        pairs, shows_of_pairs = [], []
         for r in group:
             st = _shipped(r) if k == "D" else r.get(k)
             if st and r["B"]["ref"]:
+                shows_of_pairs.append(show_of(r["stem"]))
                 pairs.append((r["B"]["sub"] + r["B"]["del"] + r["B"]["ins"], st["sub"] + st["del"] + st["ins"], r["B"]["ref"]))
-        ch, lo, hi = stats.paired_ci(pairs)
-        print(f"change before repair -> {lab}: {ch:+.2f} points (95% CI {lo:+.2f} to {hi:+.2f}, episodes resampled)")
+        ch, lo, hi = stats.paired_ci(pairs, groups=shows_of_pairs)
+        print(f"change before repair -> {lab}: {ch:+.2f} points (95% CI {lo:+.2f} to {hi:+.2f}, shows resampled)")
     conds = Counter(r.get("anchor_mode") or "unknown" for r in group)
     print("by reference condition (repair's anchor mode; live repair saw the dub captions, so these are leaky):")
     for cnd in sorted(conds):

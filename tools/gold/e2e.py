@@ -555,10 +555,13 @@ def _score_group(title, eps, arms, summaries):
     print(f"  {'arm':24} {'pooled':>8} {'equal-wt':>8}")
     for k in keys:
         print(f"  {k:24} {100 * g.wer(pooled[k]):7.2f}% {100 * stats.equal_weighted(per_show[k]):7.2f}%")
-    print("  paired change in word error (episodes resampled, 95% CI):")
+    print("  paired change in word error (shows resampled, 95% CI):")
     pairs = [("before", arm) for arm in arms] + [(arms[0], arm) for arm in arms[1:]]
     for x, y in pairs:
-        ch, lo, hi = stats.paired_ci([(_errs(e["W"][x]), _errs(e["W"][y]), e["W"][x]["ref"]) for e in eps])
+        ch, lo, hi = stats.paired_ci(
+            [(_errs(e["W"][x]), _errs(e["W"][y]), e["W"][x]["ref"]) for e in eps],
+            groups=[g.show_of(e["stem"]) for e in eps],
+        )
         print(f"    {x} -> {y}: {ch:+.2f} points ({lo:+.2f} to {hi:+.2f})")
     print("  show by show (plan rule 3: no show clearly worse):")
     for x, y in pairs:
