@@ -364,6 +364,13 @@ WORDS_SCHEMA_VERSION = 3  # schema 3: the decoder fields are decoder_identity()'
 # read_words does not gate on this number; it exists so a sidecar says what shape it has.
 
 
+# Fields a words doc RECORDS for provenance but that do not invalidate it (#402, owner decision
+# 2026-12-20). The initial prompt carries the glossary's names, so every acquire that learned a
+# name changed it and sent the whole show back to the GPU (Death Note S01: 37 episodes). Name
+# spellings are the glossary's and repair's job; re-transcribing a show is an explicit decision.
+RECORDED_NOT_COMPARED = frozenset({"initial_prompt"})
+
+
 def read_words(stem, rec=None, expect: dict | None = None):
     """The persisted word list, or None when it cannot be used -- never an exception.
 
@@ -408,6 +415,8 @@ def read_words(stem, rec=None, expect: dict | None = None):
         mismatched = False
         unknown = False
         for field, want in expect.items():
+            if field in RECORDED_NOT_COMPARED:
+                continue
             got = doc.get(field)
             if got is None or got == "":
                 unknown = True

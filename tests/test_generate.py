@@ -2416,14 +2416,18 @@ def test_read_words_rejects_a_model_mismatch(tmp_path, monkeypatch):
     assert rec.counters["words_config_mismatch"] == 1
 
 
-def test_read_words_rejects_an_initial_prompt_mismatch(tmp_path, monkeypatch):
+def test_read_words_keeps_a_transcript_whose_initial_prompt_changed(tmp_path, monkeypatch):
+    """#402: a glossary acquire that learns a name changes the prompt; that alone must not send
+    the show back to the GPU. The prompt stays recorded, it is just not compared."""
     from dubtitlerr.pipeline import qc
 
     stem, expect = _write_words_matching_identity(tmp_path, monkeypatch)
-    expect = dict(expect, initial_prompt="a different prompt")
+    expect = dict(expect, initial_prompt="a different prompt, Spell names correctly: Kira, Light")
     rec = qc.Recorder()
-    assert common.read_words(stem, rec=rec, expect=expect) is None
-    assert rec.counters["words_config_mismatch"] == 1
+    doc = common.read_words(stem, rec=rec, expect=expect)
+    assert doc is not None and doc["initial_prompt"] == "Custom prompt A"
+    assert rec.counters.get("words_config_mismatch", 0) == 0
+    assert rec.counters["words_reused"] == 1
 
 
 def test_read_words_rejects_a_compute_type_mismatch(tmp_path, monkeypatch):
