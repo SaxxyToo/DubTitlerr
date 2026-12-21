@@ -349,13 +349,17 @@ def out_for(p):
 
 
 def ts_srt(t):
-    """Format a float number-of-seconds as an SRT timestamp (HH:MM:SS,mmm)."""
-    if t < 0:
-        t = 0
-    h = int(t // 3600)
-    m = int((t % 3600) // 60)
-    s = t % 60
-    return f"{h:02d}:{m:02d}:{s:06.3f}".replace(".", ",")
+    """Format a float number-of-seconds as an SRT timestamp (HH:MM:SS,mmm).
+
+    Rounded to whole milliseconds FIRST and then split, so a time just under a minute
+    carries into it: formatting the seconds remainder on its own rendered 59.9996 s as
+    ``00:00:60,000``, which is not a valid SRT time.
+    """
+    ms = int(round(max(0.0, float(t)) * 1000))
+    h, rem = divmod(ms, 3_600_000)
+    m, rem = divmod(rem, 60_000)
+    s, ms = divmod(rem, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
 WORDS_SUFFIX = ".dubtitles.words.json"
