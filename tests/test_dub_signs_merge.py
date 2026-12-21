@@ -6,6 +6,7 @@ import pysubs2
 import pytest
 
 from dubtitlerr.core import common
+from dubtitlerr.pipeline import dialogue_style
 from dubtitlerr.pipeline import dub_signs_merge as dsm
 
 
@@ -139,6 +140,54 @@ def test_layer_ordering_dub_below_signs(tmp_path, monkeypatch):
     assert low_after.layer == 1
     assert high_after.layer == 2
     assert low_after.layer < high_after.layer
+
+
+def test_source_tracks_are_resampled_into_the_video_space(tmp_path, monkeypatch):
+    """A signs track authored at 1920x1080 merged into a 720p video must land where the
+    typesetter put it: 720p (D5), not 1.5x off with the header still claiming 1080."""
+    base = pysubs2.SSAFile()
+    base.info["PlayResX"], base.info["PlayResY"] = "1920", "1080"
+    base.styles["Sign"] = pysubs2.SSAStyle(fontsize=80)
+    base.events = [pysubs2.SSAEvent(start=0, end=1000, style="Sign", text=r"{\pos(960,930)\fs80}sign", layer=0)]
+    dub_srt = tmp_path / "dub.srt"
+    dub_srt.write_text("1\n00:00:00,000 --> 00:00:01,000\nDub line\n\n", encoding="utf-8")
+
+    monkeypatch.setattr(dsm, "signs_sub_streams", lambda video, langs: [0])
+    monkeypatch.setattr(dsm, "extract", lambda video, idx, out_path: base.save(out_path) or True)
+    monkeypatch.setattr(dsm, "video_size", lambda video: (1280, 720))
+
+    out_ass = str(tmp_path / "out.ass")
+    status, _signs, _dub = dsm.build("fake-video.mkv", str(dub_srt), out_ass)
+    assert status == "ok"
+
+    result = pysubs2.load(out_ass)
+    assert (result.info["PlayResX"], result.info["PlayResY"]) == ("1280", "720")
+    sign = next(e for e in result.events if e.style != "Dubtitles")
+    assert r"\pos(640,620)" in sign.text  # 960,930 at 1920x1080 -> 720p
+    assert r"\fs53.3" in sign.text
+    # the dialogue style is sized for the video's space, not the track's
+    assert result.styles["Dubtitles"].fontsize == int(dialogue_style.metrics(720)["fontsize"])
+
+
+def test_no_probe_falls_back_to_the_declared_space(tmp_path, monkeypatch):
+    """ffprobe cannot always answer: then nothing is resampled and the base track's space is
+    the script's, exactly as before."""
+    base = pysubs2.SSAFile()
+    base.info["PlayResX"], base.info["PlayResY"] = "1920", "1080"
+    base.styles["Sign"] = pysubs2.SSAStyle(fontsize=80)
+    base.events = [pysubs2.SSAEvent(start=0, end=1000, style="Sign", text=r"{\pos(960,930)}sign", layer=0)]
+    dub_srt = tmp_path / "dub.srt"
+    dub_srt.write_text("1\n00:00:00,000 --> 00:00:01,000\nDub line\n\n", encoding="utf-8")
+
+    monkeypatch.setattr(dsm, "signs_sub_streams", lambda video, langs: [0])
+    monkeypatch.setattr(dsm, "extract", lambda video, idx, out_path: base.save(out_path) or True)
+    monkeypatch.setattr(dsm, "video_size", lambda video: None)
+
+    out_ass = str(tmp_path / "out.ass")
+    assert dsm.build("fake-video.mkv", str(dub_srt), out_ass)[0] == "ok"
+    result = pysubs2.load(out_ass)
+    assert (result.info["PlayResX"], result.info["PlayResY"]) == ("1920", "1080")
+    assert r"\pos(960,930)" in next(e for e in result.events if e.style != "Dubtitles").text
 
 
 # --- V2 C10: chown failures are logged, not silently swallowed -------------------------
