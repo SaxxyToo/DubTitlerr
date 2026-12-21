@@ -185,9 +185,41 @@ def word_tokens(text: str) -> tuple[str, ...]:
     return tuple(_NUMBER_WORDS.get(t.casefold(), t.casefold()) for t in _ALNUM.sub(" ", s).split())
 
 
+# Words that are ALSO a different word once an apostrophe goes in or out. The invariant
+# treats an apostrophe as punctuation so "dont" -> "don't" passes, but the same rule let
+# "well" become "we'll" and "were" become "we're": the letters match, the words do not.
+APOSTROPHE_AMBIGUOUS = frozenset({"were", "well", "its", "ill", "shell", "shed", "wed", "hell", "id", "lets", "cant", "wont"})
+_WORD_WITH_APOSTROPHES = re.compile(r"[0-9A-Za-z\u00C0-\u024F'\u2018\u2019\u02BC]+")
+_APOSTROPHE = re.compile(r"['\u2018\u2019\u02BC]")
+_INNER_APOSTROPHE = re.compile(r"[0-9A-Za-z\u00C0-\u024F]['\u2018\u2019\u02BC][0-9A-Za-z\u00C0-\u024F]")
+
+
+def _apostrophe_marks(text: str) -> list[tuple[str, bool]]:
+    """(bare casefolded token, has an apostrophe inside it) per token, aligned with word_tokens."""
+    s = _LINE_BREAK.sub(" ", _ASS_TAG.sub(" ", str(text or "")))
+    out = []
+    for m in _WORD_WITH_APOSTROPHES.finditer(s):
+        bare = _APOSTROPHE.sub("", m.group(0))
+        if bare:
+            out.append((bare.casefold(), bool(_INNER_APOSTROPHE.search(m.group(0)))))
+    return out
+
+
+def toggles_ambiguous_apostrophe(before: str, after: str) -> bool:
+    """True when an apostrophe went into or out of a word that is a different word either way."""
+    a, b = _apostrophe_marks(before), _apostrophe_marks(after)
+    if len(a) != len(b):
+        return False  # a different word sequence: word_tokens refuses it already
+    return any(x[0] == y[0] and x[0] in APOSTROPHE_AMBIGUOUS and x[1] != y[1] for x, y in zip(a, b))
+
+
 def invariant_ok(before: str, after: str) -> bool:
-    """True only when ``after`` says exactly the same words, in the same order."""
-    return word_tokens(before) == word_tokens(after)
+    """True only when ``after`` says exactly the same words, in the same order.
+
+    An apostrophe is punctuation (``dont`` -> ``don't`` passes) except where adding or
+    removing it makes another word (``well`` <-> ``we'll``, see APOSTROPHE_AMBIGUOUS).
+    """
+    return word_tokens(before) == word_tokens(after) and not toggles_ambiguous_apostrophe(before, after)
 
 
 # --- text helpers -------------------------------------------------------------------
