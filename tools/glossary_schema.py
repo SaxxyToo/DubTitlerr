@@ -16,7 +16,7 @@ stays reachable, so a rollback is a `git checkout` of the JSON, and the pipeline
 unchanged by the file rewrite.
 
 `status` is what makes "verified" usable: a term the wiki confirmed but this library never says
-is `verified_not_seen` (coverage), not `in_service` (what a prompt or corrector may use). The
+is `adjudicated` (coverage), not `in_service` (what a prompt or corrector may use). The
 counts printed per glossary are the ones the audit needed and no existing tool produced.
 """
 

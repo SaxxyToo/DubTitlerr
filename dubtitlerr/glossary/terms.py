@@ -28,16 +28,16 @@ Kinds decide behaviour, not just labels:
 * ``unknown`` -- the default. Nothing is guessed into a kind that changes behaviour.
 
 Statuses replace the ambiguous ``verified`` / ``known`` / ``flagged`` trio with one field per term:
-``proposed`` (seen, not adjudicated), ``verified_not_seen`` (adjudicated against the wiki, never heard
-in this library), ``in_service`` (the only status a runtime consumer may use), ``flagged`` (a human
-said no), ``retired`` (was in service, removed).
+``proposed`` (seen, not looked at), ``adjudicated`` (a model or a human judged the spelling against
+the wiki, and the term was never heard in this library), ``in_service`` (the only status a runtime
+consumer may use), ``flagged`` (a human said no), ``retired`` (was in service, removed).
 
-``verified`` deserves its own warning: in a v2 file it records ADJUDICATION, not confirmation.
+The name ``adjudicated`` is deliberate, not a synonym for "correct": in a v2 file
 ``glossary_verify.apply_results`` appends every term it asked the model about -- including the ones
-it answered "no-match" -- so "in verified" means "a question was asked", never "the spelling is
-right". ``known`` is not an "already seen" list either: it is the REJECT list, spellings a human or
+it answered "no-match" -- so the v2 field records that a question was ASKED, never that the spelling
+is right. ``known`` is not an "already seen" list either: it is the REJECT list, spellings a human or
 the pair model said to leave as spoken (a nickname, a distinct entity), deliberately kept out of
-anchor evidence. Both names mislead; the status map is where they get their real meaning.
+anchor evidence. Both v2 names mislead; the status map is where they get their real meaning.
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ from __future__ import annotations
 KINDS = ("person", "place", "org", "thing", "technique", "honorific", "unknown")
 # The only status a runtime consumer may put in front of a model or a corrector.
 LIVE = "in_service"
-STATUSES = ("proposed", "verified_not_seen", LIVE, "flagged", "retired")
+STATUSES = ("proposed", "adjudicated", LIVE, "flagged", "retired")
 
 # Suffixes that name a place or an organisation strongly enough to classify without a model.
 _PLACE_TAIL = (
@@ -316,7 +316,7 @@ def status_map(cfg: dict, in_service: set[str], flagged: set[str]) -> dict:
         out.setdefault(fold(str(value)), LIVE)
     for term in cfg.get("verified") or []:
         key = fold(str(term))
-        out.setdefault(key, "verified_not_seen")
+        out.setdefault(key, "adjudicated")
     for term in cfg.get("known") or []:
         out.setdefault(fold(str(term)), "proposed")
     for term in flagged:

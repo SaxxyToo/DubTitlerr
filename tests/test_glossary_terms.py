@@ -186,7 +186,7 @@ def test_migrate_is_additive_and_keeps_every_string():
     assert _union(out) == _union(cfg)
     assert out["schema"] == 3
     assert out["kinds"]["zoro"] == "unknown"
-    assert out["status"]["vivre card"] == "verified_not_seen"
+    assert out["status"]["vivre card"] == "adjudicated"
     assert out["status"]["binks sake"] == "flagged"
     assert out["status"]["zoro"] == "in_service"
     assert rep["promoted_to_phrases"] == 1
@@ -246,5 +246,5 @@ def test_tool_write_is_reversible_from_the_diff(tmp_path, capsys):
     assert glossary_schema.main([str(tmp_path), "--migrate", "--write"]) == 0
     out = json.loads(path.read_text(encoding="utf-8"))
     assert out["schema"] == 3
-    assert out["status"]["vivre card"] == "verified_not_seen"
+    assert out["status"]["vivre card"] == "adjudicated"
     assert out["names"] == ["Zoro"]  # the pipeline's view is unchanged
