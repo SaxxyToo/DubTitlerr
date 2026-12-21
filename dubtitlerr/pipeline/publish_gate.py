@@ -20,12 +20,14 @@ Exit codes: 0 pass, 1 below threshold, 2 cannot evaluate (missing artifact).
 
 import argparse
 import json
+import math
 import os
 import re
 import subprocess
 import sys
 
 from dubtitlerr.core import detail, names, song_spans
+from dubtitlerr.pipeline import episode_quality
 
 MAX_CHARS = 88
 MAX_LINE = 46
@@ -70,11 +72,12 @@ def _ass_time(s):
     return int(h) * 3600 + int(m) * 60 + float(rest)
 
 
-def parse_srt(text):
+def parse_srt(text, *, strict=False):
     cues = []
-    for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n").strip()):
-        lines = block.splitlines()
+    for lines in episode_quality.srt_blocks(text, strict=strict):
         if len(lines) < 3 or "-->" not in lines[1]:
+            if strict and lines:
+                raise ValueError("incomplete SRT card")
             continue
         a, b = lines[1].split("-->")
         body = "\n".join(re.sub(r"<[^>]+>|\{[^}]*\}", "", x).strip() for x in lines[2:] if x.strip())
@@ -82,18 +85,25 @@ def parse_srt(text):
     return cues
 
 
-def parse_ass(text, style=None):
+def parse_ass(text, style=None, *, strict=False):
     cues = []
     head, _, ev = text.partition("[Events]")
+    has_style = episode_quality.has_dialogue_style(head)
     fmt = next((ln for ln in ev.splitlines() if ln.startswith("Format:")), "")
     nf = max(1, len(fmt.split(",")))
     for line in ev.splitlines():
         if not line.startswith("Dialogue:"):
             continue
+        if nf < (5 if style else 4):
+            raise ValueError("missing or incomplete ASS event format")
         p = line.split(",", nf - 1)
         if len(p) < nf:
+            if strict:
+                raise ValueError("incomplete ASS event")
             continue
         if style and p[3].strip() != style:
+            continue
+        if not style and episode_quality.ass_role(p[3], has_style) != "dialogue":
             continue
         body = re.sub(r"\{[^}]*\}", "", p[-1]).replace("\\N", "\n").strip()
         cues.append((_ass_time(p[1]), _ass_time(p[2]), body))
@@ -107,24 +117,16 @@ def load_cues(stem):
     has only `stem.eng.dubtitles.<ext>`. A `stem.dub.en.<ext>` file beside the video is dub
     captions from the release or a downloader: never read (#479), never rewritten.
     """
-    candidates = [
-        (names.WORK_SRT, parse_srt),
-        (names.WORK_ASS, parse_ass),
-        (names.HOUSE_SRT, parse_srt),
-        (names.HOUSE_ASS, parse_ass),
-    ]
-    for suffix, parser in candidates:
+    # The same order mux ships in: the signs-merged .ass work file first.
+    for suffix in names.WORK_SUFFIXES + names.HOUSE_SUFFIXES:
         path = stem + suffix
+        parser = parse_ass if names.is_ass(path) else parse_srt
         if not os.path.exists(path):
             continue
-        text = open(path, encoding="utf-8-sig", errors="replace").read()  # noqa: SIM115
-        if parser is parse_ass:
-            # A styled sidecar also carries signs, lyrics and title cards. Those are not
-            # dialogue: they run long, they have no sentence punctuation, and counting them
-            # fails a perfectly good file.
-            styles = set(re.findall(r"^Style:\s*([^,]+)", text, re.M))
-            return path, parse_ass(text, style="Dubtitles" if "Dubtitles" in styles else None)
-        return path, parser(text)
+        strict = suffix in names.WORK_SUFFIXES
+        with open(path, encoding="utf-8-sig", errors="strict" if strict else "replace") as src:
+            text = src.read()
+        return path, parser(text, strict=strict)
     return None, []
 
 
@@ -178,6 +180,11 @@ def glossary_mishears(path):
     )
 
 
+def _video_cues(cues, duration):
+    # Allow one ASS tick of end rounding, never an entirely off-screen card.
+    return [(a, min(b, duration), t) for a, b, t in cues if 0 <= a < duration and a < b <= duration + 0.01]
+
+
 def evaluate(cues, duration=None, mishears=(), max_chars=MAX_CHARS, max_line=MAX_LINE):
     """Return the list of reasons this sidecar must not be published (empty = pass).
 
@@ -190,11 +197,22 @@ def evaluate(cues, duration=None, mishears=(), max_chars=MAX_CHARS, max_line=MAX
     fails = []
     if not cues:
         return ["no cues"]
+    invalid = sum(not (0 <= start < end and math.isfinite(end)) for start, end, _ in cues)
+    empty = sum(not text.strip() for _, _, text in cues)
+    if invalid:
+        fails.append(f"{invalid} card(s) with invalid timing")
+    if empty:
+        fails.append(f"{empty} empty card(s)")
     if duration:
-        cover = cues[-1][1] / duration
+        visible = _video_cues(cues, duration)
+        outside = len(cues) - len(visible) - invalid
+        if outside:
+            fails.append(f"{outside} card(s) outside video")
+        last = visible[-1][1] if visible else 0
+        cover = last / duration
         if cover < MIN_COVER:
-            fails.append(f"coverage {cover * 100:.0f}% (last cue {cues[-1][1]:.1f}s of {duration:.1f}s)")
-        per_min = len(cues) / (duration / 60.0)
+            fails.append(f"coverage {cover * 100:.0f}% (last cue {last:.1f}s of {duration:.1f}s)")
+        per_min = len(visible) / (duration / 60.0)
         if per_min < MIN_CARDS_PER_MIN:
             fails.append(f"{per_min:.1f} cards per minute")
     song = song_spans.indexes(cues)
@@ -243,8 +261,9 @@ def stats(cues, duration=None):
     """The numbers behind a verdict -- what LOG_DETAIL prints (cards, coverage, limits)."""
     out = {"cards": len(cues)}
     if cues and duration:
-        out["cover_pct"] = round(100 * cues[-1][1] / duration)
-        out["per_min"] = round(len(cues) / (duration / 60.0), 1)
+        visible = _video_cues(cues, duration)
+        out["cover_pct"] = round(100 * visible[-1][1] / duration) if visible else 0
+        out["per_min"] = round(len(visible) / (duration / 60.0), 1)
     song = song_spans.indexes(cues) if cues else ()
     out["song_cards"] = len(song)
     lines = [ln for _, _, t in cues for ln in t.split("\n")]
@@ -267,6 +286,9 @@ def stats(cues, duration=None):
 #   direction -1: a smaller number is better (shorter lines, fewer over-long cards)
 #   direction  0: presence alone is the failure; already present is not a regression
 _FAIL_RULES = (
+    (re.compile(r"(\d+) card\(s\) outside video"), "outside video", -1),
+    (re.compile(r"(\d+) card\(s\) with invalid timing"), "invalid timing", -1),
+    (re.compile(r"(\d+) empty card\(s\)"), "empty cards", -1),
     (re.compile(r"coverage ([0-9.]+)%"), "coverage", +1),
     (re.compile(r"([0-9.]+) cards per minute"), "cards per minute", +1),
     (re.compile(r"line of (\d+) chars"), "line length", -1),
@@ -348,7 +370,11 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
 
-    path, cues = load_cues(a.stem)
+    try:
+        path, cues = load_cues(a.stem)
+    except (OSError, ValueError):
+        print("gate: unreadable or malformed subtitle file", file=sys.stderr)
+        return 2
     if not path:
         print(f"gate: no .eng.dubtitles.srt/.ass (working or delivered) for {a.stem}")
         return 2
@@ -366,7 +392,7 @@ def main(argv=None):
     elif fails:
         print(f"gate: FAIL {os.path.basename(path)} — {'; '.join(fails)}")
     else:
-        covered = f", {100 * cues[-1][1] / duration:.0f}% covered" if duration else ""
+        covered = f", {100 * min(cues[-1][1], duration) / duration:.0f}% covered" if duration else ""
         sung = f", {sum(s['cards'] for s in songs)} song card(s) excluded" if songs else ""
         print(f"gate: ok {os.path.basename(path)} ({len(cues)} cues{covered}{sung})")
     return 1 if fails else 0

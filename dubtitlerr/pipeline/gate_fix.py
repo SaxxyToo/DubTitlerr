@@ -117,7 +117,7 @@ from collections import Counter
 from dubtitlerr.core import detail, names, song_spans
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write
 from dubtitlerr.glossary import glossary as glossary_text
-from dubtitlerr.pipeline import card_split, publish_gate, reflow
+from dubtitlerr.pipeline import card_split, episode_quality, publish_gate, reflow
 
 AUDIT_KIND = "gate-fix"
 PARK_KIND = "parked"
@@ -890,10 +890,8 @@ def _corrections_summary(corrections, limit=3):
 
 def _parse_rendered(path, text):
     """Parse a rendered sidecar the same way the gate does."""
-    if not names.is_ass(path):
-        return publish_gate.parse_srt(text)
-    styles = set(re.findall(r"^Style:\s*([^,]+)", text, re.M))
-    return publish_gate.parse_ass(text, style="Dubtitles" if "Dubtitles" in styles else None)
+    parser = publish_gate.parse_ass if names.is_ass(path) else publish_gate.parse_srt
+    return parser(text, strict=path.endswith(names.WORK_SUFFIXES))
 
 
 def _write_product(path, new_text):
@@ -949,8 +947,7 @@ def _ass_events(lines):
     fmt = next((ln for ln in lines[start:] if ln.startswith("Format:")), "")
     fields = [f.strip() for f in fmt[len("Format:") :].split(",")] if fmt else []
     nf = max(1, len(fields))
-    styles = set(re.findall(r"^Style:\s*([^,]+)", "\n".join(lines), re.M))
-    style = "Dubtitles" if "Dubtitles" in styles else None
+    has_style = episode_quality.has_dialogue_style("\n".join(lines))
     events = []
     for i in range(start, len(lines)):
         line = lines[i]
@@ -959,7 +956,7 @@ def _ass_events(lines):
         parts = line.split(",", nf - 1)
         if len(parts) < nf:
             continue
-        if style and parts[3].strip() != style:
+        if episode_quality.ass_role(parts[3], has_style) != "dialogue":
             continue
         events.append({"line": i, "prefix": parts[: nf - 1], "text": parts[-1]})
     return events
@@ -1008,10 +1005,8 @@ def render_ass(text, cues, origin, touched, dropped=frozenset()):
 
 
 def _srt_blocks(text):
-    norm = text.replace("\r\n", "\n")
     blocks = []
-    for raw in re.split(r"\n\s*\n", norm.strip()):
-        lines = raw.splitlines()
+    for lines in episode_quality.srt_blocks(text):
         if len(lines) < 2 or "-->" not in lines[1]:
             continue
         a, b = lines[1].split("-->")

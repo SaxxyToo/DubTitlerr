@@ -149,6 +149,22 @@ def _ms(stamp: str) -> int:
     return ((h * 60 + mi) * 60 + sec) * 1000 + frac_ms
 
 
+def has_dialogue_style(text):
+    head = text.partition("[Events]")[0]
+    return any(m[1].strip().casefold() == "dubtitles" for m in re.finditer(r"^Style:\s*([^,]+)", head, re.M))
+
+
+def ass_role(style, dialogue_style_present):
+    key = style.strip().casefold()
+    if key == "dubtitles":
+        return "dialogue"
+    if _SONG_STYLE.search(key):
+        return "song"
+    if dialogue_style_present or _SIGN_STYLE.search(key):
+        return "sign"
+    return "dialogue"
+
+
 def parse_ass_events(text) -> list:
     """Every ``Dialogue:`` event in an ASS document as a cue dict.
 
@@ -161,8 +177,7 @@ def parse_ass_events(text) -> list:
     head, sep, body = str(text or "").partition("[Events]")
     if not sep:
         return []
-    styles = {m.group(1).strip().casefold() for m in re.finditer(r"^Style:\s*([^,]+)", head, re.M)}
-    dialogue_style_present = "dubtitles" in styles
+    dialogue_style_present = has_dialogue_style(head)
     fmt_line = next((ln for ln in body.splitlines() if ln.strip().lower().startswith("format:")), "")
     fields = []
     if fmt_line:
@@ -188,17 +203,7 @@ def parse_ass_events(text) -> list:
 
         style = part("style").strip()
         raw = parts[-1]
-        style_key = style.casefold()
-        if style_key == "dubtitles":
-            role = "dialogue"
-        elif dialogue_style_present:
-            role = "song" if _SONG_STYLE.search(style_key) else "sign"
-        elif _SONG_STYLE.search(style_key):
-            role = "song"
-        elif _SIGN_STYLE.search(style_key):
-            role = "sign"
-        else:
-            role = "dialogue"
+        role = ass_role(style, dialogue_style_present)
         cues.append(
             {
                 "id": len(cues),
@@ -224,11 +229,31 @@ def _srt_ms(stamp: str) -> int:
     return ((h * 60 + mi) * 60 + sec) * 1000 + int(frac.ljust(3, "0")[:3])
 
 
+_JOINED_SRT = re.compile(r"\n(?=[ \t]*\d+:\d+:\d+[,.]\d+[ \t]*-->)")
+
+
+def srt_blocks(text, *, strict=False):
+    """Reject missing separators in work, recover the cues for diagnostics."""
+    for block in re.split(r"\n\s*\n", str(text or "").replace("\r\n", "\n").strip()):
+        lines = block.splitlines()
+        if len(lines) < 3:
+            yield lines
+            continue
+        body = "\n".join(lines[2:])
+        pieces = _JOINED_SRT.split(body)
+        if strict and len(pieces) > 1:
+            raise ValueError("missing SRT separator")
+        for i, piece in enumerate(pieces):
+            body_lines = piece.splitlines()
+            if i + 1 < len(pieces) and body_lines[-1].strip().isdigit():
+                body_lines.pop()
+            yield lines[:2] + body_lines if i == 0 else ["", *body_lines]
+
+
 def parse_srt_cues(text) -> list:
     """SRT cues as dialogue events (visible text, integer milliseconds)."""
     cues = []
-    for block in re.split(r"\n\s*\n", str(text or "").replace("\r\n", "\n").strip()):
-        lines = block.splitlines()
+    for lines in srt_blocks(text):
         if len(lines) < 3 or "-->" not in lines[1]:
             continue
         a, _, b = lines[1].partition("-->")

@@ -381,3 +381,103 @@ def test_genuinely_unpunctuated_sentence_endings_still_fail():
     fails = g.evaluate(cues, duration=20)
     assert any("end with punctuation" in f for f in fails), fails
     assert any("sentence-final cards only" in f for f in fails), fails
+
+
+def test_gate_and_mux_select_the_same_work_file(tmp_path):
+    from dubtitlerr.pipeline import mux
+
+    stem = str(tmp_path / "ep")
+    (tmp_path / "ep.eng.dubtitles.srt.work").write_text(srt(GOOD))
+    (tmp_path / "ep.eng.dubtitles.ass.work").write_text("[Events]\n")
+    assert g.load_cues(stem)[0] == mux.sub_source(stem)
+    assert g.main([stem, "--duration", "21"]) == 1
+
+
+def test_invalid_cards_cannot_supply_coverage_or_density():
+    for start, end in [(20, 20), (21, 20), (-1, 1), (17, float("nan")), (float("inf"), 20)]:
+        cues = [*GOOD[:-1], (start, end, "End.")]
+        assert "1 card(s) with invalid timing" in g.evaluate(cues, duration=21)
+    assert "1 empty card(s)" in g.evaluate([*GOOD[:-1], (17, 20, "  ")], duration=21)
+    assert not g.regressions(["2 empty card(s)"], ["1 empty card(s)"])
+    assert g.regressions(["1 card(s) with invalid timing"], ["2 card(s) with invalid timing"])
+
+
+def test_bad_ass_format_does_not_crash_or_fall_back_to_good_srt(tmp_path, capsys):
+    stem = str(tmp_path / "ep")
+    (tmp_path / "ep.eng.dubtitles.srt.work").write_text(srt(GOOD))
+    (tmp_path / "ep.eng.dubtitles.ass.work").write_text("[Events]\nDialogue: 0,private text\n")
+    assert g.main([stem, "--duration", "21"]) == 2
+    assert "private text" not in str(capsys.readouterr())
+
+
+def test_nonfinite_last_timestamp_is_safe_in_detail_mode(tmp_path, monkeypatch):
+    stem = str(tmp_path / "ep")
+    (tmp_path / "ep.eng.dubtitles.srt.work").write_text(srt(GOOD).replace("20,000", "nan"))
+    monkeypatch.setattr(g.detail, "enabled", lambda: True)
+    assert g.main([stem, "--duration", "21"]) == 1
+
+
+def test_partial_parse_cannot_certify_working_subtitles(tmp_path):
+    stem = str(tmp_path / "ep")
+    work = tmp_path / "ep.eng.dubtitles.srt.work"
+    work.write_text(srt(GOOD) + "\n6\n00:00:20,000 --> 00:00:21,000\n")
+    assert g.main([stem, "--duration", "21"]) == 2
+
+
+def test_invalid_utf8_cannot_be_silently_replaced_in_work(tmp_path):
+    stem = str(tmp_path / "ep")
+    work = tmp_path / "ep.eng.dubtitles.srt.work"
+    work.write_bytes(srt(GOOD).encode().replace(b"Adam", b"Ad\xffm"))
+    assert g.main([stem, "--duration", "21"]) == 2
+
+
+def test_partial_ass_event_cannot_be_silently_dropped(tmp_path):
+    stem = str(tmp_path / "ep")
+    work = tmp_path / "ep.eng.dubtitles.ass.work"
+    work.write_text(
+        "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+        "Dialogue: 0,0:00:01.00,0:00:03.00,Dubtitles,,0,0,0,,Complete.\n"
+        "Dialogue: 0,0:00:03.00\n"
+    )
+    assert g.main([stem, "--duration", "3"]) == 2
+
+
+def test_offscreen_cues_do_not_supply_coverage():
+    cues = [(0, 1, "First."), (60, 63, "Second.")]
+    fails = g.evaluate(cues, duration=2)
+    assert "1 card(s) outside video" in fails
+    assert any("coverage 50%" in fail for fail in fails)
+    assert g.stats(cues, 2)["cover_pct"] == 50
+    assert "1 card(s) outside video" in g.evaluate(cues[::-1], duration=2)
+    assert g.evaluate([(0, 2.001, "Hello.")], duration=2) == []
+
+
+def test_joined_srt_cards_are_not_dialogue_text(tmp_path):
+    from dubtitlerr.pipeline import episode_quality
+
+    stem = str(tmp_path / "ep")
+    text = srt([(0, 1, "First."), (1, 2, "Second.")]).replace("\n\n", "\n")
+    (tmp_path / "ep.eng.dubtitles.srt.work").write_text(text)
+    assert g.main([stem, "--duration", "2"]) == 2
+    assert [c["text"] for c in episode_quality.parse_srt_cues(text)] == ["First.", "Second."]
+    assert g.parse_srt(srt([(0, 1, "Look --> here.")]), strict=True)[0][2] == "Look --> here."
+
+
+def test_adopted_ass_roles_match_quality_and_repair(tmp_path):
+    from dubtitlerr.pipeline import episode_quality, gate_fix
+
+    stem = str(tmp_path / "ep")
+    path = tmp_path / "ep.eng.dubtitles.ass.work"
+    text = (
+        "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+        "Dialogue: 0,0:00:00.00,0:00:03.00,Signs,,0,0,0,,Title.\n"
+        "Dialogue: 0,0:00:00.00,0:00:03.00,Lyrics,,0,0,0,,Song.\n"
+    )
+    path.write_text(text)
+    assert g.main([stem, "--duration", "3"]) == 1
+    text += "Dialogue: 0,0:00:00.00,0:00:03.00,Default,,0,0,0,,Hello.\n"
+    path.write_text(text)
+    expected = [c["text"] for c in episode_quality.parse_ass_events(text) if c["role"] == "dialogue"]
+    assert [t for _, _, t in g.load_cues(stem)[1]] == expected == ["Hello."]
+    assert [e["text"] for e in gate_fix._ass_events(text.splitlines())] == expected
+    assert gate_fix._parse_rendered(str(path), text) == g.load_cues(stem)[1]

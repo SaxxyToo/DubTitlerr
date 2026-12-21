@@ -478,8 +478,22 @@ refusal. The attempt is recorded in the `gate-fix` artifact (cards touched, befo
 duration and length, outcome) and as the `gate_fix` stage record; an episode that already passes
 is not touched at all. `GATE_FIX=0` disables just the attempt.
 
-When both working files exist, the gate, fixer and mux all prefer the ASS. For a
-caption build the gate checks the working dialogue against the selected `caption-words`
+When both working files exist, the gate, fixer and mux all prefer the ASS. Invalid UTF-8,
+incomplete SRT blocks and truncated ASS events in a working file stop evaluation. The gate
+also refuses empty cards or timestamps outside the range `0 <= start < end`, including
+nonfinite values. A second SRT timestamp line inside a card indicates a missing blank
+separator. The gate refuses that working file and the quality report recovers both cards.
+
+When the video duration is known, every dialogue card must start before the end and
+finish within 10 ms of the video boundary or earlier. That allowance covers one ASS
+timestamp tick. Coverage stops at the video boundary, and cards outside the allowed
+range cannot satisfy coverage or density checks. These checks leave timings intact.
+
+For ASS files with a declared Dubtitles style, only that style counts as dialogue.
+Otherwise the gate, quality report and repair tool exclude recognized sign and song
+styles and treat other styles as dialogue.
+
+For a caption build the gate checks the working dialogue against the selected `caption-words`
 in order, including case, fillers and speaker labels. It tolerates changes in punctuation,
 curly apostrophes and line wrapping. Missing caption evidence or a word mismatch holds the
 file for review. The same comparison runs before the fixer can save a rewrite. Historical
