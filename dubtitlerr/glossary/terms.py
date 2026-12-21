@@ -28,9 +28,16 @@ Kinds decide behaviour, not just labels:
 * ``unknown`` -- the default. Nothing is guessed into a kind that changes behaviour.
 
 Statuses replace the ambiguous ``verified`` / ``known`` / ``flagged`` trio with one field per term:
-``proposed`` (seen, not adjudicated), ``verified_not_seen`` (canonical known, never heard in this
-library), ``in_service`` (the only status a runtime consumer may use), ``flagged`` (a human said
-no), ``retired`` (was in service, removed).
+``proposed`` (seen, not adjudicated), ``verified_not_seen`` (adjudicated against the wiki, never heard
+in this library), ``in_service`` (the only status a runtime consumer may use), ``flagged`` (a human
+said no), ``retired`` (was in service, removed).
+
+``verified`` deserves its own warning: in a v2 file it records ADJUDICATION, not confirmation.
+``glossary_verify.apply_results`` appends every term it asked the model about -- including the ones
+it answered "no-match" -- so "in verified" means "a question was asked", never "the spelling is
+right". ``known`` is not an "already seen" list either: it is the REJECT list, spellings a human or
+the pair model said to leave as spoken (a nickname, a distinct entity), deliberately kept out of
+anchor evidence. Both names mislead; the status map is where they get their real meaning.
 """
 
 from __future__ import annotations
@@ -297,7 +304,9 @@ def status_map(cfg: dict, in_service: set[str], flagged: set[str]) -> dict:
 
     ``in_service`` is the derived live set (names, phrases, hard_fixes values) as ``fold`` keys.
     A term named only in ``verified`` is coverage, not service -- that distinction is the whole
-    point: 30 of the 127 glossaries on hand carry verified terms the pipeline never sees.
+    point: 30 of the 127 glossaries on hand carry verified terms the pipeline never sees. It is also
+    not evidence of correctness: ``apply_results`` records every adjudication, no-match included, so
+    this list answers "was this term asked about?" and nothing more.
     """
     statuses = {fold(k): v for k, v in (cfg.get("status") or {}).items() if v in STATUSES}
     out = {}
