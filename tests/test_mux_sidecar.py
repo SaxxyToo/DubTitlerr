@@ -231,8 +231,8 @@ def test_sidecar_skips_when_the_disk_is_low(tmp_path, monkeypatch):
 
 
 def test_sidecar_delivery_keeps_media_owner_and_group_writable_mode(tmp_path, monkeypatch):
-    """Even with the default suffix (src == dest, no rename), the delivered sidecar gets
-    the video's owner and the group-writable SIDECAR_MODE."""
+    """With the default suffix the working file is swapped into the delivered name (#429);
+    the delivered sidecar gets the video's owner and the group-writable SIDECAR_MODE."""
     monkeypatch.setattr(common, "OUTPUT_ROOT", "")
     monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
     v = _video(tmp_path)
@@ -249,7 +249,9 @@ def test_sidecar_delivery_keeps_media_owner_and_group_writable_mode(tmp_path, mo
     assert chowns and os.path.abspath(chowns[0][0]) == os.path.abspath(src)
     assert chowns[0][1] == (st.st_uid or mux.MEDIA_UID)
     assert chowns[0][2] == (st.st_gid or mux.MEDIA_GID)
-    assert os.stat(src).st_mode & 0o777 == common.SIDECAR_MODE
+    dest = stem + ".eng.dubtitles.srt"
+    assert not os.path.exists(src)
+    assert os.stat(dest).st_mode & 0o777 == common.SIDECAR_MODE
 
 
 def test_sidecar_replace_failure_leaves_the_source_and_no_stamp(tmp_path, monkeypatch):

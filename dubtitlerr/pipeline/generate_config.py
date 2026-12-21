@@ -11,6 +11,7 @@ changes where the values are written down, not when or how they are read.
 import os
 import re
 
+from dubtitlerr.core import names
 from dubtitlerr.glossary import glossary
 
 # V2 C1: where per-show run summaries (<show>.lastrun.json) live -- same GLOSSARY_DIR
@@ -123,7 +124,7 @@ UID = int(os.environ.get("MEDIA_UID", "1000"))
 GID = int(os.environ.get("MEDIA_GID", "100"))
 
 
-SUFFIX = ".eng.dubtitles.srt"
+SUFFIX = names.WORK_SRT  # the working srt; the delivered name is only written at publish (#429)
 
 
 INITIAL_PROMPT = ""
@@ -146,10 +147,11 @@ STALE_SUFFIX = ".stale"  # parked DELIVERABLE copies, not deleted -- see park_st
 STORE_SIDECAR_KINDS = ("conf", "qc", "words", "caption-words", "text-source", "asr-conf")
 
 
-# What still lives beside the media and is parked with a .stale rename: the deliverables.
-# A words.json left behind by a superseded pipeline WOULD otherwise be read by the cached
-# text-tier path, which is why it is parked with the rest -- in the store now.
-FILE_SIDECAR_SUFFIXES = (".eng.dubtitles.ass", ".eng.dubtitles.srt")
+# What still lives beside the media and is parked with a .stale rename: the WORKING
+# subtitles (#429). The delivered house-named file is not here: it stays visible until
+# publish replaces it, so a rebuild never leaves an episode without a dubtitle. Only an
+# explicit forced redo (force_park_sidecars) moves the delivered file aside.
+FILE_SIDECAR_SUFFIXES = names.WORK_SUFFIXES
 
 # The sourced dubtitle lane's names beside the media. They are somebody else's files:
 # never in FILE_SIDECAR_SUFFIXES, never parked/renamed, never selected as our delivery

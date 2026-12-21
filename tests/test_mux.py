@@ -195,10 +195,10 @@ def test_verify_warns_on_generic_font_mime_but_still_ok(monkeypatch, capsys):
 def test_sub_source_prefers_ass_then_srt(tmp_path):
     stem = str(tmp_path / "ep")
     assert mux.sub_source(stem) is None
-    (tmp_path / "ep.eng.dubtitles.srt").write_text("x")
-    assert mux.sub_source(stem).endswith(".srt")
-    (tmp_path / "ep.eng.dubtitles.ass").write_text("x")
-    assert mux.sub_source(stem).endswith(".ass")  # .ass (signs) preferred over .srt
+    (tmp_path / "ep.eng.dubtitles.srt.work").write_text("x")
+    assert mux.sub_source(stem).endswith(".srt.work")
+    (tmp_path / "ep.eng.dubtitles.ass.work").write_text("x")
+    assert mux.sub_source(stem).endswith(".ass.work")  # .ass (signs) preferred over .srt
 
 
 # --- strip-at-mux: an old "Dubtitles" track is replaced, never duplicated ------
@@ -981,7 +981,7 @@ def test_stages_ran_reads_the_store_and_the_sidecars_still_on_disk(tmp_path):
     stem = str(tmp_path / "ep")
     artifact_store.put(stem, "repair-summary", "{}")
     store_seed.qc(stem + ".dubtitles.qc.json", {"counters": {"restore_runs_sent": 12}})
-    got = mux._stages_ran(stem, stem + ".eng.dubtitles.ass")
+    got = mux._stages_ran(stem, stem + ".eng.dubtitles.ass.work")
     assert got["repair"] is True
     assert got["signs_merge"] is True  # muxed from .ass -> signs were merged
     assert got["punctuation"] is True
@@ -992,7 +992,7 @@ def test_stages_ran_omits_what_it_cannot_determine(tmp_path):
     punctuation key is omitted, never guessed False -- the tri-state lesson from
     tools/vad.py, which returns None rather than a confident wrong answer."""
     stem = str(tmp_path / "ep")
-    got = mux._stages_ran(stem, stem + ".eng.dubtitles.srt")
+    got = mux._stages_ran(stem, stem + ".eng.dubtitles.srt.work")
     assert got["repair"] is False  # summary absent: repair demonstrably did not run
     assert got["signs_merge"] is False  # muxed from .srt
     assert "punctuation" not in got  # unknowable -> omitted

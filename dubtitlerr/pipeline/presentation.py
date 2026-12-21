@@ -91,7 +91,7 @@ import re
 import sys
 import time
 
-from dubtitlerr.core import song_spans
+from dubtitlerr.core import names, song_spans
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write
 from dubtitlerr.pipeline import dialogue_style, reflow
 
@@ -1192,7 +1192,7 @@ def read_srt(path: str) -> tuple[list[str], list[dict], list[str]]:
 def _render(path: str, lines: list[str], events: list[dict], fields: list[str], cards: list[dict]) -> str:
     """The file's text with ONLY its dialogue events replaced, in place."""
     drop = {e["line"] for e in events}
-    if path.endswith(".ass"):
+    if names.is_ass(path):
         at = sum(1 for i in range(events[0]["line"]) if i not in drop)
         new_lines = []
         for c in cards:
@@ -1322,7 +1322,7 @@ def episode_path(stem: str) -> str | None:
 
 def restructure_file(path: str, words_doc: dict | None, audio_duration: float | None, dry_run: bool = False) -> tuple[dict, bool]:
     """Rebuild one subtitle file; writes only when the result differs and is safe."""
-    lines, events, fields = read_ass(path) if path.endswith(".ass") else read_srt(path)
+    lines, events, fields = read_ass(path) if names.is_ass(path) else read_srt(path)
     if not events:
         return {"skipped": "no dialogue events"}, False
     cards = [{"start": e["start"], "end": e["end"], "text": e["text"]} for e in events]
@@ -1423,7 +1423,7 @@ def apply_style(stem: str, dry_run: bool = False, force: bool = False) -> dict:
     path = episode_path(stem)
     if not path:
         return {"outcome": "no-artifact"}
-    if not path.endswith(".ass"):
+    if not names.is_ass(path):
         return {"outcome": "srt"}
     if not force and not dry_run and not style_is_stale(stem):
         return {"outcome": "no-op", "stamp_current": True, "path": os.path.basename(path)}

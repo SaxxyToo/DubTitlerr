@@ -122,7 +122,9 @@ wait_for_window() {
 # `.dubtitles.fail` file used to). A store that cannot be read contributes only the file
 # count: a broken counter must never make a working pass look stalled.
 progress_count() {
-	_pc_files=$(find "$1" -name "*.eng.dubtitles.srt" 2>/dev/null | wc -l)
+	# The working srt (#429) and the delivered one: generate writes the first, a dialogue-only
+	# publish renames it to the second, so the count does not drop when an episode ships.
+	_pc_files=$(find "$1" \( -name "*.eng.dubtitles.srt" -o -name "*.eng.dubtitles.srt.work" \) 2>/dev/null | wc -l)
 	_pc_fail=$(python3 -m dubtitlerr.core.artifact_store stems --kind fail --root "$1" </dev/null 2>/dev/null | wc -l)
 	echo $((_pc_files + _pc_fail))
 }

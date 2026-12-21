@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ASSEMBLE stage of the gold dubtitle builder.
 
-Take the Whisper dub-dialogue sidecar (``<stem>.eng.dubtitles.srt``, produced by
+Take the Whisper dub-dialogue sidecar (``<stem>.eng.dubtitles.srt.work``, produced by
 generate.py) and merge it with the **signs, songs and credits** from the video's
 own embedded English subtitle tracks into ONE ``.ass`` — so a single subtitle
 track shows English-dub dialogue at the bottom *and* the positioned signs / song
@@ -21,13 +21,13 @@ plus a credits track, with no stream literally titled "Signs and Songs".
           lyrics/translation kept above (see _song_spans; a dub re-sung in English
           would previously have replaced them, but nothing does on a Japanese OP)
 
-For every ``…eng.dubtitles.srt`` it:
+For every ``…eng.dubtitles.srt.work`` it:
   1. finds the matching video,
   2. extracts each English ASS subtitle stream, keeps only sign/song/credit events,
   3. appends the dub dialogue under a clean bottom "Dubtitles" style,
-  4. writes ``…eng.dubtitles.ass`` and removes the redundant ``.srt``.
+  4. writes ``…eng.dubtitles.ass.work`` and removes the redundant working ``.srt`` (publish swaps it into place, #429).
 
-Idempotent. Env: MERGE_ROOTS (colon list), DUB_SUFFIX, MEDIA_UID/GID, SUB_LANGS
+Idempotent. Env: MERGE_ROOTS (colon list), MEDIA_UID/GID, SUB_LANGS
 (comma list of accepted subtitle languages, default eng,und).
 Requires ffmpeg/ffprobe + pysubs2.  Built with help of Claude (Anthropic).
 """
@@ -44,6 +44,7 @@ from collections import Counter
 
 import pysubs2
 
+from dubtitlerr.core import names
 from dubtitlerr.core.common import (
     KARAOKE,
     MEDIA_GID,
@@ -340,7 +341,9 @@ def resolve_dialogue_font(video, loaded_tracks, primary_track):
 
 
 ROOTS = os.environ.get("MERGE_ROOTS", "/media/Anime Library").split(":")
-SUFFIX = os.environ.get("DUB_SUFFIX", ".eng.dubtitles.srt")
+# The working srt generate writes (#429). DUB_SUFFIX is retired: a stored old value would
+# point the merge at the delivered file, which only publish may replace.
+SUFFIX = names.WORK_SRT
 SUB_LANGS = set(os.environ.get("SUB_LANGS", "eng,en,und,").split(","))
 
 DRAWING_TAG = re.compile(r"\\p[1-9]")
@@ -942,7 +945,7 @@ def build(video, dub_srt, out_ass):
 
 def process_one(srt):
     stem = srt[: -len(SUFFIX)]
-    out_ass = out_for(stem + ".eng.dubtitles.ass")
+    out_ass = out_for(stem + names.WORK_ASS)
     video = find_video(stem)
     if not video:
         write_stage(stem, "signs", "no-video")

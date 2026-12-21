@@ -114,7 +114,7 @@ import sys
 import time
 from collections import Counter
 
-from dubtitlerr.core import detail, song_spans
+from dubtitlerr.core import detail, names, song_spans
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write
 from dubtitlerr.glossary import glossary as glossary_text
 from dubtitlerr.pipeline import card_split, publish_gate, reflow
@@ -890,7 +890,7 @@ def _corrections_summary(corrections, limit=3):
 
 def _parse_rendered(path, text):
     """Parse a rendered sidecar the same way the gate does."""
-    if path.endswith(".srt"):
+    if not names.is_ass(path):
         return publish_gate.parse_srt(text)
     styles = set(re.findall(r"^Style:\s*([^,]+)", text, re.M))
     return publish_gate.parse_ass(text, style="Dubtitles" if "Dubtitles" in styles else None)
@@ -1043,7 +1043,7 @@ def load_artifact(stem):
     if not path:
         return None, [], None
     text = open(path, encoding="utf-8-sig", errors="replace").read()  # noqa: SIM115
-    if path.endswith(".srt"):
+    if not names.is_ass(path):
         return path, cues, lambda new, org, touched, dropped=frozenset(): render_srt(text, new, org, touched, dropped)
     return path, cues, lambda new, org, touched, dropped=frozenset(): render_ass(text, new, org, touched, dropped)
 
@@ -1485,7 +1485,7 @@ def _record(stem, result, parked, failures_before=None):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("stem", help="path stem without .eng.dubtitles.<ext>")
+    ap.add_argument("stem", help="path stem without .eng.dubtitles.<ext>[.work]")
     ap.add_argument("--duration", type=float, default=None, help="container duration in seconds (default: ffprobe the video)")
     ap.add_argument("--max-line", type=int, default=GATE_MAX_LINE)
     ap.add_argument("--dry-run", action="store_true", help="report what would be fixed; write nothing at all")

@@ -66,7 +66,7 @@ def test_every_kind_serves_the_document_its_file_held(tmp_path):
     qc_bytes = json.dumps({"counters": {"restore_runs_sent": 3}})
     artifact_store.put_text(stem, "qc", qc_bytes)
     assert artifact_store.get_json(stem, "qc") == json.loads(qc_bytes)
-    assert mux._stages_ran(stem, stem + ".eng.dubtitles.ass")["punctuation"] is True
+    assert mux._stages_ran(stem, stem + ".eng.dubtitles.ass.work")["punctuation"] is True
 
 
 def test_the_cuts_cache_is_served_from_the_store_without_decoding(tmp_path, monkeypatch):
@@ -125,7 +125,7 @@ def test_recreate_srt_renders_the_same_text_from_the_store_as_from_the_bytes(tmp
     out = recreate_srt.recreate(stem)
 
     assert out is not None
-    assert out == stem + ".eng.dubtitles.srt"
+    assert out == stem + ".eng.dubtitles.srt.work"
     assert open(out, encoding="utf-8").read() == expected
 
 

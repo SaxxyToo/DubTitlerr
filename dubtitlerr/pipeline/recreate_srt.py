@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Rebuild <stem>.eng.dubtitles.srt from the stored conf card list (kind ``conf``) — used
+"""Rebuild the working <stem>.eng.dubtitles.srt.work from the stored conf card list (kind ``conf``) — used
 when the srt was already consumed by a (buggy) assemble and we want to re-assemble without
 re-transcribing. Pass stems (or legacy conf.json paths) as args.  Built with help of Claude (Anthropic)."""
 
 import os
 import sys
 
+from dubtitlerr.core import names
 from dubtitlerr.core.common import read_conf, ts_srt
 from dubtitlerr.pipeline import reflow
 
@@ -17,7 +18,7 @@ def recreate(target: str) -> str | None:
     exists or the episode has no conf. Split out of the argv loop so the wrap below is
     testable: importing this module used to execute the loop against pytest's own sys.argv."""
     stem = target[: -len(CONF_SUFFIX)] if target.endswith(CONF_SUFFIX) else target
-    srt = stem + ".eng.dubtitles.srt"
+    srt = stem + names.WORK_SRT
     if os.path.exists(srt):
         return None
     d = read_conf(stem)

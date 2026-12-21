@@ -25,7 +25,7 @@ import re
 import subprocess
 import sys
 
-from dubtitlerr.core import detail, song_spans
+from dubtitlerr.core import detail, names, song_spans
 
 MAX_CHARS = 88
 MAX_LINE = 46
@@ -101,16 +101,19 @@ def parse_ass(text, style=None):
 
 
 def load_cues(stem, *, include_sourced=True):
-    """The pipeline's own artifact first, then the published sidecar.
+    """The pipeline's working file first, then our delivered sidecar, then the sourced one.
 
-    merge_pass gates `stem.eng.dubtitles.<ext>`; auditing what is already in the library
+    merge_pass gates the working `stem.eng.dubtitles.<ext>.work` (#429); a delivered episode
+    has only `stem.eng.dubtitles.<ext>`; auditing what is already in the library
     means reading `stem.dub.en.<ext>`, so both names resolve here by default. Callers that
     WRITE the file (presentation) pass include_sourced=False: sourced dubtitles are not
     ours to rewrite.
     """
     candidates = [
-        (".eng.dubtitles.srt", parse_srt),
-        (".eng.dubtitles.ass", parse_ass),
+        (names.WORK_SRT, parse_srt),
+        (names.WORK_ASS, parse_ass),
+        (names.HOUSE_SRT, parse_srt),
+        (names.HOUSE_ASS, parse_ass),
     ]
     if include_sourced:
         candidates += [(".dub.en.srt", parse_srt), (".dub.en.ass", parse_ass)]
@@ -366,7 +369,7 @@ def glossary_for(stem, gloss_dir=None):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("stem", help="path stem without .eng.dubtitles.<ext>")
+    ap.add_argument("stem", help="path stem without .eng.dubtitles.<ext>[.work]")
     ap.add_argument("--duration", type=float, default=None)
     ap.add_argument("--glossary", default=None)
     ap.add_argument("--glossary-dir", default=None)
@@ -376,7 +379,7 @@ def main(argv=None):
 
     path, cues = load_cues(a.stem)
     if not path:
-        print(f"gate: no .eng.dubtitles.srt/.ass for {a.stem}")
+        print(f"gate: no .eng.dubtitles.srt/.ass (working or delivered) for {a.stem}")
         return 2
     duration = a.duration or video_duration(a.stem)
     gloss_path = a.glossary or glossary_for(a.stem, a.glossary_dir)

@@ -126,7 +126,14 @@ PARK_SUFFIX = ".parked"
 JUNK_KINDS = ("stale", "bak", "mux.log", "mux-recovery")
 
 # Suffixes that belong beside media and must never be imported, swept or rekeyed.
-DELIVERABLE_MARKERS = (".eng.dubtitles.ass", ".eng.dubtitles.srt", ".dubtitles.ass", ".dubtitles.srt")
+DELIVERABLE_MARKERS = (
+    ".eng.dubtitles.ass",
+    ".eng.dubtitles.srt",
+    ".dubtitles.ass",
+    ".dubtitles.srt",
+    ".eng.dubtitles.ass.work",  # the working copies (#429)
+    ".eng.dubtitles.srt.work",
+)
 
 _LOCK = threading.Lock()
 # One connection per (store path, thread): sqlite connections are thread-affine, and the

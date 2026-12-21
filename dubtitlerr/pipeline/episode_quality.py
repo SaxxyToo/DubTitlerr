@@ -40,7 +40,7 @@ import os
 import re
 import time
 
-from dubtitlerr.core import artifact_store
+from dubtitlerr.core import artifact_store, names
 
 SCHEMA_VERSION = 1
 EVALUATOR_VERSION = 1
@@ -257,7 +257,7 @@ def collect_cues(artifact_path):
         raw = fh.read()
     revision = hashlib.sha256(raw).hexdigest()[:16]
     text = raw.decode("utf-8-sig", errors="replace")
-    cues = parse_ass_events(text) if str(artifact_path).lower().endswith(".ass") else parse_srt_cues(text)
+    cues = parse_ass_events(text) if names.is_ass(str(artifact_path)) else parse_srt_cues(text)
     return cues, revision
 
 
@@ -634,6 +634,8 @@ def sidecar_for(stem):
         stem + ".eng.dubtitles.srt",
         stem + suffix + ".ass",
         stem + suffix + ".srt",
+        stem + names.WORK_ASS,  # not yet published (#429)
+        stem + names.WORK_SRT,
         stem + ".dub.en.ass",
         stem + ".dub.en.srt",
     ):

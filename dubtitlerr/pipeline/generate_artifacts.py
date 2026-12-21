@@ -10,7 +10,7 @@ import hashlib
 import os
 import sys
 
-from dubtitlerr.core import artifact_store
+from dubtitlerr.core import artifact_store, names
 from dubtitlerr.core.common import TRANSCRIBE_VERSION, WORDS_SCHEMA_VERSION
 from dubtitlerr.pipeline import generate_config as gc
 from dubtitlerr.pipeline.generate_common import log
@@ -171,15 +171,16 @@ def park_stale_sidecars(stem):
             pass
 
 
+# Every file name a park can leave a ``.stale`` copy of: the working files, and the house
+# names a forced redo (or a pre-#429 park) moved aside.
+_PARKABLE_FILES = gc.FILE_SIDECAR_SUFFIXES + names.HOUSE_SUFFIXES
+
+
 def parked_sidecars(stem):
     """Names of this episode's parked previous output, sorted. Empty when there is none."""
-    names = [
-        os.path.basename(stem + s + gc.STALE_SUFFIX)
-        for s in gc.FILE_SIDECAR_SUFFIXES
-        if os.path.exists(stem + s + gc.STALE_SUFFIX)
-    ]
-    names += [f"{kind} (store)" for kind in gc.STORE_SIDECAR_KINDS if artifact_store.has_parked(stem, kind)]
-    return sorted(names)
+    found = [os.path.basename(stem + s + gc.STALE_SUFFIX) for s in _PARKABLE_FILES if os.path.exists(stem + s + gc.STALE_SUFFIX)]
+    found += [f"{kind} (store)" for kind in gc.STORE_SIDECAR_KINDS if artifact_store.has_parked(stem, kind)]
+    return sorted(found)
 
 
 def drop_parked_sidecars(stem):
@@ -190,7 +191,7 @@ def drop_parked_sidecars(stem):
             artifact_store.delete(stem, artifact_store.parked_kind(kind))
         except Exception:  # noqa: BLE001 - an unreachable parked copy is harmless; cleanup must never fail the run
             pass
-    for suff in gc.FILE_SIDECAR_SUFFIXES:
+    for suff in _PARKABLE_FILES:
         try:
             os.remove(stem + suff + gc.STALE_SUFFIX)
         except OSError:
@@ -219,7 +220,9 @@ def force_park_sidecars(stem, keep_words=False):
         if keep_words and kind == "words":
             continue
         artifact_store.park(stem, kind)
-    paths = [stem + s for s in gc.FILE_SIDECAR_SUFFIXES]
+    # The working files, and the house-named delivered ones: a forced redo is the one rebuild
+    # that clears the delivered subtitle first (#429), so nothing of the old run is re-shipped.
+    paths = [stem + s for s in gc.FILE_SIDECAR_SUFFIXES + names.HOUSE_SUFFIXES]
     # A configured suffix that resolves to the sourced .dub.en names must never park the
     # sourced lane's files; only our own house suffix (or another non-sourced one) may.
     paths += [stem + prefix + ext for ext in (".ass", ".srt") if not (stem + prefix + ext).endswith(gc.SOURCED_SUFFIXES)]

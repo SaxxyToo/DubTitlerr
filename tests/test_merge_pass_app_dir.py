@@ -23,7 +23,7 @@ def test_merge_pass_defaults_app_to_its_own_directory_and_fails_as_config(tmp_pa
     shutil.copy(MERGE_PASS, script)
     root = tmp_path / "library"
     root.mkdir()
-    (root / "ep01.eng.dubtitles.srt").write_text(SRT)
+    (root / "ep01.eng.dubtitles.srt.work").write_text(SRT)
     env = dict(os.environ)
     env.pop("APP_DIR", None)
     env["MERGE_ROOTS"] = str(root)

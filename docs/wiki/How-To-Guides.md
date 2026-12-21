@@ -187,6 +187,8 @@ Delete its sidecars and completion stamp:
 rm "Show - S01E05".dubtitles.done \
    "Show - S01E05".eng.dubtitles.srt \
    "Show - S01E05".eng.dubtitles.ass \
+   "Show - S01E05".eng.dubtitles.srt.work \
+   "Show - S01E05".eng.dubtitles.ass.work \
    "Show - S01E05".dubtitles.conf.json
 ```
 

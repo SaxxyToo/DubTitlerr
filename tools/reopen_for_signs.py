@@ -18,11 +18,12 @@ those episodes back in the merge queue.
 
 What it does, per episode
 -------------------------
-1. rebuilds ``<stem>.eng.dubtitles.srt`` from the surviving conf.json
+1. rebuilds the working ``<stem>.eng.dubtitles.srt.work`` from the surviving conf.json
    (``recreate_srt.recreate`` -- the same re-wrap, not a second copy of it),
-2. removes a stale ``<stem>.eng.dubtitles.ass``. mux.sub_source prefers the ass over the
-   srt and merge_pass only re-runs the merge when no ass is present, so leaving one behind
-   re-muxes the OLD signs decisions and the fix never lands,
+2. removes a stale working ``<stem>.eng.dubtitles.ass.work`` (the delivered file stays
+   until publish, #429). mux.sub_source prefers the ass over the srt and merge_pass only
+   re-runs the merge when no ass is present, so leaving one behind re-muxes the OLD signs
+   decisions and the fix never lands,
 3. drops ``<stem>.dubtitles.done`` LAST. The stamp is mux's only skip guard, so this is
    what re-opens the episode -- and doing it before the sidecar exists would leave a window
    with neither, which reads to the next sweep as an episode needing the GPU.
@@ -47,13 +48,14 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from dubtitlerr.core import artifact_store
+from dubtitlerr.core import artifact_store, names
 from dubtitlerr.core.common import MEDIA_GID, MEDIA_UID, log
 from dubtitlerr.pipeline import recreate_srt
 
 CONF_SUFFIX = ".dubtitles.conf.json"
-SRT_SUFFIX = ".eng.dubtitles.srt"
-ASS_SUFFIX = ".eng.dubtitles.ass"
+# The working names (#429): the delivered file stays visible until the re-merge publishes.
+SRT_SUFFIX = names.WORK_SRT
+ASS_SUFFIX = names.WORK_ASS
 
 
 def find_confs(target: str) -> list[str]:

@@ -113,6 +113,7 @@ import re
 import sys
 import time
 
+from dubtitlerr.core import names
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write
 from dubtitlerr.pipeline import presentation, punctuation
 
@@ -721,7 +722,7 @@ def restorable_path(stem: str) -> str | None:
 
 def apply_file(path: str, stem: str | None = None, dry_run: bool = False, ask=None) -> tuple[dict, bool]:
     """Restore one subtitle file; writes only when the result differs and is safe."""
-    lines, events, fields = presentation.read_ass(path) if path.endswith(".ass") else presentation.read_srt(path)
+    lines, events, fields = presentation.read_ass(path) if names.is_ass(path) else presentation.read_srt(path)
     if not events:
         return {"skipped": "no dialogue events"}, False
     cards = [{"start": e["start"], "end": e["end"], "text": e["text"]} for e in events]

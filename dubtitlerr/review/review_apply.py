@@ -12,8 +12,8 @@ episode has conf.json and a stamp and NO subtitle sidecar at all -- the only rem
 of the shipped dialogue is inside the mkv. A write-back that tried to EDIT the existing srt
 would therefore refuse every episode in the population it was written for.
 
-So this does not edit; it re-opens. merge_pass.sh finds work by globbing for
-`*.eng.dubtitles.srt`/`.ass` (merge_pass.sh:56), and with an srt present and no ass it
+So this does not edit; it re-opens. merge_pass.sh finds work by globbing for the working
+`*.eng.dubtitles.srt.work`/`.ass.work` files, and with an srt present and no ass it
 re-runs repair.py (merge_pass.sh:59) -- which consults the decision store and settles every
 reviewed line. Writing a fresh srt from conf.json and dropping the stamp is exactly what
 puts the episode back in that queue. Reproducing repair's output here would be both
@@ -22,7 +22,7 @@ redundant and a second place for the verdict logic to drift.
 That is also why rebuilding from conf.json does not lose the LLM repairs: repair.py re-runs
 immediately afterwards and re-derives them, applying the stored verdicts as it goes.
 
-A stale `.ass` is REMOVED. mux.sub_source prefers it over the srt (mux.py:296-302) and
+A stale working `.ass` is REMOVED (never the delivered one, #429). mux.sub_source prefers it over the srt and
 merge_pass only re-runs repair when no ass is present, so leaving one behind would re-mux
 the old text and silently drop the verdict on the floor.
 
@@ -40,7 +40,7 @@ import argparse
 import json
 import os
 
-from dubtitlerr.core import artifact_store, decisions
+from dubtitlerr.core import artifact_store, decisions, names
 from dubtitlerr.core.common import MEDIA_GID, MEDIA_UID, atomic_write, log, read_conf, read_words, ts_srt
 from dubtitlerr.pipeline import card_split, reflow
 
@@ -53,8 +53,10 @@ from dubtitlerr.pipeline import card_split, reflow
 from dubtitlerr.pipeline.repair import fits_card
 
 CONF_SUFFIX = ".dubtitles.conf.json"
-SRT_SUFFIX = ".eng.dubtitles.srt"
-ASS_SUFFIX = ".eng.dubtitles.ass"
+# The WORKING names (#429): a verdict re-opens the episode through them, and the delivered
+# file stays visible until the merge pass publishes the result over it.
+SRT_SUFFIX = names.WORK_SRT
+ASS_SUFFIX = names.WORK_ASS
 
 
 def _write_srt(path: str, rows: list, texts: list) -> None:

@@ -14,8 +14,8 @@ from dubtitlerr.core import artifact_store
 from tools import reopen_for_signs as rfs
 
 CONF = ".dubtitles.conf.json"
-SRT = ".eng.dubtitles.srt"
-ASS = ".eng.dubtitles.ass"
+SRT = ".eng.dubtitles.srt.work"
+ASS = ".eng.dubtitles.ass.work"
 STAMP = ".dubtitles.done"
 
 

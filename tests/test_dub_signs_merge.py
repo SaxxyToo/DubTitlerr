@@ -213,7 +213,7 @@ def _signs_setup(tmp_path, monkeypatch, writer):
     stem = srt[: -len(dsm.SUFFIX)]
     monkeypatch.setattr(dsm, "find_video", lambda s: str(tmp_path / "ep.mkv"))
     monkeypatch.setattr(dsm, "build", lambda video, dub_srt, out_ass: writer(out_ass))
-    return srt, stem, stem + ".eng.dubtitles.ass"
+    return srt, stem, stem + ".eng.dubtitles.ass.work"
 
 
 def _write_ass(path, text="[Script Info]\nbad\n"):
@@ -317,7 +317,7 @@ def _real_build_setup(tmp_path, monkeypatch):
 
 def test_real_build_saves_to_a_part_path(tmp_path, monkeypatch):
     srt = _real_build_setup(tmp_path, monkeypatch)
-    part = str(tmp_path / "ep.eng.dubtitles.ass.part")
+    part = str(tmp_path / "ep.eng.dubtitles.ass.work.part")
     status, signs, dub = dsm.build("fake.mkv", srt, part)
     assert (status, signs) == ("ok", 1) and dub == 2
     assert os.path.getsize(part) > 0
@@ -329,7 +329,7 @@ def test_process_one_with_the_real_build_installs_the_ass(tmp_path, monkeypatch)
     srt = _real_build_setup(tmp_path, monkeypatch)
     stem = srt[: -len(dsm.SUFFIX)]
     assert dsm.process_one(srt) == "merged"
-    ass = stem + ".eng.dubtitles.ass"
+    ass = stem + ".eng.dubtitles.ass.work"
     assert os.path.getsize(ass) > 0
     assert not os.path.exists(ass + ".part")
     assert not os.path.exists(srt)
@@ -1517,7 +1517,7 @@ def test_outside_a_mixed_track_a_bare_alignment_on_a_dialogue_style_is_still_kep
 
 
 def _mixed_build(tmp_path, monkeypatch, dedicated):
-    srt = tmp_path / "ep.eng.dubtitles.srt"
+    srt = tmp_path / "ep.eng.dubtitles.srt.work"
     srt.write_text("1\n00:00:00,000 --> 00:00:01,000\nDub one\n\n", encoding="utf-8")
     track = pysubs2.SSAFile()
     track.styles["Default"] = pysubs2.SSAStyle()
@@ -1541,7 +1541,7 @@ def _mixed_build(tmp_path, monkeypatch, dedicated):
 def test_build_lifts_unplaced_lines_of_a_text_forced_track_to_the_top(tmp_path, monkeypatch):
     """#414: a SubRip forced track converts to ASS with every line at the bottom, under the dub
     dialogue. Lines with no placement go to the top; an explicit placement is kept."""
-    srt = tmp_path / "ep.eng.dubtitles.srt"
+    srt = tmp_path / "ep.eng.dubtitles.srt.work"
     srt.write_text("1\n00:00:01,000 --> 00:00:02,000\nDub line.\n\n", encoding="utf-8")
     track = pysubs2.SSAFile()
     track.append(pysubs2.SSAEvent(start=2000, end=3000, text="NIGHT CITY POLICE", style="Default"))
@@ -1658,8 +1658,8 @@ def test_process_one_keeps_the_srt_when_the_track_had_no_kept_signs(tmp_path, mo
 
     stem = str(srt)[: -len(dsm.SUFFIX)]
     assert srt.exists(), "the dialogue-only .srt must survive (mux's fallback depends on it)"
-    assert not os.path.exists(stem + ".eng.dubtitles.ass")
-    assert not os.path.exists(stem + ".eng.dubtitles.ass.part")
+    assert not os.path.exists(stem + ".eng.dubtitles.ass.work")
+    assert not os.path.exists(stem + ".eng.dubtitles.ass.work.part")
     rec = common.read_stages(stem)["signs"]
     assert (rec["outcome"], rec["detail"]) == ("ok", "no-signs"), rec
 
