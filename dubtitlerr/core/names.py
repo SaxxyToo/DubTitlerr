@@ -46,14 +46,6 @@ def work_files(stem: str) -> list[str]:
     return [stem + s for s in WORK_SUFFIXES if os.path.exists(stem + s)]
 
 
-def stem_of(path: str) -> str | None:
-    """The episode stem of a working or house-named subtitle path, else None."""
-    for s in WORK_SUFFIXES + HOUSE_SUFFIXES:
-        if path.endswith(s):
-            return path[: -len(s)]
-    return None
-
-
 def subtitle_revision(path: str, data: bytes) -> str:
     """Bind gate approval to both the subtitle format and the exact input bytes."""
     fmt = "ass" if is_ass(path) else "srt"

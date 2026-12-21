@@ -475,11 +475,6 @@ def write_conf(stem, rows):
     artifact_store.put_json(stem, "text-build", {"text_version": TEXT_VERSION, "at": round(time.time(), 3)})
 
 
-def conf_rows(stem):
-    """The card list, or [] when the episode has no usable conf."""
-    return read_conf(stem) or []
-
-
 _PROCESS_BOOT_ID = uuid.uuid4().hex
 
 

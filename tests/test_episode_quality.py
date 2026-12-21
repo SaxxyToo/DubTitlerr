@@ -31,6 +31,12 @@ ASS_HEADER = (
 )
 
 
+def _report_view(stem):
+    """The stored report with staleness applied, or None (what the review page reads)."""
+    doc = artifact_store.get_json(stem, eq.QUALITY_KIND)
+    return eq.apply_staleness(doc) if isinstance(doc, dict) else None
+
+
 def ass(cues):
     """An ASS document from (start, end, style, text) tuples."""
     return ASS_HEADER + "".join(f"Dialogue: 0,{a},{b},{style},,0,0,0,,{text}\n" for a, b, style, text in cues)
@@ -387,14 +393,14 @@ def test_q07_an_old_store_without_reports_is_untouched_by_reading(tmp_path):
     # The store has the normal artifacts but no quality row: reading must report nothing
     # and must not backfill a report.
     assert artifact_store.get_json(stem, eq.QUALITY_KIND) is None
-    assert eq.report_view(stem) is None
+    assert _report_view(stem) is None
     assert artifact_store.get_json(stem, eq.QUALITY_KIND) is None
 
 
 def test_q08_policy_change_marks_the_old_report_stale_and_recompute_needs_no_asr(tmp_path, monkeypatch):
     stem, path = fixture_show(tmp_path)
     first = eq.record_episode_quality(stem, artifact_path=path)
-    assert eq.report_view(stem)["report_state"] == "complete"
+    assert _report_view(stem)["report_state"] == "complete"
     before_bytes = open(path, "rb").read()
 
     from dubtitlerr.pipeline import generate
@@ -407,7 +413,7 @@ def test_q08_policy_change_marks_the_old_report_stale_and_recompute_needs_no_asr
     # A report-only policy change: tighter reading speed limit (6 cps: card 0 is 6.0 cps
     # exactly at the limit -> slack allows it; use 5 cps so "Hello there." is over and "Hi!" is not).
     monkeypatch.setitem(eq.DEFAULT_POLICY, "max_cps", 5.0)
-    stale = eq.report_view(stem)
+    stale = _report_view(stem)
     assert stale["report_state"] == "stale"
     assert stale["stale_reason"] == "policy_changed"
     assert stale["content_digest"] == first["content_digest"]
@@ -415,7 +421,7 @@ def test_q08_policy_change_marks_the_old_report_stale_and_recompute_needs_no_asr
     assert recomputed["policy_revision"] != first["policy_revision"]
     assert recomputed["report_state"] == "complete"
     assert recomputed["reading_speed"]["over_limit"] == 1  # "Hello there." (12 chars / 2 s = 6 cps) is now over 5 cps
-    assert eq.report_view(stem)["report_state"] == "complete"
+    assert _report_view(stem)["report_state"] == "complete"
     assert open(path, "rb").read() == before_bytes
 
 
@@ -590,7 +596,7 @@ def test_mux_records_a_quality_report_without_changing_publication(tmp_path, mon
     before = open(stem + mux.ASS_SUFFIX, "rb").read()
     result = mux.process(video, apply=True)
     assert result == ("muxed" if mode == "mux" else "sidecar")
-    report = eq.report_view(stem)
+    report = _report_view(stem)
     assert report is not None and report["report_state"] == "complete"
     assert report["dialogue_cues"] == 1
     if mode == "mux":
@@ -621,7 +627,7 @@ def test_a_dry_run_records_nothing(tmp_path, monkeypatch):
 def test_quality_is_captured_after_the_stamp_so_first_publication_provenance_is_complete(tmp_path, monkeypatch, mode):
     mux, video, stem = _mux_ready(tmp_path, monkeypatch, mode)
     assert mux.process(video, apply=True) == ("muxed" if mode == "mux" else "sidecar")
-    report = eq.report_view(stem)
+    report = _report_view(stem)
     assert report is not None
     prov = report["provenance"]
     assert prov["config"]["output_mode"] == mode
@@ -632,14 +638,14 @@ def test_quality_is_captured_after_the_stamp_so_first_publication_provenance_is_
 def test_sidecar_redelivery_refreshes_provenance_to_the_new_stamp(tmp_path, monkeypatch):
     mux, video, stem = _mux_ready(tmp_path, monkeypatch, "sidecar")
     assert mux.process(video, apply=True) == "sidecar"
-    first = eq.report_view(stem)
+    first = _report_view(stem)
     assert first["provenance"]["inputs"]["video_size"] == 100
 
     # Change the video: the old stamp no longer matches, so this is a re-delivery.
     with open(video, "wb") as f:
         f.write(b"z" * 250)
     assert mux.process(video, apply=True) == "sidecar"
-    second = eq.report_view(stem)
+    second = _report_view(stem)
     assert second["provenance"]["inputs"]["video_size"] == 250
     assert second["provenance"]["config"]["output_mode"] == "sidecar"
     assert second["provenance"]["inputs"]["video_mtime"] == os.stat(video).st_mtime
@@ -661,7 +667,7 @@ def test_an_evaluation_failure_is_recorded_as_a_visible_error_state(tmp_path, mo
     assert stored["dialogue_cues"] is None, "a computation failure must never look like a clean zero report"
     assert "report_computation_failed" in stored["unavailable_reasons"]
     assert artifact_store.meta(stem, eq.QUALITY_KIND)["report_state"] == "error"
-    assert eq.report_view(stem)["report_state"] == "error"
+    assert _report_view(stem)["report_state"] == "error"
 
 
 def test_cli_recomputes_from_stored_evidence_without_the_sidecar(tmp_path, capsys):

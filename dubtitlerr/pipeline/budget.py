@@ -131,15 +131,6 @@ def parse_micro(value, *, field: str = "amount"):
     return int(micro)
 
 
-def format_micro(amount_micro, currency: str = "") -> str:
-    """Human-readable amount for logs/CLI; trimming trailing zeros."""
-    d = (decimal.Decimal(int(amount_micro)) / MICRO).normalize()
-    s = format(d, "f")
-    if "." in s:
-        s = s.rstrip("0").rstrip(".")
-    return f"{currency} {s}".strip()
-
-
 # --- configured prices (only what the operator set) ----------------------------------
 
 

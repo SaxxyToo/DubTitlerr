@@ -57,8 +57,6 @@ def test_microcurrency_parsing_is_exact_decimal_not_float():
     for bad in ("-1", "abc", "nan", "inf", "0.0000001"):
         with pytest.raises(budget.BudgetError):
             budget.parse_micro(bad)
-    assert budget.format_micro(6000, "USD") == "USD 0.006"
-    assert budget.format_micro(100_000, "USD") == "USD 0.1"
 
 
 # --- prices are only what was configured ----------------------------------------------
