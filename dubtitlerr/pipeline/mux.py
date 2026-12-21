@@ -358,8 +358,10 @@ def _stages_ran(stem: str, src: str) -> dict:
 
 def build_cmd(info, orig, ass, out):
     """Returns (mkvmerge cmd, [dropped track descriptions]). Keeps eng/dut + the original
-    language audio, and eng/orig/mul/signs-songs subs; sets eng audio + Dubtitles default;
-    keeps video + all attachments. ``info`` is an ``mkvmerge -J`` dict (passed for testability)."""
+    language audio, and eng/orig/mul/signs-songs subs; makes ONE English audio track the
+    default (the first that is not a commentary) and leaves the Dubtitles track off by
+    default; keeps video + all attachments. ``info`` is an ``mkvmerge -J`` dict (passed for
+    testability)."""
     keep = KEEP_LANGS | original_langs(info)
     audio_keep, sub_keep, dropped = [], [], []
     for t in info.get("tracks", []):
@@ -383,11 +385,21 @@ def build_cmd(info, orig, ass, out):
     # only-sub-is-our-old-dubtitle case: without -S the file ends up with TWO Dubtitles
     # tracks, and verify() (presence-only) would pass it and stamp it.
     cmd += ["-s", ",".join(sub_keep)] if sub_keep else ["-S"]
+    # One default audio track. Flagging every English track "yes" (a 5.1 dub, its 2.0 downmix
+    # and a commentary) leaves the choice to each player, and some pick the commentary.
+    english = [
+        t
+        for t in info.get("tracks", [])
+        if t["type"] == "audio"
+        and str(t["id"]) in audio_keep
+        and ((t.get("properties") or {}).get("language") or "").lower() in ("eng", "en")
+    ]
+    spoken = [t for t in english if not media_select.is_commentary((t.get("properties") or {}).get("track_name") or "")]
+    default_audio = str((spoken or english)[0]["id"]) if english else None
     for t in info.get("tracks", []):
         tid = t["id"]
-        lang = ((t.get("properties") or {}).get("language") or "").lower()
         if t["type"] == "audio" and str(tid) in audio_keep:
-            cmd += ["--default-track-flag", f"{tid}:{'yes' if lang in ('eng', 'en') else 'no'}"]
+            cmd += ["--default-track-flag", f"{tid}:{'yes' if str(tid) == default_audio else 'no'}"]
         elif t["type"] == "subtitles" and str(tid) in sub_keep:
             cmd += ["--default-track-flag", f"{tid}:no"]
     cmd += [

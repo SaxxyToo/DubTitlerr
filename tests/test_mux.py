@@ -107,6 +107,27 @@ def test_build_cmd_audio_and_sub_flags():
     assert "0:no" in cmd  # dubtitle is not force-enabled
 
 
+def _audio_defaults(cmd):
+    flags = [cmd[i + 1] for i, x in enumerate(cmd) if x == "--default-track-flag"]
+    return {f.split(":")[0]: f.split(":")[1] for f in flags}
+
+
+def test_build_cmd_flags_exactly_one_english_audio_default_skipping_commentary():
+    commentary = aud(1, "eng")
+    commentary["properties"]["track_name"] = "Director's Commentary"
+    info = {"tracks": [aud(0, "jpn", default=True), commentary, aud(2, "eng"), aud(3, "eng")]}
+    cmd, _ = mux.build_cmd(info, "ep.mkv", "ep.ass", "out.mkv")
+    flags = _audio_defaults(cmd)
+    assert [tid for tid in ("0", "1", "2", "3") if flags[tid] == "yes"] == ["2"]
+
+
+def test_build_cmd_falls_back_to_a_commentary_when_it_is_the_only_english_audio():
+    commentary = aud(1, "eng")
+    commentary["properties"]["track_name"] = "Commentary"
+    cmd, _ = mux.build_cmd({"tracks": [aud(0, "jpn", default=True), commentary]}, "ep.mkv", "ep.ass", "out.mkv")
+    assert _audio_defaults(cmd)["1"] == "yes"
+
+
 # --- C16: verify() duration check is the truncation canary --------------------
 
 
