@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 
+import pytest
 import store_seed
 
 from dubtitlerr.core import artifact_store
@@ -523,3 +524,49 @@ def test_a_newer_epoch_stamp_is_current_on_a_downgrade(tmp_path):
     shutil.copy(E86_ASS, path)
     artifact_store.put_json(stem, "restoration", {"epoch": 4, "path": path, **restoration._fingerprint(path)})
     assert restoration.is_stale(stem) is False
+
+
+# --- apostrophes that change the word (#424) ---------------------------------
+
+
+@pytest.mark.parametrize(
+    "before, after",
+    [
+        ("Well, let's go.", "We'll, let's go."),
+        ("We were there.", "We we're there."),
+        ("It lost its way.", "It lost it's way."),
+        ("I'll be fine.", "Ill be fine."),
+        ("Let's go.", "Lets go."),
+        ("He'll see.", "Hell see."),
+        ("I can't.", "I cant."),
+    ],
+)
+def test_an_apostrophe_that_makes_another_word_is_refused(before, after):
+    assert not restoration.invariant_ok(before, after)
+
+
+@pytest.mark.parametrize(
+    "before, after",
+    [
+        ("I dont know", "I don't know."),
+        ("youre late", "You're late."),
+        ("its fine, isnt it", "Its fine, isn't it?"),  # 'its' untouched; 'isnt' is no other word
+        ("'Hello,' he said", "‘Hello,’ he said."),  # quote marks are not inside a word
+        ("rock n roll", "rock 'n' roll"),
+        ("goin home", "goin' home"),
+    ],
+)
+def test_ordinary_apostrophe_restoration_still_passes(before, after):
+    assert restoration.invariant_ok(before, after)
+
+
+def test_apostrophe_marks_align_with_word_tokens():
+    samples = [
+        "I don't know, 'kay?",
+        "{\\i1}It's{\\i0} rock 'n' roll\\Nand that's that",
+        "a'b a' b '' x’y",
+        "Ça va? l'été, d'accord",
+    ]
+    for text in samples:
+        marks = tuple(restoration._NUMBER_WORDS.get(t, t) for t, _ in restoration._apostrophe_marks(text))
+        assert marks == restoration.word_tokens(text), text
