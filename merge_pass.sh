@@ -247,6 +247,7 @@ find "$@" -type f \( -name "*.eng.dubtitles.srt.work" -o -name "*.eng.dubtitles.
 	# under a folder such as ".../Other/" must not lose every episode to the "Other" extra.
 	R="$ROOT_ABS" P="/$PATTERN/" awk 'BEGIN { r = ENVIRON["R"]; p = tolower(ENVIRON["P"]) } tolower(substr($0, length(r) + 1)) !~ p' |
 	sed -E 's/\.eng\.dubtitles\.(srt|ass)(\.work)?$//' | sort -u | in_scope | while IFS= read -r stem; do
+	exec 8<&-
 	# window closed (container_run.sh got SIGTERM): start no new stem. This loop is a pipe
 	# subshell, so `break`, not `exit`: the census and the COMPLETE/DONE lines below still run.
 	if stop_requested; then
@@ -258,6 +259,22 @@ find "$@" -type f \( -name "*.eng.dubtitles.srt.work" -o -name "*.eng.dubtitles.
 	if ! hold_while_paused; then
 		echo "merge_pass: soft stop while paused, not starting $stem"
 		break
+	fi
+	# A claim lasts through repair, signs and publication. Release the preceding
+	# descriptor even after a continue. Never create a lock file beside the video.
+	_video=
+	for ext in mkv mp4 m4v; do
+		if [ -f "$stem.$ext" ]; then
+			_video="$stem.$ext"
+			break
+		fi
+	done
+	if [ -n "$_video" ]; then
+		# Redirect a group so a concurrent removal cannot abort a POSIX shell's exec.
+		if ! { exec 8<&7; } 7<"$_video" || ! flock -n 8; then
+			echo "skip: episode busy or lock unavailable, will retry $stem"
+			continue
+		fi
 	fi
 	detail_logged && echo "detail merge: $stem"
 	marker_has "$stem" fail && continue # generate crashed on it -> skip

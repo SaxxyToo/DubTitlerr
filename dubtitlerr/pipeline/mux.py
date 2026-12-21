@@ -43,6 +43,7 @@ Requires mkvtoolnix (mkvmerge) + ffprobe.  Built with help of Claude (Anthropic)
 """
 
 import argparse
+import base64
 import errno
 import hashlib
 import json
@@ -54,7 +55,6 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 
 from dubtitlerr.core import artifact_store, media_select, names, unresolved
@@ -65,6 +65,8 @@ from dubtitlerr.core.common import (
     STAMP_SUFFIX,
     TRACK_NAME,
     adopt_legacy_work,
+    atomic_write_bytes,
+    claim_episode,
     find_video,
     is_our_track,
     legacy_work_source,
@@ -560,6 +562,8 @@ def delivered(stem: str) -> bool:
     video = find_video(stem)
     if video is None:
         return False
+    if OUTPUT_MODE == "sidecar" and artifact_store.exists(stem, PENDING):
+        return False  # --adopt must finish the interrupted transaction
     return already_delivered(read_stamp(stem + STAMP_SUFFIX), video)
 
 
@@ -570,6 +574,9 @@ def has_work(stem: str) -> bool:
     common.adopt_legacy_work). An episode whose only file is its delivered subtitle has
     nothing to publish -- a stale one waits for generate to rebuild it.
     """
+    if OUTPUT_MODE == "sidecar" and artifact_store.exists(stem, PENDING):
+        if not _finish_pending(stem) or delivered(stem):
+            return False
     video = find_video(stem)
     if video is not None:
         adopted = adopt_legacy_work(stem, video, OUTPUT_MODE)
@@ -638,39 +645,102 @@ def _record_quality(stem, src):
         log(f"  WARNING: quality report failed ({e})")
 
 
-def _publish_and_stamp(orig, src, dest, stamp, stages):
-    """Keep the last delivery until the new stamp commits, including on store exceptions."""
-    renamed = os.path.abspath(dest) != os.path.abspath(src)
-    previous = None
-    swapped = False
+PENDING = "sidecar-pending"
+
+
+def _install_sidecar(path, data, mode, uid, gid):
+    atomic_write_bytes(path, data, mode=mode, fsync=True)
     try:
-        if renamed:
-            if os.path.exists(dest):
-                # The private backup stays beside the destination, even on mounts without hard links.
-                with tempfile.NamedTemporaryFile(dir=os.path.dirname(dest), suffix=".sidecar-rollback", delete=False) as f:
-                    previous = f.name
-                shutil.copy2(dest, previous)
-            os.replace(src, dest)
-            swapped = True
-        output = {"file": os.path.basename(dest), "size": os.path.getsize(dest), "sha256": _file_sha256(dest)}
+        os.chown(path, uid, gid)
+    except OSError as err:
+        log(f"  WARNING: could not restore sidecar ownership ({err})")
+
+
+def _finish_pending(stem):
+    try:
+        _recover_sidecar(stem)
+    except (OSError, ValueError, KeyError, TypeError) as err:
+        log(f"  WARNING: sidecar recovery pending ({err})")
+        write_stage(stem, "mux", "refused", "sidecar-recovery-pending")
+        return False
+    return True
+
+
+def _recover_sidecar(stem):
+    """Resolve the interrupted swap only if the delivery still matches our record.
+
+    The work file survives until the stamp commits. The previous delivery and both
+    digests are stored together, so a restart can distinguish either side of the swap.
+    """
+    pending = artifact_store.get_json_strict(stem, PENDING)
+    if pending is None:
+        return
+    suffix = pending["work"]
+    if suffix not in names.WORK_SUFFIXES:
+        raise OSError("invalid pending sidecar type")
+    src = stem + suffix
+    dest = sidecar_target(stem, src)
+    output = pending["output"]
+    if output["file"] != os.path.basename(dest) or dest.endswith(gc.SOURCED_SUFFIXES):
+        raise OSError("pending sidecar destination changed")
+    current = _file_sha256(dest) if os.path.exists(dest) else None
+    stamp = artifact_store.get_json_strict(stem, "done") or {}
+    if not isinstance(stamp, dict):
+        raise ValueError("malformed delivery stamp")
+    if current == output["sha256"] and stamp.get("output") == output and stamp_mode(stamp) == "sidecar":
+        _drop_superseded_delivery(stem, dest)
+        write_stage(stem, "mux", "ok")
+        _record_quality(stem, dest)
+        if os.path.exists(src) and _file_sha256(src) == current:
+            os.unlink(src)
+    elif current == pending["previous_hash"]:
+        pass  # publication never reached the swap, or rollback already succeeded
+    elif current != output["sha256"]:
+        raise OSError("delivery changed during interrupted publication; keeping both copies")
+    elif pending["previous_hash"] is None:
+        os.unlink(dest)
+    else:
+        previous = base64.b64decode(pending["previous"], validate=True)
+        if hashlib.sha256(previous).hexdigest() != pending["previous_hash"]:
+            raise OSError("unreadable previous delivery")
+        _install_sidecar(dest, previous, pending["mode"], pending["uid"], pending["gid"])
+    artifact_store.delete(stem, PENDING)
+
+
+def _publish_and_stamp(orig, src, dest, stamp, stages):
+    """Keep the work file discoverable through a crash, including for custom suffixes."""
+    stem = os.path.splitext(orig)[0]
+    src, dest = os.fspath(src), os.fspath(dest)
+    with open(src, "rb") as f:
+        data = f.read()
+        st = os.fstat(f.fileno())
+    output = {
+        "file": os.path.basename(dest),
+        "size": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "publication": secrets.token_hex(16),
+    }
+    if src not in (stem + names.WORK_ASS, stem + names.WORK_SRT) or os.path.abspath(src) == os.path.abspath(dest):
+        raise OSError("expected separate work and delivery paths")
+    pending = {"work": src[len(stem) :], "output": output, "previous_hash": None}
+    if os.path.exists(dest):
+        with open(dest, "rb") as f:
+            previous = f.read()
+            old = os.fstat(f.fileno())
+        pending.update(
+            previous=base64.b64encode(previous).decode("ascii"),
+            previous_hash=hashlib.sha256(previous).hexdigest(),
+            mode=old.st_mode & 0o777,
+            uid=old.st_uid,
+            gid=old.st_gid,
+        )
+    artifact_store.put_json(stem, PENDING, pending)
+    try:
+        _install_sidecar(dest, data, st.st_mode & 0o777, st.st_uid, st.st_gid)
         write_stamp(stamp, orig, stages=stages, mode="sidecar", output=output)
     except BaseException:
-        if swapped:
-            try:
-                os.replace(dest, src)
-                if previous:
-                    os.replace(previous, dest)
-                    previous = None
-            except OSError as err:
-                log(f"  ERROR: sidecar rollback failed ({err}); previous delivery retained at {previous}")
-                previous = None  # never discard a backup if recovery itself failed
+        _recover_sidecar(stem)
         raise
-    finally:
-        if previous:
-            try:
-                os.unlink(previous)
-            except OSError as err:
-                log(f"  WARNING: could not remove sidecar backup ({err})")
 
 
 def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
@@ -679,7 +749,7 @@ def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
     Idempotent through the same version-aware stamp mux writes, with "mode": "sidecar"
     recorded so a later switch to mux mode re-muxes instead of reading this stamp as done.
     The stamp describes the VIDEO's size+mtime, which is what makes a replaced episode
-    regenerate -- exactly as in mux mode. A failed stamp write renames the artifact back:
+    regenerate -- exactly as in mux mode. A failed stamp write restores the previous delivery:
     a sidecar the finder can no longer see would otherwise be stranded work."""
     dest = sidecar_target(stem, src)
     if not apply:
@@ -747,6 +817,8 @@ def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
         # Capture AFTER the stamp exists: on a first delivery the report must see the new
         # mode/size/mtime, and on re-delivery it must not carry the previous stamp's values.
         _record_quality(stem, dest)
+        os.unlink(src)
+        artifact_store.delete(stem, PENDING)
         log(f"  sidecar kept: {os.path.basename(dest)} (video untouched)")
         return "sidecar"
     except OSError as e:
@@ -914,6 +986,8 @@ def process(orig, apply):
         return "probe-failed"
     # ORIGINAL_ENGLISH publishes like a dub (#415).
     if apply:
+        if artifact_store.exists(stem, PENDING) and not _finish_pending(stem):
+            return "recovery-pending"
         cleanup_old_temps(stem)
     stamp = stem + STAMP_SUFFIX
     src = sub_source(stem)
@@ -1164,7 +1238,12 @@ def main(argv=None):
                 vids += [os.path.join(dp, f) for f in files if f.lower().endswith((".mkv", ".mp4", ".m4v"))]
     counts = {}
     for v in vids:
-        res = process(v, a.apply)
+        claim = claim_episode(v, inherited=8) if a.apply else None
+        try:
+            res = "claim-deferred" if a.apply and claim is None else process(v, a.apply)
+        finally:
+            if claim is not None:
+                os.close(claim)
         counts[res] = counts.get(res, 0) + 1
         if res not in ("no-sub", "already-muxed", "already-sidecar"):
             log(f"{res}: {os.path.basename(v)}")

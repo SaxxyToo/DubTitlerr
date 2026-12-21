@@ -63,6 +63,7 @@ from dubtitlerr.core.common import (
     STAMP_SUFFIX,
     VIDEO_EXTS,
     atomic_write,
+    claim_episode,
     load_extras,
     out_for,
     read_stamp,
@@ -2015,25 +2016,43 @@ def main():
             break
         log("→", os.path.basename(v), "(text)")
         no_glossary += _no_glossary_warning(show, os.path.basename(v))
-        if _force_redo():
-            # Park the delivered output and its markers so this replay's srt/conf replace
-            # them and the merge pass re-muxes. keep_words: the replay needs words.json.
-            force_park_sidecars(os.path.splitext(v)[0], keep_words=True)
+        claim = claim_episode(v)
+        if claim is None:
+            statuses[v] = "claim-deferred"
+            continue
         try:
+            if artifact_store.exists(os.path.splitext(v)[0], "sidecar-pending"):
+                log("  pending sidecar publication, deferring to merge")
+                statuses[v] = "recovery-pending"
+                continue
+            if _force_redo():
+                # Park the delivered output and its markers so this replay's srt/conf replace
+                # them and the merge pass re-muxes. keep_words: the replay needs words.json.
+                force_park_sidecars(os.path.splitext(v)[0], keep_words=True)
             statuses[v] = process_text(v)
             log("  ", statuses[v])
         except Exception as e:  # noqa: BLE001
             statuses[v] = f"error: {type(e).__name__}"
             log("  ERROR", type(e).__name__, e)  # one bad sidecar must not abort the show
+        finally:
+            os.close(claim)
     for v in transcribe_todo:
         if common.stop_requested():
             log("stop requested: not starting", os.path.basename(v))
             break
         log("→", os.path.basename(v))
         no_glossary += _no_glossary_warning(show, os.path.basename(v))
-        if _force_redo():
-            force_park_sidecars(os.path.splitext(v)[0])
+        claim = claim_episode(v)
+        if claim is None:
+            statuses[v] = "claim-deferred"
+            continue
         try:
+            if artifact_store.exists(os.path.splitext(v)[0], "sidecar-pending"):
+                log("  pending sidecar publication, deferring to merge")
+                statuses[v] = "recovery-pending"
+                continue
+            if _force_redo():
+                force_park_sidecars(os.path.splitext(v)[0])
             status = process(v)  # one bad episode must not abort the show
             statuses[v] = status
             log("  ", status)
@@ -2124,6 +2143,8 @@ def main():
                 except Exception:  # noqa: BLE001
                     # A crash record that cannot be written must not turn a handled failure into an unhandled one.
                     pass
+        finally:
+            os.close(claim)
     # V2 C1: per-show run summary (glossaries/<show>.lastrun.json) -- one file per --root
     # invocation, since SHOW_NAME/GLOSSARY_FILE are per-run env (see load_glossary()).
     lastrun = build_lastrun(

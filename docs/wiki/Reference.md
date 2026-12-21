@@ -213,6 +213,24 @@ control path.
 
 ---
 
+## Worker coordination and interrupted sidecar delivery
+
+Run one worker per library. The supervisor claims the config directory before clearing
+the stop flag. Generation, merge, mux and the presentation and restoration sweeps also
+take a nonblocking advisory lock on the open video while they work. A busy episode waits
+for another pass. The video is opened read-only for locking, and process exit releases
+the lock. This requires compatible filesystem locking across mounts. Copies, a replacement
+inode and independent stores do not share a durable record of work.
+
+In sidecar mode the artifact store temporarily holds a `sidecar-pending` record with the
+previous subtitle, file metadata and the new delivery identity. Keep this store private.
+The working subtitle remains available until publication commits. An interruption before
+the delivery stamp commits allows the next pass to restore the previous subtitle and retry.
+After the stamp commits, recovery finishes cleanup. If the destination has changed independently,
+the worker refuses recovery and preserves the evidence. Inspect the working file, delivered
+file and stamp together before intervening. Never clear pending records as ordinary cache data.
+This recovery applies to external subtitles only. Embedded video delivery has separate recovery rules.
+
 ## Per-episode files
 
 Only three things belong beside the video: the media itself, the delivered subtitle
