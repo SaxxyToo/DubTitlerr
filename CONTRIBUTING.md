@@ -39,6 +39,7 @@ Write the failing test first. Tests mock HTTP and model calls and use fake crede
 ```sh
 scripts/check.sh          # ruff + the full Python suite
 scripts/check.sh --dash   # also the shell loops under dash (needs Docker)
+scripts/install-hooks.sh  # optional: a pre-commit hook that runs check.sh --fast (ruff only)
 ```
 
 Both must finish clean before a PR. CI runs the same gate on Python 3.11 and 3.13, plus the review

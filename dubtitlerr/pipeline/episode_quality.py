@@ -1060,12 +1060,6 @@ def apply_staleness(doc: dict) -> dict:
     return out
 
 
-def report_view(stem):
-    """The stored report for an episode with staleness applied, or None."""
-    doc = artifact_store.get_json(stem, QUALITY_KIND)
-    return apply_staleness(doc) if isinstance(doc, dict) else None
-
-
 def main(argv=None) -> int:
     import argparse
 

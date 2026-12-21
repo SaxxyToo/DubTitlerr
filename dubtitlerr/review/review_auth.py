@@ -812,6 +812,7 @@ def decide(method: str, path: str, headers) -> Decision:
 
 
 def role_for(method: str, path: str, headers) -> tuple:
+    """``decide``'s (role, status) pair. Test surface: the server itself calls ``decide`` (#362)."""
     d = decide(method, path, headers)
     return d.role, d.status
 

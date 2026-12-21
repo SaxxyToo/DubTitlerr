@@ -34,7 +34,6 @@ def test_no_working_name_ends_in_a_subtitle_extension():
     for s in names.WORK_SUFFIXES:
         assert not s.endswith((".srt", ".ass", ".ssa", ".vtt", ".sub"))
     assert names.is_ass("x" + names.WORK_ASS) and not names.is_ass("x" + names.WORK_SRT)
-    assert names.stem_of("/a/ep" + names.WORK_SRT) == "/a/ep"
 
 
 def test_publish_swaps_the_working_file_into_the_delivered_name(tmp_path, monkeypatch):

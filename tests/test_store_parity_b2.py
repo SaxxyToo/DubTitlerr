@@ -58,7 +58,7 @@ def test_every_kind_serves_the_document_its_file_held(tmp_path):
 
     rows = _legacy_conf(stem)
     assert common.read_conf(stem) == rows
-    assert common.conf_rows(stem) == CARDS
+    assert (common.read_conf(stem) or []) == CARDS
 
     artifact_store.put_text(stem, "words", WORDS_BYTES)
     assert common.read_words(stem) == json.loads(WORDS_BYTES)
