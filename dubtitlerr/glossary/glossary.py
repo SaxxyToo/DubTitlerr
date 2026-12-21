@@ -24,6 +24,8 @@ import json
 import os
 import re
 
+from dubtitlerr.glossary import terms
+
 try:  # V2 A4: tier-4 phonetic match. Optional dep -- degrade to the
     import jellyfish  # existing 3-tier behavior if it isn't installed (the image ships it).
 except ImportError:
@@ -139,16 +141,29 @@ def is_english(token: str) -> bool:
 
 
 def load_dict(cfg: dict) -> dict:
-    """Normalize a raw glossary dict into {names, phrases, token_fixes, phrase_fixes,
-    initial_prompt, show}: split hard_fixes into phrase (has space) vs token maps."""
+    """Normalize a raw glossary dict into the views every consumer reads.
+
+    ``terms.normalize`` supplies ``names``/``phrases`` deduplicated -- a repeated name, a name
+    that is already a phrase, and a multi-word name (which the per-token tiers can never match and
+    ``phrases`` already carries) are the only strings it moves, and it moves them to a list that
+    still carries them, so the union a prompt or a corrector sees is unchanged. The registry fields
+    (``terms``/``kinds``/``forms``/``status``) are passed through for the doctor, the editor and the
+    coverage report; no consumer is required to read them.
+    """
+    reg = terms.normalize(cfg)
     token_fixes, phrase_fixes = {}, {}
     for k, v in (cfg.get("hard_fixes") or {}).items():
         key = str(k).lower()
         (phrase_fixes if " " in key else token_fixes)[key] = v
     return {
         "show": cfg.get("show", ""),
-        "names": list(cfg.get("names") or []),
-        "phrases": list(cfg.get("phrases") or []),
+        "names": reg["names"],
+        "phrases": reg["phrases"],
+        "terms": reg["terms"],
+        "kinds": reg["kinds"],
+        "inferred": reg["inferred"],
+        "forms": reg["forms"],
+        "status": reg["status"],
         "token_fixes": token_fixes,
         "phrase_fixes": phrase_fixes,
         "initial_prompt": cfg.get("initial_prompt") or "",
