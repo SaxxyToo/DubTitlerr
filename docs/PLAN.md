@@ -11,37 +11,28 @@ Items marked **[owner]** wait on an owner decision. No agent starts them on its 
 
 ## 1. Goals and scoreboard
 
-**Who we build for.** Most viewers have only two things: the English dub audio, and English
-subtitles translated from the Japanese audio. Only some releases also carry the official English
-dub captions. The plan is judged on what the first group gets.
+**Who we build for.** Every user is assumed to have only two things: the English dub audio, and
+English subtitles translated from the Japanese audio. Some releases also carry English dub
+captions, but the pipeline assumes nobody does, so every user and host gets the same behaviour
+(#479). **Dub captions are the hidden answer key for scoring, never product input.**
 
-There are two goals, one per kind of episode:
+**The goal.** Subtitles for the dub audio that rival the official Netflix and Crunchyroll dub
+captions, built from the audio and the translation track alone: accurate words, correct names,
+correct punctuation, grammar and capitalisation, and professional presentation.
 
-- **A. Whisper episodes** (the release has no qualifying dub-caption track). Subtitles for the dub
-  audio that rival the official Netflix and Crunchyroll dub captions, built from the audio and the
-  translation track alone: accurate words, correct names, correct punctuation, grammar and
-  capitalisation, and professional presentation. **This is the main goal.**
-- **B. Caption-lane episodes** (the release carries a measured dub-caption track). The captions'
-  words kept exactly, with our timing and presentation, and a safe fallback to goal A whenever the
-  track is uncertain. Correcting the captions toward the audio is not a goal.
+**Dub captions in the pipeline** (#479 interview, 2026-12-21):
 
-**How the caption lane works** (confirmed in the interview):
+- A track is skipped if anything marks it as dub captions: a `Dub`, `Dubbed`, `Dubtitle`, `SDH` or
+  `CC` title, or a measured word-pair overlap with our transcript of at least 0.55. A real
+  translation with such a title is skipped too.
+- `.dub.en.*` files beside a video are never read and never touched.
+- With no translation track, an episode still goes through whisper and repair, unanchored, and is
+  published.
+- **The one exception:** an English-original show's English captions may be a repair reference.
+- Songs: the translation track's song lines where the release styles them; whisper lines inside
+  songs are dropped.
 
-- A track qualifies only by measurement: word-pair overlap with our transcript at least 0.55
-  (`reftracks.OVERLAP_MIN`), official or fan-edited alike. Dub tracks measured 0.65–0.90,
-  translation tracks 0.11–0.43.
-- It falls back to goal A if the track has under 100 words, under 85% of its words line up with
-  our recognition, or its cards cannot be timed.
-- The captions' words are never changed: no repair, no glossary.
-- Sound tags are stripped. Speaker labels stay exactly where the captions put them.
-- Each word takes its time from our recognition. Words we did not hear are spread inside their
-  caption's own window. The normal presentation pass then runs.
-- A speaker change inside one caption becomes a new card or a `- ` dash, even past the reading
-  speed limit.
-- Signs and song lyrics come from the translation track, as on whisper episodes, plus any the
-  caption track draws itself.
-
-### Headline score (goal A)
+### Headline score
 
 The answer key is the official dub captions on the gold set (the library episodes that carry them).
 The headline score copies what most viewers have: **the whisper path runs with the dub captions
@@ -62,9 +53,8 @@ baseline.
 
 ### Other rows
 
-- **Caption lane (goal B):** share of caption episodes that use the lane, why the rest fell back,
-  caption words kept (must stay 100%), and measure 4. There is no answer key for lane timing, so a
-  small owner listening check **[owner]** follows each timing change.
+- **No subtitles:** the same score with the translation track hidden too, for releases that have
+  none.
 - **English originals:** scored as their own row, never mixed into the headline.
 - **Non-gold signals:** on episodes without captions there is no answer key, so we watch signals
   that need none: ASR confidence, agreement with the translation track, measure 4, and fallback
@@ -76,16 +66,15 @@ scoreboard post a week shows whether we are getting closer.
 ## 2. Standing rules
 
 1. **One pipeline; automatic branches only.** Every episode goes through the same pipeline. It
-   may branch automatically on a *measured* property of the episode (the caption lane branches on
-   a caption track's measured overlap with our transcript), provided every branch is scored and
-   falls back safely when the measurement is uncertain. No per-show modes, user-facing settings or
+   may branch automatically on a *measured* property of the episode, provided every branch is
+   scored and falls back safely when the measurement is uncertain. No per-show modes, user-facing settings or
    opt-in switches.
 2. **Measure before shipping.** An accuracy change merges only with the scoreboard's before/after
    numbers. "Repaired N lines" or "admitted N" is not a result.
 3. **No show clearly worse.** A change must not make any show clearly worse on the headline score,
    and the non-gold signals must not drift. This replaces the old final holdout.
-4. **Captions stay hidden.** Anything that reads the dub captions is scored with them hidden. Only
-   the caption lane itself uses them, and it is scored as goal B.
+4. **Dub captions are scoring-only.** No product code uses them as text, timing or evidence
+   (#479). They are recognised only to be skipped, and English originals are the one exception.
 5. **Fix the default path.** If an idea helps only some episodes, say so, and branch only under
    rule 1.
 6. **Upkeep is allowed.** Maintenance, safety, reliability and clean-up work needs no scoreboard
@@ -97,8 +86,8 @@ scoreboard post a week shows whether we are getting closer.
 
 ## 3. Where we are
 
-- **Caption lane** is merged (#381, #384): about one episode in five with a qualifying track gets
-  the captions' words with our timing. Not yet in the library.
+- **Caption lane removed** (#479: #480, #481, #482). Episodes already built from captions keep
+  their files until the #450 clean re-run.
 - **Words.** On the headline score the whisper path is at 7.2% after repair (7.6% before; #391). About 40% of the remaining error is words the
   transcription never wrote. Transcribing the front-centre channel of surround dubs helps (#344).
 - **Disagreement with the captions** sits where whisper is unsure: its confidence on disputed
@@ -119,7 +108,7 @@ In this order. Each step names the number it moves. Every trial ships only if it
 headline score under rule 3.
 
 1. **Headline score** (Claude; baseline done in #391, rows in #393 and to come). Scorer and harness run the whisper path with the dub captions
-   hidden and the translation track visible; add the caption-lane, English-original and non-gold
+   hidden and the translation track visible; add the no-subtitles, English-original and non-gold
    rows. Baseline in the PR, then confirm or adjust the milestones.
 2. **Library pilot [owner]** (Hermes; alongside step 1). Back up the current output, deploy current
    `main`, re-run a pilot, compare old against new (`tools/gold/compare_runs.py`), then re-run the
@@ -143,13 +132,10 @@ headline score under rule 3.
    evidence, including inside one transcript segment (#351).
 8. **Presentation and delivery** (measure 4). Use translation-track cue timing as a check on our
    card timing. On whisper episodes, carry the translation track's signs and song lyrics into the
-   dubtitle track as the release draws them. On caption-lane episodes deliver one generated track
-   instead of sourced and generated side by side.
-9. **Caption-lane speaker labels.** Keep speaker labels on lane episodes (today they are
-   stripped with the sound tags), and carry translation-track signs and songs there too (step 8).
-10. **English originals.** Publish them through the same pipeline: the caption lane if the release
-   has qualifying English captions, else whisper and repair. Scored as their own row. The probe
-   that detects them stays fail-closed for dubs.
+   dubtitle track as the release draws them.
+9. **English originals.** Published through the same pipeline: whisper and repair, with their own
+   English captions allowed as a repair reference. Scored as their own row. The probe that detects
+   them stays fail-closed for dubs.
 
 Generate's repetition filter stays, and is included in the next measured audit of generate's
 filters on the headline score.
@@ -161,8 +147,8 @@ filters on the headline score.
 - **Accuracy:** numbers read as words (#277), reference offset sync (#278), name matching (#279,
   #324, #341, #345), scored repair targeting (#280 via #315), English-original probe (#281,
   #307/#329), repair guard (#320), front-centre channel (#344), repair model chosen (#284).
-- **Caption lane** (#360 → #381, #384), with dub-caption origins checked (#360) and the answer
-  key calibrated by listening (#288).
+- **Answer key** calibrated by listening (#288) and dub-caption origins checked (#360). The caption
+  lane (#381, #384) was built and then removed (#479).
 - **Presentation:** 20-frame minimum, short gaps closed, cleaned onsets, stretched-onset trim
   (#332, #343, #348); Dubtitles-only scoring (#350); run comparison tool (#355).
 - **Reliability:** crash resume, quality reports, ASR preflight, budget caps, storage and
@@ -213,7 +199,7 @@ come from the owner's plan interview on 2026-12-20 (#388) unless dated otherwise
 
 | Date | Decision |
 |---|---|
-| 2026-12-20 | **Two goals:** whisper episodes rival the dub captions (main goal); caption-lane episodes keep the captions' words exactly with our timing. |
+| 2026-12-20 | *(Superseded by #479.)* **Two goals:** whisper episodes rival the dub captions (main goal); caption-lane episodes keep the captions' words exactly with our timing. |
 | 2026-12-20 | **Headline score** = whisper path with the dub captions hidden and only the translation track visible, because most viewers have only dub audio and Japanese-audio English subtitles. |
 | 2026-12-20 | **Targets kept, near-term milestones added:** words 5%, names 80%, sentence ends 92%, commas 82%, capitals 97%, presentation 99%. |
 | 2026-12-20 | **Final holdout dropped.** Replaced by a show-by-show no-worse check and answer-key-free signals on non-gold episodes. |
@@ -221,12 +207,17 @@ come from the owner's plan interview on 2026-12-20 (#388) unless dated otherwise
 | 2026-12-20 | **Repair:** model and price ceiling kept (Qwen4 35B-A3B, under $0.10 per million input tokens); inputs to be redesigned. Reading speed becomes an audit flag only. |
 | 2026-12-20 | **Translation track** is used for names, repair hints, sentence ends and timing checks; on whisper episodes its signs and song lyrics are carried into the dubtitle track. |
 | 2026-12-20 | **One pipeline, automatic branches allowed** on a measured property with a safe fallback; no switches. Gates that only apply under dub-caption references are no longer a rule of their own: rule 1 covers them. |
-| 2026-12-20 | **Caption lane:** any measured dub-caption track qualifies, official or fan-edited. On lane episodes one generated track is delivered instead of sourced and generated side by side. |
-| 2026-12-20 | **Caption lane reviewed:** overlap threshold 0.55, fallback limits (100 words, 85% lined up, timing) and our word timing kept; caption words stay untouched; sound tags stripped but speaker labels kept; speaker-turn dashes even past reading speed; signs and songs from the translation track; checked by a scoreboard row plus an owner listening check after timing changes. |
+| 2026-12-20 | *(Superseded by #479.)* **Caption lane:** any measured dub-caption track qualifies, official or fan-edited. On lane episodes one generated track is delivered instead of sourced and generated side by side. |
+| 2026-12-20 | *(Superseded by #479.)* **Caption lane reviewed:** overlap threshold 0.55, fallback limits (100 words, 85% lined up, timing) and our word timing kept; caption words stay untouched; sound tags stripped but speaker labels kept; speaker-turn dashes even past reading speed; signs and songs from the translation track; checked by a scoreboard row plus an owner listening check after timing changes. |
 | 2026-12-20 | **English originals are published** through the same pipeline and scored as their own row. The probe stays fail-closed (#307). |
 | 2026-12-20 | **Timing changes:** only those that alter how subtitles feel need the owner; small fixes that raise measure 4 merge normally. |
 | 2026-12-20 | **Upkeep** (maintenance, safety, reliability) is no longer parked. |
 | 2026-12-20 | **Hermes may land code** in any area; accuracy changes carry the same scoreboard evidence. |
 | 2026-12-20 | **Library:** pilot now on current `main`, then show by show with owner approval; the pipeline restarts for new episodes once the pilot passes. |
 | 2026-12-20 | Generate's repetition filter stays and is rechecked in the next audit of generate's filters. |
+| 2026-12-21 | **Dub captions are scoring-only (#479).** Every user is assumed to have only the dub audio and the Japanese-audio English subtitles. The caption lane, dub-caption repair references and the dub-caption lyrics are removed; goal B is gone. Supersedes the 2026-12-20 rows on two goals and the caption lane. |
+| 2026-12-21 | **Skip rule:** a track is skipped if a Dub/Dubbed/Dubtitle/SDH/CC title or a measured overlap ≥ 0.55 marks it as dub captions. `.dub.en.*` files are left untouched and never read. No translation track: whisper and repair unanchored, still published. |
+| 2026-12-21 | **English originals:** their English captions may be a repair reference (the one exception). |
+| 2026-12-21 | **Scoring:** headline score plus a no-subtitles row; caption-lane rows dropped. Lane episodes already in the library are rebuilt by the #450 clean re-run. |
+| 2026-12-21 | **Bazarr panel** lists every subtitle, with dub captions marked "not used". |
 | 2026-12-20 | **Carried forward:** the dub captions hold up as the answer key (#288); songs and signs stay as the release draws them and scorers read only our dialogue style (#299); fixtures are synthetic (#336); Jellyfin is the only player in the deployment; the owner merges. |
