@@ -1183,6 +1183,21 @@ def signs_track_dedicated(video, sub_langs) -> bool:
     return _signs_plan(video, sub_langs)[1]
 
 
+def lyrics_text_streams(video, sub_langs) -> list[int]:
+    """English plain-text tracks that may carry the songs' lyrics, on a text-only release (#414).
+
+    Only when the release has NO ASS/SSA track: an ASS release already carries its songs as
+    styled events. The merge picks the dub's own caption track among these (its lyric lines are
+    what the dub sings); a track that names itself as the signs/forced track is left to the signs
+    path and is not returned here.
+    """
+    langs = set(sub_langs)
+    if _probe_sub_tracks(video, langs | {"zxx"}):
+        return []
+    text = _probe_sub_tracks(video, langs, TEXT_SUB_CODECS)
+    return [idx for idx, title, _lang in text if not SIGNS_TITLE.search(title or "")]
+
+
 def signs_track_is_text(video, sub_langs) -> bool:
     """True when the signs source is a plain-text signs/forced track (#414): its lines carry no
     style, so the merge places any line without a position at the top, clear of the dialogue."""
