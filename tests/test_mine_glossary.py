@@ -1039,7 +1039,7 @@ def test_prompt_fits_the_full_name_list_not_the_old_top_30_cut():
     assert "Voll" in p, p
     assert "Tomb" in p, p
     assert len(p) <= mine_glossary.MAX_PROMPT_CHARS
-    listed = [n.strip() for n in p.split("Spell names correctly: ", 1)[1].rstrip(".").split(",")]
+    listed = mine_glossary.prompt_terms(p)
     assert listed == names  # order preserved, nothing mangled
 
 
@@ -1047,7 +1047,7 @@ def test_prompt_never_splits_a_name_to_fit_the_budget():
     names = [f"Superlongcharactername{i:02d}" for i in range(40)]
     p = mine_glossary.build_machine_prompt("Show (2001) [tvdbid-1]", names)
     assert len(p) <= mine_glossary.MAX_PROMPT_CHARS
-    listed = [n.strip() for n in p.split("Spell names correctly: ", 1)[1].rstrip(".").split(",")]
+    listed = mine_glossary.prompt_terms(p)
     assert listed, "at least one name must fit"
     assert all(n in names for n in listed), listed
     assert len(listed) < len(names)  # the long ones cannot all fit, and that is fine
@@ -1080,7 +1080,7 @@ def test_rebuild_keeps_the_existing_orders_core_cast_first():
         "names": ["Alpha", "Beta", "Zed"],
     }
     mine_glossary.rebuild_machine_prompt(cfg, "X (2001) [tvdbid-1]")
-    listed = cfg["initial_prompt"].split("Spell names correctly: ", 1)[1].rstrip(".").split(", ")
+    listed = mine_glossary.prompt_terms(cfg["initial_prompt"])
     assert listed[:3] == ["Zed", "Alpha", "Beta"], listed
 
 
