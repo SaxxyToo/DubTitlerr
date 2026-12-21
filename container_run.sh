@@ -22,6 +22,29 @@ PYTHONPATH="$APP_DIR${PYTHONPATH:+:$PYTHONPATH}"
 export PYTHONPATH
 : "${STOP_FLAG:=/tmp/dubtitlerr.stop}"
 export STOP_FLAG
+: "${CONFIG_DIR:=/config}"
+export CONFIG_DIR
+mkdir -p "$CONFIG_DIR" || exit 1
+# >>> single worker
+# ONE worker per library. Nothing in the code locks across workers (AGENTS.md), so two workers
+# on the same library race on <stem>.muxtmp.mkv and re-transcribe each other's episodes. This
+# is the container-level claim: a second start on the same /config refuses to run instead of
+# racing, and the lock dies with the holder, so a crash-restarted worker needs no cleanup.
+if command -v flock >/dev/null 2>&1; then
+	exec 9>"$CONFIG_DIR/worker.lock" || {
+		echo "FATAL: cannot open the worker lock $CONFIG_DIR/worker.lock"
+		exit 1
+	}
+	if ! flock -n 9; then
+		echo "FATAL: another worker already holds $CONFIG_DIR/worker.lock — one worker per library (stop the other container before restarting)"
+		exit 1
+	fi
+else
+	echo "FATAL: flock(1) is missing. Install util-linux before starting the worker."
+	exit 1
+fi
+# <<< single worker
+
 rm -f "$STOP_FLAG" # a stale flag from an earlier `docker stop` + `docker start` must not stop a fresh run
 
 # External tools, checked once at boot. Every call site looks ffmpeg / ffprobe / mkvmerge /
@@ -38,8 +61,6 @@ fi
 # so it survives a recreate; container_run.sh materialises `paused` when it is absent BEFORE any
 # loop starts. That is the requirement Michael stated on 2026-11-19: starting the app must not
 # start it on the library. PROCESSING_BOOT_DEFAULT only covers a file deleted mid-run.
-: "${CONFIG_DIR:=/config}"
-export CONFIG_DIR
 : "${PROCESSING_STATE_FILE:=$CONFIG_DIR/processing.json}"
 export PROCESSING_STATE_FILE
 : "${PROCESSING_POLL_INTERVAL:=15}" # seconds a paused loop sleeps between boundary checks
@@ -66,11 +87,9 @@ if [ -f "$APP_DIR/dubtitlerr/review/review_settings_write.py" ]; then
 # openrouter-backed deployment: 2,329 refusals in 20 h, delivery half of every sweep lost).
 # The server-scope secrets stay confined to the review server below; these are the loops'
 # own stage keys, which the exporter reports as belonging to their scopes.
-if [ -f "$APP_DIR/dubtitlerr/review/review_settings_write.py" ]; then
 	for _scope in gen merge; do
 		eval "$(python3 -m dubtitlerr.review.review_settings_write export --scope "$_scope" --secrets-only 2>/dev/null)" || true
 	done
-fi
 fi
 # <<< stored settings
 # One id per container start. /api/status reports it, so a page that asked for a restart can tell the new server from the old one
@@ -89,7 +108,7 @@ export DT_VERSION
 # ffmpeg, ffprobe and mkvmerge resolve through PATH at every call site, so a build (or PATH)
 # that lacks one used to surface as a per-episode failure once the loops were already working
 # -- and a mux-stage failure can park an episode. Refuse at boot instead. Shell builtins only,
-# deliberately: like the flock below, this check must not depend on python or the app package
+# deliberately: like the flock above, this check must not depend on python or the app package
 # (a misbuilt app still boots; missing media binaries are a refusal). bsdtar is deliberately
 # not in the list: refs/acquire guards it per-feature (.rar reference archives only).
 _missing_bins=""
@@ -146,25 +165,6 @@ echo "==== dubtitle-builder up dubtitlerr ${DT_VERSION} $(date) — processing=$
 notify_send() {
 	python3 -m dubtitlerr.core.notify send "$@" >/dev/null 2>&1 || true
 }
-
-# >>> single worker
-# ONE worker per library. Nothing in the code locks across workers (AGENTS.md), so two workers
-# on the same library race on <stem>.muxtmp.mkv and re-transcribe each other's episodes. This
-# is the container-level claim: a second start on the same /config refuses to run instead of
-# racing, and the lock dies with the holder, so a crash-restarted worker needs no cleanup.
-if command -v flock >/dev/null 2>&1; then
-	exec 9>"$CONFIG_DIR/worker.lock" || {
-		echo "FATAL: cannot open the worker lock $CONFIG_DIR/worker.lock"
-		exit 1
-	}
-	if ! flock -n 9; then
-		echo "FATAL: another worker already holds $CONFIG_DIR/worker.lock — one worker per library (stop the other container, or give this one its own CONFIG_DIR)"
-		exit 1
-	fi
-else
-	echo "WARNING: flock(1) is missing — a second worker on $CONFIG_DIR would race (see AGENTS.md)"
-fi
-# <<< single worker
 
 # merge loop in the background. It checks the flag at the top of each iteration; the merge
 # pass in flight finishes first (merge_pass.sh stops starting new stems on its own).

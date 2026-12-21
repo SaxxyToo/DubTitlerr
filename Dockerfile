@@ -34,7 +34,7 @@ ENV PYTHONUNBUFFERED=1 \
 # libarchive-tools: bsdtar, for the .rar archives Jimaku entries ship (core/refs/acquire.py).
 # hadolint ignore=DL3008,DL3013
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg mkvtoolnix libarchive-tools ca-certificates wamerican tzdata \
+ && apt-get install -y --no-install-recommends ffmpeg mkvtoolnix libarchive-tools ca-certificates wamerican tzdata util-linux \
  && rm -rf /var/lib/apt/lists/*
 
 # jellyfish: glossary.py's phonetic name tier switches itself off when the import fails.
