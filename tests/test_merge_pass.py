@@ -949,3 +949,16 @@ def test_missing_probe_verdict_stops_before_repair(tmp_path):
         assert common.read_stages(stem)["mux"]["outcome"] == "probe-failed"
     res, calls = _gated_run(tmp_path, root)
     assert calls and "MERGE PASS COMPLETE" in res.stdout
+
+
+def test_busy_video_skips_merge_but_not_another_episode(tmp_path):
+    import fcntl
+
+    root, stem = _episode(tmp_path)
+    _second_episode(root)
+    with open(stem + ".mkv", "rb") as video:
+        fcntl.flock(video, fcntl.LOCK_EX)
+        result, calls = _gated_run(tmp_path, root)
+    assert result.returncode == 0
+    assert calls == ["repair ep02", "signs ep02", "mux ep02"]
+    assert "episode busy" in result.stdout

@@ -3668,3 +3668,76 @@ def test_a_text_build_deletes_the_removed_caption_lane_rows(monkeypatch, tmp_pat
     assert generate.process(str(v)) == "ok"
     assert " ".join(c["text"] for c in artifact_store.get_json(stem, "conf")) == "Hullo their."
     assert not any(artifact_store.exists(stem, kind) for kind in generate.RETIRED_TEXT_KINDS)
+
+
+def test_busy_video_is_skipped_before_force_parking(tmp_path, monkeypatch):
+    import fcntl
+
+    v = tmp_path / "episode.mkv"
+    v.write_bytes(b"video")
+    monkeypatch.setattr(generate_config, "ASR_BACKEND", "local")
+    monkeypatch.setattr(generate, "WhisperModel", lambda *a, **kw: object())
+    monkeypatch.setattr(generate, "_force_redo", lambda: True)
+    monkeypatch.setattr(generate, "force_park_sidecars", lambda *a, **kw: pytest.fail("busy episode parked"))
+    monkeypatch.setattr(generate, "process", lambda video: pytest.fail("busy episode transcribed"))
+    monkeypatch.setattr(sys, "argv", ["generate.py", str(v)])
+    with v.open("rb") as holder:
+        fcntl.flock(holder, fcntl.LOCK_EX)
+        generate.main()
+
+
+def test_claim_releases_after_crash_and_works_across_hardlinks(tmp_path):
+    import subprocess
+
+    v = tmp_path / "one.mkv"
+    v.write_bytes(b"video")
+    other = tmp_path / "other.mkv"
+    other.hardlink_to(v)
+    with subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import fcntl,sys,time; f=open(sys.argv[1],'rb'); fcntl.flock(f,2); print('ready',flush=True); time.sleep(20)",
+            str(v),
+        ],
+        stdout=subprocess.PIPE,
+    ) as worker:
+        try:
+            assert worker.stdout.readline() == b"ready\n"
+            assert generate.claim_episode(other) is None
+        finally:
+            worker.kill()
+    fd = generate.claim_episode(other)
+    assert fd is not None
+    os.close(fd)
+    assert len(list(tmp_path.iterdir())) == 2
+
+
+@pytest.mark.parametrize("stage", ["presentation", "restoration"])
+def test_maintenance_sweep_skips_a_busy_episode(stage, monkeypatch, tmp_path):
+    import fcntl
+
+    from dubtitlerr.pipeline import presentation, restoration
+
+    module = {"presentation": presentation, "restoration": restoration}[stage]
+    video = tmp_path / "busy.mkv"
+    video.write_bytes(b"video")
+    stem = os.path.splitext(str(video))[0]
+    common.write_stamp(stem + common.STAMP_SUFFIX, str(video), mode="sidecar")
+    monkeypatch.setattr(module, "is_stale", lambda stem: True)
+    monkeypatch.setattr(module, "apply_episode", lambda *a, **kw: pytest.fail("locked episode rebuilt"))
+    with video.open("rb") as holder:
+        fcntl.flock(holder, fcntl.LOCK_EX)
+        assert module.sweep([str(tmp_path)])["skipped"] == 1
+
+
+def test_unfinished_publication_blocks_forced_regeneration(tmp_path, monkeypatch):
+    v = tmp_path / "episode.mkv"
+    v.write_bytes(b"video")
+    artifact_store.put_json(str(v.with_suffix("")), "sidecar-pending", {"unresolved": True})
+    monkeypatch.setattr(generate_config, "ASR_BACKEND", "local")
+    monkeypatch.setattr(generate, "WhisperModel", lambda *a, **kw: object())
+    monkeypatch.setattr(generate, "_force_redo", lambda: True)
+    monkeypatch.setattr(generate, "force_park_sidecars", lambda *a, **kw: pytest.fail("pending publication parked"))
+    monkeypatch.setattr(sys, "argv", ["generate.py", str(v)])
+    generate.main()

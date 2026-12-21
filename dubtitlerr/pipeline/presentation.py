@@ -1569,7 +1569,8 @@ def sweep(roots: list[str], dry_run: bool = False, limit: int | None = None) -> 
         "style_failed": 0,
         "results": [],
     }
-    for stem in ordered:
+    stale = (stem for stem in ordered if style_is_stale(stem) or is_stale(stem))
+    for stem in common.claimed_sweep(stale, out, dry_run):
         # The style pass is independent of the card epoch: a font/margin change must
         # reach a delivered .ass even when its cards are already current.
         if style_is_stale(stem):

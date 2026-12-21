@@ -9,6 +9,7 @@ the pipeline, so any stage can import this without dragging the pipeline in and 
 risking a circular import.
 """
 
+import fcntl
 import json
 import os
 import re
@@ -975,6 +976,56 @@ def adopt_legacy_work(stem: str, video: str, mode: str | None = None) -> str | N
     except OSError:
         return None
     return dest
+
+
+def claim_episode(video, inherited=None):
+    """Claim the same video inode as merge_pass.sh, even across config directories.
+
+    Return an owned read-only descriptor, or None if the episode must be deferred.
+    Closing the descriptor (including on process death) releases the advisory lock.
+    """
+    fd = None
+    try:
+        if inherited is not None:
+            try:
+                if os.path.samestat(os.fstat(inherited), os.stat(video)):
+                    fd = os.dup(inherited)
+            except OSError:
+                pass  # standalone mux, without merge_pass.sh's descriptor
+        if fd is None:
+            fd = os.open(video, os.O_RDONLY | os.O_NONBLOCK)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if os.path.samestat(os.fstat(fd), os.stat(video)):
+            return fd
+        log("  video replaced during claim, deferring", os.path.basename(video))
+    except BlockingIOError:
+        log("  episode busy, deferring", os.path.basename(video))
+    except OSError as exc:
+        log("  cannot claim episode, deferring", os.path.basename(video), exc)
+    if fd is not None:
+        os.close(fd)
+    return None
+
+
+def claimed_sweep(stems, report, dry_run):
+    """Hold each available video through its maintenance pass, including the style rewrite."""
+    for stem in stems:
+        if dry_run:
+            yield stem
+            continue
+        video = find_video(stem)
+        fd = claim_episode(video) if video else None
+        if video and fd is None:
+            report["skipped"] += 1
+            continue
+        try:
+            if artifact_store.exists(stem, "sidecar-pending"):
+                report["skipped"] += 1
+                continue
+            yield stem
+        finally:
+            if fd is not None:
+                os.close(fd)
 
 
 def find_video(stem):

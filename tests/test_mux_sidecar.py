@@ -413,3 +413,123 @@ def test_store_exception_restores_the_previous_delivery(tmp_path, monkeypatch):
         mux._publish_and_stamp(video, src, dest, "stamp", {})
     assert src.read_text() == "replacement" and dest.read_text() == SRT
     assert not list(dest.parent.glob("*.sidecar-rollback"))
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_killed_publication_is_recovered_before_merge(tmp_path, monkeypatch, custom):
+    import subprocess
+    import sys
+
+    video = _video(tmp_path)
+    stem = os.path.splitext(video)[0]
+    suffix = ".custom" if custom else ".eng.dubtitles"
+    monkeypatch.setattr(mux, "SIDECAR_SUFFIX", suffix)
+    monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
+    src = stem + mux.SRT_SUFFIX
+    dest = stem + suffix + ".srt"
+    for path, body in [(src, "replacement"), (dest, "previous")]:
+        with open(path, "w") as f:
+            f.write(body)
+    script = """
+import os, sys
+from dubtitlerr.pipeline import mux
+video, src, dest, suffix = sys.argv[1:]
+mux.SIDECAR_SUFFIX = suffix
+mux.write_stamp = lambda *a, **k: os._exit(71)
+mux._publish_and_stamp(video, src, dest, os.path.splitext(video)[0] + mux.STAMP_SUFFIX, {})
+"""
+    assert subprocess.run([sys.executable, "-c", script, video, src, dest, suffix], timeout=15).returncode == 71
+    assert os.path.isfile(src), "the next merge scan must still find a working file"
+    assert mux.has_work(stem)
+    assert open(src).read() == "replacement"
+    assert open(dest).read() == "previous"
+    assert not artifact_store.exists(stem, "sidecar-pending")
+    assert not list((tmp_path / "Show").glob("*.sidecar-rollback"))
+
+
+def test_identical_previous_stamp_cannot_consume_the_retry(tmp_path, monkeypatch):
+    video = _video(tmp_path)
+    stem = os.path.splitext(video)[0]
+    src, dest = stem + mux.SRT_SUFFIX, stem + ".eng.dubtitles.srt"
+    for path in (src, dest):
+        with open(path, "w") as f:
+            f.write(SRT)
+    old = {"file": os.path.basename(dest), "size": os.path.getsize(dest), "sha256": mux._file_sha256(dest)}
+    common.write_stamp(stem + mux.STAMP_SUFFIX, video, mode="sidecar", output=old)
+
+    def fail(*args, **kwargs):
+        raise OSError("stamp failed")
+
+    monkeypatch.setattr(mux, "write_stamp", fail)
+    with pytest.raises(OSError):
+        mux._publish_and_stamp(video, src, dest, stem + mux.STAMP_SUFFIX, {})
+    assert os.path.exists(src) and os.path.exists(dest)
+
+
+def test_committed_swap_finishes_cleanup_before_delivered_skip(tmp_path, monkeypatch):
+    video = _video(tmp_path)
+    stem = os.path.splitext(video)[0]
+    src, dest = stem + mux.SRT_SUFFIX, stem + ".eng.dubtitles.srt"
+    monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
+    with open(src, "w") as f:
+        f.write(SRT)
+    real_unlink = os.unlink
+
+    def interrupt(path, **kwargs):
+        if path == src:
+            raise KeyboardInterrupt
+        real_unlink(path, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr(os, "unlink", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            mux.process(video, apply=True)
+    assert not mux.delivered(stem), "send unfinished cleanup through --adopt"
+    assert not mux.has_work(stem)
+    assert mux.delivered(stem)
+    assert not os.path.exists(src) and open(dest).read() == SRT
+    assert not artifact_store.exists(stem, "sidecar-pending")
+
+
+def test_pending_publication_preserves_later_manual_edit(tmp_path, monkeypatch):
+    video = _video(tmp_path)
+    stem = os.path.splitext(video)[0]
+    dest = stem + ".eng.dubtitles.srt"
+    src = stem + mux.SRT_SUFFIX
+    monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
+    with open(src, "w") as f:
+        f.write("assembled")
+
+    def changed(*args, **kwargs):
+        with open(dest, "w") as f:
+            f.write("other edit")
+        raise OSError("no stamp")
+
+    monkeypatch.setattr(mux, "write_stamp", changed)
+    assert mux.process(video, apply=True) == "sidecar-write-failed"
+    assert mux.process(video, apply=True) == "recovery-pending"
+    assert open(dest).read() == "other edit"
+    assert open(src).read() == "assembled"
+    assert artifact_store.exists(stem, "sidecar-pending")
+
+
+def test_standalone_mux_respects_the_shells_claim(tmp_path):
+    import subprocess
+    import sys
+
+    video = _video(tmp_path)
+    code = """
+import os, sys
+from dubtitlerr.pipeline import mux
+calls = []
+mux.process = lambda video, apply: calls.append(video) or "already-sidecar"
+mux.main(["--apply", sys.argv[1]])
+assert calls == [sys.argv[1]]
+"""
+    result = subprocess.run(
+        ["sh", "-c", 'exec 8<"$1"; flock -n 8 || exit 3; exec "$2" -c "$3" "$1"', "test", video, sys.executable, code],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stderr

@@ -922,7 +922,8 @@ def sweep(roots: list[str], dry_run: bool = False, limit: int | None = None, ask
     out = {"scanned": len(ordered), "stale": 0, "restored": 0, "noop": 0, "skipped": 0, "failed": 0, "results": []}
     unreachable = 0
     causes: list[str] = []
-    for stem in ordered:
+    stale = (stem for stem in ordered if is_stale(stem))
+    for stem in common.claimed_sweep(stale, out, dry_run):
         if not is_stale(stem):
             continue
         out["stale"] += 1
