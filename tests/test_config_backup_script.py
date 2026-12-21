@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sqlite3
 import subprocess
 
 import pytest
@@ -122,3 +123,28 @@ def test_a_backup_dir_inside_the_config_dir_is_refused(tmp_path):
     assert r.returncode == 1
     assert "FATAL" in r.stderr
     assert not (config / "backups").exists()
+
+
+def test_a_damaged_store_fails_the_backup_and_keeps_older_snapshots(tmp_path):
+    if shutil.which("sqlite3") is None:
+        pytest.skip("sqlite3 CLI is what the script uses to snapshot the store")
+    config = tmp_path / "config"
+    config.mkdir()
+    db = config / "artifacts.db"
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE artifacts (stem TEXT, kind TEXT, payload BLOB, PRIMARY KEY (stem, kind))")
+    conn.executemany("INSERT INTO artifacts VALUES (?, 'k', ?)", [(f"s{i}", bytes(300)) for i in range(2000)])
+    conn.commit()
+    conn.close()
+    with open(db, "r+b") as f:  # scribble over a b-tree page header: .backup still copies it
+        f.seek(4096 * 5 + 8)
+        f.write(b"\xff" * 64)
+    backup = tmp_path / "backups"
+    old = backup / "20200101-000000"
+    old.mkdir(parents=True)
+    os.utime(old, (0, 0))
+
+    r = _run(config, backup)
+    assert r.returncode == 1
+    assert "FATAL: artifacts.db failed its integrity check" in r.stderr
+    assert old.exists(), "a failed snapshot must not prune the older, good ones"
