@@ -9,6 +9,12 @@ from dubtitlerr.core import common
 from dubtitlerr.pipeline import dub_signs_merge as dsm
 
 
+@pytest.fixture(autouse=True)
+def _signs_merge_on(monkeypatch):
+    """These tests exercise the merge itself, which SIGNS_MERGE turns on (default off, #425)."""
+    monkeypatch.setenv("SIGNS_MERGE", "1")
+
+
 def ev(text="hello", style="Default"):
     return pysubs2.SSAEvent(text=text, style=style)
 
@@ -2038,3 +2044,32 @@ def test_build_embeds_the_attached_font_and_keeps_the_karaoke(tmp_path, monkeypa
     assert [e.plaintext.strip() for e in res.events if e.style != "Dubtitles"] == ["U", "n"]
     assert "GupterMedium-Medium.ttf" in res.fonts_opaque
     assert "GupterMedium-Medium.ttf" in open(out_ass, encoding="utf-8").read()
+
+
+# --- #425: SIGNS_MERGE off (the default) ships the dialogue-only .srt -------------------
+
+
+def test_signs_merge_is_off_by_default(monkeypatch):
+    monkeypatch.delenv("SIGNS_MERGE", raising=False)
+    assert dsm.signs_merge_enabled() is False
+    monkeypatch.setenv("SIGNS_MERGE", "1")
+    assert dsm.signs_merge_enabled() is True
+
+
+def test_with_signs_off_the_srt_is_the_product_and_no_build_runs(tmp_path, monkeypatch):
+    srt, stem, ass = _signs_setup(tmp_path, monkeypatch, lambda p: pytest.fail("build must not run"))
+    monkeypatch.setenv("SIGNS_MERGE", "0")
+    assert dsm.process_one(srt) == "disabled"
+    rec = common.read_stages(stem)["signs"]
+    assert (rec["outcome"], rec["detail"]) == ("ok", "disabled")
+    assert os.path.exists(srt) and not os.path.exists(ass)
+
+
+def test_with_signs_off_an_earlier_signs_ass_is_removed(tmp_path, monkeypatch):
+    """mux prefers an .ass: one left from a signs-on run would ship the older text."""
+    srt, stem, ass = _signs_setup(tmp_path, monkeypatch, lambda p: pytest.fail("build must not run"))
+    with open(ass, "w") as f:
+        f.write("[Script Info]\n")
+    monkeypatch.setenv("SIGNS_MERGE", "off")
+    assert dsm.process_one(srt) == "disabled"
+    assert os.path.exists(srt) and not os.path.exists(ass)

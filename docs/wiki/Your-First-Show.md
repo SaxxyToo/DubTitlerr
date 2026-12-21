@@ -180,8 +180,8 @@ In the log you will see, in order:
 3. **Transcription** — Whisper on the English dub audio. This is the slow part.
 4. **Repair** — the low-confidence and name-suspect lines sent to your model, each anchored on
    one native subtitle track where the episode has one.
-5. **Merge and mux** — signs and songs folded in, then written into the MKV as a default
-   track named _Dubtitles_.
+5. **Merge and mux** — written into the MKV as a default track named _Dubtitles_. Signs and
+   songs are folded in only when `SIGNS_MERGE=1` (off by default).
 
 Then open the episode in your player. There is a subtitle track called **Dubtitles**. Play a
 scene with dialogue.

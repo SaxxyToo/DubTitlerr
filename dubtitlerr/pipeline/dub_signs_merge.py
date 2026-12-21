@@ -499,6 +499,16 @@ def _reference_dialogue_ms(video):
         return []
 
 
+def signs_merge_enabled():
+    """SIGNS_MERGE (default off, #425): merge the release's signs and songs into the dub .ass.
+
+    Off, every episode ships as the dialogue-only .srt, the path a signs-free episode already
+    takes. The 0.7.2 pilot measured more harm than help: karaoke tracks of 8-14k events
+    (6-14 MB sidecars) and plain-style lines stacked under the dub line."""
+    val = os.environ.get("SIGNS_MERGE", "0").strip().lower()
+    return val not in {"0", "no", "false", "off", ""}
+
+
 def cross_track_dedup_enabled():
     val = os.environ.get("SIGNS_CROSS_TRACK_DEDUP", "1").strip().lower()
     return val not in {"0", "no", "false", "off"}
@@ -953,6 +963,18 @@ def process_one(srt):
     # Build beside the target and install only on success: an .ass left behind by a failed
     # build would be trusted by merge_pass.sh's "an .ass exists" check and preferred by mux,
     # and a failed re-build must not destroy a good .ass from an earlier run either.
+    if not signs_merge_enabled():
+        # The freshly repaired .srt is this episode's product. An .ass from an earlier run
+        # with signs on would be preferred by mux and ship the older text, so it goes.
+        if os.path.exists(out_ass) and os.path.exists(srt):
+            try:
+                os.remove(out_ass)
+            except OSError as e:
+                log(f"could not remove the earlier {out_ass}: {e}")
+                write_stage(stem, "signs", "build-error", "stale-ass")
+                return "build-error"
+        write_stage(stem, "signs", "ok", "disabled")
+        return "disabled"
     part = out_ass + ".part"
 
     def _drop_part():
