@@ -34,8 +34,9 @@ from typing import Callable
 
 # Any override block. Its contents are never text, so no rule may see them.
 _TAG = re.compile(r"\{[^}]*\}")
-# ASS hard break (\N) and soft break (\n) -- each side is its own line.
-_BREAK = re.compile(r"\\[Nn]")
+# ASS hard break (\N) and soft break (\n), plus the newline a stripped override block leaves
+# behind -- each side is its own line, and a run must never straddle two of them.
+_BREAK = re.compile(r"\\[Nn]|\n")
 
 # Words whose trailing period does not end a sentence, so the next letter stays lowercase.
 # The same list Subtitle Edit keeps in Dictionaries/en_NoBreakAfterList.xml, extended with the
@@ -182,6 +183,26 @@ _ITALIC_OFF = re.compile(r"</i>", re.IGNORECASE)
 ITALIC_RULE = "unclosed_italic"
 
 
+def is_typeset(text: str) -> bool:
+    """True for per-character typesetting or karaoke, which no text rule may touch.
+
+    A fansub sign is written one character per event-with-override-block::
+
+        {\\fad(150,150)\\pos(960,1020)\\blur0.6}A {*\\c&HE0E8EA&}c{*\\c&HDAE5E8&}r{*\\c&HD3E2E6&}a{*...}
+
+    Stripping the blocks leaves runs of single letters, and "i" among them is a glyph, not the
+    English pronoun -- which is exactly how a case rule would damage a sign. Measured on the
+    library: the events that carry a lowercase ``i`` are mostly this shape (see the audit's
+    ``typeset`` counter), so the rules skip them instead of rewriting them.
+    """
+    if len(_TAG.findall(text)) < 4:
+        return False
+    runs = [run.strip() for run in _BREAK.split(_TAG.sub("\n", text)) if run.strip()]
+    if not runs:
+        return False
+    return sum(1 for run in runs if len(run) == 1) * 2 >= len(runs)
+
+
 def plain_runs(text: str) -> list[str]:
     """The visible runs of one event's text: tags and ``\\N`` breaks removed, order kept."""
     runs = _BREAK.split(_TAG.sub("\n", text))
@@ -199,7 +220,7 @@ def apply(text: str, only: tuple[str, ...] | None = None) -> tuple[str, dict[str
     are not applied -- that rule is structural and only reports.
     """
     wanted = [rule for rule in RULES if rule.applies and (only is None or rule.name in only)]
-    if not wanted:
+    if not wanted or is_typeset(text):
         return text, {}
     pieces = re.split(r"(\{[^}]*\}|\\[Nn])", text)
     counts: dict[str, int] = {}
@@ -227,6 +248,8 @@ def audit(text: str) -> dict[str, tuple[str, str]]:
     count a paragraph per rule (Subtitle Edit's unit) and to show a reviewer one example.
     """
     hits: dict[str, tuple[str, str]] = {}
+    if is_typeset(text):
+        return hits
     for run in plain_runs(text):
         for rule in RULES:
             if rule.name in hits:

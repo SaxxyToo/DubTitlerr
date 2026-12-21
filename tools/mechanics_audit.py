@@ -29,6 +29,7 @@ import argparse
 import fnmatch
 import json
 import os
+import re
 import sys
 from collections import Counter, defaultdict
 
@@ -40,6 +41,10 @@ from dubtitlerr.pipeline import mechanics
 
 SUFFIXES = (".ass", ".ssa", ".srt", ".vtt")
 OURS_STYLE = "Dubtitles"
+# Styles that are never dialogue: a karaoke romaji syllable "i" is a glyph, and a sign's text is
+# typeset per character. The pass will only ever see dialogue cards, so the audit must too --
+# counting the rest is how the first library run reported 2.6% and meant 0.4%.
+NON_DIALOGUE = re.compile(r"sign|op\b|ed\b|kara|lyric|song|title|credit|romaji|kanji|typeset", re.I)
 
 
 def lane_of(path: str, subs: pysubs2.SSAFile) -> str:
@@ -89,10 +94,22 @@ def scan(path: str, examples: int, seen: dict[tuple[str, str], list]) -> dict:
     lane = lane_of(path, subs)
     counts: Counter[str] = Counter()
     events = 0
+    typeset = 0
+    off_lane = 0
+    dialogue_style = OURS_STYLE in subs.styles
     for event in subs.events:
         if event.is_comment or not (event.text or "").strip():
             continue
+        style = event.style or ""
+        # With our dialogue style present, its name decides -- the name heuristic must not run
+        # against it ("Dubtitles" contains "title"). Without it (a file we did not write), fall
+        # back to the style-name heuristic.
+        if (dialogue_style and style != OURS_STYLE) or (not dialogue_style and NON_DIALOGUE.search(style)):
+            off_lane += 1
+            continue
         events += 1
+        if mechanics.is_typeset(event.text):
+            typeset += 1
         for rule, (before, after) in mechanics.audit(event.text).items():
             counts[rule] += 1
             bag = seen.setdefault((lane, rule), [])
@@ -105,21 +122,30 @@ def scan(path: str, examples: int, seen: dict[tuple[str, str], list]) -> dict:
                         "after": after.strip()[:120],
                     }
                 )
-    return {"path": path, "lane": lane, "events": events, "rules": dict(counts)}
+    return {"path": path, "lane": lane, "events": events, "typeset": typeset, "off_lane": off_lane, "rules": dict(counts)}
 
 
 def report(rows: list[dict], examples: dict[tuple[str, str], list], quiet: bool) -> None:
     totals: dict[str, Counter[str]] = defaultdict(Counter)
     events: dict[str, int] = defaultdict(int)
+    typeset: dict[str, int] = defaultdict(int)
+    off_lane: dict[str, int] = defaultdict(int)
     for row in rows:
         totals[row["lane"]].update(row["rules"])
         events[row["lane"]] += row["events"]
+        typeset[row["lane"]] += row.get("typeset", 0)
+        off_lane[row["lane"]] += row.get("off_lane", 0)
 
     for lane in ("ours", "reference"):
         if not totals.get(lane) and not events.get(lane):
             continue
         label = "ours (delivered)" if lane == "ours" else "reference (source captions)"
         print(f"\n== {label}: {events[lane]} events in {sum(1 for r in rows if r['lane'] == lane)} files")
+        if typeset[lane]:
+            print(
+                f"   ({typeset[lane]} events are per-character typesetting and are not checked:"
+                f" {typeset[lane] / events[lane]:.1%})"
+            )
         if not totals[lane]:
             print("   no rule fires")
             continue

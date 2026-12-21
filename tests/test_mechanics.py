@@ -117,6 +117,28 @@ def test_break_splits_the_runs():
     assert "caps_after_period" not in m.audit(r"Done.\Nand then")
 
 
+def test_per_character_typesetting_is_skipped():
+    # A fansub sign, one character per block: the "i" is a glyph, not the pronoun.
+    chars = "".join(r"{*\c&HDAE5E8&}" + ch for ch in "ir al")
+    text = r"{\fad(150,150)\pos(960,1020)\blur0.6}A " + chars
+    assert m.is_typeset(text)
+    assert m.audit(text) == {}
+    assert m.apply(text) == (text, {})
+
+
+def test_a_song_card_is_not_typeset():
+    # Our own italics wrapper: two blocks, ordinary prose inside.
+    text = r"{\i1}♪ i am the one ♪{\i0}"
+    assert not m.is_typeset(text)
+    assert m.apply(text, only=("lone_lower_i",))[0] == r"{\i1}♪ I am the one ♪{\i0}"
+
+
+def test_a_positioned_dialogue_card_is_not_typeset():
+    text = r"{\pos(960,930)}i think so"
+    assert not m.is_typeset(text)
+    assert m.apply(text, only=("lone_lower_i",))[0] == r"{\pos(960,930)}I think so"
+
+
 def test_rule_names_cover_every_rule():
     assert len(m.rule_names()) == len(m.RULES) + 1
     assert m.ITALIC_RULE in m.rule_names()
