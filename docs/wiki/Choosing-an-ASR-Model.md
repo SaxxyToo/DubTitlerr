@@ -214,6 +214,35 @@ model ID does not preserve every one.
 
 ---
 
+## Later rounds (December 2026)
+
+The upstream project re-ran the comparison on newer entrants, against real subtitle tracks on
+Kaguya and One Piece episodes
+([upstream: Choosing an ASR model](https://github.com/XenaRathon/DubTitlerr/blob/main/docs/wiki/Choosing-an-ASR-Model.md#a-second-round-kaguya-december-2026),
+[Choosing a model](https://github.com/XenaRathon/DubTitlerr/blob/main/docs/wiki/Choosing-a-Model.md#speech-recognition-asr)). Its results:
+
+- **Everything tied with `large-v3-turbo` or lost.** `large-v3`, Cohere Transcribe 2 and Gemini
+  transcribe-1 were within the noise of turbo once pooled across both shows. Cohere's small model
+  (nano) was clearly worse.
+- **Beam size 1, 3 or 7 made no measurable difference.**
+- **Separating the vocals first (Demucs) did not help.**
+- **The prompt does not teach Whisper names.** Two very different `initial_prompt`s gave
+  word-for-word identical transcripts of three One Pace episodes, with every one of 15 arc names
+  appearing the same number of times
+  ([upstream result](https://github.com/XenaRathon/DubTitlerr/blob/main/docs/Adversarial%20Reviews/RESULTS-2026-08-26-ab-prompt-comparison.md)).
+  This is why a glossary update no longer re-transcribes a show
+  ([#402](https://github.com/SaxxyToo/DubTitlerr/issues/402)). Names are fixed after transcription,
+  by the glossary and repair.
+
+What follows for this project: changing the transcription model is unlikely to pay off. Most of
+the remaining word and name errors are fixed, or missed, later in the pipeline.
+
+Since [#392](https://github.com/SaxxyToo/DubTitlerr/pull/392) the built-in transcription default
+is a local `whisper-large-v3-turbo` endpoint (the one the compose file sets up), not the hosted
+`whisper-1` that retires on 2027-02-26.
+
+---
+
 ## When this could change
 
 - **A from-scratch Turing (or newer) environment, torch version pinned deliberately rather

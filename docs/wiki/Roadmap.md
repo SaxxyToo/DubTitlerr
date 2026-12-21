@@ -80,14 +80,19 @@
 
 - **ASR:** running `large-v3-sub`-class models via llama-swap. The bake-off data and
   model guidance live in `docs/wiki/ASR-bakeoff-data.md` and
-  `Choosing-an-ASR-Model.md`; upstream's whisper-turbo + beam-size experiments are the
-  obvious next test if transcription quality ever needs revisiting.
-- **Repair:** `qwen3.5:4b` today. Candidates (per upstream's research and our own
-  roster): the r2/r3 quantised variants tested for the decision seat. Any change walks
-  the same bake-off procedure the wiki documents.
-- **Decision/adjudicator:** unconfigured (see Now). Upstream's default is a hosted
-  free-tier adjudicator ("Jev"); on this host that is keyless-unreachable, so a local
-  candidate should take the seat.
+  `Choosing-an-ASR-Model.md`. Upstream has since run the turbo, beam-size, Cohere, Gemini and
+  vocal-separation experiments: all tied with turbo or lost
+  ([Choosing an ASR model](Choosing-an-ASR-Model.md#later-rounds-december-2026)).
+- **Repair:** `Qwen4 35B-A3B` through OpenRouter, 10 lines a request, reasoning off
+  (owner decision 2026-12-20, [#284](https://github.com/SaxxyToo/DubTitlerr/issues/284) and
+  the [plan](../PLAN.md)). Price ceiling: under $0.10 per million input tokens. The local
+  `qwen3-4b-instruct` stays the keyless default. Numbers:
+  [Choosing a repair model](Choosing-a-repair-model.md#measured-end-to-end-december-2026).
+- **Punctuation restore:** `Qwen4` measured best of the three models tried (#284).
+- **Glossary decisions (verify, acquire):** `Qwen4` and Gemini Flash Lite were close on verify;
+  `Qwen4` merges different characters too readily for acquire, which stays on Gemini (#284).
+  Upstream measured purpose-built decision models that cost a fraction of a cent per thousand
+  decisions; testing them on our glossary items is next.
 - **Watch item — hosted ASR retirement:** `openai/whisper-1` (the hosted-API path's
   default) retires 2027-02-26, and no disclosed successor returns word timestamps.
   Only relevant if a hosted ASR path is ever adopted; endpoint ASR here is unaffected.

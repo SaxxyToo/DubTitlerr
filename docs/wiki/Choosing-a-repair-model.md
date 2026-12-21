@@ -7,6 +7,14 @@ about fitting whatever you pick into the VRAM you have left.
 
 If you want a value looked up rather than argued, see [Reference](Reference.md#repair).
 
+**Short answer (December 2026):**
+- **No GPU to spare, or a small budget:** a hosted model. This project now runs `Qwen4 35B-A3B`
+  through OpenRouter, 10 lines per request, reasoning off. It measured best of the models
+  tried, and repair for the whole library costs under $1 (see
+  [Measured end to end](#measured-end-to-end-december-2026)).
+- **Fully local:** `qwen3-4b-instruct` stays the keyless default. It is what the rest of this page
+  and [Your first show](Your-First-Show.md) set up.
+
 ---
 
 ## What the job actually is, because it changes the answer
@@ -25,7 +33,7 @@ models are suitable:
 3. **It runs one line at a time, on a card that is probably also doing something else.** Throughput
    at batch scale is irrelevant. Latency per request and resident VRAM are what matter.
 
-## What this project runs
+## The local default
 
 `qwen3-4b-instruct`, served by `llama-server`, at `Q6_K`. The instruction-tuned variant has no
 thinking mode, so it needs no `enable_thinking` flag, and it returns clean completions without one
@@ -159,6 +167,36 @@ For scale: under the same capable prompt the local models manage 20 (`cand-gemma
 hand-judge caveats. The earlier rounds where hosted models "lost" failed on three mechanical
 shapes, not quality: outputs too verbose for a subtitle line (`length_ratio` refusals), the
 fansub treated as the answer (`ref_borrow`), and reasoning models truncating to empty replies.
+
+## Measured end to end (December 2026)
+
+The standings above count edits on one show. Since December the project scores the delivered
+subtitles of whole episodes against the dub's own captions (`tools/gold`): word errors, and the
+share of character and place names spelled right. Measured on 18 tuning episodes and 4 holdout
+episodes from 2 shows never used for tuning ([#284](https://github.com/SaxxyToo/DubTitlerr/issues/284)):
+
+| Repair model                          | Tuning word errors | Holdout word errors | Holdout names right | Names fixed / broken | Cost, 26 episodes |
+| ------------------------------------- | -----------------: | ------------------: | ------------------: | -------------------: | ----------------: |
+| no repair                             |              6.71% |               9.29% |               55.7% |                    – |                 – |
+| local `qwen3-4b-instruct`             |              6.49% |               8.75% |               68.8% |              86 / 24 |                $0 |
+| Gemini 3.5 Flash Lite (OpenRouter)    |              6.38% |               8.71% |               65.1% |             131 / 13 |       $0.30–0.38 |
+| **Qwen4 35B-A3B, 10 lines a request** |              6.38% |           **8.43%** |               69.8% |              132 / 9 |        **$0.023** |
+
+- **Names are where repair earns its keep.** Word errors move by tenths of a point; the share of
+  names spelled right moves by more than ten points. A hosted model fixes far more names than it
+  breaks.
+- **Batching 10 lines a request** matched one line a request on the tuning episodes, did better on
+  the holdout and cost less than half as much, because the instructions are sent once per batch.
+- **The upstream project found the same shape.** Its repair runs on Frieren, Fire Force and One
+  Piece episodes tied with no repair on word error rate, while hosted models had clearly positive
+  name scores and broke no correct name
+  ([upstream: Choosing a model](https://github.com/XenaRathon/DubTitlerr/blob/main/docs/wiki/Choosing-a-Model.md#repair)).
+  Judge repair on names, not on word error rate alone.
+
+The same comparison for the other model stages (punctuation restore, glossary verify and acquire)
+is on [#284](https://github.com/SaxxyToo/DubTitlerr/issues/284). In short, `Qwen4` suits restore
+and verify, but it merges two different characters into one name too readily to run glossary
+acquire.
 
 ### What is not settled
 

@@ -46,6 +46,11 @@ serving a GGUF.
 The default model is **`qwen3-4b-instruct`**. Pick a quantisation that fits the VRAM you
 have left after Whisper — see [How-to guides](How-To-Guides.md#choose-a-quantisation-for-your-card).
 
+> **No GPU room for a second model?** A hosted OpenAI-compatible endpoint works too, and on whole
+> episodes it measured better than the local default for a few cents per season. See
+> [Choosing a repair model](Choosing-a-repair-model.md#measured-end-to-end-december-2026). This
+> guide keeps to the local setup.
+
 ```sh
 llama-server \
   -m /path/to/qwen3-4b-instruct-Q6_K.gguf \
