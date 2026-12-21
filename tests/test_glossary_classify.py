@@ -110,3 +110,23 @@ def test_the_tool_writes_nothing_without_write(tmp_path, capsys, monkeypatch):
     before = path.read_text(encoding="utf-8")
     assert glossary_schema.main([str(tmp_path), "--classify"]) == 0
     assert path.read_text(encoding="utf-8") == before
+
+
+def test_a_write_made_during_the_model_requests_is_kept(tmp_path, capsys, monkeypatch):
+    """The requests take minutes; a mine sweep or the editor may write the file meanwhile. The
+    tool must merge its kinds into the file as it is now, not overwrite it with its first read."""
+    path = _glossary(tmp_path, ["Shinji", "Asuka"])
+
+    def fake(prompt):
+        # meanwhile: a sweep adds a name, and a human records a kind for Asuka
+        cfg = json.loads(path.read_text(encoding="utf-8"))
+        cfg["names"].append("Rei")
+        cfg["kinds"] = {"asuka": "place"}
+        path.write_text(json.dumps(cfg), encoding="utf-8")
+        return "Shinji: person\nAsuka: person"
+
+    monkeypatch.setattr(glossary_schema, "_llm", fake)
+    assert glossary_schema.main([str(tmp_path), "--classify", "--write"]) == 0
+    out = json.loads(path.read_text(encoding="utf-8"))
+    assert out["names"] == ["Shinji", "Asuka", "Rei"]  # the sweep's write survives
+    assert out["kinds"] == {"asuka": "place", "shinji": "person"}  # the human's kind wins
