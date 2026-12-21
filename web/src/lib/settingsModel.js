@@ -296,7 +296,7 @@ export function blankConnection(rules) {
 }
 
 /**
- * What a stage can pick: the connections of an accepted kind, plus "follow the decision stage" for verify.
+ * What a stage can pick: the connections of an accepted kind, plus "follow the decision stage" for verify and acquire.
  * @param {{ stages?: Array<{ id: string, kinds: string[] }>, via_decision?: string } | null | undefined} rules
  * @param {string} stage
  * @param {Array<{ name: string, kind: string }>} connections
@@ -307,7 +307,7 @@ export function stageChoices(rules, stage, connections) {
   const out = connections
     .filter((c) => c.name && kinds.includes(c.kind))
     .map((c) => ({ value: c.name, label: c.name }));
-  if (stage === 'verify' && rules?.via_decision)
+  if ((stage === 'verify' || stage === 'acquire') && rules?.via_decision)
     out.push({ value: rules.via_decision, label: 'Follow the decision stage' });
   return out;
 }

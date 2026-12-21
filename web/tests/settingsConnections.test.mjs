@@ -19,6 +19,7 @@ const RULES = {
     { id: 'restore', kinds: ['llamacpp', 'ollama'] },
     { id: 'verify', kinds: ['llamacpp', 'ollama', 'openai'] },
     { id: 'decision', kinds: ['openai'] },
+    { id: 'acquire', kinds: ['llamacpp', 'ollama', 'openai'] },
   ],
   via_decision: '@decision',
   timeout_defaults: { timeout_connect: 10, timeout_read: 120 },
@@ -47,7 +48,7 @@ const CONNS = [
   },
 ];
 
-test('a stage lists only the connections of an accepted kind, and verify may follow the decision stage', () => {
+test('a stage lists only the connections of an accepted kind, and verify or acquire may follow the decision stage', () => {
   assert.deepEqual(
     stageChoices(RULES, 'restore', CONNS).map((c) => c.value),
     ['local'],
@@ -59,6 +60,11 @@ test('a stage lists only the connections of an accepted kind, and verify may fol
   assert.deepEqual(
     stageChoices(RULES, 'verify', CONNS).map((c) => c.value),
     ['local', 'cloud', '@decision'],
+  );
+  assert.deepEqual(
+    stageChoices(RULES, 'acquire', CONNS).map((c) => c.value),
+    ['local', 'cloud', '@decision'],
+    'acquire may follow the decision stage too',
   );
   assert.deepEqual(
     stageChoices(RULES, 'repair', [{ name: '', kind: 'llamacpp' }]),

@@ -1132,6 +1132,8 @@ Rules a saved Connection obeys:
 - The extra request body is write-only too. The page shows Set or Not set and a Replace body field. Only an OpenAI-compatible Connection carries one.
 - Changing a URL or a kind clears the stored key unless you enter the key in the same save.
 - The decision stage accepts only the hosts the decision client calls: openrouter.ai, api.commandcode.ai, or loopback.
+- Verify and acquire can each **Follow the decision stage** instead of naming a connection. Acquire on the decision model
+  uses `ACQUIRE_DECISION_TAU` (default 0.8) as its cut-off; verify can keep its own text model at the same time.
 - **Test** asks the server to probe a saved Connection with its own timeouts.
 - **Probe** asks a saved Connection's model a few questions and remembers the answers. It sends at most seven small synthetic requests (admin-only `POST /api/settings/probe` with `{"connection": "<name>"}`), to that Connection's own address only, the same way **Test** does, with the key in the header. It finds out:
   - whether the model thinks before answering, and if so which known request field turns that off. It tries `reasoning: {enabled: false}` (OpenRouter), `chat_template_kwargs: {enable_thinking: false}` (vLLM, SGLang, llama.cpp), then `reasoning_effort` `none` and `minimal` (OpenAI-style), and keeps the first that gets a plain answer. A llama.cpp or Ollama Connection already sends its own off switch, so a probe only reports whether the model still thinks;
