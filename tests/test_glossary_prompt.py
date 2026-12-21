@@ -18,31 +18,29 @@ from tools import glossary_doctor
 
 
 def test_the_prompt_carries_no_instruction_an_acoustic_decoder_cannot_act_on():
-    out = mine_glossary.build_machine_prompt("One Piece", ["Zoro", "Nami"])
+    out = mine_glossary.build_machine_prompt("Example Show", ["Alice", "Bob"])
     assert "Spell names correctly" not in out
-    assert "One Piece" in out
-    assert "Zoro" in out and "Nami" in out
+    assert "Example Show" in out
+    assert "Alice" in out and "Bob" in out
 
 
 def test_multiword_terms_lead_because_they_are_what_the_decoder_gets_wrong():
-    out = mine_glossary.build_machine_prompt(
-        "Neon Genesis Evangelion", ["Shinji", "Asuka"], phrases=["Asuka Langley Soryu", "AT Field"]
-    )
-    order = out.index("Asuka Langley Soryu") < out.index("AT Field") < out.index("Shinji")
+    out = mine_glossary.build_machine_prompt("Example Show", ["Bob", "Alice"], phrases=["Alice Example", "Barrier Field"])
+    order = out.index("Alice Example") < out.index("Barrier Field") < out.index("Bob")
     assert order
 
 
 def test_a_term_too_long_for_the_budget_is_excluded_whole_and_the_next_terms_still_fit():
     phrases = ["A" * 800]
-    out = mine_glossary.build_machine_prompt("Show", ["Zoro"], phrases=phrases)
+    out = mine_glossary.build_machine_prompt("Show", ["Alice"], phrases=phrases)
     assert phrases[0] not in out  # excluded whole, never truncated
-    assert "Zoro" in out  # a skipped term must not end the list
+    assert "Alice" in out  # a skipped term must not end the list
     assert len(out) <= mine_glossary.MAX_PROMPT_CHARS
 
 
 def test_the_same_string_is_not_offered_twice():
-    out = mine_glossary.build_machine_prompt("Show", ["Grand Line"], phrases=["Grand Line"])
-    assert out.count("Grand Line") == 1
+    out = mine_glossary.build_machine_prompt("Show", ["North Sea"], phrases=["North Sea"])
+    assert out.count("North Sea") == 1
 
 
 def test_a_show_with_no_terms_gets_the_neutral_sentence():
@@ -51,7 +49,7 @@ def test_a_show_with_no_terms_gets_the_neutral_sentence():
 
 
 def test_the_machine_shape_still_matches_so_a_rebuild_is_recognised():
-    out = mine_glossary.build_machine_prompt("Show", ["Zoro"])
+    out = mine_glossary.build_machine_prompt("Show", ["Alice"])
     assert mine_glossary._MACHINE_PROMPT.match(out)
 
 
@@ -59,62 +57,62 @@ def test_the_machine_shape_still_matches_so_a_rebuild_is_recognised():
 
 
 def test_a_new_name_rebuilds_the_prompt_even_at_the_current_revision():
-    cfg = {"names": ["Zoro", "Nami"], "prompt_rev": mine_glossary.PROMPT_REV}
-    cfg["initial_prompt"] = mine_glossary.build_machine_prompt("One Piece", ["Zoro", "Nami"])
-    assert mine_glossary.rebuild_machine_prompt(cfg, "One Piece") is False  # nothing changed
+    cfg = {"names": ["Alice", "Bob"], "prompt_rev": mine_glossary.PROMPT_REV}
+    cfg["initial_prompt"] = mine_glossary.build_machine_prompt("Example Show", ["Alice", "Bob"])
+    assert mine_glossary.rebuild_machine_prompt(cfg, "Example Show") is False  # nothing changed
 
-    cfg["names"].append("Franky")
-    assert mine_glossary.rebuild_machine_prompt(cfg, "One Piece") is True
-    assert "Franky" in cfg["initial_prompt"]
+    cfg["names"].append("Dave")
+    assert mine_glossary.rebuild_machine_prompt(cfg, "Example Show") is True
+    assert "Dave" in cfg["initial_prompt"]
 
 
 def test_a_dropped_name_leaves_the_prompt():
-    cfg = {"names": ["Zoro", "Nami"], "prompt_rev": mine_glossary.PROMPT_REV}
-    cfg["initial_prompt"] = mine_glossary.build_machine_prompt("One Piece", ["Zoro", "Nami"])
-    cfg["names"] = ["Zoro"]
-    assert mine_glossary.rebuild_machine_prompt(cfg, "One Piece") is True
-    assert "Nami" not in cfg["initial_prompt"]
+    cfg = {"names": ["Alice", "Bob"], "prompt_rev": mine_glossary.PROMPT_REV}
+    cfg["initial_prompt"] = mine_glossary.build_machine_prompt("Example Show", ["Alice", "Bob"])
+    cfg["names"] = ["Alice"]
+    assert mine_glossary.rebuild_machine_prompt(cfg, "Example Show") is True
+    assert "Bob" not in cfg["initial_prompt"]
 
 
 def test_a_term_promoted_to_phrases_stays_in_the_prompt_without_a_rebuild():
     """The list does not change when a term moves list, so neither does the prompt -- and no
     episode is re-queued for a GPU pass that would produce the same string."""
-    cfg = {"names": ["Pen Pen", "Asuka"], "phrases": [], "prompt_rev": mine_glossary.PROMPT_REV}
-    cfg["initial_prompt"] = mine_glossary.build_machine_prompt("NGE", ["Pen Pen", "Asuka"])
-    cfg["phrases"] = ["Pen Pen"]
-    cfg["names"] = ["Asuka"]
-    assert mine_glossary.rebuild_machine_prompt(cfg, "NGE") is False
-    assert "Pen Pen" in cfg["initial_prompt"]
+    cfg = {"names": ["Widget Arm", "Alice"], "phrases": [], "prompt_rev": mine_glossary.PROMPT_REV}
+    cfg["initial_prompt"] = mine_glossary.build_machine_prompt("the show", ["Widget Arm", "Alice"])
+    cfg["phrases"] = ["Widget Arm"]
+    cfg["names"] = ["Alice"]
+    assert mine_glossary.rebuild_machine_prompt(cfg, "the show") is False
+    assert "Widget Arm" in cfg["initial_prompt"]
 
 
 def test_a_curated_prompt_is_never_touched():
-    cfg = {"names": ["Zoro", "Nami"], "prompt_rev": mine_glossary.PROMPT_REV, "initial_prompt": "My own words here."}
-    assert mine_glossary.rebuild_machine_prompt(cfg, "One Piece") is False
+    cfg = {"names": ["Alice", "Bob"], "prompt_rev": mine_glossary.PROMPT_REV, "initial_prompt": "My own words here."}
+    assert mine_glossary.rebuild_machine_prompt(cfg, "Example Show") is False
     assert cfg["initial_prompt"] == "My own words here."
 
 
 def test_the_first_glossary_still_gets_a_prompt():
-    cfg = {"names": ["Zoro"], "hard_fixes": {}}
-    assert mine_glossary.rebuild_machine_prompt(cfg, "One Piece") is True
+    cfg = {"names": ["Alice"], "hard_fixes": {}}
+    assert mine_glossary.rebuild_machine_prompt(cfg, "Example Show") is True
     assert cfg["prompt_rev"] == mine_glossary.PROMPT_REV
 
 
 def test_the_prompt_and_the_glossary_agree_so_stale_tier_is_quiet():
     """generate transcribes with `prompt_for`; stale_tier compares the same string. A fresh rebuild
     must leave both equal, or every episode re-queues on the next pass."""
-    cfg = {"show": "One Piece", "names": ["Zoro"]}
-    mine_glossary.rebuild_machine_prompt(cfg, "One Piece")
+    cfg = {"show": "Example Show", "names": ["Alice"]}
+    mine_glossary.rebuild_machine_prompt(cfg, "Example Show")
     g = glossary.load_dict(cfg)
-    assert glossary.stale_tier(glossary.prompt_for(g, "One Piece"), g, "One Piece") is None
+    assert glossary.stale_tier(glossary.prompt_for(g, "Example Show"), g, "Example Show") is None
 
 
 def test_a_term_dropped_from_the_glossary_marks_the_episode_stale():
-    cfg = {"show": "One Piece", "names": ["Zoro", "Nami"], "prompt_rev": mine_glossary.PROMPT_REV}
-    cfg["initial_prompt"] = mine_glossary.build_machine_prompt("One Piece", ["Zoro", "Nami"])
+    cfg = {"show": "Example Show", "names": ["Alice", "Bob"], "prompt_rev": mine_glossary.PROMPT_REV}
+    cfg["initial_prompt"] = mine_glossary.build_machine_prompt("Example Show", ["Alice", "Bob"])
     stored = cfg["initial_prompt"]
-    cfg["names"] = ["Zoro"]
-    mine_glossary.rebuild_machine_prompt(cfg, "One Piece")
-    assert glossary.stale_tier(stored, glossary.load_dict(cfg), "One Piece") == "transcribe"
+    cfg["names"] = ["Alice"]
+    mine_glossary.rebuild_machine_prompt(cfg, "Example Show")
+    assert glossary.stale_tier(stored, glossary.load_dict(cfg), "Example Show") == "transcribe"
 
 
 # --- the doctor parses both prompt shapes --------------------------------------------------
@@ -122,23 +120,23 @@ def test_a_term_dropped_from_the_glossary_marks_the_episode_stale():
 
 def test_drop_prompt_terms_reads_the_new_shape():
     cfg = {
-        "names": ["Zoro"],
-        "phrases": ["Vivre Card"],
-        "initial_prompt": mine_glossary.build_machine_prompt("One Piece", ["Zoro"], phrases=["Vivre Card"]),
+        "names": ["Alice"],
+        "phrases": ["Example Card"],
+        "initial_prompt": mine_glossary.build_machine_prompt("Example Show", ["Alice"], phrases=["Example Card"]),
     }
-    out, dropped = glossary_doctor.drop_prompt_terms(cfg, ["Vivre Card"], "not a term")
-    assert dropped == ["Vivre Card"]
-    assert "Vivre Card" not in out["initial_prompt"]
-    assert "One Piece" in out["initial_prompt"]
+    out, dropped = glossary_doctor.drop_prompt_terms(cfg, ["Example Card"], "not a term")
+    assert dropped == ["Example Card"]
+    assert "Example Card" not in out["initial_prompt"]
+    assert "Example Show" in out["initial_prompt"]
     assert out["phrases"] == []
 
 
 def test_drop_prompt_terms_still_reads_the_old_shape():
     cfg = {
         "phrases": [],
-        "initial_prompt": "This is One Piece, a Japanese anime (English dub). Spell names correctly: Zoro, Nami.",
+        "initial_prompt": "This is Example Show, a Japanese anime (English dub). Spell names correctly: Alice, Bob.",
     }
-    out, dropped = glossary_doctor.drop_prompt_terms(cfg, ["Nami"], "not a term")
-    assert dropped == ["Nami"]
-    assert "Zoro" in out["initial_prompt"]
-    assert "Nami" not in out["initial_prompt"]
+    out, dropped = glossary_doctor.drop_prompt_terms(cfg, ["Bob"], "not a term")
+    assert dropped == ["Bob"]
+    assert "Alice" in out["initial_prompt"]
+    assert "Bob" not in out["initial_prompt"]

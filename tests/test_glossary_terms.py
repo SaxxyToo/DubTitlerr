@@ -27,7 +27,7 @@ def _union(cfg):
 
 
 def test_fold_collapses_whitespace_and_case():
-    assert terms.fold("  Asuka   Langley SORYU ") == "asuka langley soryu"
+    assert terms.fold("  Alice   Langley SORYU ") == "alice langley soryu"
     assert terms.fold("") == ""
     assert terms.fold(None) == ""
 
@@ -41,21 +41,21 @@ def test_fold_collapses_whitespace_and_case():
         ("Sensei", "honorific"),
         ("Senpai", "honorific"),
         ("Captain", "honorific"),
-        ("NERV", "org"),
-        ("SEELE", "org"),
-        ("LCL", "org"),
+        ("ACME", "org"),
+        ("OMEGA", "org"),
+        ("XYZ", "org"),
         ("Tokyo City", "place"),
         ("Hidden Leaf Village", "place"),
         ("Marine Corps", "org"),
-        ("Domain Expansion", "technique"),
-        ("Water Breathing", "technique"),
+        ("Iron Form", "technique"),
+        ("Iron Form", "technique"),
     ],
 )
 def test_classify_reads_the_shapes_it_can_prove(term, kind):
     assert terms.classify(term) == kind
 
 
-@pytest.mark.parametrize("term", ["EVA-01", "Tokyo-3", "Asuka Langley Soryu", "Zoro", "Prog Knife", "AT Field"])
+@pytest.mark.parametrize("term", ["Mech-01", "Grid-7", "Alice Example", "Alice", "Widget Tool", "Barrier Field"])
 def test_classify_refuses_to_guess(term):
     """A numbered designation is a machine OR a place; a bare name has no proof either way. The
     registry records `unknown` rather than putting a place in a prompt's Things group."""
@@ -63,72 +63,72 @@ def test_classify_refuses_to_guess(term):
 
 
 def test_classify_honours_a_recorded_kind_over_the_heuristic():
-    assert terms.classify("Tokyo-3", recorded="place") == "place"
-    assert terms.classify("NERV", recorded="bogus") == "org"  # an unknown label is not recorded
+    assert terms.classify("Grid-7", recorded="place") == "place"
+    assert terms.classify("ACME", recorded="bogus") == "org"  # an unknown label is not recorded
 
 
 # --- normalize: dedup that never loses a string --------------------------------------------
 
 
 def test_a_v2_glossary_keeps_every_string_and_its_order():
-    cfg = {"names": ["Zoro", "Nami", "Sanji"], "phrases": ["Grand Line"], "hard_fixes": {"zolo": "Zoro"}}
+    cfg = {"names": ["Alice", "Bob", "Carol"], "phrases": ["North Sea"], "hard_fixes": {"alisa": "Alice"}}
     reg = terms.normalize(cfg)
-    assert reg["names"] == ["Zoro", "Nami", "Sanji"]
-    assert reg["phrases"] == ["Grand Line"]
+    assert reg["names"] == ["Alice", "Bob", "Carol"]
+    assert reg["phrases"] == ["North Sea"]
     assert _union(reg) == _union(cfg)
 
 
 def test_duplicate_names_collapse_case_insensitively_keeping_the_first_spelling():
-    reg = terms.normalize({"names": ["Jujutsu", "jujutsu", "JUJUTSU"]})
-    assert reg["names"] == ["Jujutsu"]
+    reg = terms.normalize({"names": ["Sigil", "sigil", "SIGIL"]})
+    assert reg["names"] == ["Sigil"]
 
 
 def test_a_name_that_is_already_a_phrase_is_dropped_from_names():
     """It stays reachable through `phrases`, which is where the multi-word tier reads it."""
-    cfg = {"names": ["AT Field", "Shinji"], "phrases": ["AT Field"]}
+    cfg = {"names": ["Barrier Field", "Bob"], "phrases": ["Barrier Field"]}
     reg = terms.normalize(cfg)
-    assert reg["names"] == ["Shinji"]
-    assert reg["phrases"] == ["AT Field"]
+    assert reg["names"] == ["Bob"]
+    assert reg["phrases"] == ["Barrier Field"]
     assert _union(reg) == _union(cfg)
 
 
 def test_a_multiword_name_moves_to_phrases_because_the_token_tier_can_never_match_it():
-    cfg = {"names": ["Pen Pen", "Asuka"], "phrases": []}
+    cfg = {"names": ["Widget Arm", "Alice"], "phrases": []}
     reg = terms.normalize(cfg)
-    assert reg["names"] == ["Asuka"]
-    assert reg["phrases"] == ["Pen Pen"]
+    assert reg["names"] == ["Alice"]
+    assert reg["phrases"] == ["Widget Arm"]
     assert reg["promoted_to_phrases"] == 1
     assert _union(reg) == _union(cfg)
 
 
 def test_an_honorific_kind_keeps_a_common_noun_out_of_the_corrector():
-    """Jujutsu Kaisen's live glossary carries `senpai -> Sensei`. Recorded as an honorific, the term
+    """a live glossary can carry `senpai -> Sensei`. Recorded as an honorific, the term
     stops being a correction target -- a common noun is ordinary speech."""
-    cfg = {"names": ["Senpai", "Itadori"], "kinds": {"senpai": "honorific"}}
+    cfg = {"names": ["Senpai", "Carol"], "kinds": {"senpai": "honorific"}}
     reg = terms.normalize(cfg)
-    assert reg["names"] == ["Itadori"]
+    assert reg["names"] == ["Carol"]
     assert not terms.is_correctable("Senpai", reg["kinds"])
-    assert terms.is_correctable("Itadori", reg["kinds"])
+    assert terms.is_correctable("Carol", reg["kinds"])
 
 
 def test_an_inferred_kind_does_not_change_behaviour():
     """Inference is reported, never acted on: upgrading must not silently rewrite a show."""
-    cfg = {"names": ["NERV", "Captain"]}
+    cfg = {"names": ["ACME", "Captain"]}
     reg = terms.normalize(cfg)
     assert reg["kinds"] == {}  # nothing recorded
-    assert reg["inferred"]["nerv"] == "org"
+    assert reg["inferred"]["acme"] == "org"
     assert "Captain" in reg["names"]  # honorific inferred, but still correctable
 
 
 def test_status_defaults_every_live_term_to_in_service_and_every_other_to_its_recorded_one():
-    cfg = {"names": ["Zoro"], "phrases": ["Grand Line"], "verified": ["Vivre Card", "Zoro"], "known": ["sushi"]}
+    cfg = {"names": ["Alice"], "phrases": ["North Sea"], "verified": ["Example Card", "Alice"], "known": ["sushi"]}
     reg = terms.normalize(cfg)
-    assert reg["status"]["zoro"] == "in_service"
-    assert reg["status"]["grand line"] == "in_service"
+    assert reg["status"]["alice"] == "in_service"
+    assert reg["status"]["north sea"] == "in_service"
 
 
 def test_coverage_separates_in_service_from_verified_coverage():
-    cfg = {"names": ["Zoro"], "verified": ["Zoro", "Vivre Card", "Binks Sake"]}
+    cfg = {"names": ["Alice"], "verified": ["Alice", "Example Card", "Binks Sake"]}
     cov = terms.coverage(cfg)
     assert cov["in_service"] == 1
     assert cov["verified"] == 3
@@ -136,9 +136,9 @@ def test_coverage_separates_in_service_from_verified_coverage():
 
 
 def test_forms_for_always_includes_the_canonical_first():
-    forms = {"asuka langley soryu": ["Asuka", "Soryu"]}
-    assert terms.forms_for(forms, "Asuka Langley Soryu") == ["Asuka Langley Soryu", "Asuka", "Soryu"]
-    assert terms.forms_for({}, "Zoro") == ["Zoro"]
+    forms = {"alice example": ["Alice", "Example"]}
+    assert terms.forms_for(forms, "Alice Example") == ["Alice Example", "Alice", "Example"]
+    assert terms.forms_for({}, "Alice") == ["Alice"]
 
 
 # --- load_dict: the one normalization point every consumer shares ---------------------------
@@ -146,24 +146,24 @@ def test_forms_for_always_includes_the_canonical_first():
 
 def test_load_dict_exposes_the_registry_and_dedups_the_lists():
     g = glossary.load_dict(
-        {"names": ["Zoro", "zoro", "Asuka Langley"], "phrases": ["Asuka Langley"], "kinds": {"asuka langley": "person"}}
+        {"names": ["Alice", "alice", "Alice Example"], "phrases": ["Alice Example"], "kinds": {"alice langley": "person"}}
     )
-    assert g["names"] == ["Zoro"]
-    assert g["phrases"] == ["Asuka Langley"]
-    assert g["kinds"] == {"asuka langley": "person"}
-    assert g["status"]["zoro"] == "in_service"
-    assert g["terms"]["zoro"]["kind"] == "unknown"
+    assert g["names"] == ["Alice"]
+    assert g["phrases"] == ["Alice Example"]
+    assert g["kinds"] == {"alice langley": "person"}
+    assert g["status"]["alice"] == "in_service"
+    assert g["terms"]["alice"]["kind"] == "unknown"
 
 
 def test_load_dict_still_splits_fixes_by_shape():
-    g = glossary.load_dict({"hard_fixes": {"zolo": "Zoro", "grand line": "Grand Line"}})
-    assert g["token_fixes"] == {"zolo": "Zoro"}
-    assert g["phrase_fixes"] == {"grand line": "Grand Line"}
+    g = glossary.load_dict({"hard_fixes": {"alisa": "Alice", "north sea": "North Sea"}})
+    assert g["token_fixes"] == {"alisa": "Alice"}
+    assert g["phrase_fixes"] == {"north sea": "North Sea"}
 
 
 def test_load_dict_drops_every_key_it_does_not_name():
     """The registry is additive: an unknown key must still never reach a consumer."""
-    g = glossary.load_dict({"names": ["Zoro"], "review_rulings": {"x": {}}, "schema": 3})
+    g = glossary.load_dict({"names": ["Alice"], "review_rulings": {"x": {}}, "schema": 3})
     assert "review_rulings" not in g
     assert "schema" not in g
 
@@ -173,41 +173,41 @@ def test_load_dict_drops_every_key_it_does_not_name():
 
 def test_migrate_is_additive_and_keeps_every_string():
     cfg = {
-        "show": "One Piece",
-        "names": ["Zoro", "Pen Pen"],
-        "phrases": ["Grand Line"],
-        "hard_fixes": {"zolo": "Zoro", "shinji": "Shinji"},
-        "verified": ["Zoro", "Vivre Card"],
+        "show": "Example Show",
+        "names": ["Alice", "Widget Arm"],
+        "phrases": ["North Sea"],
+        "hard_fixes": {"alisa": "Alice", "bob": "Bob"},
+        "verified": ["Alice", "Example Card"],
         "known": ["sushi"],
         "flagged": {"Binks Sake": {"reason": "song"}},
     }
     out, rep = terms.migrate(cfg)
-    assert out["show"] == "One Piece"
+    assert out["show"] == "Example Show"
     assert _union(out) == _union(cfg)
     assert out["schema"] == 3
-    assert out["kinds"]["zoro"] == "unknown"
-    assert out["status"]["vivre card"] == "adjudicated"
+    assert out["kinds"]["alice"] == "unknown"
+    assert out["status"]["example card"] == "adjudicated"
     assert out["status"]["binks sake"] == "flagged"
-    assert out["status"]["zoro"] == "in_service"
+    assert out["status"]["alice"] == "in_service"
     assert rep["promoted_to_phrases"] == 1
 
 
 def test_migrate_records_a_case_only_fix_as_a_form_and_leaves_the_fix_in_place():
-    out, _ = terms.migrate({"names": ["Shinji"], "hard_fixes": {"shinji": "Shinji"}})
-    assert out["hard_fixes"] == {"shinji": "Shinji"}  # the fix still works
-    assert "Shinji" in out["forms"]["shinji"]
+    out, _ = terms.migrate({"names": ["Bob"], "hard_fixes": {"bob": "Bob"}})
+    assert out["hard_fixes"] == {"bob": "Bob"}  # the fix still works
+    assert "Bob" in out["forms"]["bob"]
 
 
 def test_migrate_is_idempotent():
-    once, _ = terms.migrate({"names": ["Zoro", "Pen Pen"], "phrases": [], "verified": ["Vivre Card"]})
+    once, _ = terms.migrate({"names": ["Alice", "Widget Arm"], "phrases": [], "verified": ["Example Card"]})
     twice, _ = terms.migrate(once)
     assert once == twice
 
 
 def test_migrate_does_not_mutate_its_input():
-    cfg = {"names": ["Pen Pen"], "phrases": []}
+    cfg = {"names": ["Widget Arm"], "phrases": []}
     terms.migrate(cfg)
-    assert cfg == {"names": ["Pen Pen"], "phrases": []}
+    assert cfg == {"names": ["Widget Arm"], "phrases": []}
 
 
 # --- the report tool ----------------------------------------------------------------------
@@ -217,7 +217,7 @@ def test_tool_reports_the_two_numbers_that_were_missing(tmp_path, capsys):
     from tools import glossary_schema
 
     (tmp_path / "Show.json").write_text(
-        json.dumps({"show": "Show", "names": ["Zoro", "zoro", "Pen Pen"], "verified": ["Zoro", "Vivre Card"]}),
+        json.dumps({"show": "Show", "names": ["Alice", "alice", "Widget Arm"], "verified": ["Alice", "Example Card"]}),
         encoding="utf-8",
     )
     assert glossary_schema.main([str(tmp_path), "--json"]) == 0
@@ -231,7 +231,7 @@ def test_tool_dry_run_writes_nothing(tmp_path, capsys):
     from tools import glossary_schema
 
     path = tmp_path / "Show.json"
-    before = json.dumps({"show": "Show", "names": ["Pen Pen"], "phrases": []})
+    before = json.dumps({"show": "Show", "names": ["Widget Arm"], "phrases": []})
     path.write_text(before, encoding="utf-8")
     assert glossary_schema.main([str(tmp_path), "--migrate"]) == 0
     assert path.read_text(encoding="utf-8") == before
@@ -242,9 +242,9 @@ def test_tool_write_is_reversible_from_the_diff(tmp_path, capsys):
     from tools import glossary_schema
 
     path = tmp_path / "Show.json"
-    path.write_text(json.dumps({"show": "Show", "names": ["Zoro"], "verified": ["Vivre Card"]}), encoding="utf-8")
+    path.write_text(json.dumps({"show": "Show", "names": ["Alice"], "verified": ["Example Card"]}), encoding="utf-8")
     assert glossary_schema.main([str(tmp_path), "--migrate", "--write"]) == 0
     out = json.loads(path.read_text(encoding="utf-8"))
     assert out["schema"] == 3
-    assert out["status"]["vivre card"] == "adjudicated"
-    assert out["names"] == ["Zoro"]  # the pipeline's view is unchanged
+    assert out["status"]["example card"] == "adjudicated"
+    assert out["names"] == ["Alice"]  # the pipeline's view is unchanged
