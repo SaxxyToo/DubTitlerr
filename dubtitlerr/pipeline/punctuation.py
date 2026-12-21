@@ -38,7 +38,7 @@ import os
 import string
 
 from dubtitlerr.core import unresolved
-from dubtitlerr.core.common import LEGACY_BACKENDS, inherit_repair_backend, llm_chat
+from dubtitlerr.core.common import LEGACY_BACKENDS, inherit_repair_backend, llm_chat, llm_last_outcome
 from dubtitlerr.pipeline import reflow
 
 # The detector must ask the SAME question reflow asks when it splits, or it would "fix"
@@ -330,7 +330,15 @@ def restore(words: list[dict], segments: list[dict], rec=None, stem=None) -> Non
             # llm_chat() returns "" on EVERY transport failure, so a dead endpoint looks
             # exactly like "no change needed". This is what tells the two apart.
             if stem:
-                unresolved.record(stem, "punctuation", "llm_empty", original_text=orig[:300], segments=[a, b], words=n_words)
+                unresolved.record(
+                    stem,
+                    "punctuation",
+                    "llm_empty",
+                    original_text=orig[:300],
+                    segments=[a, b],
+                    words=n_words,
+                    llm_outcome=llm_last_outcome() or None,
+                )
             continue
         if not accept_restoration(orig, new):
             count("restore_rejected_guard")

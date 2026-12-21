@@ -985,6 +985,12 @@ Jev decision backend wrote 87 expansions of which 45% were right; with both guar
 | `VERIFY_QUEUE_BLOCKED_EXPANSIONS` | `1`     | `0` records an expansion a guard blocked, when the title has **more tokens** than the term, without queuing it. A same-length respelling such as `Usop` → `Usopp` is always queued, because it is a spelling fix and not an added name part                                                                                |
 | `VERIFY_REFUSE_EXIT`              | _(off)_ | `1` makes a refused `--tag-arcs`, verify or acquire run exit 2 instead of 0. `gen_loop.sh` treats any non-zero exit except 124 as "continuing", so inside the loop it only shows up in the log                                                                                                                             |
 
+`GLOSSARY_APPROVAL=1` (default off) makes every glossary change wait for a person. Acquire,
+verify, the miner and the review policy's automatic tier then leave an `awaiting-approval` flag
+instead of writing a name or a fix, an automatic `apply` ruling is no longer replayed (a ruling by
+a person still is), and the expiry sweep leaves these flags in place, so a name decision never
+disappears unanswered.
+
 Two settings undo each other's work. `VERIFY_ARC_GATE=1` together with
 `VERIFY_QUEUE_BLOCKED_EXPANSIONS=0` hides every name that misses an arc page from every human.
 Setting `REPAIR_AUTO_DISMISS_WORDS` below 4 hides fixes a human would have accepted.

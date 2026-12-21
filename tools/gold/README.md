@@ -20,7 +20,7 @@ matching behaves unlike production.
 the caption track the scorer uses as its answer key. It holds **no subtitle text, show names,
 file names or paths**. An episode is keyed by `show_key(show)` (a hash) and its episode code
 (`S02E03`). Each of its English text tracks is recorded by stream index, codec, cue and word
-counts and the sha256 of the extracted bytes, together with the chosen `gold_index`, its
+counts and a keyed fingerprint (HMAC-SHA256) of the extracted bytes, together with the chosen `gold_index`, its
 overlap with the transcript, and the subsets it belongs to (`wide` 52, `e2e` 26, `asr` 26).
 
 To rebuild the identical set from a library that holds these releases, and prove it is
@@ -30,9 +30,13 @@ identical:
 python3 tools/gold/manifest.py candidates --manifest tools/gold/gold_set.json --db COPY.db \
     --media-map /media=/where/you/mount/it --out $GOLD_DIR/candidates.json
 python3 tools/gold/score.py extract --candidates $GOLD_DIR/candidates.json --cache $GOLD_DIR/cache
-python3 tools/gold/manifest.py verify --manifest tools/gold/gold_set.json \
+python3 tools/gold/manifest.py verify --key $GOLD_DIR/manifest.key --manifest tools/gold/gold_set.json \
     --candidates $GOLD_DIR/candidates.json --cache $GOLD_DIR/cache   # match N, differs 0
 ```
+
+The fingerprint key lives beside the private gold cache (`$GOLD_DIR/manifest.key`, created by
+`build`, owner-only) and never enters the repo. A plain hash of a release's own track would let
+anyone holding the same release match it, so the committed values are useless without the key.
 
 After the gold set changes (new episodes, a re-extract), regenerate the manifest with
 `manifest.py build` (see its docstring) and commit it, so every scored number names the set it

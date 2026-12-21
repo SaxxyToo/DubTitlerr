@@ -205,6 +205,29 @@ mkvmerge -o out.mkv --subtitle-tracks '!<id>' in.mkv
 
 ---
 
+## Reset a show for a clean re-run
+
+A version bump rebuilds the text, but a lot outlives it: repair and gate-fix records, parked rows, the review queue and everything the glossary learned automatically. `reset_state` clears that for one show or season, so the next pass rebuilds it from the transcript (or the audio) with today's code alone.
+
+Stop the pipeline first, then look before you change anything. Without `--apply` it is a dry run that prints counts:
+
+```sh
+docker exec dubtitlerr python3 -m dubtitlerr.core.reset_state --show "Show (2020) [tvdbid-1]" --season 1
+```
+
+| Flag | Effect |
+|---|---|
+| *(none)* | Deletes every stored output built after transcription, including the review queue. Keeps the transcript and audio analyses, and marks the episode's stamp text-stale, so the rebuild runs on the CPU. |
+| `--transcripts` | Also deletes the transcript, the audio analyses and the stamp: the episode is transcribed again on the GPU. |
+| `--glossary` | Whole show only. Rebuilds the glossary from the wiki: it keeps `show`, `wiki`, the wiki-confirmed names and entries a person made, and drops everything learned automatically. The files beside it (acquire cache, journals, audits, old backups) move into the backup. A glossary marked `_curated` is left alone. |
+| `--apply --backup DIR` | Makes the changes, after writing a consistent snapshot of the whole store and a copy of the show's glossary files to `DIR`. A `DIR` that already holds a snapshot is refused. |
+
+The published subtitles beside the videos are not touched. A rebuilt episode replaces its subtitle only when it passes the final check.
+
+To undo, stop the pipeline and put the snapshot's `artifacts.db` and the glossary files back.
+
+---
+
 ## Recover an episode that crashed
 
 **Problem:** one episode is skipped every sweep, and requests that include it fail.

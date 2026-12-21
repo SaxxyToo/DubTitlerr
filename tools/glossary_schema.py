@@ -87,14 +87,21 @@ def classify(path: str, cfg: dict, write: bool) -> dict:
         return {"asked": 0, "named": 0, "unanswered": 0}
     kinds_new, unanswered = terms.classify_terms(candidates, cfg.get("show") or os.path.basename(path)[:-5], llm=_llm)
     if write and kinds_new:
-        merged = dict(cfg.get("kinds") or {})
-        merged.update(kinds_new)
-        new = dict(cfg)
-        new["kinds"] = dict(sorted(merged.items()))
         with glossary_lock.locked(path, "schema-classify", announce=True) as held:
             if not held:
                 return {"asked": len(candidates), "named": 0, "unanswered": len(candidates), "busy": True}
-            glossary_acquire._write_json(path, new)
+            # Re-read under the lock: the model requests take minutes, and a mine sweep, the editor
+            # or the review policy may have written this file meanwhile. Merge only the new kinds
+            # into the fresh copy, and never over a kind recorded since (a human edit wins).
+            fresh = _load(path)
+            if fresh is None:
+                return {"asked": len(candidates), "named": 0, "unanswered": len(candidates), "unreadable": True}
+            merged = {terms.fold(k): v for k, v in (fresh.get("kinds") or {}).items()}
+            added = {k: v for k, v in kinds_new.items() if k not in merged}
+            merged.update(added)
+            fresh["kinds"] = dict(sorted(merged.items()))
+            glossary_acquire._write_json(path, fresh)
+        kinds_new = added
     return {"asked": len(candidates), "named": len(kinds_new), "unanswered": len(unanswered)}
 
 
@@ -141,7 +148,9 @@ def main(argv=None) -> int:
     ap.add_argument("target", help="a glossary .json or a directory of them")
     ap.add_argument("--migrate", action="store_true", help="show the schema-3 migration result")
     ap.add_argument("--write", action="store_true", help="with --migrate: write the migrated file")
-    ap.add_argument("--classify", action="store_true", help="ask the model to name each term's kind")
+    ap.add_argument(
+        "--classify", action="store_true", help="ask the model to name each term's kind (paid requests even without --write)"
+    )
     ap.add_argument("--json", action="store_true", help="machine-readable report")
     args = ap.parse_args(argv)
 

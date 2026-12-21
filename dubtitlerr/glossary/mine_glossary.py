@@ -50,6 +50,7 @@ from dubtitlerr.core.common import (
     stop_requested,
     stream_title,
 )
+from dubtitlerr.glossary import glossary
 
 EXTRA_DIRS = load_extras()  # data/extras.txt is the source (see common.load_extras)
 
@@ -162,8 +163,13 @@ def rebuild_machine_prompt(cfg: dict, show: str, counter=None) -> bool:
     """
     prompt = cfg.get("initial_prompt")
     rev = int(cfg.get("prompt_rev") or 1)
-    names = list(cfg.get("names") or [])
-    phrases = list(cfg.get("phrases") or [])
+    # A buried term (recorded status flagged/retired) leaves the corrector at load time; it must
+    # leave the decoder's prompt too, or a retired spelling keeps biasing whisper.
+    from dubtitlerr.glossary import terms
+
+    buried = {terms.fold(k) for k, v in (cfg.get("status") or {}).items() if v in terms.BURIED}
+    names = [n for n in (cfg.get("names") or []) if terms.fold(str(n)) not in buried]
+    phrases = [p for p in (cfg.get("phrases") or []) if terms.fold(str(p)) not in buried]
     if not prompt:
         if not names and not phrases:
             # A show with no glossary and nothing mined gets no file from a no-op sweep
@@ -630,6 +636,10 @@ def _mine(show_dir, show, gpath, bootstrap=False, bootstrap_limit=DEFAULT_BOOTST
     if not has_file:
         bootstrap = True
     existing = {n.lower() for n in cfg.get("names", [])}
+    if glossary.approval_required():
+        # #450: a name a person rejected (known) or that already waits in the queue is not proposed again.
+        existing |= {str(n).lower() for n in cfg.get("known") or []}
+        existing |= {str(n).lower() for n in (cfg.get("flagged") or {})}
 
     counter, poss, mid, lower = {}, {}, set(), {}
     mined_eps = 0
@@ -736,6 +746,15 @@ def _mine(show_dir, show, gpath, bootstrap=False, bootstrap_limit=DEFAULT_BOOTST
             print(f"mine[{show}]: review policy skipped: {type(e).__name__}: {e}")
         still = cfg.get("flagged") or {}
         queued = [t for t in queued if any(str(k).lower() == t.lower() for k in still)]
+    if glossary.approval_required() and new:
+        # #450: a mined name is a proposal until a person accepts it on the review page.
+        flagged = cfg.get("flagged") or {}
+        for term in new:
+            if not any(str(k).lower() == term.lower() for k in flagged):
+                flagged[term] = glossary.proposal(term, variant_count=counter.get(term))
+        cfg["flagged"] = flagged
+        queued = sorted(set(queued) | set(new))
+        new = []
     cfg["names"] = cfg.get("names", []) + new
     prompt_rebuilt = rebuild_machine_prompt(cfg, show, counter)
     if not new and not queued and not prompt_rebuilt:

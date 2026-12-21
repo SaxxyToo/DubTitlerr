@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.parse
 import uuid
@@ -325,8 +326,17 @@ STYLE_NAME = "Dubtitles"
 # repair is skipped; speaker changes the captions mark start a new card or get dashes. Every
 # other episode builds exactly as before (no transcript word carries the new turn flag).
 # Text tier only: re-derives from the stored words, no ASR.
+# v23 (2026-12-21): every source track is resampled into the video's PROBED resolution before
+# anything is classified or compared (dub_signs_merge.video_size + pipeline.ass_resample, a port
+# of Subtitle Edit's ASS resampler). Before this, a signs track declaring 1920x1080 merged into a
+# 720p base kept its own coordinates: \pos(960,930) is off the bottom of a 720-high canvas, and
+# the merge only logged "resolution mismatch" and carried on. The merged header now declares the
+# space the coordinates are actually in, so the dialogue style is sized for the video too. Text
+# tier only (re-derives from the stored words, no ASR); delivered files re-merge because the
+# delivery stamp carries this version. Only episodes whose tracks disagreed with the video change
+# bytes -- the rest resample onto themselves.
 TRANSCRIBE_VERSION = 4
-TEXT_VERSION = 22
+TEXT_VERSION = 23
 # GRANDFATHER_VERSION: fixed constant, never changes. The version assumed for a stamp
 # written before versioning existed (no "version" key). At introduction it equalled
 # the pipeline version, so that rollout regenerated nothing.
@@ -1352,6 +1362,7 @@ def _llm_chat_openai(prompt, *, url, key_env, extra_body, model, max_tokens, fir
         endpoints, lambda ep: quota_ledger.is_exhausted(ep.get("key_env"), model=ep.get("model")), log
     )
     kind, text = llm_transport.run_chain(prompt, endpoints, lambda p, ep: _llm_chat_endpoint(p, ep, first_line), log)
+    _set_llm_outcome(kind, text if kind == "fail" else "")
     return text if kind == "ok" else ""
 
 
@@ -1420,6 +1431,21 @@ def _llm_chat_endpoint(prompt, ep, first_line):
     return "fail", "retries exhausted"
 
 
+_LLM_OUTCOME = threading.local()
+
+
+def llm_last_outcome() -> str:
+    """Why this thread's most recent llm_chat() returned what it did: "ok", "denied", "empty"
+    (a model answered with nothing usable) or "fail:<reason>" (timeout, HTTP status, truncated,
+    not configured...). llm_chat returns "" for every one of the non-ok cases; this tells them apart
+    so a stage can record a dead or slow endpoint differently from a model with nothing to say."""
+    return getattr(_LLM_OUTCOME, "value", "")
+
+
+def _set_llm_outcome(kind: str, detail: str = "") -> None:
+    _LLM_OUTCOME.value = f"fail:{detail}" if kind == "fail" and detail else kind
+
+
 def llm_chat(
     prompt,
     *,
@@ -1460,8 +1486,11 @@ def llm_chat(
         out = (llm_transport.chat_choice(data)[0] if backend == "llamacpp" else data.get("response", "")) or ""
     except Exception as e:  # noqa: BLE001
         log("  llm fail:", e)
+        _set_llm_outcome("fail", type(e).__name__)
         return ""
-    return llm_reply.subtitle_line(out) if first_line else llm_reply.strip_reasoning(out)
+    reply = llm_reply.subtitle_line(out) if first_line else llm_reply.strip_reasoning(out)
+    _set_llm_outcome("ok" if reply else "empty")
+    return reply
 
 
 def within_window(spec: str, hour: int, minute: int) -> bool:

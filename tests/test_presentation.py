@@ -490,3 +490,49 @@ def test_episode_path_never_selects_a_sourced_dub_en_sidecar(tmp_path):
     assert presentation.episode_path(stem) is None
     (tmp_path / "ep.eng.dubtitles.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nHi\n", encoding="utf-8")
     assert presentation.episode_path(stem) == stem + ".eng.dubtitles.srt"
+
+
+# --- the mechanical typography pass (PRESENTATION_EPOCH 9) --------------------
+
+
+def test_apply_mechanics_capitalises_a_pronoun():
+    cards = [{"start": 0.0, "end": 1.0, "text": "mission i keep telling"}]
+    report = {}
+    presentation.apply_mechanics(cards, report)
+    assert cards[0]["text"] == "mission I keep telling"
+    assert report["mechanics"] == {"lone_lower_i": 1}
+
+
+def test_apply_mechanics_skips_verbatim_and_sourced_cards():
+    cards = [
+        {"start": 0.0, "end": 1.0, "text": "i am verbatim", "verbatim": True},
+        {"start": 1.0, "end": 2.0, "text": "i am sourced", "sourced_turn": True},
+    ]
+    report = {}
+    presentation.apply_mechanics(cards, report)
+    assert [c["text"] for c in cards] == ["i am verbatim", "i am sourced"]
+    assert "mechanics" not in report
+
+
+def test_apply_mechanics_leaves_a_clean_card_alone():
+    cards = [{"start": 0.0, "end": 1.0, "text": "I don't know what you're talking about."}]
+    report = {}
+    presentation.apply_mechanics(cards, report)
+    assert cards[0]["text"] == "I don't know what you're talking about."
+    assert "mechanics" not in report
+
+
+def test_apply_mechanics_never_changes_a_word():
+    import re
+
+    original = "go , now . and  i'm sure ."
+    cards = [{"start": 0.0, "end": 1.0, "text": original}]
+    presentation.apply_mechanics(cards, {})
+    # Case may change (that is the pass); the letters and their order may not.
+    words = lambda t: [w.casefold() for w in re.findall(r"[A-Za-z']+", t)]  # noqa: E731
+    assert words(cards[0]["text"]) == words(original)
+    assert cards[0]["text"] == "go, now. and I'm sure."
+
+
+def test_presentation_epoch_moved_for_the_pass():
+    assert presentation.PRESENTATION_EPOCH == 9
