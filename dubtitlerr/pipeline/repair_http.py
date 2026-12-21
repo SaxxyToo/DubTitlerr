@@ -559,7 +559,7 @@ def llm_openai(prompt, model, raw=False, episode_id=None):
 
     REPAIR_FALLBACK_MODELS chains further endpoints: when one returns no usable reply the
     next is tried, so a single free upstream hanging or 5xxing does not cost the episode.
-    A client rejection (4xx) is still an answer for that line and stops the chain.
+    A client rejection (4xx) moves on too (#445); only when every endpoint rejects is the line left unrepaired.
     """
     global _last_reject
     _last_reject = None
@@ -596,6 +596,7 @@ def llm_openai(prompt, model, raw=False, episode_id=None):
         )
         return LLM_UNREACHABLE  # existing outage guard refuses the rewrite; nothing was sent
     if kind == "ok":
+        _take_reject()  # an earlier endpoint's rejection was answered by a later one: the line was not rejected (#445)
         return text
     return LLM_UNREACHABLE if kind == "fail" else ""  # denied or empty: a model was reached and had no repair
 

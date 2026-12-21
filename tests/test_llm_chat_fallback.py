@@ -1,8 +1,8 @@
 """The chat stages (verify, acquire, restore) get the same fallback chain the repair stage has.
 
 A free-chain 429 on the primary must not fail the call: the next endpoint answers instead, the
-way REPAIR_FALLBACK_MODELS already does for repair. A client rejection (4xx) is still an answer
-and stops the chain, exactly as repair treats it.
+way REPAIR_FALLBACK_MODELS already does for repair. A client rejection (4xx) from one endpoint
+moves on too (#445), exactly as repair treats it.
 """
 
 import json
@@ -51,17 +51,18 @@ def test_a_429_on_the_primary_moves_to_the_fallback(monkeypatch):
     assert len(good.requests) == 1 and good.requests[0]["body"]["model"] == "backup"
 
 
-def test_a_client_rejection_stops_the_chain(monkeypatch):
+def test_a_client_rejection_moves_to_the_fallback(monkeypatch):
+    """#445: the verify chain's first fallback 400'd every call and the healthy endpoints behind it were never asked."""
     _no_sleep(monkeypatch)
     bad = FakeServer(lambda r: (400, {"error": "bad request"}))
-    good = FakeServer(_ok("must not be asked"))
+    good = FakeServer(_ok("from the fallback"))
     try:
         out = _chat(bad.url, json.dumps([{"model": "backup", "url": good.url}]))
     finally:
         bad.close()
         good.close()
-    assert out == ""
-    assert good.requests == []  # a 4xx is an answer; the next endpoint is never tried
+    assert out == "from the fallback"
+    assert len(good.requests) == 1
 
 
 def test_a_good_primary_answer_never_touches_the_fallback(monkeypatch):
