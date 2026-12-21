@@ -533,3 +533,30 @@ assert calls == [sys.argv[1]]
         timeout=15,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_gate_revision_covers_raw_bytes_and_selected_format(tmp_path, monkeypatch, capsys):
+    from dubtitlerr.pipeline import publish_gate
+
+    monkeypatch.setattr(common, "OUTPUT_ROOT", "")
+    monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
+    v = _video(tmp_path)
+    stem = os.path.splitext(v)[0]
+    work = tmp_path / "Show" / ("ep01" + mux.SRT_SUFFIX)
+    raw = SRT.replace("Hello", "Hello.").replace("\n", "\r\n").encode("utf-8-sig")
+    work.write_bytes(raw)
+    assert publish_gate.main([stem, "--duration", "2", "--revision"]) == 0
+    revision = capsys.readouterr().out.strip()
+    assert revision
+    monkeypatch.setenv("DT_GATE_REVISION", revision)
+    work.write_bytes(raw.replace(b"Hello", b"Other"))
+    assert mux.process(v, True) == "refused"
+    assert not _stamp(stem)
+    work.write_bytes(raw)
+    ass = tmp_path / "Show" / ("ep01" + mux.ASS_SUFFIX)
+    ass.write_bytes(raw)
+    assert mux.process(v, True) == "refused"
+    assert not _stamp(stem)
+    ass.unlink()
+    assert mux.process(v, True) == "sidecar"
+    assert (tmp_path / "Show" / ("ep01" + mux.SIDECAR_SUFFIX + ".srt")).read_bytes() == raw

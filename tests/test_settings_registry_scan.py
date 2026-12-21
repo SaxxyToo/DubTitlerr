@@ -29,6 +29,7 @@ SKIP_DIRS = {
 CALLS = {"get", "getenv", "env_int", "env_float", "_env_num", "_fraction", "_count", "pop", "setdefault"}
 # Names the scan sees that are not settings: shell locals, and the per-show inputs the loops set for each child.
 NON_SETTINGS = {
+    "DT_GATE_REVISION": "per-episode revision passed from merge_pass.sh to mux after successful validation",
     "REPAIR_PROFILE": "an old runtime.env key, read once by settings_migrate.py",
     "REPAIR_REF_CLASSIC": "R2 rollback / A-B kill-switch (legacy merged reference pool); deliberately not a stored setting",
     "REPAIR_REF_SCOPE": (

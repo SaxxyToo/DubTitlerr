@@ -405,7 +405,7 @@ find "$@" -type f \( -name "*.eng.dubtitles.srt.work" -o -name "*.eng.dubtitles.
 		# A previous pass's remediation verdict must not stand in for this pass's (same rule
 		# the repair/signs records follow): clear it before the gate runs.
 		python3 -c "import sys; from dubtitlerr.core import common; common.clear_stage(sys.argv[1], 'gate_fix')" "$stem" </dev/null >/dev/null 2>&1 || true
-		if ! python3 -m dubtitlerr.pipeline.publish_gate "$stem" </dev/null; then
+		if ! gate_revision=$(python3 -m dubtitlerr.pipeline.publish_gate --revision "$stem" </dev/null); then
 			# 3 = a new refusal worth escalating. gate_fix overwrites this with its own verdict
 			# (0 fixed, 1 already escalated, 3 new); with GATE_FIX=0 nothing has deduplicated it,
 			# so every pass parks loudly rather than entering the silent path this pass removed.
@@ -420,7 +420,7 @@ find "$@" -type f \( -name "*.eng.dubtitles.srt.work" -o -name "*.eng.dubtitles.
 				[ -n "$gf_note" ] && echo "$gf_note"
 			fi
 			# Re-gate the file itself, not the fixer's own opinion of it.
-			if [ "$gf_rc" -eq 0 ] && python3 -m dubtitlerr.pipeline.publish_gate "$stem" </dev/null; then
+			if [ "$gf_rc" -eq 0 ] && gate_revision=$(python3 -m dubtitlerr.pipeline.publish_gate --revision "$stem" </dev/null); then
 				echo "gate: fail -> gate_fix normalized $(basename "$stem"), re-gate passed"
 			else
 				# Record the refusal on the mux stage: without it the census counts this stem as
@@ -441,7 +441,11 @@ find "$@" -type f \( -name "*.eng.dubtitles.srt.work" -o -name "*.eng.dubtitles.
 	for ext in mkv mp4 m4v; do # mux the video (root); embeds + stamps
 		[ -f "$stem.$ext" ] && {
 			python3 -c "import sys; from dubtitlerr.core import common; common.clear_stage(sys.argv[1], 'mux')" "$stem" </dev/null >/dev/null 2>&1 || true
-			python3 -m dubtitlerr.pipeline.mux --apply "$stem.$ext" </dev/null
+			if [ "${PUBLISH_GATE:-1}" != "0" ]; then
+				DT_GATE_REVISION="$gate_revision" python3 -m dubtitlerr.pipeline.mux --apply "$stem.$ext" </dev/null
+			else
+				python3 -m dubtitlerr.pipeline.mux --apply "$stem.$ext" </dev/null
+			fi
 			rc=$?
 			if [ $rc -ne 0 ]; then
 				python3 -c "import sys; from dubtitlerr.core import common; s=sys.argv[1]; rc=sys.argv[2]; sys.exit(0 if 'mux' in common.read_stages(s) else common.write_stage(s, 'mux', 'crashed', 'rc='+rc) or 1)" "$stem" "$rc" </dev/null >/dev/null 2>&1 || true

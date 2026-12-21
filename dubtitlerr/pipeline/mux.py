@@ -55,7 +55,9 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+from contextlib import contextmanager
 
 from dubtitlerr.core import artifact_store, media_select, names, unresolved
 from dubtitlerr.core.common import (
@@ -707,6 +709,48 @@ def _recover_sidecar(stem):
     artifact_store.delete(stem, PENDING)
 
 
+def _approved(stem, src, data=None):
+    """Only merge_pass supplies a revision. An empty supplied revision fails closed."""
+    revision = os.environ.get("DT_GATE_REVISION")
+    if revision is None:
+        return True
+    if not src or sub_source(stem) != src:
+        return False
+    if data is None:
+        try:
+            with open(src, "rb") as f:
+                data = f.read()
+        except OSError:
+            return False
+    return names.subtitle_revision(src, data) == revision
+
+
+def _changed_subtitle(stem):
+    write_stage(stem, "mux", "refused", "subtitle-changed-after-gate")
+    return "refused"
+
+
+class _SubtitleChanged(Exception):
+    pass
+
+
+@contextmanager
+def _mux_input(stem, src):
+    """mkvmerge opens its input by name. Give it only the bytes the gate saw."""
+    if "DT_GATE_REVISION" not in os.environ:
+        yield src
+        return
+    with open(src, "rb") as f:
+        data = f.read()
+    if not _approved(stem, src, data):
+        raise _SubtitleChanged
+    with tempfile.TemporaryDirectory(prefix="dubtitlerr-") as directory:
+        snapshot = os.path.join(directory, "dialogue.ass" if names.is_ass(src) else "dialogue.srt")
+        with open(snapshot, "wb") as f:
+            f.write(data)
+        yield snapshot
+
+
 def _publish_and_stamp(orig, src, dest, stamp, stages):
     """Keep the work file discoverable through a crash, including for custom suffixes."""
     stem = os.path.splitext(orig)[0]
@@ -714,6 +758,8 @@ def _publish_and_stamp(orig, src, dest, stamp, stages):
     with open(src, "rb") as f:
         data = f.read()
         st = os.fstat(f.fileno())
+    if not _approved(stem, src, data):
+        raise _SubtitleChanged
     output = {
         "file": os.path.basename(dest),
         "size": len(data),
@@ -817,10 +863,13 @@ def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
         # Capture AFTER the stamp exists: on a first delivery the report must see the new
         # mode/size/mtime, and on re-delivery it must not carry the previous stamp's values.
         _record_quality(stem, dest)
-        os.unlink(src)
+        if _approved(stem, src):
+            os.unlink(src)
         artifact_store.delete(stem, PENDING)
         log(f"  sidecar kept: {os.path.basename(dest)} (video untouched)")
         return "sidecar"
+    except _SubtitleChanged:
+        return _changed_subtitle(stem)
     except OSError as e:
         log(f"  ERROR: sidecar finalize failed ({e}); video untouched, sidecar retried next pass")
         try:
@@ -991,6 +1040,8 @@ def process(orig, apply):
         cleanup_old_temps(stem)
     stamp = stem + STAMP_SUFFIX
     src = sub_source(stem)
+    if apply and not _approved(stem, src):
+        return _changed_subtitle(stem)
     if src is None:
         # A pre-#429 working copy at the delivered name (merge_pass adopts it through
         # --adopt; a direct mux run must too). A plan only reports what would be published.
@@ -1041,15 +1092,25 @@ def process(orig, apply):
         return "skip-no-room"
     out = temp_path(stem)
     final = stem + ".mkv"  # every episode ends as an mkv
-    cmd, dropped = build_cmd(identify(orig), orig, src, out)
+    info = identify(orig)
     if not apply:
+        _, dropped = build_cmd(info, orig, src, out)
         log(f"  PLAN mux {os.path.basename(orig)} ({ext}->mkv)  drop-tracks={dropped}")
         return "plan"
     stamped = False
     try:
         st = os.stat(orig)
-        subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=1800, check=False)
+        try:
+            with _mux_input(stem, src) as approved:
+                cmd, dropped = build_cmd(info, orig, approved, out)
+                subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=1800, check=False)
+        except _SubtitleChanged:
+            return _changed_subtitle(stem)
         res = verify(orig, out)
+        if not _approved(stem, src):
+            if os.path.exists(out):
+                os.remove(out)
+            return _changed_subtitle(stem)
         if res != "ok":
             if os.path.exists(out):
                 os.remove(out)
@@ -1107,11 +1168,16 @@ def process(orig, apply):
             log(f"  ERROR: {os.path.basename(orig)} changed during mux — aborting replace")
             write_stage(stem, "mux", "refused", "source-changed")
             return "refused"
+        if not _approved(stem, src):
+            artifact_store.delete(stem, "done")
+            os.remove(out)
+            return _changed_subtitle(stem)
         _finalize(out, final)  # write the muxed mkv
         stamped = False  # renamed: the stamp is now valid, keep it whatever follows
         # Capture AFTER the new stamp is valid and the new video is in place, while the
         # assembled sidecar still exists (normal cleanup removes it just below).
-        _record_quality(stem, src)
+        if _approved(stem, src):
+            _record_quality(stem, src)
         # The stamp is written: the episode IS done. Cleanup failures from here on must not
         # reach the crashed path below — the next sweep returns already-muxed at the stamp
         # check before any write_stage, so a crashed record would never be cleared.
@@ -1124,7 +1190,11 @@ def process(orig, apply):
             # ASS_SUFFIX + ".part": left by a SIGKILL during dub_signs_merge's install. The
             # house names are pre-#429 working copies (or a sidecar from before a switch to
             # mux mode): the embedded track replaces them.
-            for suff in (ASS_SUFFIX, SRT_SUFFIX, ASS_SUFFIX + ".part", *names.HOUSE_SUFFIXES):
+            # Remove the intermediate SRT before the approved ASS. Removing ASS first
+            # would change sub_source and make the revision check reject our own cleanup.
+            for suff in (SRT_SUFFIX, ASS_SUFFIX, ASS_SUFFIX + ".part", *names.HOUSE_SUFFIXES):
+                if suff in names.WORK_SUFFIXES and not _approved(stem, src):
+                    continue
                 try:
                     os.remove(stem + suff)
                 except OSError:

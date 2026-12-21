@@ -13,6 +13,7 @@ Dependency-free on purpose: ``publish_gate`` and ``gate_fix`` import this withou
 
 from __future__ import annotations
 
+import hashlib
 import os
 
 # The house name every delivered sidecar uses unless SIDECAR_SUFFIX says otherwise. Nothing
@@ -51,3 +52,9 @@ def stem_of(path: str) -> str | None:
         if path.endswith(s):
             return path[: -len(s)]
     return None
+
+
+def subtitle_revision(path: str, data: bytes) -> str:
+    """Bind gate approval to both the subtitle format and the exact input bytes."""
+    fmt = "ass" if is_ass(path) else "srt"
+    return fmt + "-" + hashlib.sha256(data).hexdigest()

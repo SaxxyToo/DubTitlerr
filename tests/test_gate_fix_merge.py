@@ -51,6 +51,10 @@ with open(os.environ["CALLLOG"], "a") as f:
     f.write(name + " " + os.path.basename(stem) + "\\n")
 common.write_stage(stem, name, "ok")
 if name == "mux":
+    from dubtitlerr.core import names
+    selected = names.work_files(stem)[0]
+    with open(selected, "rb") as approved:
+        assert os.environ["DT_GATE_REVISION"] == names.subtitle_revision(selected, approved.read())
     artifact_store.put_json(stem, "done", {{}})
 """
 
