@@ -429,3 +429,52 @@ test.describe('unanchored repair', () => {
     await expectNoAxeViolations(page);
   });
 });
+
+// --- #450 show-level approval against the real server ----------------------------------------------
+test.describe('glossary approval', () => {
+  test.beforeEach(async ({ request }) => {
+    await reset(request);
+    const res = await request.post('/__test/approval', { headers: { 'X-Api-Key': API_KEY } });
+    expect(res.ok()).toBe(true);
+  });
+
+  const openPaperMoon = async (page: Page) => {
+    await openGlossary(page);
+    await page.getByLabel('Show', { exact: true }).selectOption({ label: 'Paper Moon — needs approval' });
+    await expect(page.locator('.approval-needed')).toBeVisible();
+  };
+
+  test('marks the show, tags each name with its source, and approves it', async ({ page }) => {
+    await openPaperMoon(page);
+    await expect(page.locator('.approval-needed')).toContainText('This glossary needs your approval.');
+    await expect(page.locator('.source-tag', { hasText: 'wiki' }).first()).toBeVisible();
+
+    let asked = '';
+    page.once('dialog', (d) => {
+      asked = d.message();
+      void d.accept();
+    });
+    await page.getByRole('button', { name: 'Approve glossary' }).click();
+    await expect(page.locator('.notice.success').first()).toContainText(
+      'Approved. 1 proposed entry accepted.',
+    );
+    expect(asked).toContain('accepts the 1 proposed entry');
+    await expect(page.locator('.approval-done')).toContainText('Approved');
+    await expect(page.locator('.approval-needed')).toHaveCount(0);
+  });
+
+  test('withdraw puts the show back on hold', async ({ page }) => {
+    await openPaperMoon(page);
+    page.once('dialog', (d) => void d.accept());
+    await page.getByRole('button', { name: 'Approve glossary' }).click();
+    await expect(page.locator('.approval-done')).toBeVisible();
+    page.once('dialog', (d) => void d.accept());
+    await page.getByRole('button', { name: 'Withdraw approval' }).click();
+    await expect(page.locator('.approval-needed')).toBeVisible();
+  });
+
+  test('the approval banner has no accessibility violations', async ({ page }) => {
+    await openPaperMoon(page);
+    await expectNoAxeViolations(page);
+  });
+});

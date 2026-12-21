@@ -66,6 +66,17 @@
     {},
   );
   let unanchoredRepair = $state(false);
+  // #450 show-level approval: present only when the deployment runs with GLOSSARY_APPROVAL on.
+  type Approval = { state?: string; at?: string; by?: string } | null;
+  let approvalRequired = $state(false);
+  let approvalRec = $state<Approval>(null);
+  let proposals = $state(0);
+  let sources = $state<{
+    names?: Record<string, string>;
+    phrases?: Record<string, string>;
+    hard_fixes?: Record<string, string>;
+  }>({});
+  let showStates = $state<Record<string, string>>({});
   let loading = $state(false);
   let saving = $state(false);
   let newTerm = $state('');
@@ -116,8 +127,21 @@
         flagged_total?: number;
         unanchored?: { episodes?: number; targets?: number; last_episode?: string; last_at?: string };
         unanchored_repair?: boolean;
+        approval_required?: boolean;
+        approval?: Approval;
+        proposals?: number;
+        sources?: typeof sources;
       };
       if (seq !== loadSeq) return;
+      approvalRequired = data.approval_required ?? false;
+      approvalRec = data.approval ?? null;
+      proposals = data.proposals ?? 0;
+      sources = data.sources ?? {};
+      if (approvalRequired)
+        showStates = {
+          ...showStates,
+          [requested]: approvalRec?.state === 'approved' ? 'approved' : 'awaiting',
+        };
       version = data.version;
       names = data.names;
       phrases = data.phrases;
@@ -251,6 +275,58 @@
     }
   }
 
+  // #450: Approve accepts every proposal still pending and records the approval; Withdraw puts the
+  // show back on hold. Both are one write under the same version chain as a term edit.
+  async function setApproval(op: 'approve' | 'withdraw') {
+    if (saving) return;
+    const ask =
+      op === 'approve'
+        ? `Approve the ${show} glossary?` +
+          (proposals
+            ? ` This also accepts the ${proposals} proposed ${proposals === 1 ? 'entry' : 'entries'} still pending.`
+            : '') +
+          ' Its episodes can then be transcribed.'
+        : `Withdraw approval for ${show}? Its episodes will be held again until it is approved.`;
+    if (!window.confirm(ask)) return;
+    errorMsg = '';
+    status = '';
+    saving = true;
+    try {
+      const res = (await api('/api/glossary', { show, op, expected_version: version })) as {
+        approval?: { accepted?: number; left?: number };
+      };
+      await loadDetail({ quiet: true });
+      if (op === 'approve') {
+        const a = res.approval ?? {};
+        status =
+          `Approved. ${a.accepted ?? 0} proposed ${a.accepted === 1 ? 'entry' : 'entries'} accepted.` +
+          (a.left ? ` ${a.left} could not be accepted automatically and stay under Flagged terms.` : '');
+      } else {
+        status = 'Approval withdrawn. Episodes of this show are held until it is approved again.';
+      }
+    } catch (exc) {
+      if (exc instanceof ApiError) {
+        if (exc.status === 409) await loadDetail({ quiet: true, clearForm: false });
+        errorMsg = describeError(exc.status, exc.payload as { error?: string });
+      } else {
+        errorMsg = exc instanceof Error ? exc.message : 'Request failed. Please try again.';
+      }
+    } finally {
+      saving = false;
+    }
+  }
+
+  const SOURCE_LABELS: Record<string, string> = {
+    wiki: 'wiki',
+    person: 'you',
+    acquire: 'learned',
+    'no-record': 'no record',
+  };
+  function sourceOf(key: 'names' | 'phrases' | 'hard_fixes', term: string): string {
+    const s = sources[key]?.[term];
+    return s ? (SOURCE_LABELS[s] ?? s) : '';
+  }
+
   async function testWiki() {
     if (wikiBusy) return;
     wikiBusy = true;
@@ -330,8 +406,9 @@
     void (async () => {
       loading = true;
       try {
-        const data = (await api('/api/glossary')) as { shows: string[] };
+        const data = (await api('/api/glossary')) as { shows: string[]; approval?: Record<string, string> };
         shows = [...data.shows].sort((a, b) => a.localeCompare(b));
+        showStates = data.approval ?? {};
         if (shows.length > 0) {
           show = shows[0];
           await loadDetail();
@@ -368,7 +445,9 @@
         onchange={() => void loadDetail()}
         disabled={loading || saving}
       >
-        {#each shows as name (name)}<option value={name}>{name}</option>{/each}
+        {#each shows as name (name)}<option value={name}
+            >{name}{showStates[name] === 'awaiting' ? ' — needs approval' : ''}</option
+          >{/each}
       </select>
       <div class="glossary-tabs">
         {#each TABS as key (key)}<button
@@ -394,6 +473,39 @@
         /></label
       >
     </div>
+
+    {#if show && !loading && approvalRequired}
+      {#if approvalRec?.state === 'approved'}
+        <p class="page-sub approval-done">
+          Approved{#if approvalRec.by}
+            by {approvalRec.by}{/if}{#if approvalRec.at}
+            on {approvalRec.at.slice(0, 10)}{/if}.
+          {#if proposals}{proposals} new {proposals === 1 ? 'entry waits' : 'entries wait'} under Flagged terms.{:else}New
+            names will wait under Flagged terms.{/if}
+          {#if isAdmin(role)}<button
+              class="secondary"
+              type="button"
+              disabled={saving}
+              onclick={() => void setApproval('withdraw')}>Withdraw approval</button
+            >{/if}
+        </p>
+      {:else}
+        <div class="notice info-notice approval-needed" role="status">
+          <span>
+            <strong>This glossary needs your approval.</strong> Its episodes are not transcribed until it is
+            approved. Check the names, phrases and hard fixes (each shows where it came from){#if proposals}
+              and the {proposals} proposed {proposals === 1 ? 'entry' : 'entries'} under Flagged terms{/if}.
+            Delete or reject anything wrong; Approve accepts the proposals still pending.
+          </span>
+          {#if isAdmin(role)}<button
+              class="primary"
+              type="button"
+              disabled={saving}
+              onclick={() => void setApproval('approve')}>Approve glossary</button
+            >{:else}<span class="muted">An admin approves.</span>{/if}
+        </div>
+      {/if}
+    {/if}
 
     {#if show && !loading && unanchored.episodes && !unanchoredRepair}
       <div class="notice info-notice" role="status">
@@ -541,7 +653,10 @@
       {:else if tab === 'hard_fixes'}
         <table class="data-table glossary-table">
           <thead
-            ><tr><th scope="col">Misheard</th><th scope="col">Replacement</th><th scope="col">Actions</th></tr
+            ><tr
+              ><th scope="col">Misheard</th><th scope="col">Replacement</th>{#if approvalRequired}<th
+                  scope="col">Source</th
+                >{/if}<th scope="col">Actions</th></tr
             ></thead
           >
           <tbody>
@@ -559,6 +674,7 @@
                       spellcheck="false"
                     />
                   </td>
+                  {#if approvalRequired}<td></td>{/if}
                   <td>
                     <button class="primary" type="button" disabled={saving} onclick={() => void saveEdit()}
                       >Save</button
@@ -573,6 +689,11 @@
                 {:else}
                   <td>{term}</td>
                   <td>{value}</td>
+                  {#if approvalRequired}<td
+                      >{#if sourceOf('hard_fixes', term)}<span class="source-tag"
+                          >{sourceOf('hard_fixes', term)}</span
+                        >{/if}</td
+                    >{/if}
                   <td>
                     <button class="secondary" type="button" disabled={saving} onclick={() => startEdit(term)}
                       >Edit</button
@@ -593,7 +714,13 @@
         </table>
       {:else}
         <table class="data-table glossary-table">
-          <thead><tr><th scope="col">Term</th><th scope="col">Actions</th></tr></thead>
+          <thead
+            ><tr
+              ><th scope="col">Term</th>{#if approvalRequired}<th scope="col">Source</th>{/if}<th scope="col"
+                >Actions</th
+              ></tr
+            ></thead
+          >
           <tbody>
             {#each textRows as term, i (i + ':' + term)}
               <tr>
@@ -608,6 +735,7 @@
                       spellcheck="false"
                     />
                   </td>
+                  {#if approvalRequired}<td></td>{/if}
                   <td>
                     <button class="primary" type="button" disabled={saving} onclick={() => void saveEdit()}
                       >Save</button
@@ -621,6 +749,11 @@
                   </td>
                 {:else}
                   <td>{term}</td>
+                  {#if approvalRequired}<td
+                      >{#if sourceOf(tab === 'phrases' ? 'phrases' : 'names', term)}<span class="source-tag"
+                          >{sourceOf(tab === 'phrases' ? 'phrases' : 'names', term)}</span
+                        >{/if}</td
+                    >{/if}
                   <td>
                     <button class="secondary" type="button" disabled={saving} onclick={() => startEdit(term)}
                       >Edit</button
@@ -645,6 +778,23 @@
 </section>
 
 <style>
+  .source-tag {
+    margin-left: 8px;
+    padding: 0 6px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 0.8em;
+  }
+  .approval-needed {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .approval-done button {
+    margin-left: 8px;
+  }
   .glossary-controls {
     display: grid;
     grid-template-columns: max-content minmax(0, 16rem) 1fr;

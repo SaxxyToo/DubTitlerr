@@ -143,6 +143,7 @@ prep_show() {
 		_prep_stopped=1
 		return 0
 	fi
+	_ps_props_before=$(python3 -m dubtitlerr.glossary.approval count "$GLOSS_DIR/$_ps_show.json" </dev/null 2>/dev/null || echo 0)
 	echo "#### MINE $_ps_show $(date)"
 	# $2: a request's episode filter, so MINE reads only the episodes the run is about (empty in
 	# the library sweep, which mines every new episode).
@@ -242,6 +243,11 @@ prep_show() {
 		else
 			echo "  audit failed rc=$audit_rc (continuing)"
 		fi
+	fi
+	# #450: tell the owner when this prep left new names waiting for approval (a no-op when
+	# GLOSSARY_APPROVAL is off). Counted from before MINE, so one notice covers the whole prep.
+	if [ -f "$GLOSS_DIR/$_ps_show.json" ]; then
+		python3 -m dubtitlerr.glossary.approval notify "$GLOSS_DIR/$_ps_show.json" "${_ps_props_before:-0}" </dev/null 2>&1 || true
 	fi
 	_prep_gloss="$_ps_gloss"
 	return 0
