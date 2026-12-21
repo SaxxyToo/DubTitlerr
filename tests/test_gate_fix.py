@@ -1607,3 +1607,30 @@ def test_after_the_lane_the_gate_no_longer_finds_the_mishear(tmp_path):
     for text in ("Hello, Divied-san.", "Divied—wait.", "Here is coat\netsu now."):
         out = _lane(text, hard)
         assert not any(f.startswith("known mishear") for f in publish_gate.evaluate([(1.0, 3.0, out)], None, mishears)), out
+
+
+# --- #424: review fixes ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "t, want",
+    [(59.996, "0:01:00.00"), (3599.999, "1:00:00.00"), (7.5, "0:00:07.50"), (0.0, "0:00:00.00"), (-1.0, "0:00:00.00")],
+)
+def test_fmt_ass_carries_a_rounded_minute(t, want):
+    assert gate_fix._fmt_ass(t) == want
+
+
+def test_sourced_dubtitle_is_never_loaded_for_rewriting(tmp_path):
+    """With no file of ours, a sourced .dub.en.ass is not a fallback: gate_fix must not touch it."""
+    d = tmp_path / "Show"
+    d.mkdir()
+    stem = str(d / "ep01")
+    sourced = d / "ep01.dub.en.ass"
+    sourced.write_text(ass_text(padded(20.0, 40.0, "A card that runs far too long for the screen.")))
+    before = sourced.read_bytes()
+    path, cues, render = gate_fix.load_artifact(stem)
+    assert (path, cues, render) == (None, [], None)
+    res = gate_fix.attempt(stem, duration=200.0)
+    assert res["outcome"] == gate_fix.OUTCOME_CANNOT_EVALUATE
+    assert sourced.read_bytes() == before
+    assert not os.path.exists(str(sourced) + gate_fix.BACKUP_SUFFIX)
