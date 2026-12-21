@@ -140,6 +140,32 @@ def test_run_chain_with_no_endpoints_is_a_failure():
     assert llm_transport.run_chain("P", [], lambda p, ep: ("ok", "x"), lambda *a: None) == ("fail", "no endpoint")
 
 
+def test_a_rejection_from_a_fallback_endpoint_does_not_end_the_chain():
+    """#445: a 400 from a fallback says something about that provider (model id, payload dialect), not
+    about the prompt -- the endpoints behind it were never asked."""
+    answers = iter([("fail", "TimeoutError"), ("denied", ""), ("ok", "c")])
+    seen = []
+    eps = [{"model": f"m{i}"} for i in range(3)]
+    logged = []
+    result = llm_transport.run_chain("P", eps, lambda p, ep: (seen.append(ep["model"]), next(answers))[1], logged.append)
+    assert result == ("ok", "c")
+    assert seen == ["m0", "m1", "m2"]
+    assert logged[1] == "  llm fallback 3/3 (m1, after a rejection)"
+
+
+def test_a_chain_that_only_saw_a_fallback_rejection_reports_denied():
+    """Nothing answered, but a model did refuse this prompt: that is an answer, not an outage."""
+    answers = iter([("fail", "TimeoutError"), ("denied", "")])
+    eps = [{"model": "m0"}, {"model": "m1"}]
+    assert llm_transport.run_chain("P", eps, lambda p, ep: next(answers), lambda *a: None) == ("denied", "")
+
+
+def test_an_empty_reply_after_a_fallback_rejection_still_reads_as_empty():
+    answers = iter([("fail", "HTTP 503"), ("denied", ""), ("empty", "")])
+    eps = [{"model": f"m{i}"} for i in range(3)]
+    assert llm_transport.run_chain("P", eps, lambda p, ep: next(answers), lambda *a: None) == ("empty", "")
+
+
 # -- both callers, one wire -----------------------------------------------------------------------------------------
 
 

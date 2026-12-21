@@ -1347,7 +1347,9 @@ def _llm_chat_openai(prompt, *, url, key_env, extra_body, model, max_tokens, fir
 
     ``fallback`` is a chain in REPAIR_FALLBACK_MODELS' shape (a JSON array of endpoint specs, or a comma list of model ids)
     tried in order when an endpoint returns no usable reply: transport failure, 5xx, 429 after retries, a truncated or
-    empty answer. A client rejection (4xx other than 429) is an answer and stops the chain. ``None`` reads the shared
+    empty answer. A client rejection (4xx other than 429) from the primary is an answer and stops the chain; from a
+    fallback it only skips that endpoint, because a provider rejecting the model id or payload says nothing about the
+    prompt (#445). ``None`` reads the shared
     LLM_FALLBACK_MODELS, so every chat stage gets a chain without a per-stage variable; a stage variable
     (VERIFY_FALLBACK_MODELS, RESTORE_FALLBACK_MODELS) is passed in by the caller and wins over the shared one.
     """

@@ -220,17 +220,28 @@ def run_chain(prompt, endpoints, ask_one, log):
     """Ask each endpoint in turn until one answers. ``ask_one(prompt, ep)`` returns ("ok", text), ("denied", ""),
     ("empty", "") or ("fail", reason).
 
-    "ok" and "denied" end the chain: a client rejection is an answer for this prompt, and another model would be asked the
-    same rejected thing. "empty" (the model answered with nothing usable) and "fail" move on. With no "ok", the result is
-    ("empty", "") if any endpoint answered empty -- a model was reached, so this is not an outage -- else ("fail", the last
-    reason)."""
-    text, answered_empty = "no endpoint", False
+    "ok" ends the chain. So does a "denied" from the FIRST endpoint: the request was built for it, so a client
+    rejection is an answer for this prompt and another model would be asked the same rejected thing. A "denied" from a
+    later endpoint does NOT end the chain (#445): a fallback provider rejecting the model id, the payload dialect or the
+    context size says nothing about the prompt, and the endpoints behind it were never asked -- the two healthy
+    endpoints behind a 400 from a misconfigured fallback must still get their turn. "empty" (the model answered with
+    nothing usable) and "fail" move on. With no "ok", the result is ("empty", "") if any endpoint answered empty -- a
+    model was reached, so this is not an outage -- else ("denied", "") if any endpoint rejected this prompt, else
+    ("fail", the last reason)."""
+    text, answered_empty, rejected = "no endpoint", False, False
     for i, ep in enumerate(endpoints):
         kind, text = ask_one(prompt, ep)
-        if kind in ("ok", "denied"):
+        if kind == "ok":
             return kind, text
+        if kind == "denied":
+            if i == 0:
+                return kind, text
+            rejected = True
+            text = "a rejection"
         if kind == "empty":
             answered_empty, text = True, "empty reply"
         if i < len(endpoints) - 1:
             log(f"  llm fallback {i + 2}/{len(endpoints)} ({ep['model']}, after {text})")
-    return ("empty", "") if answered_empty else ("fail", text)
+    if answered_empty:
+        return "empty", ""
+    return ("denied", "") if rejected else ("fail", text)

@@ -559,7 +559,8 @@ def llm_openai(prompt, model, raw=False, episode_id=None):
 
     REPAIR_FALLBACK_MODELS chains further endpoints: when one returns no usable reply the
     next is tried, so a single free upstream hanging or 5xxing does not cost the episode.
-    A client rejection (4xx) is still an answer for that line and stops the chain.
+    A client rejection (4xx) from the primary is still an answer for that line and stops the chain; from a fallback it
+    only skips that endpoint (#445).
     """
     global _last_reject
     _last_reject = None

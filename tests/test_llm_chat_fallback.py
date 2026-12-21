@@ -1,8 +1,10 @@
 """The chat stages (verify, acquire, restore) get the same fallback chain the repair stage has.
 
 A free-chain 429 on the primary must not fail the call: the next endpoint answers instead, the
-way REPAIR_FALLBACK_MODELS already does for repair. A client rejection (4xx) is still an answer
-and stops the chain, exactly as repair treats it.
+way REPAIR_FALLBACK_MODELS already does for repair. A client rejection (4xx) from the primary is an
+answer and stops the chain, exactly as repair treats it; from a fallback it only skips that provider
+(#445), because a 400 there usually means the model id or payload dialect is wrong for that
+endpoint, not that the prompt is bad.
 """
 
 import json
@@ -51,7 +53,7 @@ def test_a_429_on_the_primary_moves_to_the_fallback(monkeypatch):
     assert len(good.requests) == 1 and good.requests[0]["body"]["model"] == "backup"
 
 
-def test_a_client_rejection_stops_the_chain(monkeypatch):
+def test_a_client_rejection_from_the_primary_stops_the_chain(monkeypatch):
     _no_sleep(monkeypatch)
     bad = FakeServer(lambda r: (400, {"error": "bad request"}))
     good = FakeServer(_ok("must not be asked"))
@@ -61,7 +63,27 @@ def test_a_client_rejection_stops_the_chain(monkeypatch):
         bad.close()
         good.close()
     assert out == ""
-    assert good.requests == []  # a 4xx is an answer; the next endpoint is never tried
+    assert good.requests == []  # a 4xx from the endpoint the request was built for is an answer
+
+
+def test_a_400_from_a_fallback_does_not_swallow_the_endpoint_behind_it(monkeypatch):
+    """#445, live: a verify pass timed out on the primary, got HTTP 400 from the first fallback, and
+    the two healthy endpoints behind it were never asked. A fallback that rejects the model id or the
+    payload on every call must skip, not end the chain."""
+    _no_sleep(monkeypatch)
+    bad = FakeServer(lambda r: (500, {}))
+    reject = FakeServer(lambda r: (400, {"error": "unknown model"}))
+    good = FakeServer(_ok("the third endpoint"))
+    chain = [{"model": "backup", "url": reject.url}, {"model": "third", "url": good.url}]
+    try:
+        out = _chat(bad.url, json.dumps(chain))
+    finally:
+        bad.close()
+        reject.close()
+        good.close()
+    assert out == "the third endpoint"
+    assert len(reject.requests) == 1 and len(good.requests) == 1
+    assert good.requests[0]["body"]["model"] == "third"
 
 
 def test_a_good_primary_answer_never_touches_the_fallback(monkeypatch):
