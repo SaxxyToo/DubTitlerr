@@ -255,7 +255,7 @@ def list_attachment_filenames(video):
             atts = [att.get("file_name", "") for att in data.get("attachments", []) if att.get("file_name")]
             if atts:
                 return atts
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         # No usable attachment list from mkvmerge: fall through to the ffprobe probe below.
         pass
     try:
@@ -280,7 +280,7 @@ def list_attachment_filenames(video):
         if r.returncode == 0:
             streams = json.loads(r.stdout).get("streams", [])
             return [(st.get("tags") or {}).get("filename", "") for st in streams if (st.get("tags") or {}).get("filename")]
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         # Probe failed or carried no filenames: the caller treats that as 'no attachments'.
         pass
     return []

@@ -157,7 +157,8 @@ FILE_SIDECAR_SUFFIXES = names.WORK_SUFFIXES
 # never in FILE_SIDECAR_SUFFIXES, never parked/renamed, never selected as our delivery
 # target, and never allowed to make an episode count as generated/done (SKIP_IF_SRT).
 SOURCED_SUFFIXES = (".dub.en.ass", ".dub.en.srt")
-assert not set(FILE_SIDECAR_SUFFIXES) & set(SOURCED_SUFFIXES)
+if set(FILE_SIDECAR_SUFFIXES) & set(SOURCED_SUFFIXES):  # a real check: `python -O` strips asserts (#361)
+    raise RuntimeError("a sidecar suffix collides with the sourced .dub.en names")
 
 
 MAX_CASCADE_EVENTS = 25  # per episode: the worst displacements, not one per moved card

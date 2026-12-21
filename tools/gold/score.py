@@ -296,7 +296,7 @@ def pick_gold(meta, cache, sample_text, rt, pysubs2):
             continue
         try:
             subs = pysubs2.load(os.path.join(cache, w["file"]), encoding="utf-8")
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S112
             continue
         events = rt._dialogue_events(subs)
         ov = rt.overlap_score(events, sample_text)

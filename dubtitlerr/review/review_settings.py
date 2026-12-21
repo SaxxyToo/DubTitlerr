@@ -87,7 +87,7 @@ def _sanitize(text, key: str = "", url: str = "") -> str:
                 out = out.replace(userinfo, "[redacted]")
             if parts.query:
                 out = out.replace(parts.query, "[redacted]")
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             # An unparseable value is returned untouched: a half-applied redaction would hide less than the regex sweep below.
             pass
     out = re.sub(r"://[^:/@]+:[^@]+@", "://[redacted]:[redacted]@", out)

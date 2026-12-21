@@ -647,7 +647,7 @@ def _log(*parts):
         from dubtitlerr.core.common import log
 
         log(*parts)
-    except Exception:  # noqa: BLE001 - logging must never be the thing that fails a report
+    except Exception:  # noqa: BLE001, S110 - logging must never be the thing that fails a report
         pass
 
 
@@ -988,7 +988,7 @@ def record_episode_quality(stem, artifact_path=None):
         try:
             failed = _error_report(identity, type(e).__name__)
             artifact_store.put_json(stem, QUALITY_KIND, failed, meta=_summary_meta(failed, identity, time.time()))
-        except Exception:  # noqa: BLE001 - the diagnostic is best effort
+        except Exception:  # noqa: BLE001, S110 - the diagnostic is best effort
             pass
         return None
     try:

@@ -102,8 +102,8 @@ def _write(path, day, keys):
     doc = {"day": day, "keys": keys}
     try:
         atomic_write(path, lambda f: json.dump(doc, f, indent=2), mode=MODE_KEEP, quiet=True)
-    except Exception:  # noqa: BLE001 -- bookkeeping: a failed write must never cost a call
-        pass
+    except Exception as exc:  # noqa: BLE001 -- bookkeeping: a failed write must never cost a call
+        print(f"WARNING: quota ledger not saved ({type(exc).__name__})", flush=True)
 
 
 def _update(key_env, mutate, path=None, day=None, now=None):

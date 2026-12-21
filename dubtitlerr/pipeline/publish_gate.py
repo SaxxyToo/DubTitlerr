@@ -173,8 +173,8 @@ def glossary_mishears(path):
         g = load(path) or {}
         pairs += list((g.get("token_fixes") or {}).items())
         pairs += list((g.get("phrase_fixes") or {}).items())
-    except Exception:  # noqa: BLE001 - a glossary import failure must not crash the gate
-        pass
+    except Exception as exc:  # noqa: BLE001 - a glossary import failure must not crash the gate
+        print(f"WARNING: glossary fixes not loaded, mishear check runs without them ({type(exc).__name__})", file=sys.stderr)
     return sorted(
         {
             k

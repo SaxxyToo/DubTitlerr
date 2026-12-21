@@ -246,7 +246,7 @@ def select_reference_track(video: str, lang: set) -> tuple | None:
                 continue
             try:
                 events = pysubs2.load(ex).events
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S112
                 continue
         cue_count, plain_share = common.dialogue_density_score(events)
         if cue_count < min_cues or plain_share < min_plain_share:

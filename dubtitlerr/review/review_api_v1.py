@@ -324,7 +324,7 @@ def _history_events(stems, key):
         for stem in stems[:MAX_HISTORY_EPISODES]:
             try:
                 events.extend(_episode_events(stem))
-            except Exception:  # noqa: BLE001 -- one unreadable episode must not empty the history
+            except Exception:  # noqa: BLE001, S112 -- one unreadable episode must not empty the history
                 continue
         events.sort(key=lambda e: (-(e["at_ts"] or 0.0), e["kind"], e["stem"], e.get("stage") or ""))
         for event in events:

@@ -180,7 +180,7 @@ def main(argv=None):
         return 0
     try:
         write(**_fields(args))
-    except Exception:  # noqa: BLE001 -- observability must never take a loop down
+    except Exception:  # noqa: BLE001, S110 -- observability must never take a loop down
         pass
     return 0
 

@@ -645,7 +645,7 @@ def write_stamp(path: str, video: str, stages: dict | None = None, mode: str | N
         _tb = _store.get_json(_stamp_stem(path), "text-build")
         if isinstance(_tb, dict) and isinstance(_tb.get("text_version"), int):
             build_text_version = _tb["text_version"]
-    except Exception:  # noqa: BLE001 - a missing/unreadable marker must never block a delivery
+    except Exception:  # noqa: BLE001, S110 - a missing/unreadable marker must never block a delivery
         pass
     st = os.stat(video)
     doc = {

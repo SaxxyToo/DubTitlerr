@@ -143,7 +143,7 @@ def wiki_titles(api: str, names: list[str], get_json: Callable[[str], dict] | No
         url = api + "?action=query&redirects=1&format=json&titles=" + urllib.parse.quote("|".join(batch))
         try:
             q = get_json(url).get("query", {})
-        except Exception:  # noqa: BLE001 - an unreachable wiki proves nothing
+        except Exception:  # noqa: BLE001, S112 - an unreachable wiki proves nothing
             continue
         for page in (q.get("pages") or {}).values():
             if isinstance(page, dict) and "missing" not in page and page.get("title"):

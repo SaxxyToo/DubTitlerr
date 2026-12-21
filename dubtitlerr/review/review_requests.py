@@ -58,7 +58,7 @@ def unresolved_pending_count(root: str) -> int:
     for stem in stems:
         try:
             entries = artifact_store.read_jsonl(stem, UNRESOLVED_KIND)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S112
             continue
         total += sum(1 for entry in entries if isinstance(entry, dict) and not entry.get("resolved"))
     return total
