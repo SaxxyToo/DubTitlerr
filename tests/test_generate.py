@@ -144,15 +144,15 @@ def _ffprobe_reports_a_dubtitles_track(monkeypatch):
     monkeypatch.setattr(generate.subprocess, "run", run)
 
 
-def test_process_skips_an_english_original_show(monkeypatch, tmp_path):
-    """Blue Eye Samurai and Afro Samurai are English-original: every audio track is English, so
-    there is no dub to transcribe. The episode is skipped with its own outcome (a PASSED one),
-    not processed into a dubtitle that has nothing to describe."""
+def test_process_runs_on_an_english_original_show(monkeypatch, tmp_path):
+    """#415: an English original (every audio track English) is transcribed like a dub; the
+    owner publishes those shows too. It gets past the gate to audio selection."""
     v = tmp_path / "ep.mkv"
     v.write_bytes(b"x" * 1000)
     monkeypatch.setattr(generate, "original_state", _REAL_ORIGINAL_STATE)  # the real rule, fake ffprobe beneath
     monkeypatch.setattr(media_select, "probe_audio_streams", lambda video, timeout: [{"tags": {"language": "eng"}}])
-    assert generate.process(str(v)) == "english-original"
+    monkeypatch.setattr(generate, "eng_audio_index", lambda video: None)
+    assert generate.process(str(v)) == "no-eng-dub"  # past the gate, stopped by the audio check
 
 
 def test_process_still_runs_on_a_japanese_original_with_an_english_dub(monkeypatch, tmp_path):

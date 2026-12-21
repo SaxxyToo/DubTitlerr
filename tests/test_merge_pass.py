@@ -191,6 +191,9 @@ def _stage():
         if mode == "killed":
             sys.exit(137)
         if mode == "1":
+            print("english-original")
+            sys.exit(0)
+        if mode == "silent0":  # exit 0 with no printed verdict: not a valid answer
             sys.exit(0)
         print("dubbed")
         sys.exit(1)
@@ -911,14 +914,21 @@ def test_restoration_repass_is_off_when_disabled(tmp_path, monkeypatch):
     assert not artifact_store.exists(stem, "restoration"), res.stdout
 
 
-def test_an_english_original_episode_is_skipped_before_repair(tmp_path):
-    """A sidecar written before generate refused English-original shows must not be repaired
-    (LLM calls) or muxed on every pass (Blue Eye Samurai / Afro Samurai, 2026-12-17)."""
+def test_an_english_original_episode_goes_on_to_repair(tmp_path):
+    """#415: the owner publishes English originals through the same pipeline, so the verdict
+    no longer skips the episode."""
     root, stem = _episode(tmp_path)
     res, calls = _gated_run(tmp_path, root, english_original="1")
-    assert calls == [], (calls, res.stdout, res.stderr)
-    assert "skip: english-original" in res.stdout
+    assert calls, (res.stdout, res.stderr)
+    assert "skip: english-original" not in res.stdout
     assert "MERGE PASS COMPLETE" in res.stdout
+
+
+def test_an_exit_0_without_the_printed_verdict_still_stops_before_repair(tmp_path):
+    root, stem = _episode(tmp_path)
+    res, calls = _gated_run(tmp_path, root, english_original="silent0")
+    assert calls == [], (calls, res.stdout)
+    assert "MERGE PASS INCOMPLETE" in res.stdout
 
 
 def test_missing_probe_verdict_stops_before_repair(tmp_path):

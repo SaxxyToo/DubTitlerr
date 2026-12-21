@@ -34,7 +34,7 @@ UNKNOWN_TAGS = ("", "und")
 # and mux (publish gate) so one probe failure can never mean "process it" in one stage and
 # "skip it" in another. The strings double as the stage outcome / status vocabulary, so
 # keep them stable.
-ORIGINAL_ENGLISH = "english-original"  # every audio track is English: no dub, nothing to deliver
+ORIGINAL_ENGLISH = "english-original"  # every audio track is English: published like a dub since #415
 ORIGINAL_DUBBED = "dubbed"  # at least one non-English track: the ordinary dub show
 ORIGINAL_PROBE_FAILED = "probe-failed"  # FAIL CLOSED: the probe could not answer
 
@@ -191,14 +191,12 @@ def stream_lang(stream: dict) -> str:
 
 
 def english_original(streams) -> bool:
-    """True when EVERY audio track is English: the show has no dub, so dubtitles do not apply.
+    """True when EVERY audio track is English: the show's original audio is English.
 
-    A dubtitle is a transcript of the ENGLISH DUB, written for a viewer watching a non-English
-    original. When the original audio is already English there is no dub to transcribe, and the
-    output is either a copy of the dialogue or, worse, the ASR's rendition of the original
-    performance presented as a second subtitle track. Measured on the library 2026-12-14: Blue
-    Eye Samurai (8 episodes) and Afro Samurai (5) carried dubtitle sidecars for exactly this
-    reason, and nothing in the pipeline refused them.
+    #307 refused these episodes (Blue Eye Samurai and Afro Samurai on the library,
+    2026-12-14). Since #415 the owner publishes them through the same pipeline: the caption
+    lane when the release carries English captions, whisper and repair otherwise. The
+    answer is still recorded for the scoreboard, which scores them apart from dubs.
 
     An untagged/``und`` track never proves English-original on its own: unknown is not English,
     and a lone untagged track is the UND_AUDIO_AS_DUB case, not evidence about the show.

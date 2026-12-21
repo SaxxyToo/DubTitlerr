@@ -260,21 +260,18 @@ find "$@" -type f \( -name "*.eng.dubtitles.srt" -o -name "*.eng.dubtitles.ass" 
 	fi
 	detail_logged && echo "detail merge: $stem"
 	marker_has "$stem" fail && continue # generate crashed on it -> skip
-	# English-original (every audio track English): no dub, nothing to deliver. generate refuses
-	# these, but a sidecar written before that check would otherwise be repaired (LLM calls) and
-	# muxed every pass. mux.original_state() is the rule mux.py itself applies, shared with
-	# generate. Exit 2 is FAIL CLOSED (#307): the probe could not establish the original language
+	# English-original probe (every audio track English). Since #415 those episodes are
+	# processed like dubs; the probe still runs because it fails closed. mux.original_state()
+	# is the rule mux.py itself applies, shared with generate. Exit 2 is FAIL CLOSED (#307): the probe could not establish the original language
 	# (ffprobe error/unknown), so the episode is skipped this pass -- one probe failure must never
 	# carry an English original through to repair and publish -- and retried next pass. mux has
 	# recorded the verdict and its reason in the episode's stage record either way.
 	# An unhandled Python exception also exits 1. Require an explicit verdict before repair.
 	_verdict=$(python3 -m dubtitlerr.pipeline.mux --english-original "$stem" </dev/null 2>/dev/null)
 	_eo=$?
-	if [ "$_eo" -eq 0 ]; then
-		echo "skip: english-original $stem"
-		continue
-	fi
-	if [ "$_eo" -ne 1 ] || [ "$_verdict" != "dubbed" ]; then
+	# An English original (exit 0) is processed like a dub since #415; only a failed or
+	# invalid probe skips.
+	if ! { [ "$_eo" -eq 0 ] && [ "$_verdict" = "english-original" ]; } && { [ "$_eo" -ne 1 ] || [ "$_verdict" != "dubbed" ]; }; then
 		if [ "$_eo" -ne 2 ] || [ "$_verdict" != "probe-failed" ]; then
 			python3 -c "import sys; from dubtitlerr.core import common; common.write_stage(sys.argv[1], 'mux', 'probe-failed', 'invalid probe verdict rc='+sys.argv[2])" "$stem" "$_eo" </dev/null 2>/dev/null || true
 		fi
