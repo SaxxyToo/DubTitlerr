@@ -377,3 +377,39 @@ def test_an_old_stamp_without_output_identity_does_not_authorize_overwriting(tmp
         f.write(SRT)
     assert mux.process(v, apply=True) == "refused"
     assert open(dest, "rb").read() == b"foreign"
+
+
+def test_repeat_delivery_stamp_failure_restores_both_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(common, "OUTPUT_ROOT", "")
+    monkeypatch.setattr(mux, "OUTPUT_MODE", "sidecar")
+    monkeypatch.setattr(mux, "SIDECAR_SUFFIX", ".eng.dubtitles")
+    video = _video(tmp_path)
+    src = tmp_path / "Show" / ("ep01" + mux.SRT_SUFFIX)
+    dest = tmp_path / "Show" / "ep01.eng.dubtitles.srt"
+    dest.write_text(SRT)
+    src.write_text(SRT.replace("Hello", "New"))
+
+    def fail(*args, **kwargs):
+        raise OSError("stamp failed")
+
+    monkeypatch.setattr(mux, "write_stamp", fail)
+    assert mux.process(video, apply=True) == "sidecar-write-failed"
+    assert src.read_text() == SRT.replace("Hello", "New")
+    assert dest.read_text() == SRT
+
+
+def test_store_exception_restores_the_previous_delivery(tmp_path, monkeypatch):
+    video = _video(tmp_path)
+    src = tmp_path / "Show" / ("ep01" + mux.SRT_SUFFIX)
+    dest = tmp_path / "Show" / "ep01.eng.dubtitles.srt"
+    dest.write_text(SRT)
+    src.write_text("replacement")
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("store unavailable")
+
+    monkeypatch.setattr(mux, "write_stamp", fail)
+    with pytest.raises(RuntimeError, match="store unavailable"):
+        mux._publish_and_stamp(video, src, dest, "stamp", {})
+    assert src.read_text() == "replacement" and dest.read_text() == SRT
+    assert not list(dest.parent.glob("*.sidecar-rollback"))

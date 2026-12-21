@@ -54,6 +54,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 from dubtitlerr.core import artifact_store, media_select, names, unresolved
@@ -637,6 +638,41 @@ def _record_quality(stem, src):
         log(f"  WARNING: quality report failed ({e})")
 
 
+def _publish_and_stamp(orig, src, dest, stamp, stages):
+    """Keep the last delivery until the new stamp commits, including on store exceptions."""
+    renamed = os.path.abspath(dest) != os.path.abspath(src)
+    previous = None
+    swapped = False
+    try:
+        if renamed:
+            if os.path.exists(dest):
+                # The private backup stays beside the destination, even on mounts without hard links.
+                with tempfile.NamedTemporaryFile(dir=os.path.dirname(dest), suffix=".sidecar-rollback", delete=False) as f:
+                    previous = f.name
+                shutil.copy2(dest, previous)
+            os.replace(src, dest)
+            swapped = True
+        output = {"file": os.path.basename(dest), "size": os.path.getsize(dest), "sha256": _file_sha256(dest)}
+        write_stamp(stamp, orig, stages=stages, mode="sidecar", output=output)
+    except BaseException:
+        if swapped:
+            try:
+                os.replace(dest, src)
+                if previous:
+                    os.replace(previous, dest)
+                    previous = None
+            except OSError as err:
+                log(f"  ERROR: sidecar rollback failed ({err}); previous delivery retained at {previous}")
+                previous = None  # never discard a backup if recovery itself failed
+        raise
+    finally:
+        if previous:
+            try:
+                os.unlink(previous)
+            except OSError as err:
+                log(f"  WARNING: could not remove sidecar backup ({err})")
+
+
 def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
     """OUTPUT_MODE=sidecar: publish the assembled subtitle beside the video, touch no video.
 
@@ -705,14 +741,7 @@ def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
             os.chmod(src, SIDECAR_MODE)
         except OSError as e:
             log(f"  WARNING: could not set mode on {os.path.basename(src)} ({e})")
-        if renamed:
-            os.replace(src, dest)  # same directory, so the swap is atomic
-        output = {
-            "file": os.path.basename(dest),
-            "size": os.path.getsize(dest),
-            "sha256": _file_sha256(dest),
-        }
-        write_stamp(stamp, orig, stages=stages, mode="sidecar", output=output)
+        _publish_and_stamp(orig, src, dest, stamp, stages)
         _drop_superseded_delivery(stem, dest)
         write_stage(stem, "mux", "ok")
         # Capture AFTER the stamp exists: on a first delivery the report must see the new
@@ -721,13 +750,6 @@ def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
         log(f"  sidecar kept: {os.path.basename(dest)} (video untouched)")
         return "sidecar"
     except OSError as e:
-        if renamed:
-            try:
-                if os.path.exists(dest) and not os.path.exists(src):
-                    os.replace(dest, src)
-            except OSError:
-                # Rollback is best effort: the sidecar stays put and the original OSError is re-raised below.
-                pass
         log(f"  ERROR: sidecar finalize failed ({e}); video untouched, sidecar retried next pass")
         try:
             write_stage(stem, "mux", "unwritable", str(e))

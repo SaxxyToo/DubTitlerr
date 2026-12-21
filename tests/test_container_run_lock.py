@@ -68,3 +68,21 @@ def test_the_claim_is_taken_before_any_loop_starts(tmp_path):
     assert "worker.lock" in block() and "$CONFIG_DIR/worker.lock" in block(), (
         "the lock lives on the config volume, so two containers sharing /config contend for it"
     )
+
+
+def test_worker_refuses_to_start_without_lock_utility(tmp_path):
+    script = f"PATH=/nonexistent\nCONFIG_DIR={tmp_path}\n{block()}\necho started"
+    result = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=10)
+    assert result.returncode != 0
+    assert "started" not in result.stdout and "flock" in result.stdout
+
+
+def test_rejected_worker_cannot_clear_the_running_workers_stop_flag(tmp_path):
+    flag = tmp_path / "stop"
+    flag.touch()
+    env = {**os.environ, "CONFIG_DIR": str(tmp_path), "STOP_FLAG": str(flag), "APP_DIR": str(tmp_path)}
+    with hold(tmp_path / "worker.lock"):
+        result = subprocess.run(["sh", "-c", SCRIPT.split("# <<< single worker")[0]], env=env, capture_output=True, timeout=10)
+    assert result.returncode != 0
+    assert flag.exists()
+    assert SCRIPT.index("# >>> single worker") < SCRIPT.index("# >>> stored settings")
