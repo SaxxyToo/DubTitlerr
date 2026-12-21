@@ -158,3 +158,34 @@ Dialogue: 0,0:01:02.34,0:01:05.67,Default,,0,0,0,,ASS timecode cue
     # ASS centiseconds: 1m 2s 34cs = 62,340 ms; 1m 5s 67cs = 65,670 ms
     assert ev.start == 62340
     assert ev.end == 65670
+
+
+# --- ts_srt rounds before it splits (#424) -----------------------------------
+
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "seconds, expected",
+    [
+        (59.9996, "00:01:00,000"),  # used to render 00:00:60,000
+        (119.99951, "00:02:00,000"),
+        (3599.9999, "01:00:00,000"),
+        (12.3456, "00:00:12,346"),
+        (0.0, "00:00:00,000"),
+        (-0.5, "00:00:00,000"),
+        (36000.0, "10:00:00,000"),
+    ],
+)
+def test_ts_srt_carries_a_rounded_millisecond_into_the_minute(seconds, expected):
+    assert common.ts_srt(seconds) == expected
+
+
+def test_ts_srt_output_is_always_a_valid_srt_time():
+    import re
+
+    pattern = re.compile(r"^\d{2}:[0-5]\d:[0-5]\d,\d{3}$")
+    for k in range(0, 200_000):
+        t = k * 0.0173 + 0.00049
+        assert pattern.match(common.ts_srt(t)), t
