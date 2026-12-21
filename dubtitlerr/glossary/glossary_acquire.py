@@ -908,6 +908,12 @@ def apply_proposals(gloss: dict, proposals: list, run_id: str, scope: int = 0, e
             _drop(acquired, term)
             flagged[term] = _flag_entry(p, scope)
             continue
+        if glossary.approval_required():
+            # #450: a person approves every fix; until then it waits in the queue, unapplied.
+            _drop(fixes, term)
+            _drop(acquired, term)
+            flagged[term] = {**_flag_entry(p, scope), "reason": glossary.APPROVAL_REASON}
+            continue
         known = _ldrop(known, term)  # C2: an apply verdict wins over a stale known
         _drop(fixes, term)  # replacing our own fix: never leave a second spelling that differs only by case
         _drop(acquired, term)
@@ -1019,7 +1025,9 @@ def review_groups(gloss: dict) -> tuple[list, list]:
 
 
 # Flags that glossary_verify raises on an EXPANSION it would otherwise have written: accepting one in review writes it.
-WRITE_BLOCKED_REASONS = frozenset({"common-word", "not-in-arc-pages", "respelling-needs-review", "expansion-guarded"})
+WRITE_BLOCKED_REASONS = frozenset(
+    {"common-word", "not-in-arc-pages", "respelling-needs-review", "expansion-guarded", glossary.APPROVAL_REASON}
+)
 
 
 def accept_effect(term: str, meta) -> str:
@@ -1036,6 +1044,8 @@ def accept_effect(term: str, meta) -> str:
     canon = meta.get("canonical", "")
     if not canon:
         return "none"
+    if meta.get("reason") == glossary.APPROVAL_REASON and canon == term:
+        return "additive"  # a new name awaiting approval: accepting it adds the name itself
     normal = normalize_title(canon) == canon
     expansion = is_expansion(term, canon)
     respelling = meta.get("reason") == "respelling-needs-review" and len(canon.split()) == len(term.split())

@@ -100,6 +100,22 @@ def wordlist_status() -> str:
     return _ORDINARY_STATUS or "ok"
 
 
+# GLOSSARY_APPROVAL (#450): the glossary is the source of truth and a person approves what enters it.
+# With it on, nothing learned automatically (acquire, the miner, verify's expansions, the review
+# policy's apply tier) writes a name or fix: each becomes a queued proposal with this reason, which
+# the review page accepts or rejects, and the 14-day expiry leaves the glossary queue alone.
+APPROVAL_REASON = "awaiting-approval"
+
+
+def approval_required() -> bool:
+    return os.environ.get("GLOSSARY_APPROVAL", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def proposal(canonical: str, **evidence) -> dict:
+    """A queued proposal awaiting a person: ``canonical`` is what accepting it writes."""
+    return {"reason": APPROVAL_REASON, "canonical": canonical, **{k: v for k, v in evidence.items() if v is not None}}
+
+
 def ordinary_words() -> set[str]:
     """The word list's entries that are spelled in LOWERCASE -- ordinary words, as opposed to proper names.
 

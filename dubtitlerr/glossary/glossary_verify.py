@@ -41,6 +41,12 @@ def log(*a):
     print(*a, flush=True)
 
 
+def _glossary():
+    from dubtitlerr.glossary import glossary  # at call time, as elsewhere in this module
+
+    return glossary
+
+
 TOPK = 6  # candidate titles per term handed to the LLM
 CAND_CUTOFF = 0.62  # min similarity for a candidate (0.5 let junk like blarghxyzqq->Largo in)
 VERIFY_MODEL = os.environ.get("VERIFY_MODEL", "qwen3:8b")
@@ -753,7 +759,9 @@ def apply_results(gloss: dict, results: dict) -> dict:
             # acquire-first order only -- verify-first appears to work, which is exactly
             # how it would reach production unnoticed).
             decision = write_decision(term, canon, universe)
-            if decision == "write":
+            if decision == "write" and _glossary().approval_required():
+                flagged[term] = _glossary().proposal(canon)  # #450: the expansion waits for a person
+            elif decision == "write":
                 dest = _shape_list(names, phrases, canon)
                 if canon not in dest:
                     dest.append(canon)  # ADD -- the term itself is left in place

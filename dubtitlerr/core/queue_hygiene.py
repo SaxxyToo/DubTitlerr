@@ -37,6 +37,12 @@ DEFAULT_MEDIA_ROOT = "/media"
 SIDECAR = review_policy.SIDECAR
 
 
+def _approving() -> bool:
+    from dubtitlerr.glossary import glossary  # at call time, like review_policy does
+
+    return glossary.approval_required()
+
+
 def sweep_glossaries(directory: str, now, days: float, limit: int, dry_run: bool) -> dict:
     out = {"files": 0, "queued": 0, "expired": 0, "bounded": 0, "by_class": {}, "errors": []}
     try:
@@ -58,6 +64,10 @@ def sweep_glossaries(directory: str, now, days: float, limit: int, dry_run: bool
             out["errors"].append(f"{name}: not a JSON object")
             continue
         out["files"] += 1
+        if _approving():
+            # #450: with glossary approval on, a name decision waits for a person; it never expires.
+            out["queued"] += len(doc.get("flagged") or {})
+            continue
         rep = review_policy.expire_flags(doc, None if dry_run else path, now=now, days=days, limit=limit)
         out["queued"] += rep["queued"]
         # ``rep["expired"]`` holds the age-expired AND the cap-dropped entries (``bounded`` is a
