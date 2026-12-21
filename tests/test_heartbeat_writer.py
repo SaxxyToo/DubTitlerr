@@ -14,6 +14,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 from dubtitlerr.core import common, heartbeat
 from dubtitlerr.review import review_api_v1
 from dubtitlerr.review import review_server as rs
@@ -238,3 +240,98 @@ def test_two_writers_of_different_fields_do_not_drop_each_other(tmp_path, monkey
     assert doc.get("first") == 1
     assert doc.get("from_generate") == 1, "the generate writer's field was lost"
     assert doc.get("from_merge") == 2, "the merge writer's field was lost"
+
+
+# --- the event -> field contract, in process ------------------------------------------------
+#
+# The loops call this CLI with flags; a flag that stops mapping to its field is silent -- the
+# document keeps an older value and every reader reports the wrong health. The tests above drive
+# the CLI as a subprocess, which pins the round trip but not the mapping, so these read _fields
+# and main() directly.
+
+
+def _fields_for(*argv):
+    return heartbeat._fields(heartbeat._parser().parse_args(list(argv)))
+
+
+@pytest.mark.parametrize(
+    "argv, expected",
+    [
+        (["sweep-start", "--show", "S"], {"last_sweep_start", "current_show", "last_beat", "beat_by"}),
+        (["show", "--name", "S"], {"current_show", "last_beat", "beat_by"}),
+        (["sweep-end"], {"last_sweep_end", "current_show", "order_file_present", "last_beat", "beat_by"}),
+        (["merge-start"], {"merge_last_start", "last_beat", "beat_by"}),
+        (["merge-end"], {"merge_last_end", "last_beat", "beat_by"}),
+        (["ping"], {"last_beat", "beat_by"}),
+    ],
+)
+def test_each_event_writes_exactly_its_own_fields(argv, expected):
+    assert set(_fields_for(*argv)) == expected
+
+
+def test_the_writer_is_derived_from_the_event_and_an_explicit_loop_wins():
+    assert _fields_for("merge-end")["beat_by"] == "merge"
+    assert _fields_for("sweep-start")["beat_by"] == "generate"
+    assert _fields_for("ping")["beat_by"] == "generate"
+    assert _fields_for("merge-end", "--loop", "generate")["beat_by"] == "generate"
+
+
+def test_a_new_sweep_clears_the_previous_sweeps_show_unless_it_names_one():
+    assert _fields_for("sweep-start")["current_show"] is None
+    assert _fields_for("sweep-start", "--show", "S")["current_show"] == "S"
+    assert _fields_for("sweep-end", "--show", "S")["current_show"] is None, "a finished sweep is on no show"
+
+
+def test_counts_are_recorded_only_when_they_are_given():
+    end = _fields_for("sweep-end", "--shows", "3", "--failed", "1")
+    assert end["sweep_shows"] == 3 and end["sweep_failed"] == 1
+    bare = _fields_for("sweep-end")
+    assert "sweep_shows" not in bare and "sweep_failed" not in bare
+    merge = _fields_for("merge-end", "--delivered", "4", "--failed", "2", "--parked", "1")
+    assert merge["merge_delivered"] == 4 and merge["merge_failed"] == 2 and merge["merge_parked"] == 1
+
+
+def test_root_readability_is_recorded_only_when_a_root_is_passed(tmp_path):
+    assert "roots_readable" not in _fields_for("sweep-start")
+    assert _fields_for("sweep-start", "--root", str(tmp_path))["roots_readable"] is True
+    assert _fields_for("sweep-start", "--root", str(tmp_path / "missing"))["roots_readable"] is False
+    assert "roots_readable" not in _fields_for("sweep-end")
+    assert _fields_for("sweep-end", "--root", str(tmp_path))["roots_readable"] is True
+
+
+def test_stale_after_seconds_reads_the_interval_and_survives_junk(monkeypatch):
+    assert heartbeat.stale_after_seconds(60) == 3 * 60
+    assert heartbeat.stale_after_seconds("60") == 180
+    assert heartbeat.stale_after_seconds("not a number") == 3 * heartbeat.DEFAULT_RESCAN_INTERVAL
+    assert heartbeat.stale_after_seconds(None) == 3 * heartbeat.DEFAULT_RESCAN_INTERVAL
+    monkeypatch.setenv("RESCAN_INTERVAL", "120")
+    assert heartbeat.stale_after_seconds() == 360
+
+
+def test_main_in_process_writes_the_document_and_merges_into_the_existing_one(tmp_path, monkeypatch):
+    path = tmp_path / "heartbeat.json"
+    monkeypatch.setenv("HEARTBEAT_PATH", str(path))
+    assert heartbeat.main(["sweep-start", "--show", "S"]) == 0
+    first = json.loads(path.read_text())
+    assert first["current_show"] == "S" and first["beat_by"] == "generate"
+
+    assert heartbeat.main(["merge-start", "--loop", "merge"]) == 0
+    after = json.loads(path.read_text())
+    assert after["current_show"] == "S", "the merge event must not clobber the sweep's show"
+    assert after["merge_last_start"] > 0 and after["beat_by"] == "merge"
+
+
+def test_main_swallows_a_write_failure_in_process(tmp_path, monkeypatch):
+    monkeypatch.setenv("HEARTBEAT_PATH", str(tmp_path / "heartbeat.json"))
+
+    def boom(**_fields):
+        raise OSError("config volume is read-only")
+
+    monkeypatch.setattr(heartbeat, "write", boom)
+    assert heartbeat.main(["sweep-start"]) == 0, "observability must never fail the loop"
+
+
+def test_main_returns_zero_on_a_malformed_invocation_in_process(tmp_path, monkeypatch):
+    monkeypatch.setenv("HEARTBEAT_PATH", str(tmp_path / "heartbeat.json"))
+    assert heartbeat.main(["not-an-event"]) == 0
+    assert not (tmp_path / "heartbeat.json").exists()
