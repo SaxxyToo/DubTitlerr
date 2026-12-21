@@ -65,6 +65,14 @@ if [ -f "$CONFIG_DIR/artifacts.db" ]; then
     fi
     sqlite3 "$CONFIG_DIR/artifacts.db" ".backup '$OUT/artifacts.db'"
     chmod 600 "$OUT/artifacts.db" 2>/dev/null || true
+    # .backup copies pages without validating them, so a damaged store would be snapshotted
+    # "successfully" every night until retention had replaced every good copy. Check the
+    # snapshot and stop BEFORE pruning, so the older snapshots survive for a restore.
+    integrity=$(sqlite3 "$OUT/artifacts.db" 'PRAGMA quick_check' 2>&1 | head -n 1 || true)
+    if [ "$integrity" != "ok" ]; then
+        echo "FATAL: artifacts.db failed its integrity check ($integrity); snapshot kept at $OUT for inspection, older snapshots not pruned" >&2
+        exit 1
+    fi
     echo "artifacts.db: $(sqlite3 "$OUT/artifacts.db" 'SELECT COUNT(*) FROM artifacts') row(s)"
 else
     echo "warning: no $CONFIG_DIR/artifacts.db -- the store is absent, nothing to snapshot" >&2
