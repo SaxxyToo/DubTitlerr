@@ -74,6 +74,7 @@ def report(path: str, cfg: dict) -> dict:
         "kinds": cov["by_kind"],
         "status": cov["by_status"],
         "in_service": cov["in_service"],
+        "excluded_from_runtime": cov["excluded_from_runtime"],
         "verified": cov["verified"],
         "verified_not_in_service": cov["verified_not_in_service"],
         "duplicate_names": len(folds) - len(set(folds)),
@@ -88,7 +89,7 @@ def _fmt(r: dict) -> str:
     return (
         f"  {r['show']}  [schema {r['schema']}]\n"
         f"    names {r['names']}  phrases {r['phrases']}  fixes {r['fixes']}  "
-        f"in-service {r['in_service']}  verified {r['verified']} "
+        f"in-service {r['in_service']}  buried {r['excluded_from_runtime']}  verified {r['verified']} "
         f"(not in service: {r['verified_not_in_service']})\n"
         f"    kinds: {kinds}   inferred: {r['inferred_kinds']}\n"
         f"    duplicate names {r['duplicate_names']}  multiword-in-names {r['multiword_in_names']}  "

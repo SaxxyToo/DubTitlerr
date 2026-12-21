@@ -152,7 +152,7 @@ def load_dict(cfg: dict) -> dict:
     """
     reg = terms.normalize(cfg)
     token_fixes, phrase_fixes = {}, {}
-    for k, v in (cfg.get("hard_fixes") or {}).items():
+    for k, v in reg["fixes"].items():
         key = str(k).lower()
         (phrase_fixes if " " in key else token_fixes)[key] = v
     return {
@@ -164,6 +164,7 @@ def load_dict(cfg: dict) -> dict:
         "inferred": reg["inferred"],
         "forms": reg["forms"],
         "status": reg["status"],
+        "excluded": reg["excluded"],
         "token_fixes": token_fixes,
         "phrase_fixes": phrase_fixes,
         "initial_prompt": cfg.get("initial_prompt") or "",
