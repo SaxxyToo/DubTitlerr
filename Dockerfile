@@ -41,7 +41,7 @@ RUN apt-get update \
 # Pinned to the versions uv.lock resolves for this image's interpreter (python 3.11), because an
 # unpinned install makes the image a different artifact from the one the lockfile and the OSV
 # dependency review are about. tests/test_dockerfile_pins.py fails if these drift from uv.lock.
-RUN pip install --no-cache-dir pysubs2==1.8.1 jellyfish==1.2.1
+RUN pip install --no-cache-dir pysubs2==1.8.1 jellyfish==1.3.0
 
 EXPOSE 8842
 # OCI labels: what a `docker inspect` answers without starting the container. The version is
