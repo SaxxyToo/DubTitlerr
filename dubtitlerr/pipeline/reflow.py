@@ -114,6 +114,12 @@ EPS = 1e-6  # float slack for every threshold comparison. conf.json stores
 
 
 MAX_START_TRIM = 2.0  # seconds: the longest leading pause a card start may be trimmed
+# A start trim may skip at most this much SOUND before the pause it jumps to. A short stretch is
+# whisper pulling the first word's onset back into the pause (the 'Himmel' class); a longer one is
+# the first word really spoken before the pause, its end stretched across it. Measured against
+# the dub captions' cue starts on 257 gold episodes (#424): past 0.5 s the untrimmed start sits
+# closer to the caption 740 times vs 254; below 0.3 s the trim wins 483 vs 177.
+MAX_TRIM_SKIPPED_SOUND = 0.5
 
 
 def gap_is_measured_pause(a: float, b: float, silences) -> bool:
@@ -544,7 +550,8 @@ def _trim_leading_silence(st: list[float], en: list[float], silences) -> None:
     the dub sounds the word at 210.5, so the card held the screen through a second of
     silence the audio does not fill. With measurement data the start moves FORWARD to
     the silence's end: never past MIN_DUR, never more than MAX_START_TRIM, and never
-    consuming more than half the card's display. Cards with no leading pause are
+    consuming more than half the card's display, and never over more than
+    MAX_TRIM_SKIPPED_SOUND of sound before the pause. Cards with no leading pause are
     untouched, so the pre-feature behavior is preserved when there is nothing to trim.
     """
     if not silences:
@@ -556,6 +563,8 @@ def _trim_leading_silence(st: list[float], en: list[float], silences) -> None:
             a, b = reg.get("start"), reg.get("end")
             if a is None or b is None or b <= s + EPS:
                 continue
+            if a > s + MAX_TRIM_SKIPPED_SOUND + EPS:
+                continue  # the first word is spoken before this pause: don't jump over it
             trim = b - s
             if trim > MAX_START_TRIM:
                 continue

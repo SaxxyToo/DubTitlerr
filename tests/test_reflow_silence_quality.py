@@ -73,6 +73,14 @@ def test_leading_silence_moves_the_card_start_to_the_speech_onset():
     assert cards[0]["end"] > cards[0]["start"]
 
 
+def test_a_trim_does_not_jump_over_a_word_spoken_before_the_pause():
+    """A pause that begins well after the card start means the first word was heard before it
+    (whisper stretched its end across the pause): the card keeps its start."""
+    silences = [{"start": 209.95, "end": 210.40}]  # 0.73 s of sound before the pause
+    cards = reflow.reflow(frieren_words(), SEGMENTS, silences=silences)
+    assert cards[0]["start"] < 209.5, cards[0]["start"]
+
+
 def test_without_silences_the_start_is_left_alone():
     cards = reflow.reflow(frieren_words(), SEGMENTS, silences=None)
     assert cards[0]["start"] < 210.0, cards[0]["start"]
