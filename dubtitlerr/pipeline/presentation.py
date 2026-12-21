@@ -93,7 +93,7 @@ import time
 
 from dubtitlerr.core import names, song_spans
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write
-from dubtitlerr.pipeline import dialogue_style, reflow
+from dubtitlerr.pipeline import dialogue_style, mechanics, reflow
 
 # --- the display profile ------------------------------------------------------------
 # The reflow profile is the TARGET; publish_gate's looser numbers (88 chars, 46-char
@@ -146,7 +146,11 @@ _TURN_LINE = re.compile(r"^\s*-\s+")
 # 5 = full line-break rules + song-span lyric styling; 6 = short gaps chained;
 # 7 = short cards reach 20 frames, every gap under 12 frames closed (#283), cleaned word onsets (#290);
 # 8 = a segment's stretched first word after a pause keeps only its last ONSET_KEEP seconds (#290)
-PRESENTATION_EPOCH = 8
+# 9 = the mechanical typography pass: a standalone lowercase "i" is capitalised, a space before
+#     punctuation goes, an ASCII ellipsis run becomes the single character. Rules that can only
+#     touch case, spaces and ellipsis form, on dialogue cards only -- measured against the
+#     release's own captions, 0.7% of delivered dialogue cards carry a lowercase "i" (audit #462).
+PRESENTATION_EPOCH = 9
 STAMP_KIND = "presentation"
 
 
@@ -850,6 +854,29 @@ def apply_continuation_policy(cards: list[dict], report: dict) -> None:
     report["continuation_fixed"] = changed
 
 
+def apply_mechanics(cards: list[dict], report: dict) -> None:
+    """Deterministic typography on dialogue cards, after the word-sequence guard.
+
+    ``mechanics.apply`` runs only the rules that are a fix rather than a flag, and only case,
+    spaces and ellipsis form change -- so this cannot break the invariant the guard above just
+    verified. Verbatim and sourced cards are skipped, as everywhere else in this module, and a
+    card written per character (a typeset sign that reached this stage) is skipped by the
+    module's own guard. Counts go to the report per rule, so an episode says what was fixed.
+    """
+    counts: dict[str, int] = {}
+    for card in cards:
+        if card.get("verbatim") or card.get("sourced_turn"):
+            continue
+        fixed, hits = mechanics.apply(card["text"])
+        if not hits:
+            continue
+        card["text"] = fixed
+        for rule, n in hits.items():
+            counts[rule] = counts.get(rule, 0) + n
+    if counts:
+        report["mechanics"] = counts
+
+
 def apply_song_style(cards: list[dict], report: dict) -> None:
     """Mark detected song-span cards as lyrics: italic, with ``♪`` at both ends.
 
@@ -1079,6 +1106,7 @@ def restructure(
     # presentation edit the owner explicitly allows, so it must not be mistaken for a
     # word change by the raw-token comparison above.
     apply_continuation_policy(laid, report)
+    apply_mechanics(laid, report)
     apply_song_style(laid, report)
     out = [
         {
