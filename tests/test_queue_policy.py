@@ -141,3 +141,19 @@ def test_audit_append_uses_a_private_temp_name_and_never_clobbers_a_shared_one(t
     assert sentinel.read_text() == "foreign temp file", "the shared .tmp name was used and clobbered"
     assert [p.name for p in tmp_path.iterdir() if p.name not in ("audit.jsonl", "audit.jsonl.tmp")] == []
     assert qp.audit_append(path, [{"at": object()}]) is False, "a non-serialisable record must not raise"
+
+
+def test_invalid_epoch_gets_one_window_instead_of_expiring_or_crashing():
+    for ts in ("-inf", "NaN", "inf", "0", "-10", True, 10**400, float("inf")):
+        item = {"ts": ts}
+        assert qp.expire([item], now=NOW) == ([item], [])
+        assert item["ts"] == _iso(0, NOW)
+
+
+def test_legacy_at_timestamp_drives_age_expiry_and_eviction():
+    legacy = {"at": _iso(15, NOW)}
+    fresh = _entry(days_ago=1)
+    assert qp.bound([fresh, legacy], now=NOW, limit=1) == ([fresh], [legacy])
+    assert legacy["expired_days"] == 15
+    old = {"at": _iso(15, NOW)}
+    assert qp.expire([old], now=NOW) == ([], [old])

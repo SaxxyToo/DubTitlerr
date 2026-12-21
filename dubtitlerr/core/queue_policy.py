@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import calendar
 import json
+import math
 import os
 import tempfile
 import time
@@ -77,8 +78,8 @@ def iso(ts: float) -> str:
 
 def parse_time(value) -> float | None:
     """Epoch seconds from a float/int epoch or the queue's ISO-8601 `...Z` stamp; None if unreadable."""
-    if isinstance(value, (int, float)) and value > 0:
-        return float(value)
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        return None
     if isinstance(value, str) and value.strip():
         text = value.strip()
         for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S"):
@@ -86,15 +87,20 @@ def parse_time(value) -> float | None:
                 return float(calendar.timegm(time.strptime(text, fmt)))
             except ValueError:
                 continue
-        try:
-            return float(text)
-        except ValueError:
-            return None
-    return None
+    try:
+        epoch = float(value)
+    except (ValueError, OverflowError):
+        return None
+    return epoch if math.isfinite(epoch) and epoch > 0 else None
+
+
+def _entry_time(entry: dict) -> float | None:
+    ts = entry.get("ts")
+    return parse_time(ts if ts is not None else entry.get("at"))
 
 
 def age_days(entry: dict, now=None) -> float | None:
-    at = parse_time((entry or {}).get("ts") if (entry or {}).get("ts") is not None else (entry or {}).get("at"))
+    at = _entry_time(entry or {})
     if at is None:
         return None
     return max(0.0, (_now(now) - at) / 86400.0)
@@ -106,7 +112,7 @@ def is_open(entry: dict) -> bool:
 
 def stamp_missing(entry: dict, now=None) -> bool:
     """Give an entry with no readable time a first-seen stamp. True when it was stamped."""
-    if parse_time((entry or {}).get("ts")) is not None:
+    if _entry_time(entry) is not None:
         return False
     entry["ts"] = iso(_now(now))
     entry["ts_backfilled"] = True
@@ -154,7 +160,7 @@ def bound(items, now=None, limit: int = QUEUE_MAX):
         stamp_missing(e, now)
     if len(open_items) <= limit:
         return list(items or []), []
-    oldest = sorted(open_items, key=lambda e: parse_time(e.get("ts")) or now)[: len(open_items) - limit]
+    oldest = sorted(open_items, key=lambda e: _entry_time(e) or now)[: len(open_items) - limit]
     drop = {id(e) for e in oldest}
     kept, expired = [], []
     for e in items or []:
