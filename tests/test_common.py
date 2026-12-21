@@ -1364,3 +1364,13 @@ def test_signs_streams_ignores_an_untitled_zxx_track(monkeypatch):
     )
     assert common.signs_sub_streams("fake.mkv", {"eng"}) == [3]
     assert common.signs_track_dedicated("fake.mkv", {"eng"}) is False
+
+
+def test_signs_fallback_skips_a_dub_caption_track(monkeypatch):
+    """#479: with no named signs track, every in-scope track is scanned -- except dub captions."""
+    monkeypatch.setattr(
+        common,
+        "subprocess",
+        _fake_ffprobe([_sub(3, lang="eng", title="English (SDH)"), _sub(4, lang="eng", title="Full Subtitles")]),
+    )
+    assert common.signs_sub_streams("fake.mkv", {"eng"}) == [4]

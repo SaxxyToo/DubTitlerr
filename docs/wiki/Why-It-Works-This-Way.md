@@ -71,8 +71,11 @@ library holds three answers, and they are not equally useful.
 
 - **Native dub captions.** A track that transcribes the English dub itself — titles such as
   `Dub`, `Dubtitle`, `English (SDH Dubtitle)`, sometimes SubRip rather than `.ass`. This is the
-  closest available record of what the audio says, and the only text that resembles an answer
-  key rather than a commentary on one. Measured word-bigram overlap against the episode's own
+  closest available record of what the audio says, which is exactly why the pipeline **never
+  uses it** (#479): most users don't have one, so the app assumes nobody does and behaves the
+  same on every release. These tracks are the hidden answer key for scoring. The one exception
+  is an English-original show, whose English captions transcribe its own audio and may be a
+  repair reference. Measured word-bigram overlap against the episode's own
   dub transcript separates it from a translation cleanly: DAN DA DAN 0.70 versus 0.17, Death
   Note 0.78 versus 0.20–0.26, Vinland 0.87 versus 0.42.
 - **Native translations.** A subtitle track for the _Japanese_ audio, written by a fansub group
@@ -90,10 +93,11 @@ title is believed; `SDH`, `CC` or a bare `English` stays provisional until bigra
 the episode's own transcript confirms or overturns it. Signs and songs are never dialogue, and
 are never a reference.
 
-When an episode has both kinds, repair prefers the dub captions for every card. Not because they
-are always right — a dub-caption track can disagree with the audio it claims to transcribe — but
-because a repair that borrows its wording is borrowing the dub's wording instead of a stranger's.
-The preference is a ranking, not a verdict: the audio still decides.
+Repair skips every track that looks like dub captions: a `Dub`, `Dubbed`, `Dubtitle`, `SDH` or
+`CC` title, or a measured overlap at the dub threshold. A real translation with such a title is
+skipped too; that is the price of never letting dub captions in. Signs-track selection skips
+dub-titled tracks the same way. On an English-original show the captions are allowed and rank
+first, for the reasons in Design decisions §6.
 
 ### Our own output is never a reference
 

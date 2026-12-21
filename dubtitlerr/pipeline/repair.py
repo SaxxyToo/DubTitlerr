@@ -108,7 +108,6 @@ from dubtitlerr.core.common import (
     MEDIA_GID,
     MEDIA_UID,
     atomic_write,
-    dialogue_intervals,
     find_video,
     out_for,
     read_conf,
@@ -198,6 +197,8 @@ from dubtitlerr.pipeline.repair_reference import (
     REF_WINDOW_CAP,
     _ref_classic,
     anchor_mode,
+    captions_allowed,
+    legacy_pool,
     overlap_ref,
     ref_for_prompt,
     reference_tracks,
@@ -523,10 +524,12 @@ def _process_episode(target):
     # merged pool under REPAIR_REF_CLASSIC=1. Classification reads every text subtitle
     # track once per episode; a video with none yields [] and every card skips exactly as
     # it did before this change.
+    # Dub captions are never evidence (#479); an English original's own captions are the exception.
+    captions = captions_allowed(video)
     if _ref_classic():
-        ivals, ref_tracks = dialogue_intervals(video), None
+        ivals, ref_tracks = legacy_pool(video, captions), None
     else:
-        ivals, ref_tracks = [], reference_tracks(video, conf)
+        ivals, ref_tracks = [], reference_tracks(video, conf, include_captions=captions)
     gloss = with_no_track_unanchored(gloss, ref_tracks)
     roles_used = set()
     audit, fixed, skipped_no_ref, rejected = [], 0, 0, 0

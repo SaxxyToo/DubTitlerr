@@ -1140,7 +1140,8 @@ def _signs_plan(video, sub_langs):
 
     Releases that name nothing usefully fall back to the historic behaviour — every
     in-scope track, classified per event by keep_event() — which is how a single mixed
-    dialogue+signs track has always been handled.
+    dialogue+signs track has always been handled. A track whose title marks it as dub captions
+    (Dub, Dubtitle, SDH, CC) is left out of that fallback: dub captions are scoring-only (#479).
 
     A release with NO ASS track at all (streaming rips ship SubRip/WebVTT) used to yield
     nothing, so its signs never reached the dubtitle track (#414). There, a text track that
@@ -1163,7 +1164,9 @@ def _signs_plan(video, sub_langs):
         ]
         if text_named:
             return [text_named[0]], True, True
-    return [idx for idx, _ in in_scope], False, False
+    from dubtitlerr.core import reftracks  # reftracks imports this module
+
+    return [idx for idx, title in in_scope if not reftracks.dub_like_title(title)], False, False
 
 
 def signs_sub_streams(video, sub_langs):
@@ -1181,21 +1184,6 @@ def signs_track_dedicated(video, sub_langs) -> bool:
     (see dub_signs_merge.keep_event). A failed probe reads as False -- the stricter side.
     """
     return _signs_plan(video, sub_langs)[1]
-
-
-def lyrics_text_streams(video, sub_langs) -> list[int]:
-    """English plain-text tracks that may carry the songs' lyrics, on a text-only release (#414).
-
-    Only when the release has NO ASS/SSA track: an ASS release already carries its songs as
-    styled events. The merge picks the dub's own caption track among these (its lyric lines are
-    what the dub sings); a track that names itself as the signs/forced track is left to the signs
-    path and is not returned here.
-    """
-    langs = set(sub_langs)
-    if _probe_sub_tracks(video, langs | {"zxx"}):
-        return []
-    text = _probe_sub_tracks(video, langs, TEXT_SUB_CODECS)
-    return [idx for idx, title, _lang in text if not SIGNS_TITLE.search(title or "")]
 
 
 def signs_track_is_text(video, sub_langs) -> bool:

@@ -511,7 +511,7 @@ with open(os.environ["CALLLOG"], "a") as f:
     f.write("repair " + os.path.basename(sys.argv[1]).split(".")[0] + "\\n")
 g = glossary.load_dict({{"names": [], "hard_fixes": {{}}, "show": "T"}})
 repair.glossary_for = lambda video: g
-repair.reference_tracks = lambda video, conf=None: [
+repair.reference_tracks = lambda video, conf=None, include_captions=False: [
     Track(index=1, codec="ass", lang="en", title="Full Subtitles", provenance="native",
           role="translation", role_confirmed=True, role_overlap=None,
           events=(Event(0.0, 30.0, "the official sub"),))

@@ -372,6 +372,10 @@ must measure before this section can cite a number.
 
 ## 6. Role-aware gate semantics for dub-caption references
 
+> **Since #479 (2026-12-21)** dub captions are never a reference on a dubbed show. These gate
+> semantics now apply only to an English-original show, whose English captions transcribe its
+> own audio.
+
 **Accepted 2026-11-19.** The switch is `REPAIR_GATE_DUB_VOUCHED` and the cap is
 `REPAIR_GATE_DUB_VOUCHED_MAX_RATIO`, both in `repair.py`. The acceptance evidence is
 `tools/gate_replay.py`.
