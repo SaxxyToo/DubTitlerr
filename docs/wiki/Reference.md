@@ -478,6 +478,32 @@ refusal. The attempt is recorded in the `gate-fix` artifact (cards touched, befo
 duration and length, outcome) and as the `gate_fix` stage record; an episode that already passes
 is not touched at all. `GATE_FIX=0` disables just the attempt.
 
+When both working files exist, the gate, fixer and mux all prefer the ASS. For a
+caption build the gate checks the working dialogue against the selected `caption-words`
+in order, including case, fillers and speaker labels. It tolerates changes in punctuation,
+curly apostrophes and line wrapping. Missing caption evidence or a word mismatch holds the
+file for review. The same comparison runs before the fixer can save a rewrite. Historical
+deliveries can predate the stored words, so this rule only applies to working files.
+
+**Independent speech audit.** Run from the repository root with a mono 16-bit PCM WAV
+at 16 kHz, aligned to the same episode and cut as both subtitles. Use trusted local files.
+
+```sh
+uv run --no-project --python 3.13 --with pysubs2==1.8.1 --with webrtcvad-wheels \
+    python -m tools.speech_audit dub.wav previous.ass candidate.ass.work
+```
+
+The audit reads the full audio in 30 ms frames. JSON reports the share of detected speech
+covered before and after, total milliseconds lost and gained, and half-open time ranges
+in milliseconds. `uncovered` includes speech missed by both versions. `lost` identifies
+previously covered speech, even if a gain elsewhere kept the overall score unchanged.
+The revision fields identify the subtitle files. Exit 1 flags any loss, 0 means no loss
+detected, and 2 means the comparison lacked usable evidence. A truncated WAV or a
+baseline with no overlap with detected speech returns 2. In the latter case the JSON
+still shows the uncovered intervals to help diagnose alignment. Review the intervals by ear.
+Music or effects can trigger WebRTC, and a card can cover speech without transcribing it
+correctly. No model endpoint, database write or automatic publication decision is involved.
+
 A line the ASR emitted as one run of a single letter — a real 57-character `'A' + 'H'×56`
 scream, a long laugh — has no word boundary to wrap or split at, so it gets a **line break**
 (`\N` in `.ass`, a newline in `.srt`) instead, at an even split inside the 46-character budget.
