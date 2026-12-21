@@ -138,8 +138,10 @@ or follow `:latest`:
 docker pull ghcr.io/saxxytoo/dubtitlerr:latest
 ```
 
-The `:vX.Y.Z-lite` and `:latest-lite` tags still resolve — they are aliases of the same image,
-kept for deployments pinned to them from when this repository published two images.
+There is one image. Releases used to publish the same bytes under a `:vX.Y.Z-lite` /
+`:latest-lite` pair as well, from when this repository built two; those tags were retired, so a
+deployment still pinned to one fails its next pull with "manifest unknown" instead of drifting
+stale. Move it to `:vX.Y.Z` or `:latest`.
 
 The image carries OCI labels (`org.opencontainers.image.version`, `…revision`), so `docker inspect`
 answers which release an image is without starting it. Building locally (the quickstart above) is the
