@@ -676,3 +676,10 @@ def test_extra_indel_does_not_expand_four_letter_names(external_dictionary, monk
 
 def test_new_indel_does_not_replace_dictionary_words(external_dictionary):
     assert glossary.correct("Example Example’s", gloss(names=["Exampkle"])) == ("Example Example’s", 0)
+
+
+def test_correct_fixes_an_exact_mishear_inside_a_hyphenated_token():
+    # #396: only the curated exact map reaches the parts of a joined token; no fuzzy guess.
+    g = glossary.load_dict({"names": ["Divya"], "hard_fixes": {"divied": "Divya"}})
+    assert glossary.correct("Divied-san, wait.", g) == ("Divya-san, wait.", 1)
+    assert glossary.correct("Divyo-san, wait.", g)[0] == "Divyo-san, wait."

@@ -531,6 +531,29 @@ def rejoin_split_names(text: str, names: list[str]) -> tuple[str, int]:
     return (" ".join(out), n) if n else (text, 0)
 
 
+# Joiners a token can carry a name across: a hyphen ("Divied-san"), the Unicode hyphens, an en or em dash ("Divied—wait").
+_COMPOUND_SPLIT_RE = re.compile(r"([-\u2010\u2011\u2013\u2014])")
+
+
+def _fix_compound(tok: str, token_fixes: dict) -> tuple[str, int]:
+    """Exact token fixes inside a hyphenated or dash-joined token (#396).
+
+    The publish gate finds a mishear wherever it stands between non-word characters, so it
+    flags "Divied-san" and "Divied—wait." while the per-token tiers see one token and leave
+    it: the correction lane could never clear such a finding and the episode parked for good.
+    Only the curated exact map applies to the parts; the fuzzy and phonetic tiers do not, so
+    no ordinary compound is guessed at."""
+    parts = _COMPOUND_SPLIT_RE.split(tok)
+    if len(parts) == 1:
+        return tok, 0
+    n = 0
+    for i in range(0, len(parts), 2):
+        if parts[i]:
+            parts[i], ch = _fix_token(parts[i], [], token_fixes)
+            n += ch
+    return "".join(parts), n
+
+
 def correct(text: str, gloss: dict) -> tuple[str, int]:
     """Apply the tiered correction to one line; return (corrected, n_changes)."""
     n = 0
@@ -545,6 +568,8 @@ def correct(text: str, gloss: dict) -> tuple[str, int]:
     out = []
     for tok in text.split():
         new, ch = _fix_token(tok, gloss["names"], gloss["token_fixes"])
+        if not ch and gloss["token_fixes"]:
+            new, ch = _fix_compound(tok, gloss["token_fixes"])
         out.append(new)
         n += ch
     return " ".join(out), n

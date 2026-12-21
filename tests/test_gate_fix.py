@@ -1570,3 +1570,40 @@ def test_the_live_jjk_s01e12_rebuild_is_kept_and_the_inherited_wrap_ships(tmp_pa
 
     assert result["outcome"] == gate_fix.OUTCOME_FIXED, result
     assert gate_fails(stem) == []
+
+
+# --- #396: findings the correction lane could not clear --------------------------------------------------------------
+
+
+def _lane(text, hard_fixes):
+    from dubtitlerr.glossary import glossary
+
+    gloss = glossary.load_dict({"names": sorted(set(hard_fixes.values())), "hard_fixes": hard_fixes})
+    return gate_fix.correct_cues([(1.0, 3.0, text)], gloss)[0][0][2]
+
+
+def test_a_mishear_joined_by_a_hyphen_or_dash_is_corrected():
+    # Mutation caught: the per-token tiers leave "Divied-san" / "Divied—wait." whole, the gate still
+    # flags "divied", and the episode parks for good.
+    fixes = {"divied": "Divya"}
+    assert _lane("Hello, Divied-san.", fixes) == "Hello, Divya-san."
+    assert _lane("Big-divied energy.", fixes) == "Big-Divya energy."
+    assert _lane("Divied—wait.", fixes) == "Divya—wait."
+    assert _lane("A well-known fact.", fixes) == "A well-known fact."
+
+
+def test_a_phrase_mishear_split_by_the_line_break_is_corrected_and_keeps_the_break():
+    fixes = {"coat etsu": "Kotetsu"}
+    assert _lane("Here is coat\netsu now.", fixes) == "Here is Kotetsu\nnow."
+    assert _lane("Here is coat etsu now.", fixes) == "Here is Kotetsu now."
+    assert _lane("Here is coat\nand etsu.", fixes) == "Here is coat\nand etsu."
+
+
+def test_after_the_lane_the_gate_no_longer_finds_the_mishear(tmp_path):
+    hard = {"divied": "Divya", "coat etsu": "Kotetsu"}
+    path = tmp_path / "g.json"
+    path.write_text(json.dumps({"names": ["Divya", "Kotetsu"], "hard_fixes": hard}))
+    mishears = publish_gate.glossary_mishears(str(path))
+    for text in ("Hello, Divied-san.", "Divied—wait.", "Here is coat\netsu now."):
+        out = _lane(text, hard)
+        assert not any(f.startswith("known mishear") for f in publish_gate.evaluate([(1.0, 3.0, out)], None, mishears)), out
