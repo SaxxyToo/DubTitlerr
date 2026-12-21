@@ -1087,7 +1087,10 @@ publishes to GHCR, labelled from the tag and the checkout:
 
 - `ghcr.io/saxxytoo/dubtitlerr:vX.Y.Z` — the image — the release.
 - `ghcr.io/saxxytoo/dubtitlerr:latest` — the moving tag. Follows the newest release, never `main`.
-- `:vX.Y.Z-lite` and `:latest-lite` — aliases of the same image, for deployments still pinned to them.
+
+Two tags, one image. The `:vX.Y.Z-lite` / `:latest-lite` aliases that older releases also published
+were retired: a deployment pinned to one fails its next pull with "manifest unknown", which is
+preferable to a stale image behind a tag that keeps resolving.
 
 Hosts pull instead of building: one built artifact, the same bytes everywhere. The image carries
 OCI labels (`org.opencontainers.image.version`, `…revision`) fed by the build args, so

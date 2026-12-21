@@ -14,8 +14,8 @@ default differs between modules, that is stated rather than smoothed over.
 
 **Tags:** the release's git tag (`vX.Y.Z`), annotated, on the commit in `main`. Pushing it
 runs `.github/workflows/release.yml`: the full CI gate re-runs, then the image publishes as
-`:vX.Y.Z` and `:latest`. The `:vX.Y.Z-lite` and `:latest-lite` tags are aliases of the same image,
-kept for deployments pinned to them. Hosts pull instead of building; the moving `:latest`
+`:vX.Y.Z` and `:latest` -- two tags, one image. The `-lite` pair releases used to publish as well
+was retired; a deployment still pinned to it fails its next pull with "manifest unknown". Hosts pull instead of building; the moving `:latest`
 follows the newest release, never `main`. A locally date-suffixed tag
 (`dubtitlerr:rollback-2026-11-19`) is the rollback slot for a same-version rebuild — see
 [Cut a release](How-To-Guides.md#cut-a-release).

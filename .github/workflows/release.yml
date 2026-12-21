@@ -6,8 +6,11 @@ name: release
 # follows the tag, never `main` -- main is the working branch and every commit landing there is
 # not a release.
 #
-# The -lite tags point at the same image. They are kept for deployments still pinned to them
-# from when this repo published two images; drop them once nothing pins them.
+# Releases used to publish the same bytes under a `-lite` pair as well, left over from when this
+# repo built two images (an endpoint-only one and one carrying local ASR). There is one image now,
+# so the pair was retired: a deployment still pinned to `:vX.Y.Z-lite` or `:latest-lite` must move
+# to `:vX.Y.Z` or `:latest` before its next pull, or that pull fails with "manifest unknown". The
+# failure is deliberate -- a silently stale image is worse than a failed pull.
 on:
   push:
     tags: ["v*"]
@@ -78,14 +81,13 @@ jobs:
             --build-arg VCS_REF="$sha" \
             -t "ghcr.io/$repo:$tag" \
             -t "ghcr.io/$repo:latest" \
-            -t "ghcr.io/$repo:$tag-lite" \
-            -t "ghcr.io/$repo:latest-lite" \
             .
-          # One build, four tags: the -lite pair is the compatibility alias described above.
-          for ref in "$tag" "latest" "$tag-lite" "latest-lite"; do
+          # One build, two tags: the release and the moving one. Anything else is a tag a
+          # deployment can drift behind without noticing.
+          for ref in "$tag" "latest"; do
             docker push "ghcr.io/$repo:$ref"
           done
-          echo "published ghcr.io/$repo:$tag and :latest (plus the -lite aliases)"
+          echo "published ghcr.io/$repo:$tag and :latest"
 
   # The release page is part of what a tag publishes. An existing release keeps its notes:
   # a re-run of the workflow must not overwrite a hand-edited page.
