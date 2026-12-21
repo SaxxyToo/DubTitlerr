@@ -90,6 +90,79 @@ def test_pause_neither_touches_the_stop_flag_nor_the_library(tmp_path):
     assert not flag.exists()
 
 
+# --- the failure branches the API turns into 4xx/5xx ------------------------------------------
+
+
+def test_an_unreadable_state_file_reads_as_paused_with_the_reason(tmp_path):
+    (tmp_path / "processing.json").mkdir()  # opening a directory raises OSError
+    info = ps.read({"CONFIG_DIR": str(tmp_path)})
+    assert info["state"] == "paused" and info["default"] is True
+    assert info["error"].startswith("unreadable")
+
+
+def test_a_state_file_over_64_kib_is_refused_rather_than_parsed(tmp_path):
+    (tmp_path / "processing.json").write_text('{"state": "running", "pad": "' + "x" * (64 * 1024) + '"}')
+    info = ps.read({"CONFIG_DIR": str(tmp_path)})
+    assert info["state"] == "paused" and info["error"] == "larger than 64 KiB"
+
+
+def test_an_unknown_action_is_refused_before_anything_is_written(tmp_path):
+    environ = {"CONFIG_DIR": str(tmp_path)}
+    status, payload = ps.apply("restart", "user:alice", environ)
+    assert status == 400 and payload["ok"] is False
+    assert not (tmp_path / "processing.json").exists()
+
+
+def test_a_write_that_fails_reports_500_and_keeps_the_old_state(tmp_path, monkeypatch):
+    environ = {"CONFIG_DIR": str(tmp_path)}
+    ps.write("running", by="boot", environ=environ)
+
+    def boom(*_a, **_k):
+        raise OSError("read-only volume")
+
+    monkeypatch.setattr(ps, "write", boom)
+    status, payload = ps.apply("stop", "user:alice", environ)
+    assert status == 500 and "could not persist" in payload["error"]
+    monkeypatch.undo()
+    assert ps.read(environ)["state"] == "running"
+
+
+def test_stop_reports_500_when_the_flag_fails_but_keeps_the_saved_state(tmp_path, monkeypatch):
+    environ = {"CONFIG_DIR": str(tmp_path), "STOP_FLAG": str(tmp_path / "stop")}
+
+    def boom(_flag):
+        raise OSError("no space")
+
+    monkeypatch.setattr(ps, "_touch_flag", boom)
+    status, payload = ps.apply("stop", "user:alice", environ)
+    assert status == 500 and "stop flag" in payload["error"] and payload["state"] == "stopped"
+    assert ps.read(environ)["state"] == "stopped", "the state is saved; only the flag failed"
+
+
+def test_start_succeeds_when_there_is_no_stale_flag_to_clear(tmp_path):
+    environ = {"CONFIG_DIR": str(tmp_path), "STOP_FLAG": str(tmp_path / "never-written")}
+    status, payload = ps.apply("start", "user:alice", environ)
+    assert status == 202 and payload["state"] == "running"
+
+
+# --- the CLI in process: main() is what container_run.sh calls --------------------------------
+
+
+def test_main_show_init_and_stop_in_process(tmp_path, capsys):
+    environ = {"CONFIG_DIR": str(tmp_path)}
+    assert ps.main(["show", "--config-dir", str(tmp_path)]) == 0
+    assert capsys.readouterr().out.strip() == "paused"
+
+    assert ps.main(["init", "--config-dir", str(tmp_path), "--by", "boot"]) == 0
+    assert capsys.readouterr().out.strip() == "paused", "init reports the state it materialised"
+    assert ps.read(environ)["state"] == "paused" and ps.read(environ)["by"] == "boot"
+
+    flag = tmp_path / "stop"
+    assert ps.main(["stop", "--config-dir", str(tmp_path), "--stop-flag", str(flag), "--quiet"]) == 0
+    assert capsys.readouterr().out == "", "--quiet prints nothing"
+    assert ps.read(environ)["state"] == "stopped" and flag.exists()
+
+
 # --- CLI: usable with the container down -----------------------------------------------------
 
 
