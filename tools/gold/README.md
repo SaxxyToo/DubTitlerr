@@ -34,6 +34,10 @@ python3 tools/gold/manifest.py verify --key $GOLD_DIR/manifest.key --manifest to
     --candidates $GOLD_DIR/candidates.json --cache $GOLD_DIR/cache   # match N, differs 0
 ```
 
+Verification requires one candidate and one matching cached answer key per manifest episode.
+Missing, duplicate or unlisted episodes and missing references fail verification. Use the full
+candidate list for this check before selecting a smaller experimental subset.
+
 The fingerprint key lives beside the private gold cache (`$GOLD_DIR/manifest.key`, created by
 `build`, owner-only) and never enters the repo. A plain hash of a release's own track would let
 anyone holding the same release match it, so the committed values are useless without the key.
@@ -125,7 +129,15 @@ originals are never picked.
 **Isolation guard.** Before each episode, `run` finds the answer-key track and refuses to start
 if that track, or a near-duplicate of it (normalised word-sequence similarity 0.85 or more),
 would reach repair. Real translation tracks measured at most 0.63. The answer-key track index is
-recorded per episode, and `score` stops if it has changed since the run.
+recorded per episode. Each completed episode gets an atomic output and summary checkpoint.
+The private summary also fingerprints the reference events, output timing and words. A changed
+reference or output stops scoring. Older summaries without this check require `--allow-mixed`
+for exploration. Keep these private files with the run. Starting another run under the same
+arm name clears the earlier output, so use a fresh name to keep it.
+
+Each show gets the same breakdown before repair and for each arm. Check missing words,
+substitutions and extra words separately. The table also gives the change in errors, name
+accuracy, punctuation and capitalization. Reports use saved outputs without calling a model.
 
 Run one arm on `main` and one on the branch under test (or with `--regenerate-glossary` when the
 change is in the glossary pass), then score both. Arm names are restricted to simple path
@@ -184,11 +196,24 @@ down 1 point, or one more failed episode. The limits are starting rules, not fit
 is the folder the pipeline sees as `/media`; episodes whose files have moved are counted as
 missing, not scored. Counts only; no subtitle text.
 
-## Caption-lane and English-original rows
+## English-original rows and old caption-lane builds
 
-`score.py` reports goal B in one line: how many episodes with a dub track took the caption lane,
-why the others fell back (from their `text-source` record, or "built before the lane"), the share
-of caption words the delivered file kept, and presentation on lane episodes. English originals
-are scored in their own scoreboard block and never join the headline. `compare_runs.py --db
-NEW_COPY.db` reports caption-lane episodes in their own block: their new text is the dub captions,
-so it must not read as a transcript gain. Without `--db` it warns that it cannot tell them apart.
+English originals are scored in their own scoreboard block and never join the headline. The
+caption lane was removed in #479: dub captions are the answer key only. An episode an older build
+made from its captions (its `text-source` record says `dub-captions`) is left out of the scores
+and counted as `built-from-captions` until the #450 re-run rebuilds it. `compare_runs.py --db
+NEW_COPY.db` reports such episodes in their own block, so caption text never reads as a
+transcript gain; an unreadable source record goes to a separate unknown group. A build with no
+source record is a transcript build.
+
+Use the same extraction cache and baseline `score.py` output for both deliveries. The comparison
+reads the reference track index and time offset together from that output. It counts episodes
+missing either field under `missing_scored_reference`. Regenerate older score files with the
+baseline artifacts to include those episodes. Overlapping dialogue now counts as a gap fault,
+so rescore both sides before comparing presentation percentages.
+
+
+The selected caption check compares stored `caption-words` with delivered dialogue in order,
+including capitalization, fillers and speaker labels. It ignores line wrapping and most
+punctuation. Missing evidence is unverified. This check measures preservation after selection,
+separately from the normalized comparison with the gold track. It does not block publication.

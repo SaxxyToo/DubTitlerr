@@ -149,6 +149,12 @@ def conf_fingerprint(conf):
     return hashlib.sha256(json.dumps(conf, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def replay_fingerprint(gold, output):
+    """Bind the private run summary to the reference events and delivered card contents."""
+    reference = [(e.start, e.end, e.text) for e in gold["events"]]
+    return conf_fingerprint([gold["index"], reference, output["times"], output["texts"]])
+
+
 def validate_output(arm, stem, summary, output, conf_fp, allow_mixed=False):
     """Bind the scored file to its summary and the source cards used for the baseline."""
 
@@ -274,7 +280,7 @@ def cmd_subset(a):
     from dubtitlerr.core import reftracks as rt
 
     db = sqlite3.connect(f"file:{a.db}?mode=ro", uri=True)
-    cands = [c for c in _load(a.candidates) if not c.get("english_original")]
+    cands = [c for c in _load(a.candidates) if not g.is_original(c)]
     with_ref, no_ref = {}, []
     for c in sorted(cands, key=lambda c: _h(c["stem"])):
         stem = c["stem"]
@@ -325,6 +331,7 @@ def cmd_run(a):
     import pysubs2
 
     from dubtitlerr.core import artifact_store, common, reftracks
+    from dubtitlerr.core.atomic_file import atomic_write_bytes
     from dubtitlerr.glossary import glossary
     from dubtitlerr.pipeline import repair
 
@@ -367,22 +374,20 @@ def cmd_run(a):
         texts = [e.plaintext.replace("\n", " ") for e in evs]
         times = [(e.start / 1000, e.end / 1000) for e in evs]
         lin = lineage_record(run_id, stem)
-        with open(os.path.join(sb_root, _h(stem), "out.json"), "w", encoding="utf-8") as f:
-            json.dump(
-                {
-                    "stem": stem,
-                    "gold_index": gold["index"],
-                    "refs_fp": refs_fp,
-                    "arm": a.arm,
-                    "conf_fp": conf_fp,
-                    "lineage": lin,
-                    "before": [c["text"] for c in conf],
-                    "texts": texts,
-                    "times": times,
-                },
-                f,
-            )
+        output = {
+            "stem": stem,
+            "gold_index": gold["index"],
+            "refs_fp": refs_fp,
+            "arm": a.arm,
+            "conf_fp": conf_fp,
+            "lineage": lin,
+            "before": [c["text"] for c in conf],
+            "texts": texts,
+            "times": times,
+        }
+        atomic_write_bytes(os.path.join(sb_root, _h(stem), "out.json"), json.dumps(output), mode=0o600, fsync=True)
         r = results[stem] = {
+            "replay_fp": replay_fingerprint(gold, output),
             "outcome": outcome,
             "secs": round(time.time() - t0, 1),
             "refs": len(tracks),
@@ -398,8 +403,9 @@ def cmd_run(a):
             f"guard-rej {r['rejected_guard']} no-ref {r['skipped_no_ref']} unreachable {r['unreachable']} in {r['secs']}s",
             flush=True,
         )
-    with open(os.path.join(a.workdir, "e2e", f"{a.arm}_summary.json"), "w", encoding="utf-8") as f:
-        json.dump(results, f, indent=1)
+        atomic_write_bytes(
+            os.path.join(a.workdir, "e2e", f"{a.arm}_summary.json"), json.dumps(results, indent=1), mode=0o600, fsync=True
+        )
     print(f"{a.arm} done in {(time.time() - t_all) / 60:.1f} min")
     return 0
 
@@ -438,7 +444,16 @@ def cmd_score(a):
         for arm, o in outs.items():
             validate_output(arm, stem, summaries[arm][stem], o, conf_fp, allow_mixed=a.allow_mixed)
         gold = _gold_for(rt, pysubs2, a.cache, db, stem)
+        if not gold:
+            raise SystemExit("missing answer-key track")
         for arm, o in outs.items():
+            saved = summaries[arm][stem].get("replay_fp")
+            if saved and replay_fingerprint(gold, o) != saved:
+                raise SystemExit(f"arm {arm}: reference or saved output changed since the run")
+            if not saved and not a.allow_mixed:
+                raise SystemExit(f"arm {arm}: missing replay identity (legacy results require --allow-mixed for exploration)")
+            if not saved:
+                print(f"UNVERIFIED REPLAY: legacy arm {arm} lacks reference and output identity")
             if o.get("gold_index") is not None and o["gold_index"] != gold["index"]:
                 raise SystemExit(f"arm {arm}: answer-key track changed since the run; rerun it")
         off = offsets.get(stem, 0.0)
@@ -451,7 +466,7 @@ def cmd_score(a):
             cards[arm] = [(t[0], t[1], x) for t, x in zip(times, o["texts"], strict=True)]
         rows = {k: [g.timed_words(st, en, t, cov) for st, en, t in v] for k, v in cards.items()}
         ref_rich = [x for e in gev for x in q.rich_words(e.text)]
-        names = q.caption_names(ref_rich, _glossary_names(a, stem))
+        names = q.caption_names(ref_rich, g.glossary_names(a.config, g.show_of(stem)))
         ep = {
             "stem": stem,
             "refs": any(summaries[arm].get(stem, {}).get("refs") for arm in arms),
@@ -503,24 +518,6 @@ def cmd_score(a):
     return 0
 
 
-_GLOSS = {}
-
-
-def _glossary_names(a, stem):
-    """Glossary names for the episode's show from --config, if given; caption names cover the rest."""
-    cfg = getattr(a, "config", None)
-    if not cfg:
-        return []
-    show = g.show_of(stem)
-    if show not in _GLOSS:
-        path = os.path.join(cfg, "glossaries", show + ".json")
-        try:
-            _GLOSS[show] = list(_load(path).get("names") or []) if os.path.exists(path) else []
-        except (OSError, ValueError):
-            _GLOSS[show] = []
-    return _GLOSS[show]
-
-
 def _errs(c):
     return c["sub"] + c["del"] + c["ins"]
 
@@ -538,6 +535,28 @@ def show_check(eps, x, y):
         if stats.clearly_worse(ex, ey, sum(e["W"][y]["ref"] for e in se)):
             flagged.append(sh)
     return better, worse, flagged
+
+
+def _show_metrics(eps, keys):
+    """Keep the individual error types visible even if pooled word error improves."""
+    for show in sorted({g.show_of(e["stem"]) for e in eps}):
+        rows = [e for e in eps if g.show_of(e["stem"]) == show]
+        before = sum(_errs(e["W"]["before"]) for e in rows)
+        for key in keys:
+            words, quality = Counter(), Counter()
+            for row in rows:
+                words.update(row["W"][key])
+                quality.update(row["Q"][key])
+            metrics = q.summary(quality)
+            errors = _errs(words)
+            flag = " CLEARLY WORSE" if stats.clearly_worse(before, errors, words["ref"]) else ""
+            print(
+                f"    {show}  {key}  WER {100 * g.wer(words):.2f}%  errors {errors - before:+d} vs before  "
+                f"missing words {words['del']}  substitutions {words['sub']}  extra {words['ins']}  "
+                f"names {q.fmt(metrics['names'])} ({quality['names']} occurrences)  "
+                f"ends F1 {q.fmt(metrics['end_f1'])}  commas F1 {q.fmt(metrics['comma_f1'])}  "
+                f"capitals {q.fmt(metrics['caps'])}{flag}"
+            )
 
 
 def _score_group(title, eps, arms, summaries):
@@ -579,6 +598,7 @@ def _score_group(title, eps, arms, summaries):
             f"sentence ends F1 {q.fmt(sm['end_f1'])}  ? F1 {q.fmt(sm['q_f1'])}  commas F1 {q.fmt(sm['comma_f1'])}  "
             f"capitals {q.fmt(sm['caps'])}  (names {qc['names']})"
         )
+    _show_metrics(eps, keys)
     print("  names vs the text before repair (net = fixed - broken - inserted):")
     for arm in arms:
         n = sum((Counter(e["N"].get(arm) or {}) for e in eps), Counter())

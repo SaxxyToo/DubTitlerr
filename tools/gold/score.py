@@ -7,7 +7,7 @@ by the repo's own reftracks rules). Hypotheses, per episode:
     A raw      - ASR words (artifact `words`)
     B conf     - generate's cards before repair (artifact `conf`)
     C repaired - B with repair.csv's admitted changes applied
-    D shipped  - dialogue events ("Dubtitles" style) of <stem>.dub.en.ass on the media share
+    D shipped  - dialogue events ("Dubtitles" style) of <stem>.eng.dubtitles.ass or its SRT fallback
 
 Subcommands (see tools/gold/README.md for the whole workflow):
     candidates - list the library episodes whose video carries an English text subtitle track.
@@ -119,6 +119,11 @@ def map_path(path, maps):
         if path == src or path.startswith(src.rstrip("/") + "/"):
             return dst.rstrip("/") + path[len(src.rstrip("/")) :]
     return path
+
+
+def is_original(item):
+    """Read native candidate booleans and the string flags written by older manifests."""
+    return str(item.get("english_original")).lower() == "true"
 
 
 def english_original(video):
@@ -412,17 +417,28 @@ def load_text(db, stem, kind):
 
 
 def caption_lane(db, stem):
-    """True when the episode's cards were built from its dub captions (#360).
-
-    Such an episode is scored against the very text it shipped, so its delivered stages are no
-    measure of the transcript or of repair: the scorer leaves it out and counts it. The e2e
+    """True when the episode's cards were built from its dub captions by the removed caption lane
+    (#360, removed in #479). Such an episode is scored against the very text it shipped, so its
+    delivered stages are no measure of the transcript or of repair: the scorer leaves it out and
+    counts it. The e2e
     harness measures transcript + repair on it from ``asr-conf`` (#382), see
     :func:`transcript_conf`."""
-    try:
-        doc = json.loads(load_text(db, stem, "text-source") or "{}")
-    except ValueError:
+    return recorded_lane(db, stem) is True
+
+
+def recorded_lane(db, stem):
+    """True for a build from the dub captions, False for a transcript build, None for an unreadable
+    or unrecognized source record. Since #479 removed the caption lane a build stores no source
+    record, so a missing record means a transcript build."""
+    text = load_text(db, stem, "text-source")
+    if not text:
         return False
-    return isinstance(doc, dict) and doc.get("source") == "dub-captions"
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        return None
+    source = doc.get("source") if isinstance(doc, dict) else None
+    return source == "dub-captions" if source in ("dub-captions", "asr") else None
 
 
 def transcript_conf(db, stem):
@@ -499,19 +515,42 @@ def deliverable(lin, allow_mixed=False):
     return bool(lin.get("verified")) or allow_mixed
 
 
+DELIVERY_SUFFIXES = (".eng.dubtitles.ass", ".eng.dubtitles.srt", ".dub.en.ass")
+
+
+def delivered_dialogue(subs, ext):
+    """Exclude comments and ASS styles that carry signs or songs."""
+    return [
+        (e.start / 1000, e.end / 1000, e.plaintext)
+        for e in subs.events
+        if not e.is_comment and (ext == ".srt" or e.style == "Dubtitles")
+    ]
+
+
 def shipped_events(video, pysubs2):
     """Our delivered dubtitle: `.eng.dubtitles.*` since the #302 rename. A `.dub.en.*` file is
     sourced now (someone else's), so only a `.dub.en.ass` carrying our Dubtitles style is read as
     ours (an episode the rename has not reached yet)."""
     stem = video.rsplit(".", 1)[0]
-    for p, ext in ((stem + ".eng.dubtitles.ass", ".ass"), (stem + ".eng.dubtitles.srt", ".srt"), (stem + ".dub.en.ass", ".ass")):
+    for suffix in DELIVERY_SUFFIXES:
+        p = stem + suffix
         if os.path.exists(p):
-            subs = pysubs2.load(p, encoding="utf-8")
-            evs = [e for e in subs.events if not e.is_comment and (ext == ".srt" or e.style == "Dubtitles")]
+            ext = os.path.splitext(p)[1]
+            evs = delivered_dialogue(pysubs2.load(p, encoding="utf-8"), ext)
             if not evs and p.endswith(".dub.en.ass"):
                 continue  # a sourced file (no Dubtitles style) is not ours: no shipped column, not 100% deleted
-            return ext, [(e.start / 1000, e.end / 1000, e.plaintext) for e in evs]
+            return ext, evs
     return None, None
+
+
+def glossary_names(config, show):
+    """Read this snapshot only. A later run may replace the glossary in the same directory."""
+    if not config:
+        return []
+    try:
+        return list(_load_json(os.path.join(config, "glossaries", show + ".json")).get("names") or [])
+    except (OSError, ValueError):
+        return []
 
 
 def _gloss_for(a, glossary, gloss_cache, show):
@@ -538,36 +577,24 @@ def _matched(Lev, hyp, ref):
     return sum(op.src_end - op.src_start for op in Lev.opcodes(hyp, ref) if op.tag == "equal")
 
 
-def _lane_reason(db, stem):
-    """Why a transcript-built episode did not take the caption lane, from its text-source record;
-    None when it was built before the lane existed."""
-    try:
-        doc = json.loads(load_text(db, stem, "text-source") or "{}")
-    except ValueError:
-        return None
-    return str(doc.get("lane") or "unrecorded") if isinstance(doc, dict) and doc.get("source") == "asr" else None
-
-
-def lane_episode(stem, video, d, db, rt, pysubs2, Lev, lin):
-    """Goal B on a caption-lane episode: how many caption words the delivered file kept, and
-    presentation (measure 4). Its words are not a measure of the transcript or repair."""
-    row = {"stem": stem, "status": "caption-lane", "lineage": lin}
-    try:
-        info = json.loads(load_text(db, stem, "text-source") or "{}")
-    except ValueError:
-        info = {}
-    row["timed_share"] = info.get("timed_share")
-    words_doc = json.loads(load_text(db, stem, "words") or "null") or {}
-    sample = " ".join(w.get("text", "") for w in words_doc.get("words") or [])
-    gold = pick_gold(_load_json(os.path.join(d, "meta.json")), d, sample, rt, pysubs2)
-    ext, d_ev = shipped_events(video, pysubs2)
-    if not gold or d_ev is None:
-        return row
-    ref = [w for e in gold["events"] if not is_song(e.text) for w in norm_words(e.text)]
-    hyp = [w for _s, _e, t in d_ev for w in norm_words(t)]
-    row["lane"] = {"ref": len(ref), "kept": _matched(Lev, hyp, ref), "delivered": len(hyp)}
-    row["presentation"] = dict(_q().presentation_counts(d_ev))
-    return row
+def caption_offset(raw_words, gold_ev, Lev):
+    # Some caption tracks are offset from the audio (Death Note: ~6 s). Estimate the offset from
+    # raw ASR word onsets at cue starts both sides agree on, and shift the captions onto the audio.
+    aw, at = [], []
+    for w in raw_words:
+        for x in norm_words(w.get("text", "")):
+            aw.append(x)
+            at.append(w.get("start"))
+    gw, gf, _ = _positions(gold_ev, lambda e: (e.start, e.end, e.text))
+    offs = sorted(
+        at[op.src_start + k] - gf[op.dest_start + k][1]
+        for op in Lev.opcodes(aw, gw)
+        if op.tag == "equal"
+        for k in range(op.src_end - op.src_start)
+        if gf[op.dest_start + k] and at[op.src_start + k] is not None
+    )
+    offset = offs[len(offs) // 2] if len(offs) >= 20 else 0.0
+    return offset if abs(offset) > 0.5 else 0.0
 
 
 def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss_cache):
@@ -578,7 +605,9 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
     if not os.path.exists(mp):
         return {"stem": stem, "status": "not-extracted", "lineage": lin}
     if caption_lane(db, stem):
-        return lane_episode(stem, video, d, db, rt, pysubs2, Lev, lin)
+        # Built by the caption lane, removed in #479: its delivered text is the answer key itself.
+        # Left out and counted until the #450 re-run rebuilds it from the transcript.
+        return {"stem": stem, "status": "built-from-captions", "lineage": lin, "english_original": is_original(item)}
     meta = _load_json(mp)
     words_doc = json.loads(load_text(db, stem, "words") or "null")
     conf = json.loads(load_text(db, stem, "conf") or "null")
@@ -591,26 +620,9 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
     if not gold:
         return {"stem": stem, "status": "no-dub-track", "lineage": lin}
     gold_ev = [e for e in gold["events"] if not is_song(e.text)]
-    # Some caption tracks are offset from the audio (Death Note: ~6 s). Estimate the offset from
-    # raw ASR word onsets at cue starts both sides agree on, and shift the captions onto the audio.
-    aw, at = [], []
-    for w in raw_words:
-        for x in norm_words(w.get("text", "")):
-            aw.append(x)
-            at.append(w["start"])
-    gw, gf, _ = _positions(gold_ev, lambda e: (e.start, e.end, e.text))
-    offs = sorted(
-        at[op.src_start + k] - gf[op.dest_start + k][1]
-        for op in Lev.opcodes(aw, gw)
-        if op.tag == "equal"
-        for k in range(op.src_end - op.src_start)
-        if gf[op.dest_start + k]
-    )
-    offset = offs[len(offs) // 2] if len(offs) >= 20 else 0.0
-    if abs(offset) > 0.5:
+    offset = caption_offset(raw_words, gold_ev, Lev)
+    if offset:
         gold_ev = [rt.Event(e.start + offset, e.end + offset, e.text) for e in gold_ev]
-    else:
-        offset = 0.0
     cov = merge_intervals([(e.start - PAD, e.end + PAD) for e in gold_ev])
     ref = [w for e in gold_ev for w in norm_words(e.text)]
     ref_rich = [x for e in gold_ev for x in _q().rich_words(e.text)]
@@ -631,7 +643,9 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
                 "Q": {"B": _q().quality_counts(Lev, b_rich, ref_rich, names_b)},
                 "stem": stem,
                 "status": "unverified repair: " + problem,
+                "english_original": is_original(item),
                 "lineage": lin,
+                "gold_index": gold["index"],
                 "gold_offset_s": offset,
                 "A": wer_counts(Lev, A, ref),
                 "B": wer_counts(Lev, [w for c in conf for w in timed_words(c["start"], c["end"], c["text"], cov)], ref),
@@ -709,8 +723,7 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
         "model": str(summ.get("model") or "unknown"),
         "anchor_mode": summ.get("anchor_mode"),
         "gold_index": gold["index"],
-        "english_original": bool(item.get("english_original")),
-        "lane_reason": _lane_reason(db, stem),
+        "english_original": is_original(item),
         "gold_title_kind": gold["title_kind"],
         "gold_overlap": gold["overlap"],
         "gold_words": len(ref),
@@ -885,11 +898,10 @@ def report(rows):
     ok = [r for r in rows if r["status"] == "ok"]
     suspect = [r for r in ok if wer(r["B"]) > SUSPECT_WER]
     good = [r for r in ok if wer(r["B"]) <= SUSPECT_WER]
-    eo = [r for r in good if r.get("english_original")]
+    eo = [r for r in good if is_original(r)]
     if eo:
         print(f"English-original episodes scored apart (own row at the end): {len(eo)}")
-        good = [r for r in good if not r.get("english_original")]
-    lane_report(rows)
+        good = [r for r in good if not is_original(r)]
     print(
         f"gold suspect (conf WER > {SUSPECT_WER:.0%}, excluded below): {len(suspect)}"
         + (f"  [{', '.join(sorted(Counter(show_of(r['stem'])[:24] for r in suspect)))}]" if suspect else "")
@@ -973,36 +985,15 @@ def report(rows):
     _delivery_reports("all shows", good)
     # Before repair (B) is valid on every episode, including those whose cached repair is
     # refused for lineage; repair (C) and delivered (D) only where lineage is verified.
-    usable = [
-        r for r in rows if r.get("B") and r["B"].get("ref") and not r.get("english_original") and wer(r["B"]) <= SUSPECT_WER
-    ]
+    before = [r for r in rows if r.get("B") and r["B"].get("ref") and wer(r["B"]) <= SUSPECT_WER]
+    usable = [r for r in before if "english_original" in r and not is_original(r)]
+    eo_b = [r for r in before if is_original(r)]
+    unknown = len(before) - len(usable) - len(eo_b)
+    if unknown:
+        print(f"before repair: excluded {unknown} legacy rows with unknown original audio")
     scoreboard_report("all shows", good, usable)
-    if eo:
-        eo_b = [r for r in rows if r.get("B") and r["B"].get("ref") and r.get("english_original") and wer(r["B"]) <= SUSPECT_WER]
+    if eo_b:
         scoreboard_report("English originals (own row, never in the headline)", eo, eo_b)
-
-
-def lane_report(rows):
-    """Goal B: the caption-lane row. Lane share among episodes with a scorable dub track, why the
-    others fell back (from their text-source record), caption words kept, and presentation."""
-    lane = [r for r in rows if r["status"] == "caption-lane"]
-    asr = [r for r in rows if r["status"] == "ok" and not r.get("english_original")]
-    if not lane and not any(r.get("lane_reason") for r in asr):
-        print("caption lane: no episode built since the lane (#360) yet")
-        return
-    reasons = Counter(r.get("lane_reason") or "built before the lane" for r in asr)
-    k = Counter()
-    pc = Counter()
-    for r in lane:
-        k.update(r.get("lane") or {})
-        pc.update(r.get("presentation") or {})
-    kept = f"{100 * k['kept'] / k['ref']:.1f}%" if k["ref"] else "-"
-    pres = f"{100 * pc['cards_ok'] / pc['cards']:.1f}%" if pc["cards"] else "-"
-    print(
-        f"caption lane (goal B): {len(lane)} of {len(lane) + len(asr)} episodes with a dub track; "
-        f"caption words kept {kept} (delivered words {k['delivered']}, caption words {k['ref']}); "
-        f"presentation {pres} of {pc['cards']} cards; fell back: {dict(reasons)}"
-    )
 
 
 def scoreboard_report(title, rows, b_rows=None):

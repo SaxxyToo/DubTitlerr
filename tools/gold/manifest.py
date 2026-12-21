@@ -144,7 +144,7 @@ def cmd_build(a) -> int:
         gold = g.pick_gold(meta, d, sample, rt, pysubs2) if sample else None
         entries[key] = {
             "key": key,
-            "english_original": str(cand.get("english_original")) == "True",
+            "english_original": g.is_original(cand),
             "gold_index": gold["index"] if gold else None,
             "gold_overlap": round(gold["overlap"], 3) if gold and gold.get("overlap") is not None else None,
             "tracks": _track_rows(meta, d, rt, pysubs2, fp_key),
@@ -183,7 +183,7 @@ def cmd_candidates(a) -> int:
         if not video:
             continue
         found.add(key)
-        out.append({"stem": stem, "video": video, "english_original": str(want[key]["english_original"])})
+        out.append({"stem": stem, "video": video, "english_original": g.is_original(want[key])})
     with open(a.out, "w") as f:
         json.dump(out, f, indent=1)
     print(f"gold set {len(want)} episodes: {len(found)} found in this library, {len(want) - len(found)} missing")
@@ -199,25 +199,48 @@ def cmd_verify(a) -> int:
         raise SystemExit("manifest has unkeyed fingerprints (version 1): rebuild it with this tool")
     fp_key = load_key(a.key)
     want = {e["key"]: e for e in doc["episodes"]}
-    counts = {"match": 0, "differs": 0, "not cached": 0, "no answer key": 0}
+    counts = {
+        "match": 0,
+        "differs": 0,
+        "not cached": 0,
+        "no answer key": 0,
+        "duplicate": len(doc["episodes"]) - len(want),
+        "unlisted": 0,
+    }
+    seen = set()
     for cand in g._load_json(a.candidates) or []:
         e = want.get(key_of(cand["stem"]))
         if not e:
+            counts["unlisted"] += 1
             continue
+        if e["key"] in seen:
+            counts["duplicate"] += 1
+            continue
+        seen.add(e["key"])
         if e["gold_index"] is None:
             counts["no answer key"] += 1
             continue
         d = g.cache_dir(a.cache, cand["stem"])
-        meta = g._load_json(os.path.join(d, "meta.json")) or {}
+        try:
+            meta = g._load_json(os.path.join(d, "meta.json")) or {}
+        except (OSError, ValueError):
+            counts["not cached"] += 1
+            continue
         track = next((t for t in meta.get("tracks") or [] if t["index"] == e["gold_index"] and t.get("ok")), None)
         if not track:
             counts["not cached"] += 1
             continue
         expect = next((t["fingerprint"] for t in e["tracks"] if t["index"] == e["gold_index"]), None)
-        got = fingerprint(os.path.join(d, track["file"]), fp_key)
+        try:
+            got = fingerprint(os.path.join(d, track["file"]), fp_key)
+        except OSError:
+            counts["not cached"] += 1
+            continue
         counts["match" if expect and hmac.compare_digest(got, expect) else "differs"] += 1
+    counts["missing"] = len(want) - len(seen)
     print("gold cache vs manifest: " + ", ".join(f"{k} {v}" for k, v in counts.items()))
-    return 0 if counts["differs"] == 0 else 1
+    complete = counts["match"] == len(want) and not counts["duplicate"] and not counts["unlisted"]
+    return 0 if want and complete else 1
 
 
 def main(argv=None) -> int:
