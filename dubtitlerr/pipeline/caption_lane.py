@@ -12,8 +12,10 @@ The lane keeps everything that makes our cards good and swaps only the words:
 * the caption track is chosen by :mod:`dubtitlerr.core.reftracks` and must be confirmed by
   measurement -- its word-bigram overlap with this episode's own transcript at or above
   ``reftracks.OVERLAP_MIN`` (a title alone is not enough);
-* sound tags, speaker labels and song cues are removed (signs and songs stay in the release's
-  own tracks, #299);
+* sound tags and song cues are removed (signs and songs stay in the release's own tracks,
+  #299); speaker labels (``NAME:``) are kept where the captions put them (#411): a label is
+  never spoken, so it is not aligned to the transcript and takes its unit's first spoken
+  word's start, at zero width, so it never moves a card;
 * every caption word takes its time from the transcript word it lines up with; a caption word
   the transcript missed is spread over its own cue's window between its timed neighbours;
 * each caption cue -- split again at a speaker-turn dash or speaker label -- becomes one
@@ -75,6 +77,8 @@ class Unit:
     # dash on a cue's FIRST line only says the cue holds two speakers, not that the speaker
     # changed from the previous cue, so it is not a turn.
     turn: bool
+    # The captions' speaker label for this unit ("NAME:"), kept as shown (#411); "" when none.
+    label: str = ""
 
 
 @dataclass
@@ -95,6 +99,12 @@ def clean_line(line: str) -> tuple[str, bool]:
     return (line if _WORDY.search(line) else ""), turn
 
 
+def label_of(line: str) -> str:
+    """The speaker label a caption line opens with (``"NAME:"``), as the captions write it; "" when none."""
+    m = _LABEL.match(_TAGS.sub("", line))
+    return _DASH.sub("", m.group(0)).strip() if m else ""
+
+
 def units(events, offset: float = 0.0) -> list[Unit]:
     """Caption events -> speaker units, in order. Song cues and sound-only lines drop out."""
     out: list[Unit] = []
@@ -103,17 +113,20 @@ def units(events, offset: float = 0.0) -> list[Unit]:
         if _SONG.search(text):
             continue
         cur: list[str] = []
-        cur_turn = False
+        cur_turn, cur_label = False, ""
         for raw in text.replace("\\N", "\n").split("\n"):
             line, turn = clean_line(raw)
             if not line:
                 continue
+            label = label_of(raw)
             if turn and cur:
-                out.append(Unit(ev.start + offset, ev.end + offset, " ".join(cur), cur_turn))
-                cur, cur_turn = [], True  # a dash or label after speech in the SAME cue: a new speaker
+                out.append(Unit(ev.start + offset, ev.end + offset, " ".join(cur), cur_turn, cur_label))
+                cur, cur_turn, cur_label = [], True, ""  # a dash or label after speech in the SAME cue: a new speaker
+            if label and not cur:
+                cur_label = label
             cur.append(line)
         if cur:
-            out.append(Unit(ev.start + offset, ev.end + offset, " ".join(cur), cur_turn))
+            out.append(Unit(ev.start + offset, ev.end + offset, " ".join(cur), cur_turn, cur_label))
     return out
 
 
@@ -127,7 +140,9 @@ def timed_words(us: list[Unit], asr: list[dict]) -> tuple[list[dict], int]:
     A caption token takes the time of the transcript word it aligns with (an equal match, or a
     same-length substitution, over the whole episode). Runs that do not align are spread
     evenly across their own unit's window, clipped to the gap between the timed neighbours.
-    ``seg`` is the unit index, so segment boundaries are the captions' own.
+    ``seg`` is the unit index, so segment boundaries are the captions' own. A unit's speaker
+    label is then put in front of its first word, at that word's start with zero width, marked
+    ``label`` and counted in neither return value's spoken words (#411).
     """
     toks: list[tuple[str, int]] = [(t, ui) for ui, u in enumerate(us) for t in u.text.split()]
     cap_idx = [i for i, (t, _) in enumerate(toks) if _norm(t)]
@@ -166,7 +181,32 @@ def timed_words(us: list[Unit], asr: list[dict]) -> tuple[list[dict], int]:
         if w["end"] < w["start"]:
             w["end"] = w["start"]
         t = w["start"]
-    return words, timed
+    return _with_labels(words, us), timed
+
+
+def _with_labels(words: list[dict], us: list[Unit]) -> list[dict]:
+    """``words`` with each unit's speaker label inserted before the unit's first word (#411)."""
+    if not any(u.label for u in us):
+        return words
+    out: list[dict] = []
+    seen: set[int] = set()
+    for w in words:
+        ui = w["seg"]
+        if ui not in seen:
+            seen.add(ui)
+            label = us[ui].label
+            if label:
+                lw = {"text": " " + label, "start": w["start"], "end": w["start"], "prob": 1.0, "seg": ui, "label": True}
+                if w.pop("turn", False):
+                    lw["turn"] = True
+                out.append(lw)
+        out.append(w)
+    return out
+
+
+def spoken(words: list[dict]) -> int:
+    """Words that are speech, not a kept speaker label."""
+    return sum(not w.get("label") for w in words)
 
 
 def _interpolate(words: list[dict], us: list[Unit]) -> None:
@@ -242,12 +282,13 @@ def build(track: reftracks.Track, asr: list[dict]) -> tuple[Lane | None, str]:
         "offset_s": round(offset, 3),
         "units": len(us),
         "turn_units": sum(u.turn for u in us),
-        "caption_words": len(words),
+        "caption_words": spoken(words),
         "timed_words": timed,
+        "labels": len(words) - spoken(words),
     }
-    if len(words) < MIN_CAPTION_WORDS:
-        return None, f"too few caption words ({len(words)})"
-    share = timed / len(words)
+    if spoken(words) < MIN_CAPTION_WORDS:
+        return None, f"too few caption words ({spoken(words)})"
+    share = timed / spoken(words)
     info["timed_share"] = round(share, 3)
     if share < MIN_TIMED_SHARE:
         return None, f"only {share:.0%} of caption words line up with the transcript"

@@ -35,6 +35,38 @@ def test_clean_line_drops_sound_tags_labels_and_markup():
     assert cl.clean_line("[thunder rumbling]") == ("", False)
 
 
+def test_speaker_labels_are_kept_as_the_captions_write_them():
+    """#411: the owner keeps every label the captions show; clean_line still returns the speech alone."""
+    assert cl.label_of("CAPTAIN: Hold the line.") == "CAPTAIN:"
+    assert cl.label_of("- DR. ODA: Again.") == "DR. ODA:"
+    assert cl.label_of("{\\i1}MAN 2: Run!{\\i0}") == "MAN 2:"
+    assert cl.label_of("Hold the line.") == ""
+    assert cl.label_of("- Over here!") == ""
+    us = cl.units([ev(0.0, 3.0, "CAPTAIN: Hold the line.\nSOLDIER: Yes, sir!"), ev(4.0, 5.0, "Move.")])
+    assert [(u.label, u.text, u.turn) for u in us] == [
+        ("CAPTAIN:", "Hold the line.", False),
+        ("SOLDIER:", "Yes, sir!", True),
+        ("", "Move.", False),
+    ]
+
+
+def test_a_label_takes_its_first_words_start_at_zero_width_and_is_not_counted():
+    us = cl.units([ev(0.0, 3.0, "- Who's there?\n- GUARD: Only me.")])
+    words, timed = cl.timed_words(us, asr(("who's", 0.1, 0.4), ("there", 0.4, 0.8), ("only", 1.5, 1.8), ("me", 1.8, 2.0)))
+    assert [w["text"] for w in words] == [" Who's", " there?", " GUARD:", " Only", " me."]
+    label = words[2]
+    assert label["label"] and (label["start"], label["end"]) == (1.5, 1.5)
+    assert [bool(w.get("turn")) for w in words] == [False, False, True, False, False]  # the turn moves to the label
+    assert timed == 4 and cl.spoken(words) == 4
+
+
+def test_a_label_is_never_aligned_to_a_spoken_name():
+    us = cl.units([ev(0.0, 2.0, "BOB: Bob, wait.")])
+    words, timed = cl.timed_words(us, asr(("bob", 0.3, 0.6), ("wait", 0.6, 0.9)))
+    assert [(w["text"], w["start"]) for w in words] == [(" BOB:", 0.3), (" Bob,", 0.3), (" wait.", 0.6)]
+    assert timed == 2
+
+
 def test_mixed_case_parentheses_are_speech_not_a_sound_tag():
     assert cl.clean_line("(Not again.)")[0] == "(Not again.)"
 
