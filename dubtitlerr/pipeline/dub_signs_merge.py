@@ -83,14 +83,122 @@ def safe_style_font(style_name, styles):
 
     The sidecar .ass carries no fonts. A sign typeset in the release's own face renders in a
     fallback face, and a per-syllable OP/ED karaoke (one positioned event per syllable -- 11,900 events in
-    one file) comes out overlapping. Only safe-font styles are kept; a style with no definition
-    or no font name falls back to the player's default and is kept.
+    one file) comes out overlapping. Only safe-font styles are kept (or, with embed_style_font,
+    a style whose font the video carries as an attachment); a style with no definition or no
+    font name falls back to the player's default and is kept.
     """
     sty = styles.get(style_name) if styles else None
     if sty is None:
         return True
     font = (getattr(sty, "fontname", "") or "").strip().lstrip("@")
     return not font or font.lower() in SAFE_FONTS_LOWER
+
+
+_UU_ALPHABET = "".join(chr(33 + i) for i in range(64))
+
+
+def uuencode_font(data, width=80):
+    """One ``[Fonts]`` payload: three bytes per four characters, each ``chr(33 + value)`` --
+    the encoding libass decodes (``(c - 33) & 63``), wrapped at ``width`` (#422)."""
+    out = []
+    for i in range(0, len(data), 3):
+        chunk = data[i : i + 3]
+        value = int.from_bytes(chunk + b"\0" * (3 - len(chunk)), "big")
+        chars = (
+            _UU_ALPHABET[(value >> 18) & 63],
+            _UU_ALPHABET[(value >> 12) & 63],
+            _UU_ALPHABET[(value >> 6) & 63],
+            _UU_ALPHABET[value & 63],
+        )
+        out.append("".join(chars[: len(chunk) + 1]))
+    text = "".join(out)
+    return [text[i : i + width] for i in range(0, len(text), width)]
+
+
+def attachment_filenames(video):
+    """The video's attachment file names in stream order (ffmpeg's ``-dump_attachment:t:N``
+    index) -- the order ``resolve_dialogue_font`` does not need but the dump does."""
+    try:
+        r = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "t",
+                "-show_entries",
+                "stream=index:stream_tags=filename",
+                "-of",
+                "json",
+                video,
+            ],
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+            timeout=30,
+        )
+        if r.returncode == 0:
+            return [((s.get("tags") or {}).get("filename") or "") for s in json.loads(r.stdout).get("streams", [])]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return []
+
+
+def extract_attachment(video, ordinal):
+    """The bytes of the ordinal-th attachment of the video, or None (#422)."""
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "attachment.bin")
+        try:
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-v",
+                    "error",
+                    "-y",
+                    f"-dump_attachment:t:{ordinal}",
+                    out,
+                    "-i",
+                    video,
+                    "-t",
+                    "0",
+                    "-f",
+                    "null",
+                    "-",
+                ],
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                timeout=60,
+            )
+            with open(out, "rb") as f:
+                return f.read() or None
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+
+def embed_style_font(style_name, styles, video, attachments, cache):
+    """True when a non-safe sign font can be carried in the sidecar's ``[Fonts]`` section (#422).
+
+    The release's own font is looked up among the video's attachments (normalised name, as the
+    dialogue font is), its bytes are uuencoded into ``cache``; False when the video does not
+    carry it (the event is then dropped, as in #430).
+    """
+    sty = styles.get(style_name) if styles else None
+    font = ((getattr(sty, "fontname", "") or "").strip().lstrip("@")) if sty is not None else ""
+    key = font.lower()
+    if key in cache:
+        return cache[key] is not None
+    norm = _normalize_font_token(font)
+    data = None
+    name = None
+    if norm:
+        for i, att in enumerate(attachments):
+            if norm in _normalize_font_token(att):
+                data = extract_attachment(video, i)
+                name = att
+                if data:
+                    break
+    cache[key] = (name, uuencode_font(data)) if data else None
+    return cache[key] is not None
 
 
 # Arial is the client-safe default: fontconfig aliases it to the metric-compatible
@@ -586,6 +694,8 @@ def build(video, dub_srt, out_ass):
     loaded_tracks = []
     resolutions = []
     failed_streams = 0
+    embedded_fonts = {}  # lower font name -> (attachment name, [Fonts] lines) or None
+    attachments = None  # the video's attachment names, read once when a font needs embedding
     # Decided once per episode, not per track: when no track names itself as the signs track,
     # every track read here is a dialogue track carrying signs (see keep_event).
     named_signs_track = signs_track_dedicated(video, SUB_LANGS)
@@ -611,7 +721,10 @@ def build(video, dub_srt, out_ass):
             if not keep_event(ev, mixed_track, named_signs_track):
                 continue
             if not safe_style_font(ev.style, subs.styles):
-                continue  # #422: the sidecar carries no fonts -- a sign in the release's own face garbles
+                if attachments is None:
+                    attachments = attachment_filenames(video)
+                if not embed_style_font(ev.style, subs.styles, video, attachments, embedded_fonts):
+                    continue  # #422: not a safe font, not attached -- the client cannot render the sign
             key = (int(ev.start), int(ev.end), ev.style, ev.layer, ev.text)
             if key in seen_intra:
                 continue
@@ -817,6 +930,10 @@ def build(video, dub_srt, out_ass):
             ev.layer = 0
         else:
             ev.layer = ev.layer + 1
+    for value in embedded_fonts.values():
+        if value:
+            att_name, lines = value
+            base.fonts_opaque[att_name] = lines
     base.sort()
     base.save(out_ass, format_="ass")  # out_ass may be a ".part" path: no extension to infer from
     ok = os.path.exists(out_ass) and os.path.getsize(out_ass) > 0

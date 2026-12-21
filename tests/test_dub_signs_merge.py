@@ -1957,3 +1957,84 @@ def test_build_drops_karaoke_in_the_release_font_and_keeps_the_safe_sign(tmp_pat
     res = pysubs2.load(out_ass)
     sign_texts = [e.plaintext.strip() for e in res.events if e.style != "Dubtitles"]
     assert sign_texts == ["Ohashi Inn"]
+
+
+# --- #422: an attached font is embedded in the [Fonts] section instead of dropping the sign ---
+
+
+def _libass_decode(text):
+    """decode_chars() from libass's ass.c: four chars per three bytes, (c - 33) & 63."""
+    out = bytearray()
+    size = len(text)
+    full = size // 4 * 4
+    for i in range(0, full, 4):
+        value = 0
+        for c in text[i : i + 4]:
+            value = (value << 6) | ((ord(c) - 33) & 63)
+        out += (value >> 16).to_bytes(1, "big") + ((value >> 8) & 0xFF).to_bytes(1, "big") + (value & 0xFF).to_bytes(1, "big")
+    rest = size - full
+    if rest == 2:
+        value = ((ord(text[full]) - 33) & 63) << 18 | ((ord(text[full + 1]) - 33) & 63) << 12
+        out.append(value >> 16 & 0xFF)
+    elif rest == 3:
+        value = (
+            ((ord(text[full]) - 33) & 63) << 18 | ((ord(text[full + 1]) - 33) & 63) << 12 | ((ord(text[full + 2]) - 33) & 63) << 6
+        )
+        out += ((value >> 16) & 0xFF).to_bytes(1, "big") + ((value >> 8) & 0xFF).to_bytes(1, "big")
+    return bytes(out)
+
+
+def test_uuencode_font_roundtrips_through_the_libass_decoder():
+    data = bytes(range(256)) * 3 + b"\x00\x01"
+    lines = dsm.uuencode_font(data)
+    assert all(len(line) <= 80 for line in lines)
+    assert _libass_decode("".join(lines)) == data
+
+
+def test_embed_style_font_reads_the_attachment(monkeypatch):
+    calls = []
+    monkeypatch.setattr(dsm, "extract_attachment", lambda video, ordinal: calls.append(ordinal) or b"fontbytes")
+    cache = {}
+    styles = {"OP": pysubs2.SSAStyle(fontname="Gupter Medium")}
+    attachments = ["Arial.ttf", "GupterMedium-Medium.ttf"]
+    assert dsm.embed_style_font("OP", styles, "v.mkv", attachments, cache)
+    assert calls == [1]
+    name, lines = cache["gupter medium"]
+    assert name == "GupterMedium-Medium.ttf"
+    assert _libass_decode("".join(lines)) == b"fontbytes"
+
+
+def test_embed_style_font_false_without_the_attachment(monkeypatch):
+    monkeypatch.setattr(dsm, "extract_attachment", lambda video, ordinal: None)
+    cache = {}
+    styles = {"OP": pysubs2.SSAStyle(fontname="Gupter Medium")}
+    assert not dsm.embed_style_font("OP", styles, "v.mkv", ["Arial.ttf"], cache)
+    assert cache["gupter medium"] is None
+
+
+def test_build_embeds_the_attached_font_and_keeps_the_karaoke(tmp_path, monkeypatch):
+    track = pysubs2.SSAFile()
+    track.styles["OP_ROM"] = pysubs2.SSAStyle(fontname="Gupter Medium")
+    track.events = [
+        pysubs2.SSAEvent(start=1000, end=3000, style="OP_ROM", text=r"{\pos(400,80)}U"),
+        pysubs2.SSAEvent(start=1000, end=3000, style="OP_ROM", text=r"{\pos(420,80)}n"),
+    ]
+
+    monkeypatch.setattr(dsm, "signs_sub_streams", lambda video, langs: [0])
+    monkeypatch.setattr(dsm, "extract", lambda video, idx, out: track.save(out) or True)
+    monkeypatch.setattr(dsm, "signs_track_dedicated", lambda video, langs: True)
+    monkeypatch.setattr(dsm, "signs_track_is_text", lambda video, langs: False)
+    monkeypatch.setattr(dsm, "attachment_filenames", lambda video: ["Arial.ttf", "GupterMedium-Medium.ttf"])
+    monkeypatch.setattr(dsm, "extract_attachment", lambda video, ordinal: b"fontbytes" if ordinal == 1 else None)
+
+    dub_srt = tmp_path / "dub.srt"
+    dub_srt.write_text("1\n00:00:01,000 --> 00:00:02,000\nDub line\n\n", encoding="utf-8")
+    out_ass = str(tmp_path / "out.ass")
+
+    status, signs, dub = dsm.build("fake.mkv", str(dub_srt), out_ass)
+    assert status == "ok"
+    assert signs == 2
+    res = pysubs2.load(out_ass)
+    assert [e.plaintext.strip() for e in res.events if e.style != "Dubtitles"] == ["U", "n"]
+    assert "GupterMedium-Medium.ttf" in res.fonts_opaque
+    assert "GupterMedium-Medium.ttf" in open(out_ass, encoding="utf-8").read()
