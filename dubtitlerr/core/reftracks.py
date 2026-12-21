@@ -120,6 +120,9 @@ ROLE_SIGNS = "signs"
 # SDH/CC/dialog merely says "captions of speech", which is why it is only provisional.
 DUB_TITLE = re.compile(r"\bdub(?:bed|titles?)?\b", re.I)
 CAPTION_TITLE = re.compile(r"\bsdh\b|\bcc\b|\bdialog(?:ue)?\b", re.I)
+# Titles that mark a track as captions of the dub's spoken audio for #479's skip rule. Narrower
+# than CAPTION_TITLE: "Dialogue" is a common title for a fansub translation track.
+DUB_LIKE_TITLE = re.compile(r"\bdub(?:bed|titles?)?\b|\bsdh\b|\bcc\b", re.I)
 
 # ffprobe codec_name -> scratch extension for the text codecs pysubs2 can read.
 TEXT_CODECS = {"ass": ".ass", "ssa": ".ass", "subrip": ".srt", "mov_text": ".srt"}
@@ -190,8 +193,21 @@ class Track:
 
     @property
     def is_reference(self) -> bool:
-        """Usable as a repair reference: release-native dialogue (not ours, not signs)."""
+        """Release-native dialogue (not ours, not signs). See :func:`references` for which are used."""
         return self.provenance == PROVENANCE_NATIVE and self.role != ROLE_SIGNS
+
+    @property
+    def dub_like(self) -> bool:
+        """True when anything marks this track as captions of the dub's spoken audio (#479).
+
+        The title (Dub, Dubbed, Dubtitle, SDH, CC) or a measured overlap at OVERLAP_MIN or above
+        is enough. Stricter than ``role``: a dub- or SDH-titled track that measures as a
+        translation is still dub-like, so a real translation with such a title is skipped too --
+        the owner's choice over letting dub captions through.
+        """
+        if dub_like_title(self.title):
+            return True
+        return self.role_overlap is not None and self.role_overlap >= OVERLAP_MIN
 
 
 def _probe(video: str) -> list[dict]:
@@ -318,6 +334,12 @@ def overlap_score(events: tuple[Event, ...] | list[Event], sample_text: str) -> 
     return len(track & sample) / len(track)
 
 
+def dub_like_title(title: str) -> bool:
+    """True when ``title`` marks a track as dub captions for #479's skip rule (see DUB_LIKE_TITLE)."""
+    t = title or ""
+    return DUB_LIKE_TITLE.search(t) is not None and not SIGNS_TITLE.search(t)
+
+
 def title_role(title: str) -> tuple[str, bool]:
     """``(role, confirmed)`` from a track title alone.
 
@@ -437,6 +459,13 @@ def shift_track(track: Track, offset: float) -> Track:
     return replace(track, events=moved)
 
 
-def references(video: str, sample_text: str | None = None, sub_langs=None) -> list[Track]:
-    """Just the tracks usable as repair references (see :attr:`Track.is_reference`)."""
-    return [t for t in classify(video, sample_text=sample_text, sub_langs=sub_langs) if t.is_reference]
+def references(video: str, sample_text: str | None = None, sub_langs=None, include_captions=False) -> list[Track]:
+    """The tracks usable as repair references.
+
+    Dub captions are the scoring answer key, never product input (#479): every user is assumed
+    to have only the dub audio and the English subtitles for the Japanese audio, so a dub-like
+    track (:attr:`Track.dub_like`) is skipped. ``include_captions`` is the one exception: an
+    English-original show, whose English captions transcribe its original audio.
+    """
+    tracks = classify(video, sample_text=sample_text, sub_langs=sub_langs)
+    return [t for t in tracks if t.is_reference and (include_captions or not t.dub_like)]

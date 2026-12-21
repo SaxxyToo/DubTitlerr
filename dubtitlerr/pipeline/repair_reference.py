@@ -1,8 +1,10 @@
 """Which embedded track is the reference, and what slice of it the prompt sees.
 
-A reference is release-native dialogue, ranked ``dub`` over ``translation``: the dub caption track
-was produced from the same audio this subtitle accompanies, so its wording is evidence, while a
-translation is a different script and can only be evidence of the scene. Sign, karaoke and
+A reference is release-native dialogue: the English subtitles for the Japanese audio. Dub
+captions are never used (#479), except on an English-original show, whose English captions
+transcribe its original audio; there they rank ``dub`` over ``translation``, because their
+wording is evidence, while a translation is a different script and can only be evidence of
+the scene. Sign, karaoke and
 positioned cues are excluded -- joining across them is how a prompt ends up quoting a song.
 """
 
@@ -79,8 +81,11 @@ def ref_for_prompt(text, ref, gloss):
     return ref if name_suspect(text, gloss) else ""
 
 
-def reference_tracks(video, conf=None):
+def reference_tracks(video, conf=None, include_captions=False):
     """The episode's classified repair-reference tracks (one classify() pass per episode).
+
+    ``include_captions``: the episode is an English original, so its English captions may be a
+    reference (#479); everywhere else dub-like tracks are skipped.
 
     ``conf`` is the episode's ASR card list; its (pre-repair) text is the dub transcript
     that lets the classifier confirm or override a track's title-derived role. A
@@ -89,11 +94,29 @@ def reference_tracks(video, conf=None):
     """
     try:
         sample = " ".join(str(c.get("text") or "") for c in (conf or ()))
-        tracks = reftracks.references(video, sample_text=sample)
+        tracks = reftracks.references(video, sample_text=sample, include_captions=include_captions)
     except Exception as e:  # noqa: BLE001 - observability must never fail the episode
         log("  WARNING reference classification failed; treating this episode as unanchored:", e)
         return []
     return [_synced(t, conf) for t in tracks]
+
+
+def captions_allowed(video):
+    """True for an English-original show: its English captions transcribe the original audio, so they
+    may be a repair reference (#479). A probe failure answers False -- the stricter rule."""
+    from dubtitlerr.core import media_select
+
+    try:
+        return media_select.classify_original(video)[0] == media_select.ORIGINAL_ENGLISH
+    except Exception:  # noqa: BLE001 - unknown is not English-original
+        return False
+
+
+def legacy_pool(video, include_captions=False):
+    """REPAIR_REF_CLASSIC's merged reference pool, from the same tracks :func:`reference_tracks` may use."""
+    from dubtitlerr.core.common import dialogue_intervals
+
+    return dialogue_intervals(video, [t.index for t in reftracks.references(video, include_captions=include_captions)])
 
 
 def _synced(track, conf):

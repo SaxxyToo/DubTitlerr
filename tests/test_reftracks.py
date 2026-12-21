@@ -66,8 +66,7 @@ ASS_HEADER = (
 
 def _ass(lines, style="Default"):
     body = "".join(
-        f"Dialogue: 0,0:00:{i * 2:02d}.00,0:00:{i * 2 + 1:02d}.00,{style},,0,0,0,,{line}\n"
-        for i, line in enumerate(lines)
+        f"Dialogue: 0,0:00:{i * 2:02d}.00,0:00:{i * 2 + 1:02d}.00,{style},,0,0,0,,{line}\n" for i, line in enumerate(lines)
     )
     return ASS_HEADER + body
 
@@ -229,8 +228,12 @@ def test_our_marker_is_provenance_ours_and_never_a_reference(mixed_mkv):
     assert ours[0].provenance == reftracks.PROVENANCE_OURS
     assert ours[0].is_reference is False
     assert common.TRACK_NAME not in [t.title for t in reftracks.references(mixed_mkv)]
-    # native dialogue tracks stay references
-    assert [t.title for t in reftracks.references(mixed_mkv)] == ["English (Dubtitle)", "Full Subtitles [GJM]"]
+    # native dialogue tracks stay references, except dub captions (#479) -- allowed only for an English original
+    assert [t.title for t in reftracks.references(mixed_mkv)] == ["Full Subtitles [GJM]"]
+    assert [t.title for t in reftracks.references(mixed_mkv, include_captions=True)] == [
+        "English (Dubtitle)",
+        "Full Subtitles [GJM]",
+    ]
 
 
 @needs_ffmpeg
@@ -349,9 +352,7 @@ def test_probe_failure_yields_no_tracks(monkeypatch):
 
 
 def _ssa(text, style="Default", comment=False):
-    return pysubs2.SSAEvent(
-        text=text, style=style, start=0, end=1000, type="Comment" if comment else "Dialogue"
-    )
+    return pysubs2.SSAEvent(text=text, style=style, start=0, end=1000, type="Comment" if comment else "Dialogue")
 
 
 @pytest.mark.parametrize("style", ["Dubtitle", "Death Note Dialogue", "Default", "Funi-Bottom", "Main"])
@@ -384,3 +385,44 @@ def test_dialogue_filter_drops_comments_and_empty_events():
     assert reftracks._is_dialogue_event(ev, ev.plaintext.strip()) is False
     empty = _ssa("", style="Default")
     assert reftracks._is_dialogue_event(empty, "") is False
+
+
+# --- #479: dub captions are scoring-only -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "title, dub_like",
+    [
+        ("English (Dubtitle)", True),
+        ("Dub", True),
+        ("English (SDH)", True),
+        ("English CC", True),
+        ("Dialogue", False),  # a common fansub translation title
+        ("Full Subtitles [GJM]", False),
+        ("Signs & Songs [Dub]", False),  # a signs track, not captions
+        ("", False),
+    ],
+)
+def test_dub_like_titles(title, dub_like):
+    assert reftracks.dub_like_title(title) is dub_like
+
+
+def _track(title, overlap=None, role=reftracks.ROLE_TRANSLATION):
+    return reftracks.Track(
+        index=1,
+        codec="ass",
+        lang="eng",
+        title=title,
+        provenance=reftracks.PROVENANCE_NATIVE,
+        role=role,
+        role_confirmed=overlap is not None,
+        role_overlap=overlap,
+        events=(),
+    )
+
+
+def test_a_track_is_dub_like_by_title_or_by_overlap():
+    assert _track("English (SDH)", overlap=0.12).dub_like  # the title alone is enough
+    assert _track("English", overlap=reftracks.OVERLAP_MIN).dub_like  # an untitled dub track, measured
+    assert not _track("English", overlap=reftracks.OVERLAP_MIN - 0.01).dub_like
+    assert not _track("Dialogue").dub_like  # unmeasured, provisional dub role from the title

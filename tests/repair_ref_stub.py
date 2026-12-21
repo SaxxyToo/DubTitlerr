@@ -30,4 +30,4 @@ def track(cues, role=ROLE_TRANSLATION, title="Full Subtitles", index=1, provenan
 
 def stub(cues, role=ROLE_TRANSLATION):
     """A ``repair.reference_tracks`` replacement returning one track holding ``cues``."""
-    return lambda video, conf=None: [track(cues, role=role)]
+    return lambda video, conf=None, include_captions=False: [track(cues, role=role)]

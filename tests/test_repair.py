@@ -29,17 +29,6 @@ def _repair_csv(stem):
     return artifact_store.get_text(stem, "repair.csv")
 
 
-# --- T1 hoist: dialogue_intervals now lives in common.py --------------------
-
-
-def test_dialogue_intervals_is_the_hoisted_common_function():
-    """repair.dialogue_intervals must be common.dialogue_intervals itself (a plain
-    re-export), not a local reimplementation -- pins the T1 hoist's import wiring.
-    (process()'s use of it is still exercised end-to-end via monkeypatch below, same
-    as before the hoist.)"""
-    assert repair.dialogue_intervals is common.dialogue_intervals
-
-
 def gl(names=None, hard_fixes=None):
     return glossary.load_dict({"names": names or [], "hard_fixes": hard_fixes or {}})
 
@@ -1319,7 +1308,7 @@ def _r2_episode(tmp_path, monkeypatch, stem, tracks, out="repaired line"):
     g = gl()
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_r2.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: g)
-    monkeypatch.setattr(repair, "reference_tracks", lambda video, conf=None: tracks)
+    monkeypatch.setattr(repair, "reference_tracks", lambda video, conf=None, include_captions=False: tracks)
     prompts = []
     monkeypatch.setattr(repair, "llm", lambda prompt, model=None: prompts.append(prompt) or out)
     return conf_path, prompts
@@ -1396,8 +1385,11 @@ def test_ref_classic_restores_the_legacy_merged_pool(tmp_path, monkeypatch):
     g = gl()
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_r2.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: g)
+    monkeypatch.setattr(repair, "captions_allowed", lambda video: False)
     monkeypatch.setattr(
-        repair, "dialogue_intervals", lambda video: [(0.0, 2.0, "dub caption wording"), (0.0, 2.0, "translation wording")]
+        repair,
+        "legacy_pool",
+        lambda video, captions=False: [(0.0, 2.0, "translation wording"), (0.0, 2.0, "second translation wording")],
     )
     monkeypatch.setattr(
         repair, "reference_tracks", lambda *a, **k: (_ for _ in ()).throw(AssertionError("classifier must not run"))
@@ -1406,7 +1398,7 @@ def test_ref_classic_restores_the_legacy_merged_pool(tmp_path, monkeypatch):
     monkeypatch.setattr(repair, "llm", lambda prompt, model=None: prompts.append(prompt) or "repaired line")
 
     assert repair.process(conf_path) == "repaired"
-    assert "dub caption wording" in prompts[0] and "translation wording" in prompts[0]  # the old joined string
+    assert "second translation wording" in prompts[0] and "translation wording" in prompts[0]  # the old joined string
     summary = _repair_summary(stem)
     assert summary["anchor_mode"] == "unclassified"
     applied = [e for e in unresolved.items(stem) if e.get("stage") == "repair_applied"][0]
@@ -4378,9 +4370,29 @@ def test_a_track_less_episode_is_sent_to_the_model_by_default(tmp_path, monkeypa
     )
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_notrack.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: gl())
-    monkeypatch.setattr(repair, "reference_tracks", lambda video, conf=None: [])
+    monkeypatch.setattr(repair, "reference_tracks", lambda video, conf=None, include_captions=False: [])
     asked = []
     monkeypatch.setattr(repair, "llm", lambda prompt, model=None: asked.append(prompt) or "garbled line")
     repair.process(conf_path)
     assert asked, "a track-less episode must reach the model"
     assert _repair_summary(stem)["skipped_no_ref"] == 0
+
+
+def test_dub_captions_are_offered_to_repair_only_on_an_english_original(monkeypatch):
+    """#479: reference_tracks asks reftracks for dub-like tracks only when the show's own audio is English."""
+    from dubtitlerr.core import media_select, reftracks
+    from dubtitlerr.pipeline import repair_reference
+
+    seen = []
+
+    def fake_references(video, sample_text=None, include_captions=False):
+        seen.append(include_captions)
+        return []
+
+    monkeypatch.setattr(reftracks, "references", fake_references)
+    repair_reference.reference_tracks("ep.mkv", [], include_captions=repair_reference.captions_allowed("ep.mkv"))
+    monkeypatch.setattr(media_select, "classify_original", lambda video: (media_select.ORIGINAL_ENGLISH, ""))
+    repair_reference.reference_tracks("ep.mkv", [], include_captions=repair_reference.captions_allowed("ep.mkv"))
+    monkeypatch.setattr(media_select, "classify_original", lambda video: (media_select.ORIGINAL_PROBE_FAILED, "x"))
+    repair_reference.reference_tracks("ep.mkv", [], include_captions=repair_reference.captions_allowed("ep.mkv"))
+    assert seen == [False, True, False]
