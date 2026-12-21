@@ -132,6 +132,29 @@ def load_cues(stem, *, include_sourced=True):
     return None, []
 
 
+def built_from_captions(stem):
+    """True when ``stem``'s card text is the release's own dub captions (the caption lane, #360).
+
+    Those words are the reference, not a transcript: a glossary mishear key found in them is
+    the caption spelling, so the known-mishear check and the correction lane must not act on
+    it (#426). Best-effort: a store read failure answers False, the transcript rules."""
+    from dubtitlerr.core import artifact_store
+    from dubtitlerr.pipeline import caption_lane
+
+    try:
+        src = artifact_store.get_json(stem, caption_lane.TEXT_SOURCE_KIND) or {}
+    except Exception:  # noqa: BLE001 -- a store read failure keeps the transcript rules
+        return False
+    return src.get("source") == caption_lane.SOURCE_CAPTIONS
+
+
+def mishears_for(stem, gloss_path):
+    """The glossary mishear keys the gate checks ``stem`` against: none for a caption-lane episode."""
+    if not gloss_path or built_from_captions(stem):
+        return []
+    return glossary_mishears(gloss_path)
+
+
 def caption_source_end(stem):
     """The end of the last timed caption word when ``stem`` was built from its dub captions, else None.
 
@@ -383,7 +406,7 @@ def main(argv=None):
         return 2
     duration = a.duration or video_duration(a.stem)
     gloss_path = a.glossary or glossary_for(a.stem, a.glossary_dir)
-    mishears = glossary_mishears(gloss_path) if gloss_path else []
+    mishears = mishears_for(a.stem, gloss_path)
     fails = evaluate(cues, duration, mishears, max_line=a.max_line, source_end=caption_source_end(a.stem))
     songs = song_spans.describe(cues)
     if detail.enabled():

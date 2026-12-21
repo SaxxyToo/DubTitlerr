@@ -412,3 +412,16 @@ def test_caption_source_end_reads_only_a_caption_built_episode(tmp_path):
     assert g.caption_source_end(stem) is None  # a transcript build keeps the whole-file rule
     artifact_store.put_json(stem, caption_lane.TEXT_SOURCE_KIND, {"source": caption_lane.SOURCE_CAPTIONS})
     assert g.caption_source_end(stem) == 6.5
+
+
+def test_built_from_captions_reads_the_stored_text_source(tmp_path):
+    from dubtitlerr.core import artifact_store
+    from dubtitlerr.pipeline import caption_lane
+
+    stem = str(tmp_path / "ep")
+    assert g.built_from_captions(stem) is False  # nothing stored: transcript rules
+    artifact_store.put_json(stem, caption_lane.TEXT_SOURCE_KIND, {"source": caption_lane.SOURCE_ASR})
+    assert g.built_from_captions(stem) is False
+    artifact_store.put_json(stem, caption_lane.TEXT_SOURCE_KIND, {"source": caption_lane.SOURCE_CAPTIONS})
+    assert g.built_from_captions(stem) is True
+    assert g.mishears_for(stem, None) == []
