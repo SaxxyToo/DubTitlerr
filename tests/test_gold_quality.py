@@ -97,3 +97,22 @@ def test_presentation_counts_follow_the_timed_text_rules():
     assert c["over_line"] == 1 and c["too_short"] == 1 and c["too_long"] == 1
     assert c["gap_fault"] == 1
     assert c["cards_ok"] == 1
+
+
+def test_name_changes_counts_fixed_broken_missed_and_kept():
+    ref = q.rich_words("Lena met Arno and Vito near Corda.")
+    before = q.rich_words("Lena met Arnold and Vito near the quarter.")
+    after = q.rich_words("Lena met Arno and Veto near the quarter.")
+    names = {"lena", "arno", "vito", "corda"}
+    c = q.name_changes(Lev, before, after, ref, names)
+    assert (c["fixed"], c["broken"], c["missed"], c["unchanged_correct"]) == (1, 1, 1, 1)
+    assert c["inserted"] == 0 and c["net"] == 0
+
+
+def test_name_changes_counts_a_name_put_where_the_captions_have_none():
+    ref = q.rich_words("We go to the market now.")
+    before = q.rich_words("We go to the market now.")
+    after = q.rich_words("We go to Corda market now.")
+    c = q.name_changes(Lev, before, after, ref, {"corda"})
+    assert c["inserted"] == 1 and c["net"] == -1
+    assert q.name_changes(Lev, after, after, ref, {"corda"})["inserted"] == 0

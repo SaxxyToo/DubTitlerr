@@ -457,13 +457,17 @@ def cmd_score(a):
             "refs": any(summaries[arm].get(stem, {}).get("refs") for arm in arms),
             "W": {},
             "Q": {},
+            "N": {},
             "L": {},
             "reseg": [],
         }
+        rich = {}
         for k, rw in rows.items():
             ep["W"][k] = g.wer_counts(Lev, [x for r in rw for x in r], ref)
-            hyp_rich = [x for st, en, t in cards[k] for x in q.timed_rich(st, en, t, cov)]
-            ep["Q"][k] = q.quality_counts(Lev, hyp_rich, ref_rich, names)
+            rich[k] = [x for st, en, t in cards[k] for x in q.timed_rich(st, en, t, cov)]
+            ep["Q"][k] = q.quality_counts(Lev, rich[k], ref_rich, names)
+        for arm in arms:
+            ep["N"][arm] = q.name_changes(Lev, rich["before"], rich[arm], ref_rich, names)
         pos = g.gold_cursor(Lev, [x for r in rows["before"] for x in r], ref)
         for arm in arms:
             c = ep["L"][arm] = Counter()
@@ -571,6 +575,14 @@ def _score_group(title, eps, arms, summaries):
             f"    {k:22} words {100 * g.wer(pooled[k]):5.2f}%  names {q.fmt(sm['names'])}  "
             f"sentence ends F1 {q.fmt(sm['end_f1'])}  ? F1 {q.fmt(sm['q_f1'])}  commas F1 {q.fmt(sm['comma_f1'])}  "
             f"capitals {q.fmt(sm['caps'])}  (names {qc['names']})"
+        )
+    print("  names vs the text before repair (net = fixed - broken - inserted):")
+    for arm in arms:
+        n = sum((Counter(e["N"].get(arm) or {}) for e in eps), Counter())
+        net = n["fixed"] - n["broken"] - n["inserted"]
+        print(
+            f"    {arm:22} fixed {n['fixed']:5}  broken {n['broken']:4}  inserted {n['inserted']:4}  "
+            f"missed {n['missed']:5}  right both times {n['unchanged_correct']:5}  net {net:+5}"
         )
     print("  what each arm changed (per card, vs the text before repair):")
     for arm in arms:
