@@ -991,6 +991,20 @@ instead of writing a name or a fix, an automatic `apply` ruling is no longer rep
 a person still is), and the expiry sweep leaves these flags in place, so a name decision never
 disappears unanswered.
 
+Each show's glossary is also approved once, as a whole, on the review page's **Glossary** tab.
+A show waiting for approval is marked "needs approval" in the show list, and its page lists every
+name, phrase and hard fix with where it came from: **wiki** (verify confirmed it), **you** (a
+person accepted it), **learned** (acquire wrote it) or **no record** (the file does not say). An
+admin presses **Approve glossary**, which accepts every proposal still pending (one that would be
+refused stays under Flagged terms) and records who approved it and when; **Withdraw approval**
+puts the show back on hold. While approval is on:
+
+- the generate step transcribes no episode of a show whose glossary is missing, unreadable or not
+  approved, and logs `held: N episode(s) wait because …`. The merge pass is not held;
+- `glossary_audit --fix` only reports and removes nothing;
+- when the glossary step leaves new proposals for a show, a `review.pending` notification goes
+  out with the counts, as they come.
+
 Two settings undo each other's work. `VERIFY_ARC_GATE=1` together with
 `VERIFY_QUEUE_BLOCKED_EXPANSIONS=0` hides every name that misses an arc page from every human.
 Setting `REPAIR_AUTO_DISMISS_WORDS` below 4 hides fixes a human would have accepted.

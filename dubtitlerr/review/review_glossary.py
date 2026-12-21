@@ -28,7 +28,7 @@ import unicodedata
 
 from dubtitlerr.core import decisions, unanchored
 from dubtitlerr.core.common import MODE_KEEP, atomic_write_bytes, log
-from dubtitlerr.glossary import glossary_acquire, glossary_lock, glossary_verify
+from dubtitlerr.glossary import approval, glossary, glossary_acquire, glossary_lock, glossary_verify
 
 EDITABLE = ("names", "phrases", "hard_fixes")
 OPS = ("add", "update", "delete")
@@ -75,6 +75,20 @@ def list_shows(gdir=None):
         and e.is_file(follow_symlinks=False)  # a regular file: not a symlink, not a directory
         and os.path.realpath(e.path).startswith(real_root + os.sep)
     )
+
+
+def approval_states(shows):
+    """{show: "approved" | "awaiting"} when approval is on, else {}: the show picker marks what waits."""
+    if not glossary.approval_required():
+        return {}
+    out = {}
+    for show in shows:
+        try:
+            _raw, cfg = _load(show)
+        except _Refused:
+            continue
+        out[show] = "approved" if approval.is_approved(cfg) else "awaiting"
+    return out
 
 
 def _check_show(show):
@@ -155,6 +169,19 @@ def read_show(show):
         "wiki": cfg["wiki"] if isinstance(cfg.get("wiki"), str) else "",
         "flagged": queue,
         "flagged_total": len(queue),
+        # #450: show-level approval, only when GLOSSARY_APPROVAL is on (the page then shows the
+        # banner). `sources` labels every entry with where it came from, so the owner can check a
+        # whole glossary once; `proposals` counts what Approve would accept.
+        **(
+            {
+                "approval_required": True,
+                "approval": cfg.get("approval") if isinstance(cfg.get("approval"), dict) else None,
+                "proposals": len(approval.proposals(cfg)),
+                "sources": approval.sources(cfg),
+            }
+            if glossary.approval_required()
+            else {}
+        ),
         # The one-click reply to "every target was skipped for want of a reference":
         # repair.record_unanchored() appends the affected episodes, and this is the read
         # side the Glossary page turns into a banner. An enabled show keeps its history
@@ -360,6 +387,10 @@ def write_show(body, operator, role="user"):
             raise _Refused(400, "expected_version is required")
         if body.get("op") == "review" and "wiki" in body:
             raise _Refused(400, "a review decision does not carry a wiki")
+        if body.get("op") in ("approve", "withdraw") and "wiki" in body:
+            raise _Refused(400, "an approval does not carry a wiki")
+        if body.get("op") in ("approve", "withdraw") and role != "admin":
+            raise _Refused(403, "admin only")  # approving accepts every pending proposal at once
         path = _path(show)
         review_op = body.get("op") == "review"
         with glossary_lock.locked(path, "webui") as got:
@@ -369,7 +400,16 @@ def write_show(body, operator, role="user"):
             if _version(raw) != expected:
                 return 409, {"error": "version conflict", "version": _version(raw)}
             new, term, value, decided, wiki, flag = cfg, None, None, None, None, None
-            if review_op:
+            approved = None
+            if body.get("op") in ("approve", "withdraw"):
+                stamp = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+                if body["op"] == "approve":
+                    new, accepted, left = approval.approve(cfg, operator, stamp)
+                    approved = {"state": approval.APPROVED, "accepted": accepted, "left": left}
+                else:
+                    new = approval.withdraw(cfg, operator, stamp)
+                    approved = {"state": approval.WITHDRAWN}
+            elif review_op:
                 new, term, decided = apply_review(cfg, body)
             else:
                 if "op" in body or "wiki" not in body:
@@ -407,6 +447,11 @@ def write_show(body, operator, role="user"):
             f"glossary edit: at={at} operator={operator} show={json.dumps(show)} op={'set' if wiki else 'delete'} "
             f"key=wiki value={json.dumps(wiki, ensure_ascii=False)} backup={backup}"
         )
+    if approved is not None:
+        log(
+            f"glossary approval: at={at} operator={operator} show={json.dumps(show)} state={approved['state']} "
+            f"accepted={approved.get('accepted', 0)} left={approved.get('left', 0)} backup={backup}"
+        )
     if flag is not None:
         log(
             f"glossary edit: at={at} operator={operator} show={json.dumps(show)} op=set "
@@ -419,6 +464,7 @@ def write_show(body, operator, role="user"):
         "backup": backup,
         "reapply_hint": True,
         "flagged_total": len(new.get("flagged") or {}),
+        **({"approval": approved} if approved is not None else {}),
     }
 
 
@@ -429,7 +475,9 @@ def handle(method, path, body, operator="anonymous", role="user"):
     if method == "GET":
         show = body.get("show") if isinstance(body, dict) else None
         if show is None or show == "":
-            return 200, {"shows": list_shows()}
+            shows = list_shows()
+            states = approval_states(shows)
+            return 200, {"shows": shows, **({"approval": states} if states else {})}
         return read_show(show)
     if method == "POST":
         if not isinstance(body, dict):
