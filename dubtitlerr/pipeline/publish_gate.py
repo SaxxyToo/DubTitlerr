@@ -117,6 +117,11 @@ def load_cues(stem):
     has only `stem.eng.dubtitles.<ext>`. A `stem.dub.en.<ext>` file beside the video is dub
     captions from the release or a downloader: never read (#479), never rewritten.
     """
+    path, cues, _ = _read_cues(stem)
+    return path, cues
+
+
+def _read_cues(stem):
     # The same order mux ships in: the signs-merged .ass work file first.
     for suffix in names.WORK_SUFFIXES + names.HOUSE_SUFFIXES:
         path = stem + suffix
@@ -124,10 +129,12 @@ def load_cues(stem):
         if not os.path.exists(path):
             continue
         strict = suffix in names.WORK_SUFFIXES
-        with open(path, encoding="utf-8-sig", errors="strict" if strict else "replace") as src:
-            text = src.read()
-        return path, parser(text, strict=strict)
-    return None, []
+        with open(path, "rb") as src:
+            data = src.read()
+        text = data.decode("utf-8-sig", errors="strict" if strict else "replace")
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        return path, parser(text, strict=strict), names.subtitle_revision(path, data)
+    return None, [], None
 
 
 def video_duration(stem):
@@ -367,16 +374,19 @@ def main(argv=None):
     ap.add_argument("--glossary", default=None)
     ap.add_argument("--glossary-dir", default=None)
     ap.add_argument("--max-line", type=int, default=MAX_LINE)
-    ap.add_argument("--json", action="store_true")
+    output = ap.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true")
+    output.add_argument("--revision", action="store_true", help="print only the approved subtitle revision to stdout")
     a = ap.parse_args(argv)
 
+    log = sys.stderr if a.revision else sys.stdout
     try:
-        path, cues = load_cues(a.stem)
+        path, cues, revision = _read_cues(a.stem)
     except (OSError, ValueError):
         print("gate: unreadable or malformed subtitle file", file=sys.stderr)
         return 2
     if not path:
-        print(f"gate: no .eng.dubtitles.srt/.ass (working or delivered) for {a.stem}")
+        print(f"gate: no .eng.dubtitles.srt/.ass (working or delivered) for {a.stem}", file=log)
         return 2
     duration = a.duration or video_duration(a.stem)
     gloss_path = a.glossary or glossary_for(a.stem, a.glossary_dir)
@@ -384,17 +394,19 @@ def main(argv=None):
     fails = evaluate(cues, duration, mishears, max_line=a.max_line)
     songs = song_spans.describe(cues)
     if detail.enabled():
-        print(f"gate: detail {os.path.basename(path)} " + json.dumps(stats(cues, duration), sort_keys=True))
+        print(f"gate: detail {os.path.basename(path)} " + json.dumps(stats(cues, duration), sort_keys=True), file=log)
     if a.json:
         print(
             json.dumps({"artifact": path, "cues": len(cues), "duration": duration, "song_spans": songs, "fails": fails}, indent=1)
         )
     elif fails:
-        print(f"gate: FAIL {os.path.basename(path)} — {'; '.join(fails)}")
+        print(f"gate: FAIL {os.path.basename(path)} — {'; '.join(fails)}", file=log)
     else:
         covered = f", {100 * min(cues[-1][1], duration) / duration:.0f}% covered" if duration else ""
         sung = f", {sum(s['cards'] for s in songs)} song card(s) excluded" if songs else ""
-        print(f"gate: ok {os.path.basename(path)} ({len(cues)} cues{covered}{sung})")
+        print(f"gate: ok {os.path.basename(path)} ({len(cues)} cues{covered}{sung})", file=log)
+        if a.revision:
+            print(revision)
     return 1 if fails else 0
 
 

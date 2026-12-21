@@ -496,6 +496,14 @@ refusal. The attempt is recorded in the `gate-fix` artifact (cards touched, befo
 duration and length, outcome) and as the `gate_fix` stage record; an episode that already passes
 is not touched at all. `GATE_FIX=0` disables just the attempt.
 
+With the publish gate enabled, the merge loop passes the approved subtitle format and
+SHA-256 digest to the publisher for this episode only. A successful repair requires a
+fresh approval. Sidecar delivery checks the bytes it installs. Embedded delivery runs
+mkvmerge on a private copy of the approved bytes and checks the working file again
+before replacing the video. A mismatch records `subtitle-changed-after-gate` and leaves
+the episode for another pass. Direct mux invocations and `PUBLISH_GATE=0` bypass this
+handoff.
+
 When both working files exist, the gate, fixer and mux all prefer the ASS. Invalid UTF-8,
 incomplete SRT blocks and truncated ASS events in a working file stop evaluation. The gate
 also refuses empty cards or timestamps outside the range `0 <= start < end`, including

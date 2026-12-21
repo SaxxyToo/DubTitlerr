@@ -1653,3 +1653,42 @@ def test_source_unchanged_same_size_same_mtime_replacement_is_accepted_blind_spo
 
     # Inode/device are dropped, so this is an accepted blind spot (considered unchanged)
     assert mux._source_unchanged(str(f), st0) is True
+
+
+def test_mux_reads_private_approved_copy_and_refuses_changed_work(tmp_path, monkeypatch, capsys):
+    from pathlib import Path
+
+    from dubtitlerr.pipeline import publish_gate
+
+    video, stem = _real_stamp_setup(tmp_path, monkeypatch)
+    work = Path(stem + mux.SRT_SUFFIX)
+    original = work.read_bytes().replace(b"hi", b"Hi.")
+    work.write_bytes(original)
+    assert publish_gate.main([stem, "--duration", "1", "--revision"]) == 0
+    monkeypatch.setenv("DT_GATE_REVISION", capsys.readouterr().out.strip())
+    copies = []
+
+    def run(cmd, **kwargs):
+        work.write_bytes(b"replacement")
+        copies.append(Path(cmd[-1]))
+        Path(cmd[cmd.index("-o") + 1]).write_bytes(copies[-1].read_bytes())
+
+    monkeypatch.setattr(mux.subprocess, "run", run)
+    assert mux.process(str(video), True) == "refused"
+    assert copies and copies[0] != work and not copies[0].exists()
+    assert video.read_bytes() == b"original-bytes"
+    assert work.read_bytes() == b"replacement"
+    assert not artifact_store.exists(stem, "done")
+
+
+def test_gated_ass_delivery_consumes_both_work_files(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from dubtitlerr.core import names
+
+    video, stem = _real_stamp_setup(tmp_path, monkeypatch)
+    ass = Path(stem + mux.ASS_SUFFIX)
+    ass.write_bytes(b"approved ASS fixture")
+    monkeypatch.setenv("DT_GATE_REVISION", names.subtitle_revision(str(ass), ass.read_bytes()))
+    assert mux.process(str(video), True) == "muxed"
+    assert not names.work_files(stem)
