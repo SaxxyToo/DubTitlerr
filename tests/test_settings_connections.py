@@ -209,6 +209,25 @@ def test_verify_following_the_decision_stage_selects_the_decision_backend():
     )
 
 
+def test_acquire_can_follow_the_decision_stage_while_verify_keeps_its_own_connection():
+    # #339: the owner chose a decision model for acquire only. Mutation caught: acquire refused as "shares verify's
+    # endpoint settings", or expanded to a text backend.
+    dec = conn(name="dec", kind="openai", url="https://openrouter.ai/api/alpha/decisions", model="openai/gpt-6-luna-decisions")
+    state = state_with({"verify": "cloud", "decision": "dec", "acquire": "@decision"}, [conn(), CLOUD, dec])
+    assert conns.validate_stages(state.stages, [conn(), CLOUD, dec]) == {}
+    gen = dict(conns.expand(state, "gen"))
+    assert gen["ACQUIRE_BACKEND"] == "decision" and gen["VERIFY_BACKEND"] == "openai"
+    assert gen["VERIFY_DECISION_URL"] == dec["url"] and gen["VERIFY_DECISION_MODEL"] == dec["model"]
+    both = conns.expand(state_with({"verify": "@decision", "decision": "dec", "acquire": "@decision"}, [conn(), dec]), "gen")
+    assert dict(both)["VERIFY_BACKEND"] == "decision" and dict(both)["ACQUIRE_BACKEND"] == "decision"
+
+
+def test_only_verify_and_acquire_can_follow_the_decision_stage():
+    errors = conns.validate_stages({"repair": "@decision", "decision": "cloud"}, [conn(), CLOUD])
+    assert "only verify and acquire" in errors["repair"]
+    assert "decision connection first" in conns.validate_stages({"acquire": "@decision"}, [conn(), CLOUD])["acquire"]
+
+
 def test_restore_and_repair_both_ollama_use_one_address_and_repair_comes_last():
     ollama = conn(name="oll", kind="ollama", url="http://127.0.0.1:11434/api/generate", model="q")
     merge = conns.expand(state_with({"restore": "oll", "repair": "oll"}, [ollama]), "merge")

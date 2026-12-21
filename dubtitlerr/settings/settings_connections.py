@@ -33,7 +33,8 @@ KEY_ENV = {
     "verify": "DT_CONN_KEY_VERIFY",
     "decision": "DT_CONN_KEY_DECISION",
 }
-VIA_DECISION = "@decision"  # verify stage value: adjudicate with the decision stage's Connection
+VIA_DECISION = "@decision"  # verify or acquire stage value: adjudicate with the decision stage's Connection
+VIA_DECISION_STAGES = ("verify", "acquire")
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 EXTRA_BODY_MAX = 2048
 TIMEOUT_DEFAULTS = {"timeout_connect": 10.0, "timeout_read": 120.0}
@@ -231,8 +232,8 @@ def validate_stages(stages, connections):
         if stage not in STAGES:
             errors[stage] = "unknown stage"
         elif name == VIA_DECISION:
-            if stage != "verify":
-                errors[stage] = "only verify can follow the decision stage"
+            if stage not in VIA_DECISION_STAGES:
+                errors[stage] = "only verify and acquire can follow the decision stage"
             elif "decision" not in stages:
                 errors[stage] = "choose a decision connection first"
         elif name not in by_name:
@@ -254,9 +255,10 @@ def validate_stages(stages, connections):
                 )
     if not errors:
         verify, acquire = stages.get("verify"), stages.get("acquire")
-        if acquire and verify and verify != VIA_DECISION and acquire != verify:
+        # acquire on the decision model (#339) uses the decision stage's endpoint, so it has no verify settings to share.
+        if acquire and acquire != VIA_DECISION and verify and verify != VIA_DECISION and acquire != verify:
             errors["acquire"] = "shares verify's endpoint settings: pick the same connection, or leave it to follow verify"
-        if acquire and verify == VIA_DECISION and by_name[acquire]["kind"] == "openai":
+        if acquire and acquire != VIA_DECISION and verify == VIA_DECISION and by_name[acquire]["kind"] == "openai":
             errors["acquire"] = "needs a llamacpp or ollama connection while verify follows the decision stage"
 
         # Refuse two different Ollama connections across all five stages
@@ -377,7 +379,7 @@ def expand(state, scope):
         if not choice:
             continue
         if choice == VIA_DECISION:
-            out.append(("VERIFY_BACKEND", "decision"))
+            out.append(("ACQUIRE_BACKEND" if stage == "acquire" else "VERIFY_BACKEND", "decision"))
             continue
         conn = by_name.get(choice)
         if conn is None:
