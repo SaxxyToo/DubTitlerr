@@ -82,3 +82,53 @@ def test_a_v3_file_with_no_status_is_untouched():
     assert g["phrases"] == ["Grand Line"]
     assert g["token_fixes"] == {"zolo": "Zoro"}
     assert g["excluded"] == []
+
+
+# --- review fixes (#424) ----------------------------------------------------------------------
+
+
+def test_migrating_a_queued_live_name_keeps_it_correctable():
+    """The 25-of-80 shape: a live name that also sits in the review queue. Migration must not turn
+    the queue into a verdict, or the name stops being corrected show-wide."""
+    cfg = {
+        "names": ["Jinshi", "Maomao"],
+        "flagged": {"jinshi": {"reason": "near-miss"}},
+        "hard_fixes": {"jinshee": "Jinshi"},
+    }
+    new, _ = terms.migrate(cfg)
+    assert new["status"]["jinshi"] == terms.LIVE
+    g = glossary.load_dict(new)
+    assert g["names"] == ["Jinshi", "Maomao"]
+    assert g["token_fixes"] == {"jinshee": "Jinshi"}
+    assert g["excluded"] == []
+
+
+def test_a_queued_term_no_list_names_is_recorded_as_flagged():
+    new, _ = terms.migrate({"names": ["Maomao"], "flagged": {"lakan": {"reason": "near-miss"}}})
+    assert new["status"]["lakan"] == "flagged"
+
+
+def test_migration_keeps_a_recorded_status_even_for_a_term_no_list_names():
+    new, _ = terms.migrate({"names": ["Zoro"], "hard_fixes": {"zolo": "Zoro"}, "status": {"zolo": "retired"}})
+    assert new["status"]["zolo"] == "retired"
+
+
+def test_retiring_a_wrong_spelling_keeps_the_fix_that_corrects_it():
+    cfg = {"names": ["Zoro", "Zolo"], "hard_fixes": {"zolo": "Zoro"}, "status": {"zolo": "retired"}}
+    g = glossary.load_dict(cfg)
+    assert g["names"] == ["Zoro"]
+    assert g["token_fixes"] == {"zolo": "Zoro"}
+
+
+def test_a_buried_term_leaves_the_whisper_prompt():
+    from dubtitlerr.glossary import mine_glossary
+
+    cfg = {
+        "names": ["Zoro", "Zolo"],
+        "phrases": ["Grand Line", "Binks Sake"],
+        "status": {"zolo": "retired", "binks sake": "flagged"},
+    }
+    assert mine_glossary.rebuild_machine_prompt(cfg, "One Piece") is True
+    listed = mine_glossary.prompt_terms(cfg["initial_prompt"])
+    assert "Zoro" in listed and "Grand Line" in listed
+    assert "Zolo" not in listed and "Binks Sake" not in listed

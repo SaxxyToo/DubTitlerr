@@ -266,9 +266,10 @@ def normalize(cfg: dict) -> dict:
         seen_names.add(key)
         names.append(n)
 
-    # A fix whose variant OR canonical is buried is dropped with its term: keeping "zolo -> Zoro"
-    # alive after Zoro is retired would resurrect exactly what was retired.
-    fixes = {k: v for k, v in fixes.items() if fold(k) not in blocked and fold(str(v)) not in blocked}
+    # A fix whose CANONICAL is buried is dropped with its term: keeping "zolo -> Zoro" alive after
+    # Zoro is retired would resurrect exactly what was retired. A buried VARIANT keeps its fix:
+    # retiring the misheard "Zolo" is precisely the case where "zolo -> Zoro" must go on working.
+    fixes = {k: v for k, v in fixes.items() if fold(str(v)) not in blocked}
 
     live = set(seen_names) | seen_phrases
     for v in fixes.values():
@@ -337,8 +338,15 @@ def status_map(cfg: dict, in_service: set[str], flagged: set[str]) -> dict:
         out.setdefault(key, "adjudicated")
     for term in cfg.get("known") or []:
         out.setdefault(fold(str(term)), "proposed")
+    # The review queue is WORK, not a verdict: a queued term that is still in the lists stays in
+    # service. Writing "flagged" over it would bury a live name the moment the migration runs (25
+    # of 80 glossaries queue live names: jinshi, kagura, tamayo). Only a term nothing else names
+    # takes the queue's word.
     for term in flagged:
-        out[fold(str(term))] = "flagged"
+        out.setdefault(fold(str(term)), "flagged")
+    # A recorded status is a verdict and always survives, including for a term no list names any
+    # more (a retired misspelling whose fix is the only thing left of it).
+    out.update(statuses)
     return dict(sorted(out.items()))
 
 

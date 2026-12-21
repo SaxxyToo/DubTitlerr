@@ -162,8 +162,13 @@ def rebuild_machine_prompt(cfg: dict, show: str, counter=None) -> bool:
     """
     prompt = cfg.get("initial_prompt")
     rev = int(cfg.get("prompt_rev") or 1)
-    names = list(cfg.get("names") or [])
-    phrases = list(cfg.get("phrases") or [])
+    # A buried term (recorded status flagged/retired) leaves the corrector at load time; it must
+    # leave the decoder's prompt too, or a retired spelling keeps biasing whisper.
+    from dubtitlerr.glossary import terms
+
+    buried = {terms.fold(k) for k, v in (cfg.get("status") or {}).items() if v in terms.BURIED}
+    names = [n for n in (cfg.get("names") or []) if terms.fold(str(n)) not in buried]
+    phrases = [p for p in (cfg.get("phrases") or []) if terms.fold(str(p)) not in buried]
     if not prompt:
         if not names and not phrases:
             # A show with no glossary and nothing mined gets no file from a no-op sweep
