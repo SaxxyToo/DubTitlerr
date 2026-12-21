@@ -77,6 +77,33 @@ def test_paired_ci_brackets_a_consistent_change():
     assert all(math.isnan(x) for x in stats.paired_ci([]))  # no episodes, no claim
 
 
+def test_paired_ci_by_show_widens_when_one_show_carries_the_change():
+    from tools.gold import stats
+
+    # Four shows of ten episodes. One show improves by 4 points, the others don't move, so the
+    # pooled change is real only if that one show is representative.
+    pairs, groups = [], []
+    for show in range(4):
+        for _ in range(10):
+            pairs.append((10, 6 if show == 0 else 10, 100))
+            groups.append(f"show{show}")
+    ch, lo_ep, hi_ep = stats.paired_ci(pairs)
+    ch2, lo_sh, hi_sh = stats.paired_ci(pairs, groups=groups)
+    assert ch == ch2 == pytest.approx(-1.0)
+    assert hi_ep < 0  # episodes resampled: looks certain
+    assert hi_sh == pytest.approx(0.0)  # shows resampled: a draw without show0 shows no change
+    assert lo_sh < lo_ep
+
+
+def test_paired_ci_by_show_matches_episodes_when_each_show_has_one_episode():
+    from tools.gold import stats
+
+    pairs = [(10 + i % 3, 8 + i % 5, 100) for i in range(30)]
+    assert stats.paired_ci(pairs, groups=[f"s{i}" for i in range(30)]) == stats.paired_ci(pairs)
+    with pytest.raises(ValueError):
+        stats.paired_ci(pairs, groups=["s0"])
+
+
 def _track(index, text):
     from dubtitlerr.core import reftracks as rt
 

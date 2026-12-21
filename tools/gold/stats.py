@@ -34,19 +34,32 @@ def equal_weighted(per_show_rates):
     return sum(vals) / len(vals) if vals else float("nan")
 
 
-def paired_ci(pairs, reps=2000, seed=1):
-    """95% bootstrap interval for the change in pooled word error, resampling episodes.
+def paired_ci(pairs, groups=None, reps=2000, seed=1):
+    """95% bootstrap interval for the change in pooled word error.
 
     ``pairs`` holds one (errors_a, errors_b, ref_words) per episode, a and b scored on the same
     reference. Returns (change, low, high) in percentage points of b minus a.
+
+    ``groups`` names each episode's show. When given, whole shows are resampled: episodes of one
+    show share voices, mix and glossary, so resampling them one by one makes the interval too
+    narrow. Without it, episodes are resampled one by one.
     """
     if not pairs:
         return float("nan"), float("nan"), float("nan")
+    if groups is not None and len(groups) != len(pairs):
+        raise ValueError("groups must name one show per pair")
 
     def change(sample):
         ref = sum(p[2] for p in sample)
         return 100 * (sum(p[1] for p in sample) - sum(p[0] for p in sample)) / ref if ref else 0.0
 
+    if groups is None:
+        clusters = [[p] for p in pairs]
+    else:
+        by_show = {}
+        for p, g in zip(pairs, groups):
+            by_show.setdefault(g, []).append(p)
+        clusters = list(by_show.values())
     rng = random.Random(seed)
-    boots = sorted(change([pairs[rng.randrange(len(pairs))] for _ in pairs]) for _ in range(reps))
+    boots = sorted(change([p for _ in clusters for p in clusters[rng.randrange(len(clusters))]]) for _ in range(reps))
     return change(pairs), boots[int(0.025 * reps)], boots[int(0.975 * reps) - 1]
