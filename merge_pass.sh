@@ -152,7 +152,27 @@ EOF
 		echo "merge_pass: LIBRARY_SWEEP is off and no show has a run request — nothing to merge"
 		exit 0
 	fi
+	# A request for one season or some episodes scopes the merge too, not only generate (#401):
+	# every step below keeps only the requested episodes (dubtitlerr.core.merge_scope). If the
+	# scope file cannot be written, the pass falls back to the whole requested shows.
+	if MERGE_SCOPE_FILE=$(mktemp "${TMPDIR:-/tmp}/merge-scope.XXXXXX" 2>/dev/null); then
+		trap 'rm -f "$MERGE_SCOPE_FILE"' EXIT
+		if python3 -m dubtitlerr.review.review_requests scopes "${REQUESTS_DIR:-${CONFIG_DIR:-/config}/requests}" 7 </dev/null >"$MERGE_SCOPE_FILE" 2>/dev/null; then
+			export MERGE_SCOPE_FILE
+		else
+			rm -f "$MERGE_SCOPE_FILE"
+			unset MERGE_SCOPE_FILE
+		fi
+	fi
 fi
+# Stems on stdin -> the ones in the request scope (all of them when no scope applies).
+in_scope() {
+	if [ -n "${MERGE_SCOPE_FILE:-}" ]; then
+		python3 -m dubtitlerr.core.merge_scope filter "$ROOT_ABS"
+	else
+		cat
+	fi
+}
 PATTERN=$(extras_grep_pattern "$APP/data/extras.txt" 2>/dev/null || echo '(Behind The Scenes|Deleted Scenes|Featurettes|Interviews|Scenes|Shorts|Trailers|Other|Extras)')
 # The pass is real work from here until merge-end below (everything that could decline to run has
 # already exited). /api/v1/system/status does not read merge_* (its loop object describes the
@@ -225,7 +245,7 @@ find "$@" -type f \( -name "*.eng.dubtitles.srt" -o -name "*.eng.dubtitles.ass" 
 	# Extras are matched BELOW the root only: the paths are absolute, and a library mounted
 	# under a folder such as ".../Other/" must not lose every episode to the "Other" extra.
 	R="$ROOT_ABS" P="/$PATTERN/" awk 'BEGIN { r = ENVIRON["R"]; p = tolower(ENVIRON["P"]) } tolower(substr($0, length(r) + 1)) !~ p' |
-	sed -E 's/\.eng\.dubtitles\.(srt|ass)$//' | sort -u | while IFS= read -r stem; do
+	sed -E 's/\.eng\.dubtitles\.(srt|ass)$//' | sort -u | in_scope | while IFS= read -r stem; do
 	# window closed (container_run.sh got SIGTERM): start no new stem. This loop is a pipe
 	# subshell, so `break`, not `exit`: the census and the COMPLETE/DONE lines below still run.
 	if stop_requested; then
@@ -430,12 +450,13 @@ fi
 # of every stage record under ROOT rather than from any loop-local state.
 scan_out=$(python3 -c "
 import sys
-from dubtitlerr.core import artifact_store, common
+from dubtitlerr.core import artifact_store, common, merge_scope
 from dubtitlerr.pipeline import gate_fix
 seen = set()
 stems = []
+scope = merge_scope.load()
 for root in sys.argv[1:]:
-    for stem in artifact_store.stems(root=root, kind='stages'):
+    for stem in merge_scope.filter_show(artifact_store.stems(root=root, kind='stages'), root, scope):
         if stem not in seen:
             seen.add(stem)
             stems.append(stem)

@@ -1524,18 +1524,20 @@ def apply_episode(stem: str, dry_run: bool = False, force: bool = False) -> dict
 
 def sweep(roots: list[str], dry_run: bool = False, limit: int | None = None) -> dict:
     """Rebuild every delivered episode under ``roots`` whose epoch stamp is stale."""
-    from dubtitlerr.core import artifact_store, common
+    from dubtitlerr.core import artifact_store, common, merge_scope
 
+    scope = merge_scope.load()  # a request's season/episodes with LIBRARY_SWEEP off (#401)
     stems = set()
     for root in roots:
         # The `done` artifact is keyed by the logical media stem (the video path without
         # its extension), so the store answers this directly. No out_for(): the stamp is
         # not a write that moves to OUTPUT_ROOT, and mapping the stem here would look up a
         # key nothing writes.
-        stems.update(artifact_store.stems(root=root, kind="done"))
+        found = set(artifact_store.stems(root=root, kind="done"))
         mapped = common.out_for(root)
         if mapped != root:
-            stems.update(artifact_store.stems(root=mapped, kind="done"))
+            found.update(artifact_store.stems(root=mapped, kind="done"))
+        stems.update(merge_scope.filter_show(found, root, scope))
     ordered = sorted(stems)
     if limit:
         ordered = ordered[:limit]
