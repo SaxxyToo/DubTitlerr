@@ -1636,37 +1636,9 @@ def test_sourced_dubtitle_is_never_loaded_for_rewriting(tmp_path):
     assert not os.path.exists(str(sourced) + gate_fix.BACKUP_SUFFIX)
 
 
-# --- #426: a caption-lane episode's words are the release's own captions -------------
-# The 0.7.2 pilot measured names on caption-built Fullmetal Alchemist falling from 99.3% to
-# 94.7%: the gate flagged caption spellings as known mishears and the lane "fixed" them.
-
-
-def _mark_caption_lane(stem):
-    from dubtitlerr.pipeline import caption_lane
-
-    artifact_store.put_json(stem, caption_lane.TEXT_SOURCE_KIND, {"source": caption_lane.SOURCE_CAPTIONS})
-
-
-def test_a_caption_lane_episode_is_not_flagged_or_rewritten_by_the_glossary(tmp_path, monkeypatch):
-    stem = write_episode(tmp_path, padded(100.0, 104.0, "The Homunculus is waiting."))
-    write_glossary(tmp_path, monkeypatch, hard_fixes={"Homunculus": "Homunculi"}, names=["Homunculi"])
-    assert mishear_fails(stem)  # a transcript build is flagged
-    _mark_caption_lane(stem)
-    gloss_path = publish_gate.glossary_for(stem)
-    assert publish_gate.mishears_for(stem, gloss_path) == []
-
-    result = gate_fix.attempt(stem)
-
-    assert result["outcome"] == gate_fix.OUTCOME_NOOP, result
-    bodies = [t for _, _, t in publish_gate.load_cues(stem)[1]]
-    assert "The Homunculus is waiting." in bodies
-
-
-def test_a_transcript_episode_still_gets_the_glossary(tmp_path, monkeypatch):
-    from dubtitlerr.pipeline import caption_lane
-
+def test_the_glossary_applies_to_every_episode(tmp_path, monkeypatch):
+    """#479: no episode is built from dub captions, so the glossary checks and fixes all of them."""
     stem = write_episode(tmp_path, padded(100.0, 104.0, "Zine's very generous notes."))
     write_glossary(tmp_path, monkeypatch, hard_fixes={"zine": "Sein"}, names=["Sein"])
-    artifact_store.put_json(stem, caption_lane.TEXT_SOURCE_KIND, {"source": caption_lane.SOURCE_ASR})
-    assert publish_gate.mishears_for(stem, publish_gate.glossary_for(stem)) == ["zine"]
+    artifact_store.put_json(stem, "text-source", {"source": "dub-captions"})  # a row left by the removed lane
     assert gate_fix.attempt(stem)["outcome"] == gate_fix.OUTCOME_CORRECTED

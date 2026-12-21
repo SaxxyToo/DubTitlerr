@@ -855,11 +855,7 @@ def apply_episode(stem: str, dry_run: bool = False, force: bool = False, ask=Non
     # The verdict this episode arrived with. Restoring the previous bytes is only correct
     # when this pass makes the gate WORSE; a refusal the input already carried belongs to
     # the stage downstream that repairs it, not to a rollback that discards the text work.
-    fails_before = (
-        publish_gate.evaluate(publish_gate.load_cues(stem)[1], duration, source_end=publish_gate.caption_source_end(stem))
-        if backup is not None
-        else []
-    )
+    fails_before = publish_gate.evaluate(publish_gate.load_cues(stem)[1], duration) if backup is not None else []
     report, changed = apply_file(path, stem=stem, dry_run=dry_run, ask=ask)
     report["path"] = os.path.basename(path)
     if not changed:
@@ -870,7 +866,7 @@ def apply_episode(stem: str, dry_run: bool = False, force: bool = False, ask=Non
             _write_stamp(stem, path, report, report["outcome"])
         return report
 
-    fails = publish_gate.evaluate(publish_gate.load_cues(stem)[1], duration, source_end=publish_gate.caption_source_end(stem))
+    fails = publish_gate.evaluate(publish_gate.load_cues(stem)[1], duration)
     worse = publish_gate.regressions(fails_before, fails)
     if worse:
         if backup is not None:

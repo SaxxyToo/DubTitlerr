@@ -191,18 +191,3 @@ def test_a_dry_run_still_reports_the_tier(tmp_path, monkeypatch):
     monkeypatch.setattr(rg, "GLOSSARY_DIR", gdir)
 
     assert rg.process(stem + rg.CONF_SUFFIX, apply=False, samples=[])["tier"] == "transcribe"
-
-
-def test_a_caption_lane_episode_is_never_rewritten(tmp_path, monkeypatch):
-    """#360: a caption-lane episode's cards are the release's dub captions; the lane never
-    applies the glossary to them, so re-applying it here would rewrite official text."""
-    stem, gdir = _episode(tmp_path, [{"text": "He used hockey", "start": 0.0, "end": 1.0}])
-    monkeypatch.setattr(rg, "GLOSSARY_DIR", gdir)
-    artifact_store.put_json(stem, "text-source", {"source": "dub-captions"})
-    before = store_seed.load(stem + rg.CONF_SUFFIX, "conf")
-
-    res = rg.process(stem + rg.CONF_SUFFIX, apply=True, samples=[])
-
-    assert res["skipped"] == "caption-lane" and res["changed"] == 0
-    assert store_seed.load(stem + rg.CONF_SUFFIX, "conf") == before
-    assert artifact_store.exists(stem, "done")

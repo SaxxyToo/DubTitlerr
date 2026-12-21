@@ -3651,10 +3651,10 @@ def test_the_setting_turns_centre_extraction_off(monkeypatch, tmp_path):
     assert [_af(c) for c in calls] == ["highpass=f=80"]
 
 
-# --- the caption lane (#360) --------------------------------------------------------------
+# --- #479: dub captions are scoring-only; a build drops what the removed caption lane stored ---
 
 
-def _lane_episode(monkeypatch, tmp_path):
+def test_a_text_build_deletes_the_removed_caption_lane_rows(monkeypatch, tmp_path):
     v = tmp_path / "ep.mkv"
     v.write_bytes(b"x" * 1000)
     monkeypatch.setattr(generate, "eng_audio_index", lambda video: 1)
@@ -3662,95 +3662,9 @@ def _lane_episode(monkeypatch, tmp_path):
     monkeypatch.setenv("SKIP_IF_SRT", "0")
     words = [_FakeWord(" Hullo", 0.0, 0.4, 0.95), _FakeWord(" their.", 0.4, 0.9, 0.9)]
     monkeypatch.setattr(generate, "WMODEL", _FakeModel([_FakeSegment(0.0, 0.9, 0.05, words)]))
-    return v, str(tmp_path / "ep")
-
-
-def _lane_of(text):
-    from dubtitlerr.core import reftracks
-    from dubtitlerr.pipeline import caption_lane
-
-    us = caption_lane.units([reftracks.Event(0.0, 1.0, text)])
-    heard = [
-        {"text": " hullo", "start": 0.0, "end": 0.4, "prob": 0.9, "seg": 0},
-        {"text": " their", "start": 0.4, "end": 0.9, "prob": 0.9, "seg": 0},
-    ]
-    ws, timed = caption_lane.timed_words(us, heard)
-    info = {"track_index": 3, "overlap": 0.9, "caption_words": len(ws), "timed_words": timed}
-    return caption_lane.Lane(ws, caption_lane.segments_for(ws, len(us)), info)
-
-
-def test_a_caption_lane_episode_ships_the_caption_words_and_records_where_they_came_from(monkeypatch, tmp_path):
-    from dubtitlerr.pipeline import caption_lane
-
-    v, stem = _lane_episode(monkeypatch, tmp_path)
-    monkeypatch.setattr(caption_lane, "prepare", lambda video, words: (_lane_of("Hello there."), "ok"))
-    assert generate.process(str(v)) == "ok"
-    conf = artifact_store.get_json(stem, "conf")
-    assert " ".join(c["text"] for c in conf) == "Hello there."
-    src = artifact_store.get_json(stem, caption_lane.TEXT_SOURCE_KIND)
-    assert src["source"] == caption_lane.SOURCE_CAPTIONS and src["track_index"] == 3
-    assert [w["text"] for w in artifact_store.get_json(stem, caption_lane.WORDS_KIND)["words"]] == [" Hello", " there."]
-    # the transcript itself is stored untouched: a later build without the lane starts from it
-    assert [w["text"] for w in artifact_store.get_json(stem, "words")["words"]] == [" Hullo", " their."]
-    # and so are the cards it alone would have shipped, for measurement (#382)
-    assert " ".join(c["text"] for c in artifact_store.get_json(stem, caption_lane.ASR_CONF_KIND)) == "Hullo their."
-
-
-def test_a_transcript_build_records_why_and_clears_an_old_caption_word_list(monkeypatch, tmp_path):
-    from dubtitlerr.pipeline import caption_lane
-
-    v, stem = _lane_episode(monkeypatch, tmp_path)
-    artifact_store.put_json(stem, caption_lane.WORDS_KIND, {"words": [{"text": " stale", "start": 0.0, "end": 0.1}]})
-    artifact_store.put_json(stem, caption_lane.ASR_CONF_KIND, [{"text": "stale"}])
-    monkeypatch.setattr(caption_lane, "prepare", lambda video, words: (None, "no confirmed dub-caption track"))
+    stem = str(tmp_path / "ep")
+    for kind in generate.RETIRED_TEXT_KINDS:
+        artifact_store.put_json(stem, kind, {"stale": True})
     assert generate.process(str(v)) == "ok"
     assert " ".join(c["text"] for c in artifact_store.get_json(stem, "conf")) == "Hullo their."
-    src = artifact_store.get_json(stem, caption_lane.TEXT_SOURCE_KIND)
-    assert src == {"source": "asr", "lane": "no confirmed dub-caption track"}
-    assert not artifact_store.exists(stem, caption_lane.WORDS_KIND)
-    assert not artifact_store.exists(stem, caption_lane.ASR_CONF_KIND), "conf itself is the transcript's cards"
-
-
-def test_a_caption_lane_that_cannot_be_timed_falls_back_to_the_transcript(monkeypatch, tmp_path):
-    from dubtitlerr.pipeline import caption_lane
-
-    v, stem = _lane_episode(monkeypatch, tmp_path)
-    monkeypatch.setattr(caption_lane, "prepare", lambda video, words: (_lane_of("Hello there."), "ok"))
-    real = reflow.reflow
-    calls = []
-
-    def first_call_fails(words, segments, **kw):
-        calls.append(1)
-        if len(calls) == 1:
-            raise reflow.CascadeInfeasible(0, 1.0, 0.0, 1.0, 1.0)
-        return real(words, segments, **kw)
-
-    monkeypatch.setattr(reflow, "reflow", first_call_fails)
-    assert generate.process(str(v)) == "ok"
-    assert " ".join(c["text"] for c in artifact_store.get_json(stem, "conf")) == "Hullo their."
-    src = artifact_store.get_json(stem, caption_lane.TEXT_SOURCE_KIND)
-    assert src == {"source": "asr", "lane": "reflow could not time the caption cards"}
-    assert not artifact_store.exists(stem, "fail"), "a lane fallback must not poison the episode"
-    assert not artifact_store.exists(stem, caption_lane.ASR_CONF_KIND)
-
-
-def test_transcript_cards_that_cannot_be_timed_are_dropped_not_fatal(monkeypatch, tmp_path):
-    """#382: the transcript build beside a caption-lane episode is measurement only."""
-    from dubtitlerr.pipeline import caption_lane
-
-    v, stem = _lane_episode(monkeypatch, tmp_path)
-    monkeypatch.setattr(caption_lane, "prepare", lambda video, words: (_lane_of("Hello there."), "ok"))
-    real = reflow.reflow
-    calls = []
-
-    def second_call_fails(words, segments, **kw):
-        calls.append(1)
-        if len(calls) == 2:
-            raise reflow.CascadeInfeasible(0, 1.0, 0.0, 1.0, 1.0)
-        return real(words, segments, **kw)
-
-    monkeypatch.setattr(reflow, "reflow", second_call_fails)
-    assert generate.process(str(v)) == "ok"
-    assert " ".join(c["text"] for c in artifact_store.get_json(stem, "conf")) == "Hello there."
-    assert not artifact_store.exists(stem, caption_lane.ASR_CONF_KIND)
-    assert not artifact_store.exists(stem, "fail")
+    assert not any(artifact_store.exists(stem, kind) for kind in generate.RETIRED_TEXT_KINDS)
