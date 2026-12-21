@@ -52,7 +52,11 @@ jobs:
       # installs on the 3.11 leg (and is what the images' Python 3.11 resolves to).
       # pytest-xdist runs the suite on every runner core (-n auto below): the test jobs were the
       # slowest required checks at ~6.5 min, and every PR waits on them.
-      - run: pip install pytest==9.2.0 pytest-xdist==3.9.0 pysubs2==1.8.1 jellyfish==1.3.0
+      # rapidfuzz is a DEV-side tool, not an image dependency: tools/gold imports it, and
+      # test_gold_tools/test_gold_compare_runs gate on pytest.importorskip("rapidfuzz"). While it
+      # was installed only ad hoc, those tests skipped here and the job still went green -- the
+      # scorer's comparison logic, which is how an accuracy change is judged, ran untested.
+      - run: pip install pytest==9.2.0 pytest-xdist==3.9.0 pysubs2==1.8.1 jellyfish==1.3.0 rapidfuzz==4.0.1
       - if: matrix.python == '3.13'
         run: pip install pytest-cov==7.1.0
       # pyproject's [tool.pytest.ini_options] already sets addopts = "-q" and testpaths.
