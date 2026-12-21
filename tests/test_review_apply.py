@@ -145,7 +145,11 @@ def test_a_correct_verdict_supplies_the_humans_text_and_still_obeys_fits_card(tm
     unfit = _muxed(tmp_path, "ep_unfit", rows)
     ok = decisions.record({}, "I saw spondum", "I saw Spandam", "correct", text="I saw Spandam over there")
     too_long = decisions.record(
-        {}, "I saw spondum", "I saw Spandam", "correct", text="I saw Spandam standing over there beside the harbour gate"
+        {},
+        "I saw spondum",
+        "I saw Spandam",
+        "correct",
+        text="I saw Spandam standing over there beside the harbour gate, waiting for the last boat to come in",
     )
 
     review_apply.apply_episode(fits, ok, apply=True)

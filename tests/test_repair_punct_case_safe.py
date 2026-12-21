@@ -8,6 +8,9 @@ from dubtitlerr.pipeline import repair
 
 GL = glossary.load_dict({"names": ["Kaido", "Monkey D. Luffy"], "phrases": ["Straw Hat Pirates"]})
 
+# 88 characters: over the 84-character card ceiling at any duration
+DENSE = "Let's see what the cards say about all of this, and then we can decide what we should do"
+
 
 @pytest.fixture(autouse=True)
 def flag(monkeypatch):
@@ -24,9 +27,11 @@ def flag(monkeypatch):
 def test_a_reorder_is_not_punctuation_only():
     assert unresolved.word_changes("The dog bit the man.", "The man bit the dog.") == 0  # the dismissal counter stays a multiset
     assert not repair.is_punct_case_only("The dog bit the man.", "The man bit the dog.", GL)
-    # no leniency: on a dense card the relaxed layout check would pass one added '.', the normal one does not
-    dense, shuffled = "Let's see what the cards say", "What the cards say let's see."
-    assert repair.rejecting_guard(dense, shuffled, "", 1.5, GL) == "fits_card"
+    # no leniency: on a card already over the 84-character ceiling the relaxed layout check would pass one
+    # added '.', the normal one does not (reading speed no longer counts, #408)
+    dense = DENSE
+    shuffled = "And then we can decide what we should do, let's see what the cards say about all of this."
+    assert repair.rejecting_guard(dense, shuffled, "", 6.0, GL) == "fits_card"
 
 
 def test_punctuation_alone_still_qualifies():
@@ -46,12 +51,13 @@ def test_an_already_bad_card_may_not_get_much_worse():
     assert repair.rejecting_guard(probe_orig, probe_new, "", 2.0, GL) == "fits_card"
 
 
-def test_up_to_two_added_characters_on_a_card_that_was_already_over_cps_pass():
-    dense = "Let's see what the cards say"
-    assert repair.rejecting_guard(dense, dense + ".", "", 1.5, GL) is None  # +1
-    assert repair.rejecting_guard(dense, dense.replace("see", "see,") + ".", "", 1.5, GL) is None  # +2
+def test_up_to_two_added_characters_on_a_card_that_was_already_over_the_ceiling_pass():
+    dense = DENSE.replace(",", "")
+    assert len(dense) > 84
+    assert repair.rejecting_guard(dense, dense + ".", "", 6.0, GL) is None  # +1
+    assert repair.rejecting_guard(dense, dense.replace("see", "see,") + ".", "", 6.0, GL) is None  # +2
     plus3 = dense.replace("see", "see,").replace("cards", "cards,") + "."
-    assert repair.rejecting_guard(dense, plus3, "", 1.5, GL) == "fits_card"  # +3
+    assert repair.rejecting_guard(dense, plus3, "", 6.0, GL) == "fits_card"  # +3
 
 
 # ---- 3. which case changes are lenient ----------------------------- ----

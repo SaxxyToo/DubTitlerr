@@ -7,7 +7,6 @@ DAN DA DAN refusals must be admitted under role=dub, and every translation-role 
 stay exactly what the classic gates returned.
 """
 
-
 import pytest
 import repair_ref_stub
 import store_seed
@@ -53,10 +52,9 @@ DDD_CASES = [
     ),
 ]
 
-# The third measured case, at its REAL card: 22 chars in 1.34s is already 16.4 cps, and the
-# dub-vouched repair is 27 chars = 20.1 cps. fits_card is deliberately unchanged, so the name
-# guard no longer refuses it and the CARD does. See the test below -- R3 must not make an
-# unreadable line shippable just because a track attests the words.
+# The third measured case, at its REAL card: 22 chars in 1.34s is 16.4 cps, and the
+# dub-vouched repair is 27 chars = 20.1 cps. The card used to refuse it on reading speed;
+# since #408 reading speed is an audit flag, so the vouched name ships.
 MOMO = (
     "momo-ayase",
     "Miss Momoa, that's it.",
@@ -86,13 +84,12 @@ def test_the_rollback_switch_restores_classic_semantics(monkeypatch, _name, orig
     assert repair.rejecting_guard(orig, new, ref, dur, gl(), ref_role=DUB) == guard
 
 
-def test_the_momo_case_is_vouched_but_its_card_cannot_hold_it():
-    """The third measured case: the name guard no longer refuses it, and fits_card -- which R3
-    leaves exactly as it was -- does. 27 characters in 1.34s is 20.1 cps against a 17 cps
-    ceiling, and the original card had no slack to spend (22 chars = 16.4 cps)."""
+def test_the_momo_case_is_vouched_and_ships_on_its_fast_card():
+    """The third measured case: the name guard no longer refuses it under a dub reference, and
+    since #408 the card does not either: 20.1 cps is reported, not refused."""
     _name, orig, new, ref, dur, _guard = MOMO
     assert repair.dub_vouches(orig, new, ref, DUB)
-    assert repair.rejecting_guard(orig, new, ref, dur, gl(), ref_role=DUB) == "fits_card"
+    assert repair.rejecting_guard(orig, new, ref, dur, gl(), ref_role=DUB) is None
     assert repair.rejecting_guard(orig, new, ref, dur, gl(), ref_role=TRANSLATION) == "invents_name"
 
 
@@ -176,14 +173,14 @@ def test_translation_role_reproduces_every_classic_verdict():
 
 def test_dub_role_only_moves_the_vouched_pairs():
     """The relaxation's blast radius, as a counter: under a dub reference only the four
-    proposals the window attests change verdict (three become admissible, the Momo one moves
-    from the name guard to the card gate); nothing else moves."""
+    proposals the window attests change verdict (all four become admissible, the Momo one since
+    reading speed stopped gating repair, #408); nothing else moves."""
     moved = []
     for o, n, r, d, g in SAMPLE:
         got = repair.rejecting_guard(o, n, r, d, gl(), ref_role=DUB)
         if got != g:
             moved.append((g, got))
-    assert moved == [("ref_borrow", None), ("length_ratio", None), ("invents_name", "fits_card"), ("invents_name", None)]
+    assert moved == [("ref_borrow", None), ("length_ratio", None), ("invents_name", None), ("invents_name", None)]
     assert all(
         repair.dub_vouches(o, n, r, DUB)
         for o, n, r, d, g in SAMPLE
@@ -227,7 +224,6 @@ def test_process_still_queues_the_same_repair_under_a_translation_track(tmp_path
     assert repair.process(conf_path) == "repaired"
     reasons = [e.get("reason") for e in unresolved.items(stem)]
     assert reasons == ["rejected_name_invented"]
-
 
 
 def test_a_caption_lane_episode_is_not_repaired(tmp_path, monkeypatch):
