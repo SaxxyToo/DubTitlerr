@@ -833,18 +833,47 @@ def correct_cues(cues, gloss):
         if index in song:
             out.append((start, end, text))
             continue
-        lines, changed = [], 0
+        orig = text
+        text, changed = _phrase_across_break(text, phrase_fixes)
+        lines = []
         for line in text.split("\n"):
             fixed, n = glossary_text.correct(line, rules)
             lines.append(fixed)
             changed += n
         if not changed:
-            out.append((start, end, text))
+            out.append((start, end, orig))
             continue
         new_text = "\n".join(lines)
         out.append((start, end, new_text))
-        corrections.append({"index": index, "changes": changed, "before": text, "after": new_text})
+        corrections.append({"index": index, "changes": changed, "before": orig, "after": new_text})
     return out, corrections
+
+
+def _phrase_across_break(text, phrase_fixes):
+    """Phrase fixes whose words a card's line break splits ("coat\netsu"), as ``(text, changes)`` (#396).
+
+    The gate reads a card's lines joined, so it finds such a mishear; the per-line correction
+    below never sees the whole phrase. The fixed words go on the first line and the break
+    stays after them, so the card keeps its line count."""
+    n = 0
+    if "\n" not in text:
+        return text, 0
+    for key in sorted(phrase_fixes, key=len, reverse=True):
+        words = key.split()
+        if len(words) < 2:
+            continue
+        rx = re.compile(r"\b" + r"\s+".join(map(re.escape, words)) + r"\b[ \t]*", re.I)
+        hits = []
+
+        def swap(m, v=phrase_fixes[key], hits=hits):
+            if "\n" not in m.group(0):
+                return m.group(0)  # on one line: the per-line correction handles it
+            hits.append(1)
+            return v + "\n"
+
+        text = rx.sub(swap, text)
+        n += len(hits)
+    return text, n
 
 
 def _corrections_summary(corrections, limit=3):
