@@ -123,6 +123,13 @@ def test_skip_exhausted_drops_exhausted_buckets_and_stops_when_all_are_spent():
     [
         ([("ok", "a")], ("ok", "a"), 1),
         ([("denied", "")], ("denied", ""), 1),
+        # #445: a rejection from one endpoint does not stop the chain; the next model may take the prompt
+        ([("fail", "TimeoutError"), ("denied", ""), ("ok", "c")], ("ok", "c"), 3),
+        ([("denied", ""), ("ok", "d")], ("ok", "d"), 2),
+        # with no answer, a rejection anywhere means a model was reached: not an outage
+        ([("fail", "x"), ("denied", ""), ("fail", "y")], ("denied", ""), 3),
+        ([("denied", ""), ("empty", "")], ("denied", ""), 2),
+        ([("empty", ""), ("fail", "y")], ("empty", ""), 2),
         ([("fail", "HTTP 503"), ("ok", "b")], ("ok", "b"), 2),
         ([("fail", "x"), ("fail", "y")], ("fail", "y"), 2),
     ],
@@ -134,6 +141,17 @@ def test_run_chain(answers, expected, asked):
     result = llm_transport.run_chain("P", eps, lambda p, ep: (seen.append(ep["model"]), next(it))[1], lambda *a: None)
     assert result == expected
     assert len(seen) == asked
+
+
+def test_run_chain_logs_the_endpoint_it_falls_back_to():
+    answers = iter([("fail", "TimeoutError"), ("denied", ""), ("ok", "x")])
+    logged = []
+    eps = [{"model": "a"}, {"model": "b"}, {"model": "c"}]
+    llm_transport.run_chain("P", eps, lambda p, ep: next(answers), logged.append)
+    assert logged == [
+        "  llm fallback 2/3 (b, after TimeoutError)",
+        "  llm fallback 3/3 (c, after request rejected)",
+    ]
 
 
 def test_run_chain_with_no_endpoints_is_a_failure():

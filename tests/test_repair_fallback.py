@@ -1,4 +1,4 @@
-"""REPAIR_FALLBACK_MODELS: a failed endpoint hands the line to the next one; a refusal does not."""
+"""REPAIR_FALLBACK_MODELS: a failed or refusing endpoint hands the line to the next one (#445)."""
 
 import json
 
@@ -58,12 +58,33 @@ def test_a_good_primary_answer_never_touches_the_fallback(env, monkeypatch):
     assert [c[0] for c in calls] == [PRIMARY]
 
 
-def test_a_client_rejection_is_an_answer_and_stops_the_chain(env, monkeypatch):
-    """4xx is 'this line will not be repaired', not an outage: do not spend another model on it."""
+def test_a_rejection_hands_the_line_to_the_next_endpoint(env, monkeypatch):
+    """#445: a 400 from one endpoint (a model id it does not serve, a prompt over its context) says nothing about the
+    next model, so the line moves on. The later answer wins and the line is not marked rejected."""
     monkeypatch.setenv("REPAIR_FALLBACK_MODELS", fallback())
-    calls = script(monkeypatch, {PRIMARY: repair_http._HttpError(400, "HTTP 400: bad")})
+    calls = script(monkeypatch, {PRIMARY: repair_http._HttpError(400, "HTTP 400: bad"), SECOND: OK})
+    repair_http._take_reject()
+    assert repair.llm_openai("P", None) == "fixed line"
+    assert [c[0] for c in calls] == [PRIMARY, SECOND]
+    assert repair_http._take_reject() is None
+
+
+def test_a_rejection_from_every_endpoint_is_an_answer_not_an_outage(env, monkeypatch):
+    monkeypatch.setenv("REPAIR_FALLBACK_MODELS", fallback())
+    calls = script(
+        monkeypatch,
+        {PRIMARY: repair_http._HttpError(400, "HTTP 400: bad"), SECOND: repair_http._HttpError(422, "HTTP 422: bad")},
+    )
+    repair_http._take_reject()
     assert repair.llm_openai("P", None) == ""
-    assert [c[0] for c in calls] == [PRIMARY]
+    assert [c[0] for c in calls] == [PRIMARY, SECOND]
+    assert repair_http._take_reject() == 422
+
+
+def test_an_outage_then_a_rejection_is_still_not_an_outage(env, monkeypatch):
+    monkeypatch.setenv("REPAIR_FALLBACK_MODELS", fallback())
+    script(monkeypatch, {PRIMARY: repair_http._HttpError(400, "HTTP 400: bad"), SECOND: ConnectionResetError("reset")})
+    assert repair.llm_openai("P", None) == ""
 
 
 def test_server_error_falls_back(env, monkeypatch):

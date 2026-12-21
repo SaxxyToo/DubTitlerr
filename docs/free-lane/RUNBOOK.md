@@ -69,15 +69,16 @@ the same guard for the stage.
 Primary pointed at a closed port, `REPAIR_FALLBACK_MODELS` carrying the real endpoint:
 8 of 8 calls were refused, 8 of 8 crossed to gemini-3.5-flash-lite, and the episode finished
 `repaired` (3 fixes). Two operational notes: each dead primary costs two transport retries
-before the handoff, so **put the working endpoint first** and keep the chain for outages; and
-a client 4xx still ends the chain for that line by design.
+before the handoff, so **put the working endpoint first** and keep the chain for outages. A
+client 4xx (400, 404, 409, 413, 422) moves to the next endpoint as well: it is about the request
+as that model saw it (an id the provider does not serve, a prompt over its context), and the
+next model may take it (#445). Only when every endpoint rejects is the line left unrepaired.
 
 ## The chat stages: verify, acquire, restore
 
 `LLM_FALLBACK_MODELS` gives the three chat stages the chain repair has: same shape (JSON array
 of endpoint specs or a comma list of model ids), same semantics -- transport failure, 5xx, 429
-after retries, a truncated or empty answer moves to the next endpoint; a client 4xx is an
-answer and stops the chain. `VERIFY_FALLBACK_MODELS` (verify and acquire) and
+after retries, a truncated or empty answer, or a client 4xx, moves to the next endpoint (#445). `VERIFY_FALLBACK_MODELS` (verify and acquire) and
 `RESTORE_FALLBACK_MODELS` (restore) override it for that stage. With none set the stages call
 their primary connection only, as before.
 

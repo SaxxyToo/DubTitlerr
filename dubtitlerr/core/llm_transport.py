@@ -211,8 +211,8 @@ def skip_exhausted(endpoints, is_exhausted, log):
     return alive
 
 
-# HTTP statuses about THIS request (bad payload, unknown model, too large, a content filter), not about the endpoint. Every
-# other failure -- a 401/403 dead key, 408, 429, 5xx, a transport error -- is about the endpoint and moves to the next one.
+# HTTP statuses about THIS request (bad payload, unknown model, too large, a content filter), not about the endpoint being
+# down. Every other failure -- a 401/403 dead key, 408, 429, 5xx, a transport error -- is an outage of that endpoint.
 REJECTED_STATUSES = frozenset({400, 404, 409, 413, 422})
 
 
@@ -220,17 +220,22 @@ def run_chain(prompt, endpoints, ask_one, log):
     """Ask each endpoint in turn until one answers. ``ask_one(prompt, ep)`` returns ("ok", text), ("denied", ""),
     ("empty", "") or ("fail", reason).
 
-    "ok" and "denied" end the chain: a client rejection is an answer for this prompt, and another model would be asked the
-    same rejected thing. "empty" (the model answered with nothing usable) and "fail" move on. With no "ok", the result is
-    ("empty", "") if any endpoint answered empty -- a model was reached, so this is not an outage -- else ("fail", the last
-    reason)."""
-    text, answered_empty = "no endpoint", False
+    Only "ok" ends the chain. A rejection ("denied") is about the request as THAT endpoint saw it: a model id the
+    provider does not serve, a prompt over that model's context, a parameter it refuses. The next endpoint is a
+    different model or provider and may take the same prompt (#445), so the chain moves on, as it does for "empty"
+    and "fail". With no "ok", the result is ("denied", "") if any endpoint rejected the request -- a model was
+    reached, so this is not an outage -- else ("empty", "") if any answered empty, else ("fail", the last reason)."""
+    text, denied, answered_empty = "no endpoint", False, False
     for i, ep in enumerate(endpoints):
         kind, text = ask_one(prompt, ep)
-        if kind in ("ok", "denied"):
+        if kind == "ok":
             return kind, text
-        if kind == "empty":
+        if kind == "denied":
+            denied, text = True, "request rejected"
+        elif kind == "empty":
             answered_empty, text = True, "empty reply"
         if i < len(endpoints) - 1:
-            log(f"  llm fallback {i + 2}/{len(endpoints)} ({ep['model']}, after {text})")
+            log(f"  llm fallback {i + 2}/{len(endpoints)} ({endpoints[i + 1]['model']}, after {text})")
+    if denied:
+        return "denied", ""
     return ("empty", "") if answered_empty else ("fail", text)

@@ -69,11 +69,18 @@ def test_a_dead_key_on_a_chat_stage_moves_to_the_next_endpoint(quiet, monkeypatc
     assert asked == [PRIMARY, BACKUP]
 
 
-def test_a_rejected_request_still_ends_the_chat_chain(quiet, monkeypatch):
-    """400 is about this prompt, not the endpoint: another model would be asked the same rejected thing."""
-    asked = _script(monkeypatch, repair_http._HttpError(400, "HTTP 400: b''"), _reply("never asked"))
+def test_a_rejected_request_moves_to_the_next_chat_endpoint(quiet, monkeypatch):
+    """#445: a 400 is about the request as that endpoint saw it; the next model may take it."""
+    asked = _script(monkeypatch, repair_http._HttpError(400, "HTTP 400: b''"), _reply("From the backup."))
+    assert _chat(openai_fallback=json.dumps([{"model": "b", "url": BACKUP}])) == "From the backup."
+    assert asked == [PRIMARY, BACKUP]
+
+
+def test_a_request_every_chat_endpoint_rejects_is_denied_not_an_outage(quiet, monkeypatch):
+    asked = _script(monkeypatch, repair_http._HttpError(400, "HTTP 400: b''"), repair_http._HttpError(413, "HTTP 413: b''"))
     assert _chat(openai_fallback=json.dumps([{"model": "b", "url": BACKUP}])) == ""
-    assert asked == [PRIMARY]
+    assert common.llm_last_outcome() == "denied"
+    assert asked == [PRIMARY, BACKUP]
 
 
 # -- an empty reply tries the next endpoint -------------------------------------------------------------------------
