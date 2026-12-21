@@ -54,6 +54,7 @@ from dubtitlerr.core.common import (
     dialogue_intervals,
     find_video,
     log,
+    lyrics_text_streams,
     out_for,
     signs_sub_streams,
     signs_track_dedicated,
@@ -445,6 +446,96 @@ def keep_event(ev, mixed_track=False, named_signs_track=False):
 SONG_SPAN_MERGE_GAP_MS = 2000
 
 
+# Lyrics lifted from a text-only release's dub caption track (#414) carry no song-family style;
+# they get this one, so the song-span logic treats them like an ASS release's OP/ED lines.
+LYRICS_STYLE = "Lyrics"
+_NOTE = re.compile("[\u266a\u266b\u266c]")
+# A note-marked line that describes the music instead of singing it: "[upbeat music]", "(humming)".
+_MUSIC_DESCRIPTION = re.compile(r"[\[\(]|\b(?:music|playing|singing|sings|humming|hums|instrumental|vocaliz\w*)\b", re.I)
+
+
+def is_lyric_line(text):
+    """A caption line that is a sung lyric: note-marked, and not a description of the music."""
+    return bool(_NOTE.search(text or "")) and not _MUSIC_DESCRIPTION.search(text or "")
+
+
+def _caption_lyrics_track(video, dub_srt, target):
+    """``(track, spoken_ms)`` from a text-only release's dub caption track, or ``(None, [])``.
+
+    On a text-only release the songs' English text is the dub captions' note-marked lines: the
+    lyrics the dub actually sings. Whisper gets 72% of those words wrong and hears nothing in one
+    sung line in five (#414, 22 gold episodes), and the caption lane drops song cues, so without
+    this a song shows whisper's guess or nothing. The Japanese-audio translation track carries no
+    song lines on these releases (0 on all 32 measured).
+
+    The same track's other lines are the reference dialogue that keeps a dub card spoken over a
+    song: a text-only release has no ASS dialogue for _reference_dialogue_ms to read, and without
+    it every dub card under an insert song would be dropped.
+    """
+    from dubtitlerr.core import reftracks as rt
+
+    streams = lyrics_text_streams(video, SUB_LANGS)
+    if not streams:
+        return None, []
+    try:
+        sample = " ".join(ev.plaintext for ev in pysubs2.load(dub_srt) if not ev.is_comment)
+    except Exception as e:  # noqa: BLE001 - no transcript, no way to tell captions from a translation
+        log(f"  lyrics: dub transcript unreadable ({e})")
+        return None, []
+    titles = {}
+    try:
+        titles = {st["index"]: st for st in rt._probe(video)}
+    except Exception:  # noqa: BLE001 - a title is only a prior; overlap decides without it
+        pass
+    best = None
+    for idx in streams:
+        with tempfile.TemporaryDirectory() as td:
+            ex = os.path.join(td, "s.ass")
+            if not extract(video, idx, ex):
+                continue
+            try:
+                subs = pysubs2.load(ex)
+            except Exception as e:  # noqa: BLE001
+                log("  load fail", idx, e)
+                continue
+        # The same role rule as reftracks.classify: a title naming the dub is overturned only by a
+        # decisive low overlap (SDH sound tags pull a real dub track's phrasing overlap down).
+        role, confirmed = rt.title_role(rt.stream_title(titles[idx]) if idx in titles else "")
+        overlap = rt.overlap_score(rt._dialogue_events(subs), sample)
+        titled_dub = confirmed and role == rt.ROLE_DUB
+        if overlap is None:
+            if not titled_dub:
+                continue  # too thin to measure, and no title says it is the dub's
+        elif overlap < (rt.OVERLAP_KEEP_MIN if titled_dub else rt.OVERLAP_MIN):
+            continue  # a translation track
+        n = sum(1 for ev in subs.events if not ev.is_comment and is_lyric_line(ev.plaintext))
+        if n and (best is None or n > best[1]):
+            best = (idx, n, subs, overlap)
+    if best is None:
+        return None, []
+    idx, _n, subs, overlap = best
+    if target:
+        ass_resample.resample_subs(subs, target)
+    src_events = list(subs.events)
+    lyrics, spoken = [], []
+    for ev in src_events:
+        if ev.is_comment or not ev.plaintext.strip():
+            continue
+        if is_lyric_line(ev.plaintext):
+            if not PLACED.search(ev.text):
+                ev.text = "{\\an8}" + ev.text  # no position: keep it off the dialogue at the bottom
+            ev.style = LYRICS_STYLE
+            lyrics.append(ev)
+        elif not _NOTE.search(ev.plaintext):
+            spoken.append((int(ev.start), int(ev.end)))
+    source = subs.styles.get("Default") or pysubs2.SSAStyle()
+    subs.styles[LYRICS_STYLE] = source.copy()
+    shown = "unmeasured" if overlap is None else f"{overlap:.2f}"
+    log(f"  lyrics: {len(lyrics)} sung line(s) from dub caption track {idx} (overlap {shown})")
+    track = {"idx": idx, "subs": subs, "src_events": src_events, "kept_events": lyrics, "ws": subs.info.get("WrapStyle")}
+    return track, spoken
+
+
 def _song_spans(kept_events):
     """Merged (start, end) ms intervals covered by song-family-styled kept events -- the
     OP/ED's own timespan(s), independent of how many per-syllable events make one up.
@@ -460,7 +551,9 @@ def _song_spans(kept_events):
     Oh I know what I'm supposed to do"), and invented English ("Let's start with the new
     world") -- so the drop is doing its job there. But "no-op on One Pace" was never true,
     and the library's largest show was carrying this behaviour unmeasured."""
-    spans = sorted((ev.start, ev.end) for ev in kept_events if SONG_FAMILY_STYLE.search(ev.style or ""))
+    spans = sorted(
+        (ev.start, ev.end) for ev in kept_events if ev.style == LYRICS_STYLE or SONG_FAMILY_STYLE.search(ev.style or "")
+    )
     merged: list = []
     for start, end in spans:
         if merged and start <= merged[-1][1] + SONG_SPAN_MERGE_GAP_MS:
@@ -796,6 +889,11 @@ def build(video, dub_srt, out_ass):
             }
         )
 
+    text_spoken = []
+    if not failed_streams:
+        lyrics_track, text_spoken = _caption_lyrics_track(video, dub_srt, target)
+        if lyrics_track:
+            loaded_tracks.append(lyrics_track)
     if not loaded_tracks:
         return ("extract-failed" if failed_streams else "no-signs"), 0, 0
 
@@ -943,7 +1041,7 @@ def build(video, dub_srt, out_ass):
     keep = [True] * len(cards)
     in_song = [_overlaps_any(ev.start, ev.end, song_spans) for ev in cards]
     if any(in_song):
-        spoken = _reference_dialogue_ms(video)
+        spoken = _reference_dialogue_ms(video) + text_spoken
         for i, ev in enumerate(cards):
             if in_song[i]:
                 keep[i] = bool(spoken) and _overlap_ms(ev.start, ev.end, spoken) >= SONG_DIALOGUE_MIN_OVERLAP_MS

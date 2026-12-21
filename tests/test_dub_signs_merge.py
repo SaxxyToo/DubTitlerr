@@ -2122,3 +2122,84 @@ def test_with_signs_off_an_earlier_signs_ass_is_removed(tmp_path, monkeypatch):
     monkeypatch.setenv("SIGNS_MERGE", "off")
     assert dsm.process_one(srt) == "disabled"
     assert os.path.exists(srt) and not os.path.exists(ass)
+
+
+# --- #414: lyrics from a text-only release's dub caption track ----------------------------
+
+_SPOKEN = [
+    "We need to get out of here right now",
+    "I know where the car is parked tonight",
+    "Then stop talking and start driving fast",
+    "The city never sleeps and neither do we",
+    "Grab the chrome before the cops arrive downtown",
+    "Maine said the job pays triple this week",
+    "Rebecca loaded every shotgun in the van",
+    "Keep your eyes on the bridge behind us",
+]
+
+
+def _lyrics_build(tmp_path, monkeypatch, title="Dub (SDH)", caption_words=True):
+    srt = tmp_path / "ep.eng.dubtitles.srt.work"
+    cards = [(i * 4000, i * 4000 + 3000, t) for i, t in enumerate(_SPOKEN)]
+    cards += [(40000, 42000, "garbled song words here"), (44000, 46000, "Wait, stop the car")]
+    srt.write_text(
+        "".join(
+            f"{n + 1}\n00:00:{a // 1000:02d},000 --> 00:00:{b // 1000:02d},000\n{t}\n\n" for n, (a, b, t) in enumerate(cards)
+        ),
+        encoding="utf-8",
+    )
+    track = pysubs2.SSAFile()
+    for i, t in enumerate(_SPOKEN):
+        line = t if caption_words else f"Translated line number {i} about something else entirely"
+        track.append(pysubs2.SSAEvent(start=i * 4000, end=i * 4000 + 3000, text=line, style="Default"))
+    track.append(pysubs2.SSAEvent(start=39000, end=43000, text="♪ Burning through the night ♪", style="Default"))
+    track.append(pysubs2.SSAEvent(start=43000, end=47000, text="♪ We never look back ♪", style="Default"))
+    track.append(pysubs2.SSAEvent(start=47000, end=48000, text="♪ [upbeat music] ♪", style="Default"))
+    track.append(pysubs2.SSAEvent(start=44000, end=46000, text="Wait, stop the car", style="Default"))
+
+    def fake_extract(video, idx, out_path):
+        track.save(out_path)
+        return True
+
+    monkeypatch.setattr(dsm, "signs_sub_streams", lambda video, langs: [])
+    monkeypatch.setattr(dsm, "signs_track_dedicated", lambda video, langs: False)
+    monkeypatch.setattr(dsm, "signs_track_is_text", lambda video, langs: False)
+    monkeypatch.setattr(dsm, "lyrics_text_streams", lambda video, langs: [7])
+    monkeypatch.setattr(dsm, "_reference_dialogue_ms", lambda video: [])
+    monkeypatch.setattr(dsm, "extract", fake_extract)
+    from dubtitlerr.core import reftracks
+
+    monkeypatch.setattr(reftracks, "_probe", lambda video: [{"index": 7, "codec_name": "subrip", "tags": {"title": title}}])
+    out = str(tmp_path / "out.ass")
+    status, _signs, _dub = dsm.build("fake.mkv", str(srt), out)
+    if status != "ok":
+        return status, [], []
+    events = pysubs2.load(out, format_="ass").events
+    return status, [e for e in events if e.style == dsm.LYRICS_STYLE], [e.plaintext for e in events if e.style == "Dubtitles"]
+
+
+def test_a_text_only_release_shows_the_dub_captions_lyrics_at_the_top(tmp_path, monkeypatch):
+    status, lyrics, dub = _lyrics_build(tmp_path, monkeypatch)
+    assert status == "ok"
+    assert len(lyrics) == 2  # the sound description is not a lyric
+    assert all(e.text.startswith(r"{\an8}") for e in lyrics)
+    assert "garbled song words here" not in dub  # whisper's song guess gives way to the lyrics
+    assert "Wait, stop the car" in dub  # the captions show it spoken over the song: kept
+    assert sum(1 for t in dub if t in _SPOKEN) == len(_SPOKEN)
+
+
+def test_a_translation_track_is_not_a_lyrics_source(tmp_path, monkeypatch):
+    status, lyrics, _dub = _lyrics_build(tmp_path, monkeypatch, title="", caption_words=False)
+    assert status == "no-signs" and lyrics == []
+
+
+def test_music_descriptions_are_not_lyrics():
+    assert dsm.is_lyric_line("♪ Burning through the night ♪")
+    assert not dsm.is_lyric_line("♪ [upbeat music] ♪")
+    assert not dsm.is_lyric_line("♪ (humming) ♪")
+    assert not dsm.is_lyric_line("A line with no note.")
+
+
+def test_an_untitled_dub_caption_track_qualifies_by_its_phrasing(tmp_path, monkeypatch):
+    status, lyrics, _dub = _lyrics_build(tmp_path, monkeypatch, title="")
+    assert status == "ok" and len(lyrics) == 2
