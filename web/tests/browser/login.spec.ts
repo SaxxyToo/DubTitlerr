@@ -103,6 +103,7 @@ test('first run: the setup form creates the admin, checks the confirm field and 
       }),
     ),
   );
+  await page.route('**/api/held', (route) => route.fulfill(json({ held: [], total: 0 })));
   // No mock session cookie exists, so the real status call would 401 and flip the page back to
   // login while the test is still asserting the freshly created account.
   await page.route('**/api/v1/system/status', (route) =>
