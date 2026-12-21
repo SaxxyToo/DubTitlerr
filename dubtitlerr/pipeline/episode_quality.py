@@ -627,7 +627,7 @@ def _log(*parts):
 
 
 def sidecar_for(stem):
-    """The assembled/published subtitle for an episode, or None."""
+    """The assembled/published subtitle for an episode, or None. Never a ``.dub.en.*`` file (#479)."""
     suffix = os.environ.get("SIDECAR_SUFFIX", ".eng.dubtitles") or ".eng.dubtitles"
     for cand in (
         stem + ".eng.dubtitles.ass",
@@ -636,8 +636,6 @@ def sidecar_for(stem):
         stem + suffix + ".srt",
         stem + names.WORK_ASS,  # not yet published (#429)
         stem + names.WORK_SRT,
-        stem + ".dub.en.ass",
-        stem + ".dub.en.srt",
     ):
         if os.path.exists(cand):
             return cand

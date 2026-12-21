@@ -19,8 +19,8 @@ a `.pre-artifact-fix-<ts>` backup beside it.
 
 Usage:
   python3 tools/artifact_sweep.py scan /path/to/library > hits.tsv
-  python3 tools/artifact_sweep.py fix --dry-run /path/to/library/*.dub.en.srt
-  python3 tools/artifact_sweep.py fix /path/to/library/*.dub.en.srt
+  python3 tools/artifact_sweep.py fix --dry-run /path/to/library/*.eng.dubtitles.srt
+  python3 tools/artifact_sweep.py fix /path/to/library/*.eng.dubtitles.srt
 """
 
 import argparse
@@ -36,8 +36,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from dubtitlerr.pipeline import boilerplate
 
 # The delivered sidecar names this pipeline writes. Backups and parked copies are skipped
-# by name, so a sweep over a directory that already holds one cannot re-report it.
-SIDECAR_SUFFIXES = (".dub.en.srt", ".dub.en.ass", ".eng.dubtitles.srt", ".eng.dubtitles.ass")
+# by name, so a sweep over a directory that already holds one cannot re-report it. ``.dub.en.*``
+# files are dub captions from the release or a downloader: never ours to scan or fix (#479).
+SIDECAR_SUFFIXES = (".eng.dubtitles.srt", ".eng.dubtitles.ass")
 
 DEFAULT_AUDIT = "/tmp/artifact-fix-audit.jsonl"
 

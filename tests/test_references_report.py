@@ -142,10 +142,11 @@ def test_axes_of(tracks, axes):
     assert rr.axes_of(tracks) == axes
 
 
-def test_route_sourced_when_native_dub_present():
+def test_dub_captions_never_make_an_episode_sourced():
+    """#479: dub captions are scoring-only; an episode that has them is still generated."""
     route, reason = rr.route_of([_track(reftracks.ROLE_DUB, codec="subrip")])
-    assert route == "sourced"
-    assert "subrip" in reason
+    assert route == "generate"
+    assert "not used" in reason
 
 
 def test_route_generate_from_translation_only():
@@ -293,9 +294,9 @@ def test_report_end_to_end(library):
     alpha = _show(doc, "Alpha")
     ep = alpha["items"][0]
     assert ep["axes"] == "native-dub"
-    assert ep["route"] == "sourced"
+    assert ep["route"] == "generate"
     assert ep["tracks"][0]["codec"] == "subrip" and ep["tracks"][0]["role"] == "dub"
-    assert ep["sidecar"] == {"present": True, "files": ["Alpha - S01E01.dub.en.srt"]}
+    assert ep["sidecar"] == {"present": False, "files": []}  # a .dub.en file is not ours (#479)
     assert ep["stamp"]["current"] is True
 
     bravo = _show(doc, "Bravo")["items"][0]
@@ -303,7 +304,7 @@ def test_report_end_to_end(library):
     assert bravo["tracks"][0]["role"] == "translation"
 
     charlie = _show(doc, "Charlie")["items"][0]
-    assert charlie["axes"] == "both" and charlie["route"] == "sourced"
+    assert charlie["axes"] == "both" and charlie["route"] == "generate"
 
     delta = _show(doc, "Delta")["items"][0]
     assert delta["axes"] == "none" and delta["ours_embedded"] == 1 and delta["route"] == "generate"
@@ -331,13 +332,13 @@ def test_report_metadata_mode_uses_titles_without_extraction(library):
     assert doc["mode"] == "metadata"
 
     alpha = _show(doc, "Alpha")["items"][0]
-    assert alpha["axes"] == "native-dub" and alpha["route"] == "sourced"
+    assert alpha["axes"] == "native-dub" and alpha["route"] == "generate"
     assert alpha["tracks"][0]["role"] == "dub" and alpha["tracks"][0]["dialogue_events"] is None
     assert alpha["subtitle_streams"][0]["codec"] == "subrip"
     assert _show(doc, "Alpha")["dub_codecs"] == {"subrip": 1}
 
     charlie = _show(doc, "Charlie")["items"][0]
-    assert charlie["axes"] == "both" and charlie["route"] == "sourced"
+    assert charlie["axes"] == "both" and charlie["route"] == "generate"
 
     delta = _show(doc, "Delta")["items"][0]
     assert delta["axes"] == "none" and delta["ours_embedded"] == 1
@@ -346,7 +347,7 @@ def test_report_metadata_mode_uses_titles_without_extraction(library):
     assert foxtrot["route"] == "unfillable"
 
     totals = doc["totals"]
-    assert totals["routes"] == {"sourced": 2, "generate": 3, "unfillable": 1}
+    assert totals["routes"] == {"generate": 5, "unfillable": 1}
 
 
 @needs_ffmpeg

@@ -1036,10 +1036,9 @@ def render_srt(text, cues, origin, touched, dropped=frozenset()):
 def load_artifact(stem):
     """Our own subtitle file: (path, cues, renderer) or (None, [], None).
 
-    Sourced ``.dub.en.*`` files are never ours to rewrite, so they are not a fallback here
-    even though the gate's CLI can read them (#424).
+    ``.dub.en.*`` files beside the video are dub captions, never read or rewritten (#479).
     """
-    path, cues = publish_gate.load_cues(stem, include_sourced=False)
+    path, cues = publish_gate.load_cues(stem)
     if not path:
         return None, [], None
     text = open(path, encoding="utf-8-sig", errors="replace").read()  # noqa: SIM115

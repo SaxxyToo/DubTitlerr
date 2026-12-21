@@ -1333,7 +1333,7 @@ def episode_path(stem: str) -> str | None:
     from dubtitlerr.pipeline import generate_config as gc
     from dubtitlerr.pipeline import mux, publish_gate
 
-    path, _ = publish_gate.load_cues(stem, include_sourced=False)
+    path, _ = publish_gate.load_cues(stem)
     if path:
         return path
     # Never the sourced .dub.en.* lane: presentation only rewrites our own subtitle.

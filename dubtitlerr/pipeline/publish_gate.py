@@ -100,14 +100,12 @@ def parse_ass(text, style=None):
     return cues
 
 
-def load_cues(stem, *, include_sourced=True):
-    """The pipeline's working file first, then our delivered sidecar, then the sourced one.
+def load_cues(stem):
+    """The pipeline's working file first, then our delivered sidecar.
 
     merge_pass gates the working `stem.eng.dubtitles.<ext>.work` (#429); a delivered episode
-    has only `stem.eng.dubtitles.<ext>`; auditing what is already in the library
-    means reading `stem.dub.en.<ext>`, so both names resolve here by default. Callers that
-    WRITE the file (presentation) pass include_sourced=False: sourced dubtitles are not
-    ours to rewrite.
+    has only `stem.eng.dubtitles.<ext>`. A `stem.dub.en.<ext>` file beside the video is dub
+    captions from the release or a downloader: never read (#479), never rewritten.
     """
     candidates = [
         (names.WORK_SRT, parse_srt),
@@ -115,8 +113,6 @@ def load_cues(stem, *, include_sourced=True):
         (names.HOUSE_SRT, parse_srt),
         (names.HOUSE_ASS, parse_ass),
     ]
-    if include_sourced:
-        candidates += [(".dub.en.srt", parse_srt), (".dub.en.ass", parse_ass)]
     for suffix, parser in candidates:
         path = stem + suffix
         if not os.path.exists(path):
