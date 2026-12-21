@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Reset a show's (or one season's) stored pipeline history for a clean re-run (#450).
+
+    python3 -m dubtitlerr.core.reset_state --show "Show (2020) [tvdbid-1]" [--season 1]
+        [--transcripts] [--glossary] --backup DIR [--apply]
+
+Without ``--apply`` it is a dry run: it prints what it would do, counts only, and changes nothing.
+
+What a reset does, inside the scope:
+
+* **Always: derived outputs.** Every stored artifact built after transcription is deleted:
+  cards, repair, restoration, presentation, gate-fix, park records, the review queue
+  (``unresolved``) and its audit, caption-lane records, and any ``.parked`` copy. The transcript
+  (``words``) and the audio analyses (``silence``, ``cuts``) are kept, and the episode's ``done``
+  stamp is marked text-stale (``text_version`` 0) rather than deleted, so the next pass rebuilds
+  the text from the stored words on the CPU. Deleting the stamp would re-transcribe on the GPU.
+* **``--transcripts``:** the transcript, the audio analyses and the stamp go too, so the episode
+  is transcribed again from the audio.
+* **``--glossary``** (whole show only): the glossary is rebuilt from what a person decided. It keeps
+  ``show``, ``wiki``, the wiki-confirmed names (``verified``) and entries a person made
+  (``run``/``by`` = ``review``). Everything learned automatically goes: mined names, fixes,
+  acquired and flagged entries, automatic rulings, the machine prompt.
+  The files beside it (acquire cache and journal, audits, run summaries, old ``.bak`` copies) move
+  into the backup. A glossary marked ``_curated`` is hand-written and is left alone.
+
+The published subtitles beside the videos are never touched: a rebuild replaces one only when it
+passes the final check.
+
+Before ``--apply`` changes anything it writes the backup: a consistent snapshot of the whole store
+(sqlite's backup API, safe while the store is live) and a copy of every glossary file in scope.
+A backup directory that already holds a store snapshot is refused, so one reset cannot overwrite
+the backup of another.
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import os
+import re
+import shutil
+import sqlite3
+import sys
+
+from dubtitlerr.core import artifact_store
+
+AUDIO_KINDS = ("words", "silence", "cuts")  # made from the audio; kept unless --transcripts
+STAMP_KIND = "done"
+GLOSSARY_KEEP = ("show", "wiki", "verified")  # verified = names the wiki confirmed
+HUMAN_MARKS = ("review", "human")
+
+
+def season_dir(season: int) -> str:
+    return f"Season {season:02d}"
+
+
+def stems_in_scope(show: str, season: int | None, path: str | None = None) -> list[str]:
+    """Stored stems under ``<root>/<show>/[Season NN/]``, matched on whole path segments."""
+    out = []
+    for stem in artifact_store.stems(path=path):
+        parts = stem.split("/")
+        if show not in parts:
+            continue
+        i = parts.index(show)
+        if season is not None and (len(parts) < i + 3 or parts[i + 1] != season_dir(season)):
+            continue
+        out.append(stem)
+    return out
+
+
+def plan_store(stems: list[str], transcripts: bool, path: str | None = None) -> dict:
+    """{"delete": [(stem, kind)], "stale_stamp": [stem]} for the scope."""
+    delete, stale = [], []
+    for stem in stems:
+        for kind in artifact_store.kinds(stem, path=path):
+            base = kind[: -len(".parked")] if kind.endswith(".parked") else kind
+            if transcripts or (base not in AUDIO_KINDS and kind != STAMP_KIND):
+                delete.append((stem, kind))
+            elif kind == STAMP_KIND:
+                stale.append(stem)
+    return {"delete": delete, "stale_stamp": stale}
+
+
+def _is_human(meta) -> bool:
+    if not isinstance(meta, dict):
+        return False
+    who = str(meta.get("run") or meta.get("by") or "").casefold()
+    return any(who.startswith(m) for m in HUMAN_MARKS) or bool(meta.get("human"))
+
+
+def clean_glossary(doc: dict) -> tuple[dict, dict]:
+    """(new glossary, counts of what was dropped by section). Keeps show, wiki and human entries."""
+    new = {k: doc[k] for k in GLOSSARY_KEEP if k in doc}
+    dropped = {}
+    for section, value in doc.items():
+        if section in GLOSSARY_KEEP:
+            continue
+        if isinstance(value, dict):
+            human = {k: v for k, v in value.items() if _is_human(v)}
+            if human:
+                new[section] = human
+            n = len(value) - len(human)
+        elif isinstance(value, list):
+            n = len(value)
+        else:
+            n = 1
+        if n:
+            dropped[section] = n
+    return new, dropped
+
+
+def glossary_files(glossary_dir: str, show: str) -> tuple[str, list[str]]:
+    """(the glossary file, the files beside it that belong to this show)."""
+    main = os.path.join(glossary_dir, show + ".json")
+    beside = []
+    for f in glob.glob(os.path.join(glob.escape(glossary_dir), glob.escape(show) + ".*")):
+        if f != main and not f.endswith(".lock"):
+            beside.append(f)
+    return main, sorted(beside)
+
+
+def snapshot_store(dest: str, path: str | None = None) -> None:
+    src = sqlite3.connect(path or artifact_store.store_path())
+    try:
+        out = sqlite3.connect(dest)
+        try:
+            src.backup(out)
+        finally:
+            out.close()
+    finally:
+        src.close()
+    check = sqlite3.connect(dest)
+    try:
+        if check.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise SystemExit(f"store snapshot failed its integrity check: {dest}")
+    finally:
+        check.close()
+
+
+def run(args, path: str | None = None) -> dict:
+    stems = stems_in_scope(args.show, args.season, path=path)
+    plan = plan_store(stems, args.transcripts, path=path)
+    report = {
+        "scope": {"show": args.show, "season": args.season},
+        "episodes": len(stems),
+        "artifacts_to_delete": len(plan["delete"]),
+        "stamps_marked_text_stale": len(plan["stale_stamp"]),
+        "transcripts": bool(args.transcripts),
+        "applied": bool(args.apply),
+    }
+    by_kind: dict[str, int] = {}
+    for _, kind in plan["delete"]:
+        by_kind[kind] = by_kind.get(kind, 0) + 1
+    report["delete_by_kind"] = dict(sorted(by_kind.items()))
+
+    gloss = None
+    if args.glossary:
+        if args.season is not None:
+            raise SystemExit("--glossary resets a whole show; leave out --season")
+        main, beside = glossary_files(args.glossary_dir, args.show)
+        if not os.path.exists(main):
+            gloss = {"file": "missing"}
+        else:
+            doc = json.load(open(main))  # noqa: SIM115
+            if doc.get("_curated"):
+                gloss = {"file": "curated, left alone"}
+            else:
+                new, dropped = clean_glossary(doc)
+                gloss = {"dropped": dropped, "kept_sections": sorted(new), "files_moved": len(beside)}
+        report["glossary"] = gloss
+
+    if not args.apply:
+        return report
+
+    os.makedirs(args.backup, exist_ok=True)
+    snap = os.path.join(args.backup, "artifacts.db")
+    if os.path.exists(snap):
+        raise SystemExit(f"backup directory already holds a store snapshot: {args.backup}")
+    snapshot_store(snap, path=path)
+    if gloss and "dropped" in gloss:
+        gdir = os.path.join(args.backup, "glossaries")
+        os.makedirs(gdir, exist_ok=True)
+        main, beside = glossary_files(args.glossary_dir, args.show)
+        shutil.copy2(main, gdir)
+        for f in beside:
+            shutil.move(f, os.path.join(gdir, os.path.basename(f)))
+        new, _ = clean_glossary(json.load(open(main)))  # noqa: SIM115
+        tmp = main + ".reset-tmp"
+        with open(tmp, "w") as fh:
+            json.dump(new, fh, indent=2, ensure_ascii=False)
+        os.replace(tmp, main)
+
+    for stem, kind in plan["delete"]:
+        artifact_store.delete(stem, kind, path=path)
+    for stem in plan["stale_stamp"]:
+        doc = artifact_store.get_json(stem, STAMP_KIND, path=path) or {}
+        doc["text_version"] = 0
+        doc["version"] = 0
+        artifact_store.put_json(stem, STAMP_KIND, doc, path=path)
+    return report
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--show", required=True, help="the show's folder name, exactly")
+    ap.add_argument("--season", type=int, help="limit to one season (Season NN)")
+    ap.add_argument("--transcripts", action="store_true", help="also delete transcripts: re-transcribe on the GPU")
+    ap.add_argument("--glossary", action="store_true", help="rebuild the show's glossary from human decisions only")
+    ap.add_argument("--glossary-dir", default=os.environ.get("GLOSSARY_DIR", "/config/glossaries"))
+    ap.add_argument("--backup", help="directory for the backup (required with --apply)")
+    ap.add_argument("--apply", action="store_true", help="make the changes (default: dry run)")
+    args = ap.parse_args(argv)
+    if args.apply and not args.backup:
+        ap.error("--apply needs --backup DIR")
+    if not re.search(r"\S", args.show) or "/" in args.show:
+        ap.error("--show is one folder name")
+    print(json.dumps(run(args), indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
