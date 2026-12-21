@@ -269,11 +269,20 @@ def test_a_dialogue_mishear_outside_the_song_span_still_fails():
     assert fails and fails[0].startswith("known mishear"), fails
 
 
-def test_a_published_sidecar_is_found_by_its_delivery_name(tmp_path):
-    """`stem.dub.en.ass` is what the library actually carries; the gate must audit it, not
-    only the pipeline's internal `stem.eng.dubtitles.ass`."""
+def test_a_dub_caption_file_beside_the_video_is_never_read(tmp_path):
+    """#479: `stem.dub.en.ass` is dub captions from the release or a downloader, not ours."""
     stem = str(tmp_path / "ep")
     (tmp_path / "ep.dub.en.ass").write_text(
+        "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+        "Dialogue: 0,0:00:01.00,0:00:05.80,Dubtitles,,0,0,0,,The Evas were created.\\NFrom Adam.\n"
+    )
+    assert g.load_cues(stem) == (None, [])
+
+
+def test_a_published_sidecar_is_found_by_its_delivery_name(tmp_path):
+    """The delivered `stem.eng.dubtitles.ass` is audited, not only the working copy."""
+    stem = str(tmp_path / "ep")
+    (tmp_path / "ep.eng.dubtitles.ass").write_text(
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
         "Dialogue: 0,0:00:01.00,0:00:05.80,Dubtitles,,0,0,0,,The Evas were created.\\NFrom Adam.\n"
     )
@@ -284,7 +293,7 @@ def test_signs_and_lyrics_are_not_counted_as_dialogue(tmp_path):
     """A styled sidecar carries sign cues that run longer than any dialogue card. Counting
     them fails a good file (and did, on E22's 8.1 s title card)."""
     stem = str(tmp_path / "ep")
-    (tmp_path / "ep.dub.en.ass").write_text(
+    (tmp_path / "ep.eng.dubtitles.ass").write_text(
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
         "Style: Dubtitles,Arial,60,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,2.8,0,2,60,60,49,1\n"
         "Dialogue: 0,0:00:01.00,0:00:05.80,Dubtitles,,0,0,0,,The Evas were created.\\NFrom Adam.\n"

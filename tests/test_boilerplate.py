@@ -237,12 +237,12 @@ def test_scan_reproduces_the_expected_hit_distribution(tmp_path):
     the delivered naming, because that is what the sweep filters on.
     """
     names = {
-        "afro_samurai_s01e01_head.srt": "afro-s01e01.dub.en.srt",
-        "demon_slayer_s04e03_thanks_tail.srt": "demon-s04e03.dub.en.srt",
-        "vinland_saga_s01e13_amara_mid.srt": "vinland-s01e13.dub.en.srt",
-        "jjk_s03e01_credit_header.ass": "jjk-s03e01.dub.en.ass",
-        "demon_slayer_s04e01_watching_him.srt": "demon-s04e01-guard.dub.en.srt",
-        "fmab_s01e18_others_support_guard.srt": "fmab-s01e18-guard.dub.en.srt",
+        "afro_samurai_s01e01_head.srt": "afro-s01e01.eng.dubtitles.srt",
+        "demon_slayer_s04e03_thanks_tail.srt": "demon-s04e03.eng.dubtitles.srt",
+        "vinland_saga_s01e13_amara_mid.srt": "vinland-s01e13.eng.dubtitles.srt",
+        "jjk_s03e01_credit_header.ass": "jjk-s03e01.eng.dubtitles.ass",
+        "demon_slayer_s04e01_watching_him.srt": "demon-s04e01-guard.eng.dubtitles.srt",
+        "fmab_s01e18_others_support_guard.srt": "fmab-s01e18-guard.eng.dubtitles.srt",
     }
     for src, dst in names.items():
         (tmp_path / dst).write_bytes((ARTIFACTS / src).read_bytes())
@@ -254,21 +254,21 @@ def test_scan_reproduces_the_expected_hit_distribution(tmp_path):
         path, hits, first, last = line.split("\t")
         rows[Path(path).name] = (int(hits), first)
     assert rows == {
-        "afro-s01e01.dub.en.srt": (4, "This video is a derivative work of the Touhou Project."),
-        "demon-s04e03.dub.en.srt": (1, "Thanks for watching!"),
-        "vinland-s01e13.dub.en.srt": (1, "Subtitles by the Amara.org community"),
+        "afro-s01e01.eng.dubtitles.srt": (4, "This video is a derivative work of the Touhou Project."),
+        "demon-s04e03.eng.dubtitles.srt": (1, "Thanks for watching!"),
+        "vinland-s01e13.eng.dubtitles.srt": (1, "Subtitles by the Amara.org community"),
         # .ass lines: the credit is a header line, and so is pysubs2's URL comment.
-        "jjk-s03e01.dub.en.ass": (2, "; https://pypi.python.org/pypi/pysubs2"),
+        "jjk-s03e01.eng.dubtitles.ass": (2, "; https://pypi.python.org/pypi/pysubs2"),
     }
     # the guards never appear
-    assert "demon-s04e01-guard.dub.en.srt" not in rows
-    assert "fmab-s01e18-guard.dub.en.srt" not in rows
+    assert "demon-s04e01-guard.eng.dubtitles.srt" not in rows
+    assert "fmab-s01e18-guard.eng.dubtitles.srt" not in rows
 
 
 def test_scan_skips_backups_and_parked_copies(tmp_path):
     sample = (ARTIFACTS / "demon_slayer_s04e03_thanks_tail.srt").read_text()
-    (tmp_path / "ep.dub.en.srt").write_text(sample)
-    for name in ("ep.dub.en.srt.pre-artifact-fix-20261120", "ep.dub.en.srt.bak", "ep.dub.en.srt.stale"):
+    (tmp_path / "ep.eng.dubtitles.srt").write_text(sample)
+    for name in ("ep.eng.dubtitles.srt.pre-artifact-fix-20261120", "ep.eng.dubtitles.srt.bak", "ep.eng.dubtitles.srt.stale"):
         (tmp_path / name).write_text(sample)
     res = run_tool("scan", str(tmp_path))
     assert len([ln for ln in res.stdout.splitlines() if ln]) == 1
@@ -276,7 +276,7 @@ def test_scan_skips_backups_and_parked_copies(tmp_path):
 
 def test_fix_renumbers_keeps_timestamps_and_writes_audit(tmp_path):
     src = ARTIFACTS / "afro_samurai_s01e01_head.srt"
-    target = tmp_path / "ep.dub.en.srt"
+    target = tmp_path / "ep.eng.dubtitles.srt"
     target.write_bytes(src.read_bytes())
     audit = tmp_path / "audit.jsonl"
 
@@ -286,7 +286,7 @@ def test_fix_renumbers_keeps_timestamps_and_writes_audit(tmp_path):
     out = target.read_text()
     # one cue left, renumbered from 1, timestamp copied byte-for-byte
     assert out == "1\n00:00:24,530 --> 00:00:30,417\nWait here,\n\n"
-    backups = list(tmp_path.glob("ep.dub.en.srt.pre-artifact-fix-*"))
+    backups = list(tmp_path.glob("ep.eng.dubtitles.srt.pre-artifact-fix-*"))
     assert len(backups) == 1 and backups[0].read_bytes() == src.read_bytes()
 
     doc = json.loads(audit.read_text().splitlines()[0])
@@ -302,7 +302,7 @@ def test_fix_renumbers_keeps_timestamps_and_writes_audit(tmp_path):
 
 
 def test_fix_dry_run_writes_nothing(tmp_path):
-    target = tmp_path / "ep.dub.en.srt"
+    target = tmp_path / "ep.eng.dubtitles.srt"
     target.write_bytes((ARTIFACTS / "demon_slayer_s04e03_thanks_tail.srt").read_bytes())
     before = target.read_bytes()
     audit = tmp_path / "audit.jsonl"
@@ -316,7 +316,7 @@ def test_fix_dry_run_writes_nothing(tmp_path):
 
 
 def test_fix_leaves_midfile_credits_alone(tmp_path):
-    target = tmp_path / "ep.dub.en.srt"
+    target = tmp_path / "ep.eng.dubtitles.srt"
     target.write_bytes((ARTIFACTS / "vinland_saga_s01e13_amara_mid.srt").read_bytes())
     before = target.read_bytes()
 
@@ -327,7 +327,7 @@ def test_fix_leaves_midfile_credits_alone(tmp_path):
 
 
 def test_fix_skips_ass(tmp_path):
-    target = tmp_path / "ep.dub.en.ass"
+    target = tmp_path / "ep.eng.dubtitles.ass"
     target.write_bytes((ARTIFACTS / "jjk_s03e01_credit_header.ass").read_bytes())
     res = run_tool("fix", str(target))
     assert "SKIP" in res.stdout

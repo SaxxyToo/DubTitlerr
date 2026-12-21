@@ -10,9 +10,8 @@ in a media root, what does the file itself offer?
            both                 both kinds of native reference
            none                 no native English dialogue text (PGS-only, no subs, ours only)
 
-    route  sourced    native dub captions exist -> the episode can be sourced, not generated
-           generate   no native dub captions -> ASR (+ repair anchored on translation, or
-                      unanchored when the show declares it)
+    route  generate   ASR (+ repair anchored on translation, or unanchored when there is
+                      none). Dub captions never change the route: they are scoring-only (#479)
            unfillable nothing to transcribe (unreadable video / no audio stream)
 
 Everything here is READ-ONLY. The only file this tool ever writes is its own report, and it
@@ -22,7 +21,7 @@ Layout/env follows ``watch_queue.py``: ``--root`` defaults to ``ANIME_ROOT`` (``
 Library``), repeatable. ``MEDIA_ROOT``/``OUTPUT_ROOT`` are deliberately not used to redirect
 reads -- an audit must see what the pipeline reads. ``SIDECAR_SUFFIX`` (default
 ``.eng.dubtitles``) is honoured for the pipeline's own artifact name, and the house
-``.dub.en.*`` name is checked too because the deployed install publishes under it.
+``.dub.en.*`` files are dub captions from the release or a downloader and are not listed.
 ``GLOSSARY_DIR`` (default ``/config/glossaries``) only supplies the per-show
 ``unanchored_repair`` flag that tells a planner whether repair can add anything to an
 unanchored episode.
@@ -59,10 +58,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from dubtitlerr.core import common, reftracks
 
-SCHEMA = 1
+SCHEMA = 2  # 2: no "sourced" route (#479)
 
 AXES = ("native-dub", "native-translation", "both", "none")
-ROUTES = ("sourced", "generate", "unfillable")
+ROUTES = ("generate", "unfillable")
 
 # Copied from generate.SKIP_FILE_RE (that module pulls in whisper at import time, which an
 # audit must not require) -- creditless OP/ED and "scene" clips are not episodes.
@@ -114,15 +113,12 @@ def route_of(tracks, *, audio_ok: bool = True, unanchored_ok: bool = False, requ
     if not audio_ok:
         return "unfillable", "no readable audio stream to transcribe"
     dub = _native(tracks, reftracks.ROLE_DUB, require_events)
-    if dub:
-        codecs = sorted({t.codec for t in dub})
-        return "sourced", "native dub captions present (" + ",".join(codecs) + ")"
+    ignored = " (dub captions present: not used, #479)" if dub else ""
     if _native(tracks, reftracks.ROLE_TRANSLATION, require_events):
-        reason = "translation reference only; generate + translation-anchored repair"
-        return "generate", reason
+        return "generate", "generate + translation-anchored repair" + ignored
     if unanchored_ok:
-        return "generate", "no native English reference; show declares unanchored_repair"
-    return "generate", "no native English reference; ASR only (repair stays unanchored)"
+        return "generate", "no translation reference; show declares unanchored_repair" + ignored
+    return "generate", "no translation reference; ASR only (repair stays unanchored)" + ignored
 
 
 # --- filesystem inventory (read-only) -----------------------------------------
@@ -131,14 +127,12 @@ def route_of(tracks, *, audio_ok: bool = True, unanchored_ok: bool = False, requ
 def sidecar_files(stem: str, suffixes=None) -> list[str]:
     """Existing published/artifact sidecars beside ``stem`` (basenames, order preserved).
 
-    Two names matter: the house convention ``<stem>.dub.en.<ext>`` this install publishes
-    under (``OUTPUT_MODE=sidecar``, ``SIDECAR_SUFFIX=.dub.en``), and whatever
-    ``SIDECAR_SUFFIX`` says here (``.eng.dubtitles`` by default), which is where the
-    pipeline writes its own artifact before publishing.
+    The name is whatever ``SIDECAR_SUFFIX`` says (``.eng.dubtitles`` by default). ``.dub.en.*``
+    files are dub captions from the release or a downloader, not ours, and are not listed (#479).
     """
     if suffixes is None:
         configured = os.environ.get("SIDECAR_SUFFIX", ".eng.dubtitles") or ".eng.dubtitles"
-        suffixes = [".dub.en.ass", ".dub.en.srt", configured + ".ass", configured + ".srt"]
+        suffixes = [configured + ".ass", configured + ".srt"]
     seen, out = set(), []
     for suff in suffixes:
         p = stem + suff
@@ -429,7 +423,7 @@ def summary_lines(report: dict) -> list[str]:
         out.append(
             f"{s['show']:<{width}}  ep={s['episodes']:<4} "
             f"axes[dub={a['native-dub']} trans={a['native-translation']} both={a['both']} none={a['none']}]  "
-            f"routes[sourced={r['sourced']} generate={r['generate']} unfillable={r['unfillable']}]  "
+            f"routes[generate={r['generate']} unfillable={r['unfillable']}]  "
             f"sidecar={s['sidecar_present']} stamp[ok={s['stamp_current']} stale={s['stamp_stale']} "
             f"none={s['unstamped']}]"
         )
@@ -439,7 +433,7 @@ def summary_lines(report: dict) -> list[str]:
         f"TOTAL shows={t['shows']} episodes={t['episodes']} "
         f"axes[dub={t['axes']['native-dub']} trans={t['axes']['native-translation']} "
         f"both={t['axes']['both']} none={t['axes']['none']}] "
-        f"routes[sourced={t['routes']['sourced']} generate={t['routes']['generate']} "
+        f"routes[generate={t['routes']['generate']} "
         f"unfillable={t['routes']['unfillable']}]"
     )
     return out
