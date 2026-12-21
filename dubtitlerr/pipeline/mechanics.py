@@ -171,6 +171,33 @@ def plain_runs(text: str) -> list[str]:
     return [run for run in runs if run]
 
 
+def apply(text: str, only: tuple[str, ...] | None = None) -> tuple[str, dict[str, int]]:
+    """Run the rules over one event and give the text back with its tags and breaks intact.
+
+    ``only`` limits the pass to named rules (a caller may want just ``lone_lower_i``); the
+    default is every text rule. Returns the new text and a per-rule count of the runs each
+    changed, so a caller's report says what the pass did rather than that it ran.
+
+    Idempotent: every rule's output is a fixed point of itself, which the tests pin. Italics
+    are not applied -- that rule is structural and only reports.
+    """
+    wanted = [rule for rule in RULES if only is None or rule.name in only]
+    if not wanted:
+        return text, {}
+    pieces = re.split(r"(\{[^}]*\}|\\[Nn])", text)
+    counts: dict[str, int] = {}
+    for index, piece in enumerate(pieces):
+        if not piece or piece.startswith("{") or piece in ("\\N", "\\n"):
+            continue
+        for rule in wanted:
+            fixed = rule.fix(piece)
+            if fixed != piece:
+                counts[rule.name] = counts.get(rule.name, 0) + 1
+                piece = fixed
+        pieces[index] = piece
+    return "".join(pieces), counts
+
+
 def is_unclosed_italic(text: str) -> bool:
     """True when an event turns italics on more often than it turns them off."""
     return len(_ITALIC_ON.findall(text)) > len(_ITALIC_OFF.findall(text))

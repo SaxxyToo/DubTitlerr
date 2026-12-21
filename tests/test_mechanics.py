@@ -120,3 +120,33 @@ def test_break_splits_the_runs():
 def test_rule_names_cover_every_rule():
     assert len(m.rule_names()) == len(m.RULES) + 1
     assert m.ITALIC_RULE in m.rule_names()
+
+
+# --- applying, not just reporting -------------------------------------------
+
+
+def test_apply_keeps_tags_and_breaks():
+    text = r"{\pos(960,930)\fs80}go , now .\Nand  again"
+    fixed, counts = m.apply(text)
+    assert fixed == r"{\pos(960,930)\fs80}go, now.\Nand again"
+    assert counts == {"space_before_punct": 1, "double_space": 1}
+
+
+def test_apply_only_runs_the_named_rules():
+    text = "go , now . and i"
+    fixed, counts = m.apply(text, only=("lone_lower_i",))
+    assert fixed == "go , now . and I"
+    assert counts == {"lone_lower_i": 1}
+
+
+def test_apply_is_idempotent():
+    text = r"{\i1}i  don't , know... ."
+    once, _ = m.apply(text)
+    twice, counts = m.apply(once)
+    assert twice == once
+    assert counts == {}
+
+
+def test_apply_leaves_caption_text_alone():
+    text = r"- Where are we going?\N- Home."
+    assert m.apply(text) == (text, {})
