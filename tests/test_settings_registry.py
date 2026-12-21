@@ -50,6 +50,7 @@ FIRST_WAVE = {
         "REPAIR_EPISODE_DEADLINE",
     ],
     "output": [
+        "SIGNS_MERGE",
         "DUB_FANSUB_FONT",
         "SIGNS_CROSS_TRACK_DEDUP",
         "REVIEW_GATE_SHOWS",
