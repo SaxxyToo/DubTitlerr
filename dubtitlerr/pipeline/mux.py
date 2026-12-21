@@ -3,8 +3,8 @@
 "Dubtitles" subtitle track, set the English audio as the default, and (the whole
 point of muxing) carry the embedded fonts so signs render in their correct typeface.
 
-Per video that has a sibling dubtitle sidecar (``.eng.dubtitles.ass`` for an mkv with
-signs/songs, else ``.eng.dubtitles.srt`` for an mp4 dialogue-only episode):
+Per video that has a sibling dubtitle sidecar (the working ``.eng.dubtitles.ass.work`` for an mkv with
+signs/songs, else ``.eng.dubtitles.srt.work`` for a dialogue-only episode; #429):
   * SKIP if already muxed — a valid, current-in-both-tiers ``.dubtitles.done``
     stamp (stat-only). This is the ONLY skip guard: the old "embedded Dubtitles track"
     ffprobe backstop is gone, because a re-mux now REPLACES the old track rather than
@@ -56,15 +56,17 @@ import subprocess
 import sys
 import time
 
-from dubtitlerr.core import artifact_store, media_select, unresolved
+from dubtitlerr.core import artifact_store, media_select, names, unresolved
 from dubtitlerr.core.common import (
     MEDIA_GID,
     MEDIA_UID,
     SIDECAR_MODE,
     STAMP_SUFFIX,
     TRACK_NAME,
+    adopt_legacy_work,
     find_video,
     is_our_track,
+    legacy_work_source,
     log,
     read_stages,
     read_stamp,
@@ -103,8 +105,10 @@ KEEP_LANGS = set(os.environ.get("KEEP_LANGS", "eng,en,dut,nld,nl,und,").split(",
 DUR_TOL = float(os.environ.get("DUR_TOL", "2"))
 MIN_FREE_GB = float(os.environ.get("MIN_FREE_GB", "5"))  # skip a remux if the pool is this low
 SIZE_FACTOR = 1.1  # temp ~ source size (+headroom)
-ASS_SUFFIX = ".eng.dubtitles.ass"
-SRT_SUFFIX = ".eng.dubtitles.srt"
+# The WORKING files the earlier stages build (#429). Their ``.work`` extension is one no
+# player reads; in sidecar mode publish swaps the finished file into the delivered name.
+ASS_SUFFIX = names.WORK_ASS
+SRT_SUFFIX = names.WORK_SRT
 # OUTPUT_MODE decides how a finished episode is DELIVERED.
 #   mux (default): embed the subtitle as the "Dubtitles" track; the video is rewritten.
 #   sidecar: leave the assembled subtitle beside the video and never touch the video.
@@ -115,9 +119,10 @@ OUTPUT_MODE = (os.environ.get("OUTPUT_MODE", "mux") or "mux").strip().lower()
 if OUTPUT_MODE not in ("mux", "sidecar"):
     log(f"WARNING: OUTPUT_MODE={OUTPUT_MODE!r} is not mux|sidecar — using 'mux'")
     OUTPUT_MODE = "mux"
-# Sidecar mode filename: <stem><SIDECAR_SUFFIX>.<ass|srt>. The default is the pipeline's
-# own artifact name (and upstream's): <stem>.eng.dubtitles.<ext>. The .dub.en.<ext> names
-# belong to sourced dubtitles and are never a delivery target for our files.
+# Sidecar mode filename: <stem><SIDECAR_SUFFIX>.<ass|srt>. The default is the house name
+# (and upstream's): <stem>.eng.dubtitles.<ext>. Only publish writes it (#429); the stages
+# before it work on <stem>.eng.dubtitles.<ext>.work. The .dub.en.<ext> names belong to
+# sourced dubtitles and are never a delivery target for our files.
 SIDECAR_SUFFIX = os.environ.get("SIDECAR_SUFFIX", ".eng.dubtitles") or ".eng.dubtitles"
 # Never let the KEEP_LANGS whitelist delete a subtitle track. Off by default (every
 # install that has not opted in keeps the upstream behaviour); turn it on when a
@@ -545,6 +550,21 @@ def delivered(stem: str) -> bool:
     return already_delivered(read_stamp(stem + STAMP_SUFFIX), video)
 
 
+def has_work(stem: str) -> bool:
+    """True when this stem has a working subtitle for the merge pass (#429).
+
+    A pre-#429 working copy at the delivered name is adopted first (a copy, see
+    common.adopt_legacy_work). An episode whose only file is its delivered subtitle has
+    nothing to publish -- a stale one waits for generate to rebuild it.
+    """
+    video = find_video(stem)
+    if video is not None:
+        adopted = adopt_legacy_work(stem, video, OUTPUT_MODE)
+        if adopted:
+            log(f"  adopted the working copy {os.path.basename(adopted)}")
+    return bool(names.work_files(stem))
+
+
 def original_state(stem: str, *, video: str | None = None) -> tuple[str, str]:
     """(state, reason) — the English-original gate for one stem, FAIL CLOSED (#307).
 
@@ -652,6 +672,11 @@ def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
                         )
                     except OSError:
                         ours = False
+            # The house name is ours by construction: nothing else writes .eng.dubtitles, and
+            # before #429 the pipeline rewrote it in place on every pass. The re-pass stages
+            # (presentation, restoration) still edit a delivered file in place, so its digest
+            # is not evidence against it.
+            ours = ours or os.path.basename(dest).endswith(names.HOUSE_SUFFIXES)
             if os.path.exists(dest) and not ours:
                 log(f"  REFUSED: {os.path.basename(dest)} exists and was not written by this pipeline; leaving it untouched")
                 write_stage(stem, "mux", "refused", "foreign-file")
@@ -676,6 +701,7 @@ def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
             "sha256": _file_sha256(dest),
         }
         write_stamp(stamp, orig, stages=stages, mode="sidecar", output=output)
+        _drop_superseded_delivery(stem, dest)
         write_stage(stem, "mux", "ok")
         # Capture AFTER the stamp exists: on a first delivery the report must see the new
         # mode/size/mtime, and on re-delivery it must not carry the previous stamp's values.
@@ -697,6 +723,26 @@ def finalize_sidecar(orig, stem, src, stamp, apply) -> str:
             # Advisory stage note: a failed write must not mask the sidecar-finalize error being reported.
             pass
         return "sidecar-write-failed"
+
+
+def _drop_superseded_delivery(stem, dest):
+    """Remove our previous delivery under the OTHER extension, so a player never offers two.
+
+    An episode that shipped as ``.ass`` (signs merged) and re-publishes as ``.srt``, or the
+    reverse, would otherwise keep both beside the video (#429). Only a house-named file is
+    removed: a custom SIDECAR_SUFFIX may name a file somebody else writes. Best effort.
+    """
+    for ext in (".ass", ".srt"):
+        other = stem + SIDECAR_SUFFIX + ext
+        if os.path.abspath(other) == os.path.abspath(dest) or not os.path.basename(other).endswith(names.HOUSE_SUFFIXES):
+            continue
+        try:
+            os.remove(other)
+            log(f"  removed the superseded {os.path.basename(other)}")
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            log(f"  WARNING: could not remove the superseded {os.path.basename(other)} ({e})")
 
 
 def _file_sha256(path):
@@ -838,6 +884,18 @@ def process(orig, apply):
     stamp = stem + STAMP_SUFFIX
     src = sub_source(stem)
     if src is None:
+        # A pre-#429 working copy at the delivered name (merge_pass adopts it through
+        # --adopt; a direct mux run must too). A plan only reports what would be published.
+        legacy = legacy_work_source(stem, orig, OUTPUT_MODE)
+        if legacy is not None and not apply:
+            src = legacy + names.WORK_EXT
+        elif legacy is not None:
+            src = adopt_legacy_work(stem, orig, OUTPUT_MODE)
+    if src is None:
+        # Publish consumes the working file, so a delivered episode has none left: report
+        # it as delivered, not as an episode that never had a subtitle.
+        if already_delivered(read_stamp(stamp), orig):
+            return "already-sidecar" if OUTPUT_MODE == "sidecar" else "already-muxed"
         return "no-sub"
     if src.endswith(SRT_SUFFIX):
         # sub_source() falls back from .ass to .srt with no way to tell "no
@@ -955,8 +1013,10 @@ def process(orig, apply):
                     os.remove(orig)  # mp4->mkv: drop the OLD library link (partner survives)
                 except OSError as e:
                     log(f"  WARNING: muxed and stamped, but removing {os.path.basename(orig)} failed ({e})")
-            # ASS_SUFFIX + ".part": left by a SIGKILL during dub_signs_merge's install
-            for suff in (ASS_SUFFIX, SRT_SUFFIX, ASS_SUFFIX + ".part"):
+            # ASS_SUFFIX + ".part": left by a SIGKILL during dub_signs_merge's install. The
+            # house names are pre-#429 working copies (or a sidecar from before a switch to
+            # mux mode): the embedded track replaces them.
+            for suff in (ASS_SUFFIX, SRT_SUFFIX, ASS_SUFFIX + ".part", *names.HOUSE_SUFFIXES):
                 try:
                     os.remove(stem + suff)
                 except OSError:
@@ -1038,10 +1098,18 @@ def main(argv=None):
         "all English (processed like a dub since #415), 1 when it is a dub show, 2 when the "
         "probe failed (fail closed: merge_pass.sh skips and retries next pass)",
     )
+    ap.add_argument(
+        "--adopt",
+        metavar="STEM",
+        help="exit 0 when this stem has a working subtitle to assemble or publish, adopting a "
+        "pre-#429 working copy at the delivered name first (a copy); 1 when there is nothing to do",
+    )
     ap.add_argument("paths", nargs="*", help="explicit video paths; else walk MUX_ROOTS")
     a = ap.parse_args(argv)
     if a.delivered:
         return 0 if delivered(a.delivered) else 1
+    if a.adopt:
+        return 0 if has_work(a.adopt) else 1
     if a.english_original:
         # Record skips here because they never reach publication. The shell requires
         # the printed verdict as well as the exit code before starting repair.

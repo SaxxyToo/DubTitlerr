@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild ``<stem>.eng.dubtitles.srt`` from the episode's ALREADY-MUXED Dubtitles track.
+"""Rebuild the working ``<stem>.eng.dubtitles.srt.work`` from the episode's ALREADY-MUXED Dubtitles track.
 
 Companion to recreate_srt.py, for the harder half of a transcribe-tier regeneration.
 recreate_srt.py rebuilds the sidecar from ``<stem>.dubtitles.conf.json``; this one is for
@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pysubs2
 
+from dubtitlerr.core import names
 from dubtitlerr.core.common import STYLE_NAME, extract_sub, is_our_track, log, stream_title, ts_srt
 from dubtitlerr.core.common import subprocess as _sp
 
@@ -148,7 +149,7 @@ def main():
     counts = {}
     for video in args:
         stem = os.path.splitext(video)[0]
-        out = stem + ".eng.dubtitles.srt"
+        out = stem + names.WORK_SRT  # the working name (#429): publish swaps it into place
         if not apply:
             res = (
                 "exists"

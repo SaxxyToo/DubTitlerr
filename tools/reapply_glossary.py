@@ -26,7 +26,7 @@ Flow per episode
 1. read ``<stem>.dubtitles.conf.json``
 2. ``glossary.correct()`` every card
 3. if nothing changed -> leave the episode completely untouched
-4. ``--apply``: rewrite conf.json, render ``<stem>.eng.dubtitles.srt``, drop the
+4. ``--apply``: rewrite conf.json, render the working ``<stem>.eng.dubtitles.srt.work``, drop the
    ``.dubtitles.done`` stamp
 
 Step 4 stops there on purpose. Dropping the stamp with a sidecar present is exactly the
@@ -53,12 +53,12 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from dubtitlerr.core import artifact_store
+from dubtitlerr.core import artifact_store, names
 from dubtitlerr.core.common import MEDIA_GID, MEDIA_UID, atomic_write, read_conf, read_words, ts_srt, write_conf
 from dubtitlerr.glossary import glossary
 
 CONF_SUFFIX = ".dubtitles.conf.json"
-SRT_SUFFIX = ".eng.dubtitles.srt"
+SRT_SUFFIX = names.WORK_SRT  # the working srt (#429)
 GLOSSARY_DIR = os.environ.get("GLOSSARY_DIR", "/config/glossaries")
 
 

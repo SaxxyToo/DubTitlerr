@@ -23,7 +23,7 @@ import pysubs2
 # The per-episode internal artifacts (words, conf, qc, cuts, stamps, stages ...) live in ONE
 # SQLite store in the config volume, not beside the media (P39). stdlib-only, and it imports
 # nothing from here, so this is a leaf import like atomic_file.
-from dubtitlerr.core import artifact_store, llm_reply, llm_transport
+from dubtitlerr.core import artifact_store, llm_reply, llm_transport, names
 
 # The heartbeat document (readers here, writers in the shell loops) is stdlib-only for the same
 # reason atomic_file is: the loops' CLI must import it from an app dir with no pysubs2.
@@ -889,11 +889,11 @@ def failed_stage(stem: str, only=None) -> str | None:
     other keys, so the first failure wins deterministically whatever order the sidecar was
     written in. `only` (an iterable of stage names) limits the check to those stages."""
     recs = read_stages(stem)
-    names = [st for st in STAGE_ORDER if st in recs] + [st for st in recs if st not in STAGE_ORDER]
+    order = [st for st in STAGE_ORDER if st in recs] + [st for st in recs if st not in STAGE_ORDER]
     if only is not None:
         only = set(only)
-        names = [st for st in names if st in only]
-    for stage in names:
+        order = [st for st in order if st in only]
+    for stage in order:
         if recs[stage].get("outcome") not in _PASSED_OUTCOMES:
             return stage
     return None
@@ -913,6 +913,54 @@ def stale_version_stamp(stamp: dict | None, video: str) -> bool:
     if not stamp or not stamp.get("muxed") or not _stamp_matches_file(stamp, video):
         return False
     return bool(stale_tiers(stamp, video))
+
+
+def output_mode() -> str:
+    """The running OUTPUT_MODE, read the way ``mux.OUTPUT_MODE`` reads it."""
+    return (os.environ.get("OUTPUT_MODE", "mux") or "mux").strip().lower()
+
+
+def legacy_work_source(stem: str, video: str, mode: str | None = None) -> str | None:
+    """The house-named subtitle that :func:`adopt_legacy_work` would copy, or None (#429).
+
+    Before #429 the pipeline built its subtitle at the delivered name, so an episode in
+    flight at the upgrade -- awaiting assembly, parked by the gate, held for review, or
+    reopened by a tool that dropped its stamp -- has its only working copy at that name.
+    It is adopted when there is no working file yet and the episode is not delivered for
+    ``mode``. A stale-VERSION stamp is not adopted: that file is last version's output and
+    the episode regenerates, exactly as before.
+    """
+    if names.work_files(stem):
+        return None
+    stamp = read_stamp(stem + STAMP_SUFFIX)
+    if stamp_valid(stamp, video) and stamp_mode(stamp) == (mode or output_mode()):
+        return None
+    if stale_version_stamp(stamp, video):
+        return None
+    for house in names.HOUSE_SUFFIXES:
+        if os.path.exists(stem + house):
+            return stem + house
+    return None
+
+
+def adopt_legacy_work(stem: str, video: str, mode: str | None = None) -> str | None:
+    """Copy a legacy house-named working subtitle to its ``.work`` name; return the new path.
+
+    A COPY, never a move: the house file may be what viewers are watching (a delivered
+    episode whose stamp was dropped), and publish replaces it in one swap. Best effort:
+    an unreadable source or a failed write leaves things as they were and returns None.
+    """
+    src = legacy_work_source(stem, video, mode)
+    if src is None:
+        return None
+    dest = src + names.WORK_EXT
+    try:
+        with open(src, "rb") as f:
+            data = f.read()
+        atomic_write_bytes(dest, data, mode=MODE_KEEP)
+    except OSError:
+        return None
+    return dest
 
 
 def find_video(stem):

@@ -22,8 +22,8 @@ from dubtitlerr.core import artifact_store, common, decisions
 from dubtitlerr.review import review_apply
 
 CONF = ".dubtitles.conf.json"
-SRT = ".eng.dubtitles.srt"
-ASS = ".eng.dubtitles.ass"
+SRT = ".eng.dubtitles.srt.work"  # the working names (#429)
+ASS = ".eng.dubtitles.ass.work"
 
 
 def _has_stamp(stem):
@@ -404,3 +404,20 @@ def test_a_rejection_reopens_because_it_reverts_a_repair_that_already_shipped(tm
     assert res["changed"] == 1, "a rejection must still reopen -- it reverts what shipped"
     assert not _has_stamp(stem)
     assert "I saw spondum" in open(stem + SRT).read(), "and the rebuilt srt carries the ASR text"
+
+
+def test_a_verdict_never_touches_the_delivered_subtitle(tmp_path):
+    """#429: the re-open writes the WORKING srt and drops a stale working .ass; the delivered
+    .ass viewers are watching stays until the merge pass publishes over it."""
+    rows = [{"start": 0.0, "end": 2.0, "text": "I saw spondum"}]
+    stem = _muxed(tmp_path, "ep_delivered", rows, ass=True)
+    delivered = stem + ".eng.dubtitles.ass"
+    with open(delivered, "w", encoding="utf-8") as f:
+        f.write("[Script Info]\nshipped\n")
+    store = decisions.record({}, "I saw spondum", "I saw Spandam", "reject")
+
+    res = review_apply.apply_episode(stem, store, apply=True)
+
+    assert res["ass_dropped"] is True  # the stale WORKING .ass
+    assert os.path.exists(stem + SRT)
+    assert open(delivered, encoding="utf-8").read() == "[Script Info]\nshipped\n"

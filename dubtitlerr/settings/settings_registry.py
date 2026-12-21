@@ -212,7 +212,7 @@ _wave('DUB_FANSUB_FONT', 'output', 'Match the fansub font', 'Reuse the font the 
 _wave('SIGNS_CROSS_TRACK_DEDUP', 'output', 'Drop duplicate signs across tracks', 'Remove a sign that two fansub tracks both carry.', 'bool', True, 'merge', 'next_merge_pass')
 _wave('REVIEW_GATE_SHOWS', 'output', 'Shows held for review', 'Colon-separated show folder names whose unreviewed repairs are held back before delivery; an episode with no applied repair is not held.', 'string', '', 'merge', 'next_merge_pass', pattern=r"[^,]{0,512}", pattern_help='use colon-separated show folder names')
 _wave('REVIEW_GATE_STALE_DAYS', 'output', 'Review gate stale after (days)', 'Days after which a held episode only gets a log line; it stays held.', 'float', 7.0, 'merge', 'next_merge_pass', min=0, max=3650)
-_wave('OUTPUT_MODE', 'output', 'Output mode', 'mux embeds the subtitle as a Dubtitles track and rewrites the video; sidecar leaves it beside the video and never rewrites the video.', 'enum', 'mux', 'merge', 'next_merge_pass', enum=['mux', 'sidecar'])
+_wave('OUTPUT_MODE', 'output', 'Output mode', 'mux embeds the subtitle as a Dubtitles track and rewrites the video; sidecar leaves it beside the video and never rewrites the video.', 'enum', 'mux', ['gen', 'merge'], 'next_merge_pass', enum=['mux', 'sidecar'])
 _wave('PUBLISH_GATE', 'output', 'Publish gate', 'Refuse to deliver a subtitle that is not one: uncovered, unpunctuated, off-screen or misheard. Off publishes whatever the pipeline assembled.', 'bool', True, 'merge', 'next_merge_pass')
 _wave('GATE_FIX', 'output', 'Repair a gate refusal', 'On a publish-gate refusal, make one deterministic repair attempt (re-wrap, split, trim to the card\'s own speech) and re-gate before parking the episode. Off parks it as refused immediately.', 'bool', True, 'merge', 'next_merge_pass')
 _wave('PRESENTATION_REPASS', 'output', 'Re-pass card structure', 'Rebuild a delivered episode card structure and display timing from its word timestamps, once per presentation epoch, before repair and mux skip it. Off leaves delivered files untouched.', 'bool', True, 'merge', 'next_merge_pass')
@@ -305,7 +305,7 @@ WHISPER_DIALOGUE_CENTER^transcription^bool^true^gen^next_show^-^Dialogue channel
 SEASON_PRIORITY_FILE^transcription^string^""^gen^next_show^-^Season priority file^File ordering seasons within a show.
 SEASON_START^transcription^int^0^gen^next_show^-^First season^Season the sweep starts from.
 DUR_TOL^output^float^2^merge^next_merge_pass^-^Duration tolerance (s)^Largest length difference allowed between video and subtitles.
-DUB_SUFFIX^output^string^".eng.dubtitles.srt"^merge^next_merge_pass^-^Sidecar suffix^File suffix of the dubtitle sidecar.
+DUB_SUFFIX^output^string^""^merge^next_merge_pass^retired^Sidecar suffix (retired)^Retired 2026-12-20 (#429): the signs merge reads the working subtitle (.eng.dubtitles.srt.work); the delivered name is set by SIDECAR_SUFFIX. The row stays so a stored value still validates.
 MINE_EXTRACT_TIMEOUT^glossary^float^600^gen^next_show^-^Mining extract timeout (s)^Limit for extracting one embedded track.
 MINE_EPISODE_TIMEOUT^glossary^float^180^gen^next_show^-^Mining episode timeout (s)^Abort one episode's mining after this long so a stuck file cannot wedge the sweep.
 SNAP_TO_CUTS^output^bool^true^gen^next_show^-^Snap to shot changes^Move a card boundary onto a scene cut when one is within a quarter second.

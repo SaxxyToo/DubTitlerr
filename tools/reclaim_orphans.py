@@ -86,6 +86,8 @@ VIDEO_EXTS = (".mkv", ".mp4", ".m4v")
 REKEY_SUFFIXES = (
     ".eng.dubtitles.srt",
     ".eng.dubtitles.ass",
+    ".eng.dubtitles.srt.work",  # the working copies (#429)
+    ".eng.dubtitles.ass.work",
 )
 
 # Store kinds that must NOT follow the rename:

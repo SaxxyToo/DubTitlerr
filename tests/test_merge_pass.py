@@ -130,7 +130,7 @@ def test_apostrophe_stem_records_real_crash_fallback(tmp_path, monkeypatch):
 
     stem = str(root / "JoJo's Bizarre Adventure" / "S01E01")
     os.makedirs(os.path.dirname(stem), exist_ok=True)
-    for suffix in (".eng.dubtitles.ass", ".mkv"):
+    for suffix in (".eng.dubtitles.ass.work", ".mkv"):
         with open(stem + suffix, "w"):
             pass
 
@@ -184,6 +184,11 @@ def _stage():
             del sys.modules[_k]
         from dubtitlerr.pipeline import mux as _real_mux
         sys.exit(0 if _real_mux.delivered(sys.argv[sys.argv.index("--delivered") + 1]) else 1)
+    if "--adopt" in sys.argv:  # the real #429 adoption, like --delivered above
+        for _k in [_k for _k in list(sys.modules) if _k == "dubtitlerr" or _k.startswith("dubtitlerr.")]:
+            del sys.modules[_k]
+        from dubtitlerr.pipeline import mux as _real_mux
+        sys.exit(0 if _real_mux.has_work(sys.argv[sys.argv.index("--adopt") + 1]) else 1)
     if "--english-original" in sys.argv:  # the probe needs a real video; tests choose the answer
         mode = os.environ.get("STUB_ENGLISH_ORIGINAL")
         if mode == "crash":
@@ -200,7 +205,7 @@ def _stage():
     name = {name!r}
     arg = sys.argv[-1]
     stem = arg
-    for suffix in (".dubtitles.conf.json", ".eng.dubtitles.srt", ".mkv", ".mp4"):
+    for suffix in (".dubtitles.conf.json", ".eng.dubtitles.srt.work", ".mkv", ".mp4"):
         if arg.endswith(suffix):
             stem = arg[: -len(suffix)]
             break
@@ -234,8 +239,8 @@ def _stage():
         sys.exit(0)
     common.write_stage(stem, name, "ok")
     if name == "signs":
-        open(stem + ".eng.dubtitles.ass", "w").close()
-        os.remove(stem + ".eng.dubtitles.srt")
+        open(stem + ".eng.dubtitles.ass.work", "w").close()
+        os.remove(stem + ".eng.dubtitles.srt.work")
     if late_crash:
         sys.exit(3)
 
@@ -268,9 +273,9 @@ def _episode(tmp_path, with_ass=False):
     stem.parent.mkdir(parents=True)
     (tmp_path / "calls.log").write_text("")
     (stem.parent / "ep01.mkv").write_text("")
-    (stem.parent / "ep01.eng.dubtitles.srt").write_text("")
+    (stem.parent / "ep01.eng.dubtitles.srt.work").write_text("")
     if with_ass:
-        (stem.parent / "ep01.eng.dubtitles.ass").write_text("")
+        (stem.parent / "ep01.eng.dubtitles.ass.work").write_text("")
     return root, str(stem)
 
 
@@ -430,7 +435,7 @@ def test_failed_counts_from_several_xargs_batches_are_summed(tmp_path, monkeypat
 def _second_episode(root):
     d = root / "Show"
     (d / "ep02.mkv").write_text("")
-    (d / "ep02.eng.dubtitles.srt").write_text("")
+    (d / "ep02.eng.dubtitles.srt.work").write_text("")
 
 
 def test_stop_flag_preset_processes_no_stem_but_the_pass_still_reports(tmp_path):
@@ -534,7 +539,7 @@ def test_a_stopped_repair_holds_the_stem_back_and_the_next_pass_retries_it(tmp_p
     row = {"text": "garbled line here", "avg_logprob": -0.9, "no_speech_prob": 0.1}
     rows = [{**row, "start": k * 3.0, "end": k * 3.0 + 2.0} for k in range(3)]
     store_seed.conf(str(root / "Show" / "ep01.dubtitles.conf.json"), rows)
-    srt = root / "Show" / "ep01.eng.dubtitles.srt"
+    srt = root / "Show" / "ep01.eng.dubtitles.srt.work"
     srt.write_text("1\n00:00:00,000 --> 00:00:02,000\nSHIPPED\n\n")
     shipped = srt.read_bytes()
 
@@ -543,7 +548,7 @@ def test_a_stopped_repair_holds_the_stem_back_and_the_next_pass_retries_it(tmp_p
     assert calls == ["repair ep01"], (calls, res.stdout, res.stderr)
     assert "skip mux: repair failed (stopped)" in res.stdout
     assert srt.read_bytes() == shipped
-    assert not (root / "Show" / "ep01.eng.dubtitles.ass").exists()
+    assert not (root / "Show" / "ep01.eng.dubtitles.ass.work").exists()
 
     flag.unlink()  # the next window: no stop flag
     res2, calls2 = _gated_run(tmp_path, root)
@@ -560,7 +565,7 @@ def _two_shows(tmp_path):
         d = root / show
         d.mkdir(parents=True)
         (d / "ep01.mkv").write_text("")
-        (d / "ep01.eng.dubtitles.srt").write_text("")
+        (d / "ep01.eng.dubtitles.srt.work").write_text("")
     (tmp_path / "calls.log").write_text("")
     rdir = tmp_path / "requests"
     rdir.mkdir()
@@ -581,9 +586,9 @@ def test_sweep_off_merges_only_the_show_with_a_request(tmp_path):
     (rdir / "r1.json").write_text(json.dumps({"id": "r1", "show": "Requested", "status": "pending"}))
     res, calls = _gated_run(tmp_path, root, extra_env={"LIBRARY_SWEEP": "false", "REQUESTS_DIR": str(rdir)})
     assert calls  # the requested show was processed
-    assert (root / "Requested" / "ep01.eng.dubtitles.ass").exists()
-    assert (root / "Second" / "ep01.eng.dubtitles.srt").exists()
-    assert not (root / "Second" / "ep01.eng.dubtitles.ass").exists()
+    assert (root / "Requested" / "ep01.eng.dubtitles.ass.work").exists()
+    assert (root / "Second" / "ep01.eng.dubtitles.srt.work").exists()
+    assert not (root / "Second" / "ep01.eng.dubtitles.ass.work").exists()
     assert "MERGE PASS COMPLETE" in res.stdout, res.stdout + res.stderr
 
 
@@ -592,8 +597,8 @@ def test_sweep_off_counts_a_finished_request_in_the_done_dir(tmp_path):
     (rdir / "done").mkdir()
     (rdir / "done" / "r1.json").write_text(json.dumps({"id": "r1", "show": "Requested", "status": "done"}))
     res, _ = _gated_run(tmp_path, root, extra_env={"LIBRARY_SWEEP": "off", "REQUESTS_DIR": str(rdir)})
-    assert (root / "Requested" / "ep01.eng.dubtitles.ass").exists()
-    assert not (root / "Second" / "ep01.eng.dubtitles.ass").exists()
+    assert (root / "Requested" / "ep01.eng.dubtitles.ass.work").exists()
+    assert not (root / "Second" / "ep01.eng.dubtitles.ass.work").exists()
 
 
 def test_sweep_off_with_no_request_touches_nothing_and_says_so(tmp_path):
@@ -604,7 +609,7 @@ def test_sweep_off_with_no_request_touches_nothing_and_says_so(tmp_path):
     assert calls == []
     assert res.stdout.count("LIBRARY_SWEEP is off") == 1, res.stdout
     for show in ("Requested", "Second"):
-        assert not (root / show / "ep01.eng.dubtitles.ass").exists()
+        assert not (root / show / "ep01.eng.dubtitles.ass.work").exists()
 
 
 def _two_seasons(tmp_path):
@@ -613,7 +618,7 @@ def _two_seasons(tmp_path):
         d = root / "Requested" / season
         d.mkdir(parents=True)
         (d / f"{ep}.mkv").write_text("")
-        (d / f"{ep}.eng.dubtitles.srt").write_text("")
+        (d / f"{ep}.eng.dubtitles.srt.work").write_text("")
     (tmp_path / "calls.log").write_text("")
     rdir = tmp_path / "requests"
     rdir.mkdir()
@@ -633,8 +638,8 @@ def test_sweep_off_merges_only_the_requested_season(tmp_path):
     root, rdir = _two_seasons(tmp_path)
     _season_request(rdir, 1)
     res, calls = _gated_run(tmp_path, root, extra_env={"LIBRARY_SWEEP": "false", "REQUESTS_DIR": str(rdir)})
-    assert (root / "Requested" / "Season 01" / "Show - S01E01.eng.dubtitles.ass").exists(), res.stdout + res.stderr
-    assert not (root / "Requested" / "Season 02" / "Show - S02E01.eng.dubtitles.ass").exists()
+    assert (root / "Requested" / "Season 01" / "Show - S01E01.eng.dubtitles.ass.work").exists(), res.stdout + res.stderr
+    assert not (root / "Requested" / "Season 02" / "Show - S02E01.eng.dubtitles.ass.work").exists()
     assert calls and not any("S02E01" in c for c in calls), calls
     assert "MERGE PASS COMPLETE" in res.stdout, res.stdout + res.stderr
 
@@ -644,8 +649,8 @@ def test_sweep_off_a_whole_show_request_still_merges_every_season(tmp_path):
     root, rdir = _two_seasons(tmp_path)
     (rdir / "r1.json").write_text(json.dumps({"id": "r1", "show": "Requested", "status": "pending"}))
     res, _ = _gated_run(tmp_path, root, extra_env={"LIBRARY_SWEEP": "false", "REQUESTS_DIR": str(rdir)})
-    assert (root / "Requested" / "Season 01" / "Show - S01E01.eng.dubtitles.ass").exists(), res.stdout + res.stderr
-    assert (root / "Requested" / "Season 02" / "Show - S02E01.eng.dubtitles.ass").exists()
+    assert (root / "Requested" / "Season 01" / "Show - S01E01.eng.dubtitles.ass.work").exists(), res.stdout + res.stderr
+    assert (root / "Requested" / "Season 02" / "Show - S02E01.eng.dubtitles.ass.work").exists()
 
 
 def test_sweep_on_ignores_a_season_request(tmp_path):
@@ -653,15 +658,15 @@ def test_sweep_on_ignores_a_season_request(tmp_path):
     root, rdir = _two_seasons(tmp_path)
     _season_request(rdir, 1)
     _gated_run(tmp_path, root, extra_env={"LIBRARY_SWEEP": "true", "REQUESTS_DIR": str(rdir)})
-    assert (root / "Requested" / "Season 02" / "Show - S02E01.eng.dubtitles.ass").exists()
+    assert (root / "Requested" / "Season 02" / "Show - S02E01.eng.dubtitles.ass.work").exists()
 
 
 def test_sweep_on_still_merges_every_show(tmp_path):
     # Guard: today's behaviour. Passes before the change too.
     root, rdir = _two_shows(tmp_path)
     res, calls = _gated_run(tmp_path, root, extra_env={"LIBRARY_SWEEP": "true", "REQUESTS_DIR": str(rdir)})
-    assert (root / "Requested" / "ep01.eng.dubtitles.ass").exists()
-    assert (root / "Second" / "ep01.eng.dubtitles.ass").exists()
+    assert (root / "Requested" / "ep01.eng.dubtitles.ass.work").exists()
+    assert (root / "Second" / "ep01.eng.dubtitles.ass.work").exists()
 
 
 # --- adopting another pipeline's .dub.en sidecar (ADOPT_DUB_EN) --------------------------
@@ -685,7 +690,7 @@ def test_a_dub_en_sidecar_is_never_adopted(tmp_path):
     res2, calls2 = _gated_run(tmp_path, root, extra_env={"ADOPT_DUB_EN": "1"})
     assert calls2 == [], (calls2, res2.stdout, res2.stderr)
     assert dub.exists(), "a sourced sidecar is never renamed"
-    assert not (show / "ep01.eng.dubtitles.ass").exists()
+    assert not (show / "ep01.eng.dubtitles.ass.work").exists()
 
 
 def test_publish_gate_blocks_mux_when_the_sidecar_cannot_be_validated(tmp_path):
@@ -833,7 +838,7 @@ def test_an_extras_folder_is_still_skipped_when_the_root_itself_contains_an_extr
     for p in (stem, extra):
         p.parent.mkdir(parents=True, exist_ok=True)
         (p.parent / (p.name + ".mkv")).write_text("")
-        (p.parent / (p.name + ".eng.dubtitles.srt")).write_text("")
+        (p.parent / (p.name + ".eng.dubtitles.srt.work")).write_text("")
     (tmp_path / "calls.log").write_text("")
     res, calls = _gated_run(tmp_path, root)
     assert [c for c in calls if c.startswith("repair")] == ["repair ep01"], (calls, res.stdout, res.stderr)
@@ -855,8 +860,12 @@ def test_presentation_repass_stamps_a_delivered_episode_once(tmp_path, monkeypat
         json.load(open(os.path.join(art, "toradora_s01e24_presentation.words.json"))),
     )
     artifact_store.put_json(stem, "done", {})
+    # Restoration is off: this is the presentation stamp's test. With no reachable model a
+    # restoration pass is partial and unstamped, and its next pass may settle one more card.
+    # Before #429 the stem loop also restored this file (it read as work), which hid that.
+    env = {"RESTORATION_REPASS": "0"}
 
-    res = _run(tmp_path, root)
+    res = _run(tmp_path, root, extra_env=env)
     stamp = artifact_store.get_json(stem, "presentation")
     assert stamp["epoch"] == presentation.PRESENTATION_EPOCH, (stamp, res.stdout, res.stderr)
     assert stamp["outcome"] in ("rebuilt", "no-op"), (stamp, res.stdout, res.stderr)
@@ -865,7 +874,7 @@ def test_presentation_repass_stamps_a_delivered_episode_once(tmp_path, monkeypat
     # The stamp is what makes it exactly once: a second pass finds nothing stale and does not
     # rewrite the delivered file.
     delivered = open(stem + ".eng.dubtitles.ass", encoding="utf-8").read()
-    _run(tmp_path, root)
+    _run(tmp_path, root, extra_env=env)
     assert open(stem + ".eng.dubtitles.ass", encoding="utf-8").read() == delivered
     assert artifact_store.get_json(stem, "presentation")["epoch"] == presentation.PRESENTATION_EPOCH
 

@@ -35,12 +35,15 @@ common.OUTPUT_ROOT = ""
 name = {name!r}
 if "--delivered" in sys.argv:
     sys.exit(0 if artifact_store.exists(sys.argv[sys.argv.index("--delivered") + 1], "done") else 1)
+if "--adopt" in sys.argv:  # #429: is there a working subtitle to publish?
+    from dubtitlerr.core import names
+    sys.exit(0 if names.work_files(sys.argv[sys.argv.index("--adopt") + 1]) else 1)
 if "--english-original" in sys.argv:  # stub episodes are dubbed shows
     print("dubbed")
     sys.exit(1)
 arg = sys.argv[-1]
 stem = arg
-for suffix in (".dubtitles.conf.json", ".eng.dubtitles.srt", ".mkv", ".mp4"):
+for suffix in (".dubtitles.conf.json", ".eng.dubtitles.srt.work", ".mkv", ".mp4"):
     if arg.endswith(suffix):
         stem = arg[: -len(suffix)]
         break
@@ -126,7 +129,7 @@ def _run(tmp_path, cues, words=None, **extra_env):
     stem = library / "Show" / "ep01"
     stem.parent.mkdir(parents=True, exist_ok=True)
     (stem.parent / "ep01.mkv").write_text("")
-    (stem.parent / "ep01.eng.dubtitles.ass").write_text(_ass(cues))
+    (stem.parent / "ep01.eng.dubtitles.ass.work").write_text(_ass(cues))
     if words is not None:
         artifact_store.put_json(str(stem), "words", words, path=_STORE["path"])
     (tmp_path / "calls.log").write_text("")
@@ -186,7 +189,7 @@ def test_the_fixed_file_is_what_got_muxed(tmp_path):
     """The re-gate runs on the file, so the card that reaches mux is a legal one."""
     res, calls, _, stem = _run(tmp_path, _padded(SENTENCE), words=_words(SENTENCE),
                               NOTIFY_SUBSCRIBED="1")
-    text = open(stem + ".eng.dubtitles.ass", encoding="utf-8-sig").read()
+    text = open(stem + ".eng.dubtitles.ass.work", encoding="utf-8-sig").read()
     assert "0:01:43" in text or "0:01:42" in text, "the 16.94 s card was ended near its speech"
     assert _has_done(stem), res.stdout
 
@@ -345,7 +348,7 @@ def test_a_missing_gate_fix_module_stops_the_pass_before_the_loop(tmp_path):
     library = tmp_path / "library"
     (library / "Show").mkdir(parents=True)
     (library / "Show" / "ep01.mkv").write_text("")
-    (library / "Show" / "ep01.eng.dubtitles.ass").write_text(_ass(_padded(SENTENCE)))
+    (library / "Show" / "ep01.eng.dubtitles.ass.work").write_text(_ass(_padded(SENTENCE)))
     env = dict(os.environ)
     env["PATH"] = str(_fake_bin(tmp_path)) + os.pathsep + env["PATH"]
     env.update(MERGE_ROOTS=str(library), APP_DIR=str(app), PYTHONPATH=str(app),

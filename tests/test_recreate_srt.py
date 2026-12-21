@@ -34,9 +34,9 @@ def test_recreate_rewraps_flattened_conf_text(tmp_path):
 
 def test_recreate_skips_an_existing_srt(tmp_path):
     conf = _write_conf(tmp_path, [{"start": 0.0, "end": 5.0, "text": "hi"}])
-    (tmp_path / "ep.eng.dubtitles.srt").write_text("existing")
+    (tmp_path / "ep.eng.dubtitles.srt.work").write_text("existing")
     assert recreate_srt.recreate(conf) is None
-    assert (tmp_path / "ep.eng.dubtitles.srt").read_text() == "existing"
+    assert (tmp_path / "ep.eng.dubtitles.srt.work").read_text() == "existing"
 
 
 def test_short_text_stays_on_one_line(tmp_path):

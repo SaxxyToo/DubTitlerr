@@ -8,7 +8,7 @@ sweep can be explained after the fact instead of re-run to find out.
 import json
 import os
 
-from dubtitlerr.core import artifact_store, common
+from dubtitlerr.core import artifact_store, common, names
 from dubtitlerr.core.common import STAMP_SUFFIX, atomic_write, read_stamp, read_words, stale_tiers, stamp_valid
 from dubtitlerr.pipeline import generate_config as gc
 from dubtitlerr.pipeline.generate_artifacts import decoder_identity
@@ -93,7 +93,7 @@ def scope_report(files, since, statuses):
             continue
         if stamp_valid(read_stamp(stem + STAMP_SUFFIX), v):
             key = "delivered"
-        elif os.path.exists(stem + ".eng.dubtitles.ass") or os.path.exists(stem + ".eng.dubtitles.srt"):
+        elif names.work_files(stem) or any(os.path.exists(stem + s) for s in names.HOUSE_SUFFIXES):
             key = "awaiting_merge"
         else:
             key = None

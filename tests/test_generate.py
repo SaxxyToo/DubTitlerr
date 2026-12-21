@@ -872,17 +872,17 @@ def _stale_stamped(tmp_path, monkeypatch, leftovers=(), fresh=()):
 
 
 def test_stale_version_file_discards_its_leftover_ass_sidecar(monkeypatch, tmp_path):
-    v = _stale_stamped(tmp_path, monkeypatch, leftovers=["ep.eng.dubtitles.ass"])
+    v = _stale_stamped(tmp_path, monkeypatch, leftovers=["ep.eng.dubtitles.ass.work"])
     monkeypatch.setattr(generate, "eng_audio_index", lambda video: None)
     assert generate.process(str(v)) == "no-eng-dub"  # NOT "already-ass"
-    assert not (tmp_path / "ep.eng.dubtitles.ass").exists()
+    assert not (tmp_path / "ep.eng.dubtitles.ass.work").exists()
 
 
 def test_stale_version_file_discards_its_leftover_srt_and_conf(monkeypatch, tmp_path):
-    v = _stale_stamped(tmp_path, monkeypatch, leftovers=["ep.eng.dubtitles.srt", "ep.dubtitles.conf.json"])
+    v = _stale_stamped(tmp_path, monkeypatch, leftovers=["ep.eng.dubtitles.srt.work", "ep.dubtitles.conf.json"])
     monkeypatch.setattr(generate, "eng_audio_index", lambda video: None)
     assert generate.process(str(v)) == "no-eng-dub"  # NOT "already-srt"
-    assert not (tmp_path / "ep.eng.dubtitles.srt").exists()
+    assert not (tmp_path / "ep.eng.dubtitles.srt.work").exists()
     assert not store_seed.has(str(tmp_path / "ep.dubtitles.conf.json"), "conf")
 
 
@@ -891,9 +891,9 @@ def test_current_version_file_keeps_its_sidecars(monkeypatch, tmp_path):
     (current version, sidecar present) must still skip and keep its work."""
     v = tmp_path / "ep.mkv"
     v.write_bytes(b"x" * 1000)
-    (tmp_path / "ep.eng.dubtitles.ass").write_text("fresh, awaiting mux")
+    (tmp_path / "ep.eng.dubtitles.ass.work").write_text("fresh, awaiting mux")
     assert generate.process(str(v)) == "already-ass"
-    assert (tmp_path / "ep.eng.dubtitles.ass").exists()
+    assert (tmp_path / "ep.eng.dubtitles.ass.work").exists()
 
 
 def test_a_sourced_dub_en_sidecar_never_makes_an_episode_count_as_done(monkeypatch, tmp_path):
@@ -922,7 +922,7 @@ def test_needs_work_true_for_a_stale_version_file_with_a_sidecar(monkeypatch, tm
     """The stat-only pre-filter has to agree, or process() is never reached and the
     clear-out above never runs."""
     needs_work = _real_needs_work()
-    v = _stale_stamped(tmp_path, monkeypatch, leftovers=["ep.eng.dubtitles.ass"])
+    v = _stale_stamped(tmp_path, monkeypatch, leftovers=["ep.eng.dubtitles.ass.work"])
     assert needs_work(str(v)) is True
 
 
@@ -933,9 +933,9 @@ def test_stale_version_file_keeps_a_sidecar_newer_than_its_stamp(monkeypatch, tm
     would re-run Whisper on every resume pass; worse, gen_loop.sh's stall detector counts
     .srt files, so the deletions read as "no progress" and it abandons the show
     mid-regeneration. A sidecar newer than the stamp is this run's own work: keep it."""
-    v = _stale_stamped(tmp_path, monkeypatch, fresh=["ep.eng.dubtitles.srt", "ep.dubtitles.conf.json"])
+    v = _stale_stamped(tmp_path, monkeypatch, fresh=["ep.eng.dubtitles.srt.work", "ep.dubtitles.conf.json"])
     assert generate.process(str(v)) == "already-srt"
-    assert (tmp_path / "ep.eng.dubtitles.srt").exists()
+    assert (tmp_path / "ep.eng.dubtitles.srt.work").exists()
     assert store_seed.has(str(tmp_path / "ep.dubtitles.conf.json"), "conf")
 
 
@@ -944,20 +944,20 @@ def test_stale_version_file_discards_only_the_leftovers_not_the_fresh_work(monke
     previous mux, while the .srt is what this run just transcribed. The old assembly must
     go (or mux would embed it) and the new transcription must stay -- so the episode ends
     up correctly waiting on assemble, not re-transcribing."""
-    v = _stale_stamped(tmp_path, monkeypatch, leftovers=["ep.eng.dubtitles.ass"], fresh=["ep.eng.dubtitles.srt"])
+    v = _stale_stamped(tmp_path, monkeypatch, leftovers=["ep.eng.dubtitles.ass.work"], fresh=["ep.eng.dubtitles.srt.work"])
     assert generate.process(str(v)) == "already-srt"
-    assert not (tmp_path / "ep.eng.dubtitles.ass").exists()  # last version's assembly
-    assert (tmp_path / "ep.eng.dubtitles.srt").exists()  # this run's transcription
+    assert not (tmp_path / "ep.eng.dubtitles.ass.work").exists()  # last version's assembly
+    assert (tmp_path / "ep.eng.dubtitles.srt.work").exists()  # this run's transcription
 
 
 def test_poison_marked_stale_file_keeps_its_sidecars(monkeypatch, tmp_path):
     """A fail-marked file is never transcribed, so discarding its sidecars would be
     pure destruction -- it would leave mux with nothing to embed until an operator
     clears the store marker."""
-    v = _stale_stamped(tmp_path, monkeypatch, leftovers=["ep.eng.dubtitles.ass"])
+    v = _stale_stamped(tmp_path, monkeypatch, leftovers=["ep.eng.dubtitles.ass.work"])
     artifact_store.put(str(tmp_path / "ep"), "fail", "")
     assert generate.process(str(v)) == "already-ass"  # skipped, and nothing destroyed
-    assert (tmp_path / "ep.eng.dubtitles.ass").exists()
+    assert (tmp_path / "ep.eng.dubtitles.ass.work").exists()
 
 
 def test_stale_version_file_parks_its_leftover_qc_sidecar(monkeypatch, tmp_path):
@@ -983,24 +983,24 @@ def test_a_version_bump_that_ends_infeasible_leaves_the_prior_output_recoverable
     THEN hit CascadeInfeasible -- ending with no srt, no conf and a permanent .fail
     marker that retires the episode until an operator deletes it by hand. The prior
     output must survive its own replacement failing."""
-    v = _stale_stamped(tmp_path, monkeypatch, leftovers=["ep.eng.dubtitles.srt", "ep.dubtitles.conf.json"])
+    v = _stale_stamped(tmp_path, monkeypatch, leftovers=["ep.eng.dubtitles.srt.work", "ep.dubtitles.conf.json"])
     _infeasible_model(monkeypatch, generate)
     assert generate.process(str(v)) == "cascade-infeasible"
     assert artifact_store.exists(str(tmp_path / "ep"), "fail")
-    assert not (tmp_path / "ep.eng.dubtitles.srt").exists()  # still not muxable...
-    assert (tmp_path / "ep.eng.dubtitles.srt.stale").exists()  # ...but not destroyed
+    assert not (tmp_path / "ep.eng.dubtitles.srt.work").exists()  # still not muxable...
+    assert (tmp_path / "ep.eng.dubtitles.srt.work.stale").exists()  # ...but not destroyed
     assert artifact_store.has_parked(str(tmp_path / "ep"), "conf")
 
 
 def test_the_infeasible_sidecar_records_what_survived(monkeypatch, tmp_path, capsys):
     """ "Recoverable" is only true if someone can find out. The sidecar names the parked
     files and the log line says how to get them back."""
-    v = _stale_stamped(tmp_path, monkeypatch, leftovers=["ep.eng.dubtitles.srt", "ep.dubtitles.conf.json"])
+    v = _stale_stamped(tmp_path, monkeypatch, leftovers=["ep.eng.dubtitles.srt.work", "ep.dubtitles.conf.json"])
     _infeasible_model(monkeypatch, generate)
     generate.process(str(v))
     doc = store_seed.load(str(tmp_path / "ep.dubtitles.qc.json"), "qc")
     ev = [e for e in doc["events"] if e.get("reason") == "cascade_infeasible"][0]
-    assert ev["retained_prior_output"] == ["conf (store)", "ep.eng.dubtitles.srt.stale"]
+    assert ev["retained_prior_output"] == ["conf (store)", "ep.eng.dubtitles.srt.work.stale"]
     assert "recover" in capsys.readouterr().out
 
 
@@ -1010,7 +1010,7 @@ def test_a_successful_regeneration_drops_the_parked_sidecars(monkeypatch, tmp_pa
     v = _stale_stamped(
         tmp_path,
         monkeypatch,
-        leftovers=["ep.eng.dubtitles.ass", "ep.eng.dubtitles.srt", "ep.dubtitles.conf.json", "ep.dubtitles.qc.json"],
+        leftovers=["ep.eng.dubtitles.ass.work", "ep.eng.dubtitles.srt.work", "ep.dubtitles.conf.json", "ep.dubtitles.qc.json"],
     )
     monkeypatch.setattr(generate, "eng_audio_index", lambda video: 1)
     monkeypatch.setattr(generate, "extract_wav", lambda video, idx, wav: True)
@@ -1019,7 +1019,7 @@ def test_a_successful_regeneration_drops_the_parked_sidecars(monkeypatch, tmp_pa
     assert generate.process(str(v)) == "ok"
     assert [p.name for p in tmp_path.iterdir() if p.name.endswith(".stale")] == []
     assert not artifact_store.has_parked(str(tmp_path / "ep"), "conf")
-    assert (tmp_path / "ep.eng.dubtitles.srt").exists()
+    assert (tmp_path / "ep.eng.dubtitles.srt.work").exists()
     assert store_seed.has(str(tmp_path / "ep.dubtitles.conf.json"), "conf")
 
 
@@ -1027,7 +1027,7 @@ def test_needs_work_false_for_a_poison_marked_stale_file(monkeypatch, tmp_path):
     """needs_work must agree with process(): a poisoned file is not work, so it must not
     drag the ~40s model load into a sweep that has nothing else to do."""
     needs_work = _real_needs_work()
-    v = _stale_stamped(tmp_path, monkeypatch, leftovers=["ep.eng.dubtitles.ass"])
+    v = _stale_stamped(tmp_path, monkeypatch, leftovers=["ep.eng.dubtitles.ass.work"])
     artifact_store.put(str(tmp_path / "ep"), "fail", "")
     assert needs_work(str(v)) is False
 
@@ -1551,7 +1551,7 @@ def test_the_text_validated_is_the_text_written(monkeypatch, tmp_path):
     monkeypatch.setattr(generate, "WMODEL", _one_card_model(toks))
 
     assert generate.process(str(v)) == "ok"
-    srt = (tmp_path / "ep.eng.dubtitles.srt").read_text()
+    srt = (tmp_path / "ep.eng.dubtitles.srt.work").read_text()
     body = srt.split("\n", 2)[2].strip()  # index + timestamps stripped
     assert "quickquick" in body
     assert body == reflow.wrap_balance(body.replace("\n", " "))  # canonical wrap
@@ -1644,7 +1644,7 @@ def test_a_crash_midway_through_the_conf_write_leaves_no_truncated_conf(monkeypa
     monkeypatch.setattr(generate.artifact_store, "put_json", half_put)
     with pytest.raises(RuntimeError):
         generate.process(str(v))
-    assert (tmp_path / "ep.eng.dubtitles.srt").exists()  # the srt got all the way through
+    assert (tmp_path / "ep.eng.dubtitles.srt.work").exists()  # the srt got all the way through
     assert not store_seed.has(str(tmp_path / "ep.dubtitles.conf.json"), "conf")
     assert _leftover_temps(tmp_path) == []
 
@@ -1669,7 +1669,7 @@ def test_both_writes_still_chown_and_land_on_the_happy_path(monkeypatch, tmp_pat
     chowned = []
     monkeypatch.setattr(generate.os, "chown", lambda p, u, g: chowned.append(p))
     assert generate.process(str(v)) == "ok"
-    srt = str(tmp_path / "ep.eng.dubtitles.srt")
+    srt = str(tmp_path / "ep.eng.dubtitles.srt.work")
     assert chowned == [srt]
     assert os.path.exists(srt)
     assert store_seed.load(str(tmp_path / "ep.dubtitles.conf.json"), "conf")
@@ -2194,7 +2194,7 @@ def test_the_replay_writes_output_without_touching_a_model(tmp_path, monkeypatch
     monkeypatch.setattr(generate, "WhisperModel", _boom)
 
     assert generate.process_text(v) == "ok"
-    assert os.path.exists(stem + ".eng.dubtitles.srt")
+    assert os.path.exists(stem + ".eng.dubtitles.srt.work")
     assert store_seed.has(stem + ".dubtitles.conf.json", "conf")
 
 

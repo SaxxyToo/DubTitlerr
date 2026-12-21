@@ -103,7 +103,7 @@ import os
 import re
 import sys
 
-from dubtitlerr.core import artifact_store, decisions, unresolved
+from dubtitlerr.core import artifact_store, decisions, names, unresolved
 from dubtitlerr.core.common import (
     MEDIA_GID,
     MEDIA_UID,
@@ -217,7 +217,7 @@ from dubtitlerr.pipeline.repair_targets import (
 MODEL_SECONDARY = os.environ.get("REPAIR_MODEL_SECONDARY") or rh.MODEL
 ROOTS = os.environ.get("MERGE_ROOTS", "/media/Anime Library").split(":")
 CONF_SUFFIX = ".dubtitles.conf.json"
-SRT_SUFFIX = ".eng.dubtitles.srt"
+SRT_SUFFIX = names.WORK_SRT  # the working srt (#429)
 
 
 # --- R2: one classified reference track per card ------------------------------

@@ -217,24 +217,33 @@ control path.
 
 Only three things belong beside the video: the media itself, the delivered subtitle
 (`.eng.dubtitles.srt` / `.eng.dubtitles.ass` — the house name; there is no deployment
-override by default), and nothing else. A sourced dubtitle beside the video
+override by default), and while an episode is being built its working copy
+(`.eng.dubtitles.srt.work` / `.eng.dubtitles.ass.work`). The `.work` extension is one no
+player or library scanner reads, so a raw transcript is never offered to a viewer, and the
+delivered file changes only at publish, when the finished working file replaces it in one
+atomic rename (#429). A rebuild leaves the delivered file in place until then; publishing a
+different extension than last time removes our previous house-named file. A sourced dubtitle beside the video
 (`<stem>.dub.en.<ass|srt>`) belongs to another lane: the pipeline never writes, renames,
 parks, adopts or counts it as ours, and sidecar delivery refuses rather than replace a
 foreign file already at its destination (keeping our assembled artifact for a retry).
 Sidecar publication applies the same `has_room` low-disk preflight as mux mode (returns
 `skip-no-room`, keeping our assembled artifact for a later pass), installs the video's owner
-and the group-writable `0664` mode even when the house suffix means no rename happens, and
-rolls the rename back if the stamp write fails. A sidecar stamp records the delivered file name, size and SHA-256; it authorizes
-replacing only that exact file (a changed `SIDECAR_SUFFIX` or an old stamp without output
-identity refuses rather than overwrite an unrelated file).
+and the group-writable `0664` mode, and rolls the rename back if the stamp write fails. A
+house-named destination is always ours. For a custom `SIDECAR_SUFFIX`, the sidecar stamp
+records the delivered file name, size and SHA-256 and authorizes replacing only that exact
+file (an old stamp without output identity refuses rather than overwrite an unrelated file).
+An episode in flight when #429 was deployed has its working copy at the house name; the
+merge pass copies it to the `.work` name once (never moves it) unless the episode is
+delivered or its stamp is from an older version.
 the central store described under [Internal artifact store](#internal-artifact-store-p39), and
 a kind stays in this table only until its writer and every reader are migrated in the same
-change. The merged `.ass` keeps the same `...eng.dubtitles.*` name, so it still shows up as the Dubtitles track with signs included. If the sidecar came from subgen with `SKIP_IF_EXTERNAL_SUBTITLES_EXIST`, replacing the `.srt` with the merged `.ass` does not trigger a re-transcribe loop.
+change. The merged `.ass.work` is published as `...eng.dubtitles.ass`, so it shows up as the Dubtitles track with signs included. If the sidecar came from subgen with `SKIP_IF_EXTERNAL_SUBTITLES_EXIST`, replacing the `.srt` with the merged `.ass` does not trigger a re-transcribe loop.
 
 | Suffix                           | Written by                                                   | Read by                                      | Contents                                                                                                            |
 | -------------------------------- | ------------------------------------------------------------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `.eng.dubtitles.srt`             | `generate.py`, `repair.py`, `review_apply.py`                | `dub_signs_merge.py`, `mux.py`               | The dialogue transcript from the dub audio                                                                          |
-| `.eng.dubtitles.ass`             | `dub_signs_merge.py`, `review_apply.py`                      | `mux.py`                                     | Dialogue plus signs, songs and credits                                                                              |
+| `.eng.dubtitles.srt.work`        | `generate.py`, `repair.py`, `review_apply.py`                | `dub_signs_merge.py`, `mux.py`               | Working copy: the dialogue transcript from the dub audio                                                            |
+| `.eng.dubtitles.ass.work`        | `dub_signs_merge.py`                                         | `mux.py`                                     | Working copy: dialogue plus signs, songs and credits                                                                |
+| `.eng.dubtitles.srt` / `.ass`    | `mux.py` (sidecar publish only)                              | players, re-pass stages                      | The delivered subtitle                                                                                              |
 | `.muxtmp.mkv.recovered`          | `mux.py`                                                     | you                                          | The complete muxed file that failed copy kept. The store's `mux-recovery` row names its path                        |
 | `.dubtitles.mux.log`             | `mux.py`                                                     | -                                            | Tracks dropped, defaults set                                                                                        |
 
@@ -321,8 +330,9 @@ mutating subcommand is a **dry run unless `--apply` is passed**:
 `import --apply` is the point of no return for files; run `export --apply` to undo it. Run
 `sweep` before `import`, so junk is deleted rather than migrated.
 
-A `.stale` suffix is appended to prior-version output during a version upgrade, e.g.
-`.eng.dubtitles.srt.stale`. The stored `done` artifact is the only already-done signal: an embedded Dubtitles track alone does not count, so episodes muxed before stamps existed regenerate on the first sweep. Run `scripts/migrate_write_v1_stamps.py` first (dry run by default, `--apply` to write); it writes `done` rows into the store, never touches media, and never overwrites an existing stamp.
+A `.stale` suffix is appended to prior-version working files during a version upgrade, e.g.
+`.eng.dubtitles.srt.work.stale`; the delivered file stays until the rebuild publishes (a
+forced redo is the exception and parks it as `.eng.dubtitles.srt.stale`). The stored `done` artifact is the only already-done signal: an embedded Dubtitles track alone does not count, so episodes muxed before stamps existed regenerate on the first sweep. Run `scripts/migrate_write_v1_stamps.py` first (dry run by default, `--apply` to write); it writes `done` rows into the store, never touches media, and never overwrites an existing stamp.
 
 Per **show** rather than per episode: `.lastrun.json` and the glossary's
 `.acquire-cache.json`.
@@ -622,7 +632,7 @@ guard does not over-match proper-noun corrections, and this class needs no gate 
 
 Two consequences for measuring a build:
 
-- Never judge a build from `<stem>.eng.dubtitles.srt` while a pass is running. `generate` rewrites
+- Never judge a build from `<stem>.eng.dubtitles.srt.work` while a pass is running. `generate` rewrites
   that file from the raw ASR card list at the start of every pass and `repair` edits it afterwards,
   so mid-run it holds unrepaired spellings (measured 2026-11-24 12:56: the srt carried `Meowie`
   eight times for an episode whose delivered sidecar carried `Meowy` where the gate had admitted
@@ -748,7 +758,7 @@ Every variable in this section is editable from **Settings** under its category,
 | `REQUIRE_ENG`                        | `1`              | Skip episodes with no English audio track                                                      |
 | `UND_AUDIO_AS_DUB`                   | `0`              | Treat a file's only audio track as the English dub when it has no language tag. Off by default; a Japanese-only file would be transcribed as English |
 | `WHISPER_DIALOGUE_CENTER`            | `1`              | On surround audio (3+ channels), transcribe only the front-centre dialogue channel instead of a mono mix of every channel; a layout with no centre channel falls back to the mix. On the gold set it cut raw word error from 8.1% to 7.4% (#290) |
-| `SKIP_IF_SRT`                        | `1`              | Skip an episode that already has OUR `.eng.dubtitles.srt`; a sourced `.dub.en.srt` never counts |
+| `SKIP_IF_SRT`                        | `1`              | Skip an episode that already has OUR working `.eng.dubtitles.srt.work`; a sourced `.dub.en.srt` never counts |
 | `SHOW_NAME`                          | _(empty)_        | Override the show name derived from the path                                                   |
 | `GLOSSARY_FILE`                      | _(empty)_        | Override the glossary resolved from the show                                                   |
 | `FFMPEG_TIMEOUT` / `FFPROBE_TIMEOUT` | `1800` / `60`    | Seconds                                                                                        |
@@ -1011,7 +1021,7 @@ Every wiki fetch is https-only. A redirect to another scheme is refused before t
 | `SUB_LANGS`               | `eng,en,und,`            | Subtitle languages considered as a reference                                                      |
 | `MIN_FREE_GB`             | `5`                      | Skip a mux below this free space rather than failing                                              |
 | `DUR_TOL`                 | `2`                      | Seconds of duration mismatch tolerated                                                            |
-| `DUB_SUFFIX`              | `.eng.dubtitles.srt`     | Sidecar the merge step looks for                                                                  |
+| `DUB_SUFFIX`              | (retired)                | Retired by #429: the signs merge reads the working `.eng.dubtitles.srt.work`                     |
 | `REVIEW_GATE_SHOWS`       | _(empty)_                | Shows whose episodes wait for review before muxing                                                |
 | `REVIEW_GATE_STALE_DAYS`  | `7`                      | A hold older than this is reported loudly and **stays held**. It buys a log line, never a release |
 | `MEDIA_UID` / `MEDIA_GID` | `1000` / `100`           | Ownership set on written files. Editable in Settings > General; requires a restart |

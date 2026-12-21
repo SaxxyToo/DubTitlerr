@@ -240,12 +240,13 @@ if [ "${RESTORATION_REPASS:-1}" != "0" ]; then
 	python3 -m dubtitlerr.pipeline.restoration --sweep "$@" </dev/null 2>&1 | sed -u 's/^/  /' || true
 fi
 
-# episodes with a sidecar (srt or ass) -> dedup to the stem
-find "$@" -type f \( -name "*.eng.dubtitles.srt" -o -name "*.eng.dubtitles.ass" \) |
+# episodes with a working subtitle (#429), or a delivered one (a pre-#429 working copy may
+# still sit at that name) -> dedup to the stem
+find "$@" -type f \( -name "*.eng.dubtitles.srt.work" -o -name "*.eng.dubtitles.ass.work" -o -name "*.eng.dubtitles.srt" -o -name "*.eng.dubtitles.ass" \) |
 	# Extras are matched BELOW the root only: the paths are absolute, and a library mounted
 	# under a folder such as ".../Other/" must not lose every episode to the "Other" extra.
 	R="$ROOT_ABS" P="/$PATTERN/" awk 'BEGIN { r = ENVIRON["R"]; p = tolower(ENVIRON["P"]) } tolower(substr($0, length(r) + 1)) !~ p' |
-	sed -E 's/\.eng\.dubtitles\.(srt|ass)$//' | sort -u | in_scope | while IFS= read -r stem; do
+	sed -E 's/\.eng\.dubtitles\.(srt|ass)(\.work)?$//' | sort -u | in_scope | while IFS= read -r stem; do
 	# window closed (container_run.sh got SIGTERM): start no new stem. This loop is a pipe
 	# subshell, so `break`, not `exit`: the census and the COMPLETE/DONE lines below still run.
 	if stop_requested; then
@@ -290,6 +291,13 @@ find "$@" -type f \( -name "*.eng.dubtitles.srt" -o -name "*.eng.dubtitles.ass" 
 		echo "skip: already delivered $stem"
 		continue
 	fi
+	# The stages below work on <stem>.eng.dubtitles.<ext>.work; only publish writes the
+	# delivered name (#429). --adopt copies a pre-#429 working copy across first. An episode
+	# whose only file is its delivered subtitle (a stale one generate has not rebuilt yet)
+	# has nothing to publish this pass, and its delivered file stays where viewers see it.
+	if ! python3 -m dubtitlerr.pipeline.mux --adopt "$stem" </dev/null 2>&1; then
+		continue
+	fi
 	# A give-up is PARKED, not re-attempted every pass (gate_fix owns the record and the
 	# predicate). The verdict carries the code that produced it (tier versions +
 	# GATE_FIX_EPOCH), so an ordinary pass skips it and a deployed fix retries it exactly
@@ -319,7 +327,7 @@ find "$@" -type f \( -name "*.eng.dubtitles.srt" -o -name "*.eng.dubtitles.ass" 
 			python3 -m dubtitlerr.pipeline.gate_fix --unpark "$stem" </dev/null >/dev/null 2>&1 || true
 		fi
 	fi
-	if [ ! -f "$stem.eng.dubtitles.ass" ] && [ -f "$stem.eng.dubtitles.srt" ]; then
+	if [ ! -f "$stem.eng.dubtitles.ass.work" ] && [ -f "$stem.eng.dubtitles.srt.work" ]; then
 		echo "### assemble $stem"
 		# Drop records from older runs so the crash fallbacks and the gates below only ever see
 		# THIS run's outcome (a stale "ok" would otherwise hide a repair that died silently).
@@ -339,7 +347,7 @@ find "$@" -type f \( -name "*.eng.dubtitles.srt" -o -name "*.eng.dubtitles.ass" 
 			echo "skip mux: repair failed ($bad)" # the .srt stays, no .ass: the next pass retries
 			continue
 		fi
-		python3 -m dubtitlerr.pipeline.dub_signs_merge "$stem.eng.dubtitles.srt" </dev/null
+		python3 -m dubtitlerr.pipeline.dub_signs_merge "$stem.eng.dubtitles.srt.work" </dev/null
 		rc=$?
 		if [ $rc -ne 0 ]; then
 			python3 -c "import sys; from dubtitlerr.core import common; s=sys.argv[1]; rc=sys.argv[2]; sys.exit(0 if 'signs' in common.read_stages(s) else common.write_stage(s, 'signs', 'crashed', 'rc='+rc) or 1)" "$stem" "$rc" </dev/null >/dev/null 2>&1 || true

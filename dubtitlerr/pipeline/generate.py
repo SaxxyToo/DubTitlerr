@@ -14,7 +14,7 @@ Per video:
      task=transcribe (English dub -> English text),
      word_timestamps + vad_filter + initial_prompt glossary,
   3. conservative name-correction sweep against the franchise glossary,
-  4. write <stem>.eng.dubtitles.srt and the conf card list (store kind ``conf``; segment
+  4. write <stem>.eng.dubtitles.srt.work (the working copy, #429) and the conf card list (store kind ``conf``; segment
      confidences: start,end,avg_logprob,no_speech_prob) for the repair stage.
 
 Usage:
@@ -58,7 +58,7 @@ except ImportError:  # pragma: no cover - endpoint-only deployments
     WhisperModel = None
 
 
-from dubtitlerr.core import artifact_store, common, detail, media_select
+from dubtitlerr.core import artifact_store, common, detail, media_select, names
 from dubtitlerr.core.common import (
     STAMP_SUFFIX,
     VIDEO_EXTS,
@@ -1739,9 +1739,12 @@ def process(video):
     # cleared by hand).
     if stale_version_stamp(stamp, video) and not artifact_store.exists(stem, gc.FAIL_KIND):
         park_stale_sidecars(stem)
-    if os.path.exists(stem + ".eng.dubtitles.ass"):  # assembled already -> skip (idempotent)
+    # An episode in flight at the #429 upgrade has its working copy at the delivered name:
+    # adopt it (a copy) so it is assembled, not re-transcribed.
+    common.adopt_legacy_work(stem, video)
+    if os.path.exists(stem + names.WORK_ASS):  # assembled already -> skip (idempotent)
         return "already-ass"
-    if os.environ.get("SKIP_IF_SRT", "1") == "1" and os.path.exists(stem + ".eng.dubtitles.srt"):
+    if os.environ.get("SKIP_IF_SRT", "1") == "1" and os.path.exists(stem + names.WORK_SRT):
         return "already-srt"  # generated, awaiting (a retry of) assemble
     if artifact_store.exists(stem, gc.FAIL_KIND):  # a previous attempt hard-crashed on this
         return "skip-prior-crash"  # marker -> skip it (clear it in the store to retry)
@@ -2002,9 +2005,13 @@ def main():
         # read them as "done" -- process() discards them and re-transcribes.
         if stale_version_stamp(stamp, v):
             return True
-        if os.path.exists(stem + ".eng.dubtitles.ass"):
+        if os.path.exists(stem + names.WORK_ASS):
             return False
-        if os.environ.get("SKIP_IF_SRT", "1") == "1" and os.path.exists(stem + ".eng.dubtitles.srt"):
+        if os.environ.get("SKIP_IF_SRT", "1") == "1" and os.path.exists(stem + names.WORK_SRT):
+            return False
+        # A pre-#429 working copy at the delivered name: process() adopts it, the merge
+        # pass assembles it -- nothing for the decoder.
+        if common.legacy_work_source(stem, v) is not None:
             return False
         return True
 
