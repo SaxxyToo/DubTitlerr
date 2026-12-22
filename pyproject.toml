@@ -7,7 +7,12 @@ license = { file = "LICENSE" }
 # place it is written (that file stays import-free, so setuptools can read the literal without
 # importing the package). tests/test_version.py fails if this resolution or the lockfile drifts.
 dynamic = ["version"]
-requires-python = ">=3.11"
+# One interpreter, everywhere: the image's python:3.13-slim, CI's single test job, and
+# scripts/check.sh. The floor used to be 3.11 while CI also ran 3.13 and the image ran 3.11,
+# which made the lockfile resolve two different pysubs2 versions (1.8.1 below 3.12, 1.9.x at
+# or above) and left the shipped image running a dependency its own test lane never saw.
+# tests/test_python_version.py fails if this, the Dockerfile and CI drift apart again.
+requires-python = ">=3.13"
 # Local ASR (faster-whisper -> CTranslate2) is deliberately NOT a base dependency: the
 # pipeline imports it lazily (ASR_BACKEND=local only) and the endpoint-only lite image, CI
 # and most contributors never need the multi-hundred-MB native stack. Install it with the
@@ -40,6 +45,16 @@ local = ["faster-whisper>=1.2"]
 # the dep-free fallback when this extra isn't installed.
 analysis = ["webrtcvad>=2.0"]
 
+# The test and lint tools live here (PEP 735 dependency groups) so uv.lock is the single place
+# their versions are written. CI and scripts/check.sh used to carry four hand-typed `==` pins
+# each, in two files, with a comment asking a human to keep them in step -- and pysubs2's pin
+# had to be repeated a third time in the Dockerfile. Exact pins, not ranges: a new release of a
+# test tool must not turn a build red on its own, and a bump should be a deliberate edit here
+# that `uv lock` propagates to every consumer.
+[dependency-groups]
+test = ["pytest==9.2.0", "pytest-xdist==3.9.0", "pytest-cov==7.1.0", "rapidfuzz==4.0.1"]
+lint = ["ruff==0.17.5"]
+
 # The pipeline is an importable package: dubtitlerr/{core,pipeline,glossary,review,settings}/.
 # Name it explicitly so setuptools never auto-discovers glossaries/, tests/, tools/ or
 # data/ as spurious top-level packages; `pip install -e ".[dev]"` (used purely to pull
@@ -59,7 +74,7 @@ markers = ["real_accounts: exercises the real review_auth account functions (fir
 
 # Branch coverage, not line coverage: the failure this project fears is a decision path that no
 # test ever takes (a park class, a gate refusal, a fallback arm), and line coverage cannot see it.
-# CI's 3.13 leg runs this report; it is evidence, not a merge gate yet.
+# CI's single test job runs this report; it is evidence, not a gate.
 [tool.coverage.run]
 branch = true
 source = ["dubtitlerr"]
@@ -72,7 +87,7 @@ precision = 1
 
 [tool.ruff]
 line-length = 130
-# Deliberately py39 while the runtime floor is 3.11: raising it turns on 71 pyupgrade
+# Deliberately py39 while the runtime floor is 3.13: raising it turns on 71 pyupgrade
 # suggestions across the tree (zip(strict=), etc.) that need behaviour review. Raise it in a
 # dedicated PR, not a metadata edit.
 target-version = "py39"

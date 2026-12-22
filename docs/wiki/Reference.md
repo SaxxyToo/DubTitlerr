@@ -529,7 +529,7 @@ deliveries can predate the stored words, so this rule only applies to working fi
 at 16 kHz, aligned to the same episode and cut as both subtitles. Use trusted local files.
 
 ```sh
-uv run --no-project --python 3.13 --with pysubs2==1.8.1 --with webrtcvad-wheels \
+uv run --no-project --python 3.13 --with pysubs2==1.9.1 --with webrtcvad-wheels \
     python -m tools.speech_audit dub.wav previous.ass candidate.ass.work
 ```
 

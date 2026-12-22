@@ -13,7 +13,7 @@ web/dist
 web/test-results
 web/playwright-report
 
-# lite image build context
+# The image runs the pipeline and serves the review UI; the suite and the docs do not ship.
 tests/
 docs/
 
