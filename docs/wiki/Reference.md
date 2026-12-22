@@ -758,6 +758,19 @@ as canonical names (`Mishima` is right in S01E09), so the prompt vouches for the
 the S01E05 card. Fix the glossary, not the gate. For the same reason S01E09's `Shuzo Mishima.` ->
 `Shuuzou Mishima.` is refused as `invents_name` on every run: `Shuuzou` is not listed.
 
+### Lines sent for a question
+
+Besides the lines the confidence score picks, repair sends a line when its translation holds one of two clues, and
+the ten-line prompt asks about it (`pipeline/sound_alikes.py`, #574):
+
+- **A word that sounds like one in the translation** and is not in it ("brige" / "bridge"). At most three per line.
+- **A name of the show's** that the translation has and the line and its neighbours lack. The prompt says never to
+  add one, only to correct a word that is that name misheard.
+
+Measured on 52 episodes: names missed 424 to 354, names written where none were said 148 to 141, and wrong or
+missing words 4.85% to 4.76%. `repair-summary` counts these lines in `asked_sent`. A backend without
+the ten-line prompt gets no extra lines.
+
 ### Salvaging a name fix out of a refused reply
 
 A reply refused only for its flow keeps its other fixes: a capital added where the sentence runs on from the

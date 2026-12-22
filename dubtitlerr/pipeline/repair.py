@@ -115,7 +115,7 @@ from dubtitlerr.core.common import (
     write_stage,
 )
 from dubtitlerr.glossary import glossary
-from dubtitlerr.pipeline import card_split, hallucination, ordering, qc, reflow, translation_names
+from dubtitlerr.pipeline import card_split, hallucination, ordering, qc, reflow, sound_alikes, translation_names
 from dubtitlerr.pipeline import repair_batch as rbt
 from dubtitlerr.pipeline import repair_http as rh
 from dubtitlerr.pipeline import repair_runtime as rt
@@ -197,6 +197,7 @@ from dubtitlerr.pipeline.repair_reference import (
     select_reference,
 )
 from dubtitlerr.pipeline.repair_targets import (
+    NSP_MAX,
     has_low_prob_word,  # noqa: F401 - re-exported
     is_target,  # noqa: F401 - re-exported: tools/bakeoff.py calls repair.is_target
     nsp_is_alive,
@@ -590,6 +591,20 @@ def _process_episode(target):
     # _prefetch walks the NEXT group of targets, caching each one's reference decision so
     # the loop below ticks the S-6 counters exactly once per card.
     batch_n = rbt.size() if rbt.enabled() else 0
+    # A word that sounds like one the translation has, or a name only the translation has: the prompt asks about
+    # it, and a line the confidence rule passed over is sent for it (#574). Only the ten-line prompt asks.
+    asked, absent, extra = {}, {}, 0
+    if batch_n and ref_tracks:
+        asked, absent = sound_alikes.questions(
+            conf,
+            ref_tracks,
+            gloss,
+            select_reference,
+            skip=lambda c: c.get("no_speech_prob", 1.0) > NSP_MAX or hallucination.bad_source_window(c),
+        )
+        picked = {i for i, _c in targets}
+        extra = len((asked.keys() | absent.keys()) - picked)
+        targets = [(i, conf[i]) for i in sorted(asked.keys() | absent.keys() | picked)]
     target_set = {i for i, _c in targets}
     ref_seen, props = {}, {}
 
@@ -608,6 +623,8 @@ def _process_episode(target):
                             "ref": ref_for_prompt(conf[j]["text"], r, gloss),
                             "prev": conf[j - 1]["text"] if j else "",
                             "next": conf[j + 1]["text"] if j + 1 < len(conf) else "",
+                            "pairs": asked.get(j),
+                            "absent": absent.get(j),
                         }
                     )
                     order.append(j)
@@ -1055,6 +1072,7 @@ def _process_episode(target):
     lat_values = [r["latency_ms"] for r in repaired_lines]
     summary = {
         "targets": len(targets),
+        "asked_sent": extra,  # of the targets: sent only for a sound-alike word or a name the line lacks
         # False means the music guard did not apply to this run (see nsp_is_alive). Recorded
         # so the number above is readable: "targets: 144" means something different when the
         # one guard that screens out music was inert.
