@@ -657,3 +657,44 @@ def test_two_identical_entries_get_distinct_audit_indexes(tmp_path):
     assert unresolved.undo_expire(stem, 1) is True
     # the restored entry has no `expired` key at all -- unexpire pops it rather than storing False
     assert [bool(e.get("expired")) for e in unresolved.items(stem)] == [True, False]
+
+
+def test_card_spans_gives_the_span_of_every_occurrence_in_start_order(tmp_path):
+    """The reading-speed chip needs the card's own span, and `card_starts` carries only half of it.
+
+    Per OCCURRENCE and in card order, keyed exactly like `card_starts`, so the page can pair the
+    n-th seek target with the n-th span. The break this catches: returning a dict keyed by start
+    time, or one span per line, which would put a repeated line's last card under its first
+    occurrence."""
+    stem = str(tmp_path / "ep")
+    store_seed.conf(
+        stem + ".dubtitles.conf.json",
+        [
+            {"start": 1.0, "end": 2.4, "text": "We're looking"},
+            {"start": 2.4, "end": 4.0, "text": "for a factory"},
+            {"start": 300.0, "end": 301.5, "text": "FOR A   FACTORY"},
+        ],
+    )
+    key = decisions.key("for a factory")
+    spans = unresolved.card_spans(stem)
+    assert spans[key] == [(2.4, 4.0), (300.0, 301.5)]
+    starts = unresolved.card_starts(stem)
+    assert [s for s, _e in spans[key]] == starts[key], "the two must agree on order for the page to pair them"
+
+
+def test_card_spans_skips_a_card_whose_duration_is_unusable(tmp_path):
+    """A zero-length or inverted card yields no span: a made-up duration would produce a made-up
+    reading speed on the line the operator is judging, which is worse than an empty chip."""
+    stem = str(tmp_path / "ep")
+    store_seed.conf(
+        stem + ".dubtitles.conf.json",
+        [
+            {"start": 5.0, "end": 5.0, "text": "zero"},
+            {"start": 9.0, "end": 8.0, "text": "inverted"},
+            {"start": 10.0, "end": 11.0, "text": "fine"},
+        ],
+    )
+    spans = unresolved.card_spans(stem)
+    assert decisions.key("zero") not in spans
+    assert decisions.key("inverted") not in spans
+    assert spans[decisions.key("fine")] == [(10.0, 11.0)]

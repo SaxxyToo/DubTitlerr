@@ -481,6 +481,36 @@ def card_starts(stem: str) -> dict:
     return out
 
 
+def card_spans(stem: str) -> dict:
+    """Every line mapped to the (start, end) spans of the cards it appears at.
+
+    card_starts gives the reviewer a place to scrub to; it cannot give them a reading speed,
+    because the speed is a property of the CARD (text length over its own duration) and the
+    end time is the half of the card that starts does not carry. Same derivation, same
+    reasons: nothing is stored on a queue entry, so this is read from conf.json at request
+    time, keyed on decisions.key so it cannot disagree with card_starts, and a list per line
+    because duplicate-pair suppression makes several cards one entry.
+
+    A card with an unparseable or negative span is skipped rather than clamped: a made-up
+    duration would produce a made-up reading speed, which is worse than a missing one.
+    Returns {} rather than raising."""
+    out: dict = {}
+    cards = read_conf(stem)
+    if cards is None:
+        return {}
+    try:
+        for c in cards:
+            if not isinstance(c, dict):
+                continue
+            start, end = float(c.get("start", 0.0)), float(c.get("end", 0.0))
+            if end <= start:
+                continue
+            out.setdefault(decisions.key(c.get("text", "")), []).append((start, end))
+    except (TypeError, ValueError):
+        return {}
+    return out
+
+
 def card_context(stem: str, width: int = 1) -> dict:
     """Every line mapped to the cards either side of it, per occurrence.
 

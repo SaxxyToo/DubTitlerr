@@ -286,7 +286,7 @@ def test_the_ref_block_is_additive_and_present_on_every_entry(tmp_path, monkeypa
 
     assert entries, "the fixture must produce rows or this proves nothing"
     for e in entries:
-        assert {"id", "index", "risk", "starts", "context", "offered", "permanent"} <= set(e)
+        assert {"id", "index", "risk", "starts", "spans", "context", "offered", "permanent"} <= set(e)
         assert {"ref_role", "ref_provenance", "ref_track_title", "ref_class"} <= set(e)
         assert e["ref_class"] in review_server.REF_CLASSES
 

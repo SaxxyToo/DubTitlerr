@@ -67,6 +67,7 @@ from dubtitlerr.review import (
     review_glossary,
     review_held,
     review_requests,
+    review_safe_fix,
     review_status,
     review_webhooks,
 )
@@ -352,8 +353,9 @@ def known_stems() -> list:
 
 
 def _resolve(stem: str):
-    """The stem, only if it is one we already knew about. Never trust the client's path."""
-    return stem if stem in known_stems() else None
+    """OUR copy of the stem, only if it is one we already knew about. Never trust the client's path: what
+    comes back is the entry from the library walk, not the string that was sent."""
+    return next((known for known in known_stems() if known == stem), None)
 
 
 def _store_for(stem: str, cache: dict) -> dict:
@@ -525,7 +527,7 @@ def entry_id(entry: dict) -> str:
     return hashlib.sha256(json.dumps(fields, ensure_ascii=False).encode()).hexdigest()[:24]
 
 
-def _decorate(stem: str, e: dict, index: int, starts: dict, context: dict | None = None) -> dict:
+def _decorate(stem: str, e: dict, index: int, starts: dict, context: dict | None = None, spans: dict | None = None) -> dict:
     """One queue entry as the page needs it: its own index, what may be done to it, whether
     doing it is reversible, what the repair changed, where in the episode to hear it, and
     the cards either side of it."""
@@ -536,6 +538,9 @@ def _decorate(stem: str, e: dict, index: int, starts: dict, context: dict | None
     # DERIVED, not stored: repair.py records no timing on an accepted repair. Every card the
     # line appears on, because duplicate-pair suppression makes repeats a single entry.
     d["starts"] = starts.get(decisions.key(e.get("original_text", "")), [])
+    # The card's own span, so the page can show a reading speed instead of only a seek target.
+    # Same key and same occurrence order as `starts`, which is what lets the page pair them.
+    d["spans"] = (spans or {}).get(decisions.key(e.get("original_text", "")), [])
     # A card is not a sentence: reflow splits on duration and line length, so a queued line
     # routinely starts or ends mid-clause and cannot be judged on its own. Same key as
     # `starts`, one entry per occurrence, so context and seek target stay paired.
@@ -606,8 +611,9 @@ def handle_episode(stem: str, all_reasons: bool = False) -> dict:
     wanted = unresolved.undecided(wanted, _store_for(ep, {}))
     wanted = _dedupe_identical(wanted)
     starts = unresolved.card_starts(ep)
+    spans = unresolved.card_spans(ep)
     context = unresolved.card_context(ep)
-    entries = [_decorate(ep, e, items.index(e), starts, context) for e in wanted]
+    entries = [_decorate(ep, e, items.index(e), starts, context, spans) for e in wanted]
     # Sorted for the READER only: index still addresses the jsonl row, so a verdict posted
     # from the page lands on the same entry whatever order it was displayed in.
     entries.sort(key=_triage_key)
@@ -859,6 +865,18 @@ def handle_apply(stem: str) -> dict:
     store, _ = decisions.decisions_for(ep)
     forget(ep)  # apply_episode drops the stamp and rewrites sidecars; the cached queue is stale
     return review_apply.apply_episode(ep, store, apply=True)
+
+
+def handle_safe_fix(stem: str, apply: bool = False, undo: bool = False) -> dict:
+    """#520: preview, apply or undo the safe-fix batch, for an episode of this library only."""
+    ep = _resolve(stem)
+    if ep is None:
+        return {"error": "unknown episode"}
+    if not (apply or undo):
+        return review_safe_fix.handle(ep)
+    with _WRITE_LOCK:  # two clicks must not copy a half-fixed file over the one undo step
+        forget(ep)  # the file and its stamp change, so the cached queue is stale
+        return review_safe_fix.undo(ep) if undo else review_safe_fix.handle(ep, apply=True)
 
 
 # --- HTTP ----------------------------------------------------------------------------
@@ -1232,6 +1250,12 @@ def _route(method: str, path: str, bare: str, body: dict, decision, client: str,
         return 200, handle_shared_decide(d if isinstance(d, list) else [])
     if method == "POST" and path == "/api/apply":
         return 200, handle_apply(str(body.get("stem", "")))
+    # #520: the safe-fix batch. A dry run is the preview; `apply` writes it, keeps one copy and
+    # re-opens the episode for mux. `/api/safe-fix/undo` is the single step back.
+    if method == "POST" and path == "/api/safe-fix":
+        return 200, handle_safe_fix(str(body.get("stem", "")), apply=body.get("apply") is True)
+    if method == "POST" and path == "/api/safe-fix/undo":
+        return 200, handle_safe_fix(str(body.get("stem", "")), undo=True)
     if method == "GET" and bare in ("/api/requests", "/api/schedule"):
         return review_requests.handle("GET", bare, body, anime_root=_anime_root())
     if bare in (
