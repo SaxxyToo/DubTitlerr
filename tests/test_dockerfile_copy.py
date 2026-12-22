@@ -3,9 +3,8 @@ the image on every PR -- so a module a shell loop runs can pass the whole suite 
 ImportError on container start. qc.py did exactly that across 33 commits and four review
 rounds. This closes the gap between the tested artifact and the shipped one.
 
-The image is one artifact and its build context is the tree: `COPY . /app/` minus
-`.dockerignore`. That shape moves the risk from "did the COPY line name this module" to
-"does .dockerignore exclude the tree this module lives in", so both are asserted here.
+The Dockerfile names each folder it ships, and `.dockerignore` can still take a part of one away, so both are
+asserted here.
 """
 
 import ast
@@ -103,8 +102,9 @@ def _copied():
         elif src.endswith("/"):
             for base, _dirs, files in os.walk(os.path.join(ROOT, src)):
                 for fn in files:
-                    if fn.endswith(".py"):
-                        names.add(os.path.relpath(os.path.join(base, fn), ROOT))
+                    rel = os.path.relpath(os.path.join(base, fn), ROOT)
+                    if fn.endswith(".py") and not _excluded(rel):
+                        names.add(rel)
         elif src.endswith(".py"):
             names.add(src)
     return {n.replace(os.sep, "/") for n in names}
@@ -131,14 +131,6 @@ def _local_imports(path):
     return out
 
 
-def test_the_image_copies_the_tree_with_dockerignore():
-    """The image's build context is the repo root. A selective COPY list is the shape that
-    dropped common.py for a full release; `COPY . /app/` plus .dockerignore keeps one list."""
-    body = _dockerfile()
-    assert re.search(r"^COPY\s+\.\s+/app/?\s*$", body, re.M), "the image must copy the repo tree"
-    assert "/app/web/dist" in body, "the built review UI is copied from the review-ui stage"
-
-
 def test_dockerignore_excludes_only_build_noise():
     excluded = [
         "tests/test_dockerfile_copy.py",
@@ -150,13 +142,14 @@ def test_dockerignore_excludes_only_build_noise():
         "dubtitlerr/__pycache__/generate.cpython-311.pyc",
         ".pytest_cache/v/cache/nodeids",
         ".env",
+        "glossaries/one-piece.json",
+        "tools/gold/gold_set.json",
     ]
     kept = [
         "dubtitlerr/pipeline/generate.py",
         "tools/vad.py",
         "data/extras.txt",
         "shell/lib.sh",
-        "glossaries/one-piece.json",
         "container_run.sh",
         "gen_loop.sh",
         "merge_pass.sh",
@@ -357,3 +350,16 @@ def test_every_documented_install_path_selects_the_endpoint_backend():
     assert re.search(r"(?m)^\s*ASR_BACKEND:\s*endpoint\b", compose)
     assert re.search(r"(?m)^ASR_BACKEND=endpoint\b", env_example)
     assert "-e ASR_BACKEND=endpoint" in readme
+
+
+def test_the_image_names_what_it_ships_and_leaves_nothing_needed_behind():
+    """Whole folders, never single modules: a list of modules once dropped common.py for a full release. The test
+    of every module an entrypoint imports would catch that too."""
+    sources = [s for ln in _dockerfile().splitlines() if ln.startswith("COPY ") and "--from=" not in ln for s in ln.split()[1:-1]]
+    assert "." not in sources and "./" not in sources, "COPY . bakes in whatever lies in the checkout, keys included"
+    assert "/app/web/dist" in _dockerfile(), "the built review UI is copied from the review-ui stage"
+    for need in ("container_run.sh", "gen_loop.sh", "merge_pass.sh", "shell/", "data/", "dubtitlerr/", "LICENSE"):
+        assert need in sources
+    # deploy/dubtitlerr-publish.service runs these from the image.
+    for tool in ("publish_subtitles.sh", "export_subtitles.py", "render_readme_table.py"):
+        assert "tools/" in sources and not _excluded(f"tools/{tool}") and os.path.exists(os.path.join(ROOT, "tools", tool))
