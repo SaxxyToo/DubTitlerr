@@ -19,7 +19,7 @@ Per video:
 
 Usage:
   python3 generate.py /media/.../Episode.mkv [more.mkv ...]   # explicit files
-  python3 generate.py --root "/media/Anime Library/One Pace/Season 15"  # walk dir
+  python3 generate.py --root "/data/media/anime-tv/One Pace/Season 15"  # walk dir
 
 Env:
   WHISPER_MODEL   default large-v3-turbo  (local backend only; no image bakes a model, so
@@ -34,7 +34,7 @@ Env:
                   the episode)
   FFPROBE_TIMEOUT default 60   (seconds; both ffprobe calls -- audio-stream pick and
                   duration. The stream pick reads the same remote file as the decode)
-  MEDIA_UID/GID   default 1000/100
+  MEDIA_UID/GID   default 99/100
   GLOSSARY_DIR    default /config/glossaries  (V2 C1: where <show>.lastrun.json is written,
                   same dir mine_glossary.py/repair.py use for the show's glossary itself)
 Built with help of Claude (Anthropic).

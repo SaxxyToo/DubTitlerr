@@ -335,7 +335,7 @@ def resolve_dialogue_font(video, loaded_tracks, primary_track):
     return DEFAULT_DUB_FONT
 
 
-ROOTS = os.environ.get("MERGE_ROOTS", "/media/Anime Library").split(":")
+ROOTS = os.environ.get("MERGE_ROOTS", "/data/media/anime-tv").split(":")
 # The working srt generate writes (#429). DUB_SUFFIX is retired: a stored old value would
 # point the merge at the delivered file, which only publish may replace.
 SUFFIX = names.WORK_SRT

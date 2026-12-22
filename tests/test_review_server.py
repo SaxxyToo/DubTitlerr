@@ -1518,6 +1518,20 @@ def test_healthz_missing_heartbeat_file(tmp_path, monkeypatch):
     assert (status, payload) == (503, {"ok": False, "reasons": ["no heartbeat yet"]})
 
 
+@pytest.mark.parametrize("state, status", [("paused", 200), ("stopped", 200), ("running", 503), ("damaged", 503)])
+def test_healthz_does_not_expect_a_sweep_while_the_app_is_paused(tmp_path, monkeypatch, state, status):
+    monkeypatch.setattr(common, "HEARTBEAT_PATH", str(tmp_path / "heartbeat.json"))
+    monkeypatch.setenv("PROCESSING_STATE_FILE", str(tmp_path / "processing.json"))
+    (tmp_path / "processing.json").write_text("{" if state == "damaged" else json.dumps({"state": state}))
+    assert review_server.handle_healthz()[0] == status, "a new install: no heartbeat yet"
+
+    common.heartbeat(last_sweep_end=1.0)
+    assert review_server.handle_healthz()[0] == status, "paused long after the last sweep"
+
+    common.heartbeat(last_sweep_end=time.time(), roots_readable=False)
+    assert review_server.handle_healthz()[0] == 503, "an unreadable library is a fault either way"
+
+
 def test_healthz_never_shipped_no_sweep_completed_yet(tmp_path, monkeypatch):
     monkeypatch.setattr(common, "HEARTBEAT_PATH", str(tmp_path / "heartbeat.json"))
     common.heartbeat(last_sweep_start=time.time())  # no last_sweep_end at all

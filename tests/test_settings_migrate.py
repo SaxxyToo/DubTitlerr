@@ -26,8 +26,13 @@ PROFILES = {
 
 @pytest.fixture
 def env(tmp_path):
-    # OUTPUT_MODE is set so the output-mode pin (its own tests are at the end) stays out of the runtime.env tests.
-    return {"CONFIG_DIR": str(tmp_path), "EFFECTIVE_ENV_FILE": str(tmp_path / "effective.env"), "OUTPUT_MODE": "sidecar"}
+    # The output mode and the library layout are set so their pins (tested at the end) stay out of the runtime.env tests.
+    return {
+        "CONFIG_DIR": str(tmp_path),
+        "EFFECTIVE_ENV_FILE": str(tmp_path / "effective.env"),
+        "OUTPUT_MODE": "sidecar",
+        **{k: str(v) for k, v in mig.OLD_LAYOUT.items()},
+    }
 
 
 def test_runtime_env_keys_become_stored_values_and_the_file_is_renamed(env, tmp_path):
@@ -95,7 +100,11 @@ def test_the_cli_runs_the_migration_and_exits_zero(tmp_path):
         timeout=30,
     )
     assert res.returncode == 0 and (tmp_path / "runtime.env.migrated").exists()
-    assert json.loads((tmp_path / "settings.json").read_text())["values"] == {"REQUIRE_ENG": False, "OUTPUT_MODE": "mux"}
+    assert json.loads((tmp_path / "settings.json").read_text())["values"] == {
+        "REQUIRE_ENG": False,
+        "OUTPUT_MODE": "mux",
+        **mig.OLD_LAYOUT,
+    }
 
 
 def test_verify_values_the_old_exporter_refused_are_skipped_with_a_log_note_never_imported(env, tmp_path, capsys):
@@ -181,7 +190,7 @@ def test_each_profile_becomes_one_connection_and_the_env_list_is_never_read_agai
 def test_without_a_runtime_file_the_profiles_are_still_imported_once(env, tmp_path):
     env["REPAIR_PROFILES"] = json.dumps(PROFILES)
     mig.migrate(env)
-    assert len(store.load(env).connections) == 2 and (tmp_path / "runtime.env.migrated").read_bytes() == b""
+    assert len(store.load(env).connections) == 2 and "runtime.env" in mig._done(env)
     assert store.load(env).stages == {}
 
 
@@ -190,7 +199,7 @@ def test_the_profile_import_has_its_own_marker_and_does_not_depend_on_the_runtim
     env["REPAIR_PROFILES"] = json.dumps({"local": PROFILES["local"]})
     mig.migrate(env)
     assert [c["name"] for c in store.load(env).connections] == ["local"]
-    assert (tmp_path / "profiles.migrated").exists()
+    assert "profiles" in mig._done(env)
     env["REPAIR_PROFILES"] = json.dumps({"again": PROFILES["local"]})
     mig.migrate(env)
     assert [c["name"] for c in store.load(env).connections] == ["local"], "imported once"
@@ -200,7 +209,7 @@ def test_repair_profile_is_read_from_the_migrated_file_when_runtime_env_is_gone(
     """Task 8 renames runtime.env to runtime.env.migrated before the profiles are imported on a later start."""
     (tmp_path / "runtime.env").write_text("REPAIR_PROFILE=cloud\nREQUIRE_ENG=0\n")
     mig.migrate(env)  # no profiles yet: runtime.env moves to .migrated, profiles marker written... but REPAIR_PROFILES was unset
-    (tmp_path / "profiles.migrated").unlink()
+    (tmp_path / "migrations.json").unlink()
     env.update(REPAIR_PROFILES=json.dumps(PROFILES), CLOUD_API_KEY="sk-cloud-abcdefgh12345678")
     assert not (tmp_path / "runtime.env").exists()
     mig.migrate(env)
@@ -269,7 +278,7 @@ def test_a_corrupt_secrets_file_defers_the_whole_profile_import_when_a_profile_c
     assert any("deferred" in n and "secrets.json" in n for n in notes), notes
     state = store.load(env)
     assert state.connections == [] and state.stages == {}, "no connection without its key: a rerun would skip it, key included"
-    assert not (tmp_path / "profiles.migrated").exists()
+    assert "profiles" not in mig._done(env)
     assert state.values == {"REQUIRE_ENG": False} and (tmp_path / "runtime.env.migrated").exists(), "runtime values still import"
     # after the operator repairs secrets.json, the next start imports everything, key included
     (tmp_path / "secrets.json").unlink()
@@ -278,14 +287,14 @@ def test_a_corrupt_secrets_file_defers_the_whole_profile_import_when_a_profile_c
     assert [c["name"] for c in state.connections] == ["local", "cloud"] and state.conn_keys == {
         "cloud": "sk-cloud-abcdefgh12345678"
     }
-    assert state.stages == {"repair": "cloud"} and (tmp_path / "profiles.migrated").exists()
+    assert state.stages == {"repair": "cloud"} and "profiles" in mig._done(env)
 
 
 def test_a_corrupt_secrets_file_does_not_defer_profiles_that_carry_no_key(env, tmp_path):
     (tmp_path / "secrets.json").write_text("{nope")
     env["REPAIR_PROFILES"] = json.dumps({"local": PROFILES["local"]})
     assert mig.migrate(env) == []
-    assert [c["name"] for c in store.load(env).connections] == ["local"] and (tmp_path / "profiles.migrated").exists()
+    assert [c["name"] for c in store.load(env).connections] == ["local"] and "profiles" in mig._done(env)
     assert (tmp_path / "secrets.json").read_text() == "{nope"
 
 
@@ -364,7 +373,63 @@ def test_a_failed_pin_leaves_no_marker_that_would_make_a_new_install_look_old(un
     (tmp_path / "settings.json").write_text("not json")
     (tmp_path / "artifacts.db").write_bytes(b"")
     assert "not valid JSON" in mig.migrate(unset)[0]
-    assert not (tmp_path / "output_mode.migrated").exists() and not (tmp_path / "runtime.env.migrated").exists()
+    assert mig._done(unset) == set()
     (tmp_path / "settings.json").unlink()
     mig.migrate(unset)
     assert store.load(unset).values["OUTPUT_MODE"] == "mux"
+
+
+# --- the Unraid and TRaSH Guides defaults (#549) ---
+
+
+@pytest.fixture
+def no_layout(env):
+    for key in mig.OLD_LAYOUT:
+        env.pop(key)
+    return env
+
+
+def test_an_existing_install_keeps_the_folders_and_owner_it_never_set(no_layout, tmp_path):
+    (tmp_path / "artifacts.db").write_bytes(b"")
+    assert any("ANIME_ROOT" in n and "MEDIA_UID" in n for n in mig.migrate(no_layout))
+    assert store.load(no_layout).values == mig.OLD_LAYOUT
+
+
+def test_only_what_was_left_at_the_old_default_is_kept(no_layout, tmp_path):
+    (tmp_path / "artifacts.db").write_bytes(b"")
+    no_layout.update(ANIME_ROOT="/media/anime", MERGE_ROOTS="/media/anime", MUX_ROOTS="/media/anime", MEDIA_GID=" ")
+    mig.migrate(no_layout)
+    assert store.load(no_layout).values == {"MEDIA_UID": 1000, "MEDIA_GID": 100}
+
+
+def test_an_install_already_past_the_output_mode_step_still_keeps_its_folders(no_layout, tmp_path):
+    for marker in ("output_mode.migrated", "runtime.env.migrated", "profiles.migrated"):
+        (tmp_path / marker).write_bytes(b"")
+    mig.migrate(no_layout)
+    assert store.load(no_layout).values == mig.OLD_LAYOUT
+
+
+def test_a_new_install_gets_the_new_folders_and_owner_on_every_start(no_layout, tmp_path):
+    assert mig.migrate(no_layout) == []
+    (tmp_path / "artifacts.db").write_bytes(b"")
+    assert mig.migrate(no_layout) == []
+    values = api.get_settings(no_layout)[1]["values"]
+    assert (
+        values["ANIME_ROOT"]["value"] == values["MERGE_ROOTS"]["value"] == values["MUX_ROOTS"]["value"] == "/data/media/anime-tv"
+    )
+    assert (values["MEDIA_UID"]["value"], values["MEDIA_GID"]["value"]) == (99, 100)
+
+
+def test_a_new_install_gets_one_record_and_no_marker_files(no_layout, tmp_path):
+    mig.migrate(no_layout)
+    assert not list(tmp_path.glob("*.migrated"))
+    assert json.loads((tmp_path / "migrations.json").read_text()) == {"done": sorted(mig.STEPS)}
+
+
+@pytest.mark.parametrize("damaged", ["{", "[]", '{"done": 1}'])
+def test_a_damaged_record_never_pins_a_new_install_to_the_old_defaults(no_layout, tmp_path, damaged):
+    mig.migrate(no_layout)
+    (tmp_path / "artifacts.db").write_bytes(b"")
+    (tmp_path / "migrations.json").write_text(damaged)
+    assert "unreadable" in mig.migrate(no_layout)[0]
+    assert store.load(no_layout).values == {} and (tmp_path / "migrations.json").read_text() == damaged

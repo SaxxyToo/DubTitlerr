@@ -353,7 +353,7 @@ def test_every_documented_install_path_selects_the_endpoint_backend():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     compose = open(os.path.join(root, "compose.yaml"), encoding="utf-8").read()
     env_example = open(os.path.join(root, ".env.example"), encoding="utf-8").read()
-    readme = open(os.path.join(root, "README.md"), encoding="utf-8").read()
+    readme = open(os.path.join(root, "docs", "wiki", "Installation.md"), encoding="utf-8").read()
     assert re.search(r"(?m)^\s*ASR_BACKEND:\s*endpoint\b", compose)
     assert re.search(r"(?m)^ASR_BACKEND=endpoint\b", env_example)
     assert "-e ASR_BACKEND=endpoint" in readme

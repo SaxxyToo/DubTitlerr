@@ -65,7 +65,7 @@ def scan(root):
 def main(argv=None):
     args_list = sys.argv[1:] if argv is None else list(argv)
     ap = argparse.ArgumentParser(description="Queue a whole library from the folder tree.")
-    ap.add_argument("--root", default=os.environ.get("ANIME_ROOT", "/media/Anime Library"))
+    ap.add_argument("--root", default=os.environ.get("ANIME_ROOT", "/data/media/anime-tv"))
     ap.add_argument("--out", default=os.environ.get("ANIME_ORDER", "/config/anime_order.txt"))
     ap.add_argument("--force", action="store_true", help="overwrite a non-empty order file")
     ap.add_argument("--dry-run", action="store_true", help="print the queue, write nothing")

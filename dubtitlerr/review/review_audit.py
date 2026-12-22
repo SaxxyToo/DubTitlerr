@@ -49,7 +49,7 @@ def media_roots() -> list:
         if value:
             roots.append(value)
             break
-    return roots or ["/media"]
+    return roots or ["/data/media"]
 
 
 def _gloss_audit_files(limit: int) -> list:

@@ -110,6 +110,9 @@ starts with whichever show was updated last instead of the one you chose.
 
 ## Step 3 — Start the container
 
+> **On Unraid, TrueNAS or Synology?** Use the steps for your server in [Install](Installation.md), then
+> come back at Step 4. The rest of this step uses Compose.
+
 Clone this repository (`git clone https://github.com/SaxxyToo/DubTitlerr && cd DubTitlerr`) and
 save this beside the `Dockerfile` as `compose.yaml`, so `build: .` finds it:
 
@@ -122,9 +125,6 @@ services:
       - "8842:8842"
     environment:
       # --- where things are ---
-      ANIME_ROOT: /media/Anime Library
-      MERGE_ROOTS: /media/Anime Library
-      MUX_ROOTS: /media/Anime Library
       ANIME_ORDER: /config/anime_order.txt
       GLOSSARY_DIR: /config/glossaries
       DECISIONS_DIR: /config/decisions
@@ -143,16 +143,16 @@ services:
       REPAIR_LLAMACPP_URL: http://host.docker.internal:8090/v1/chat/completions
 
       # --- ownership of what it writes ---
-      MEDIA_UID: "1000"
+      MEDIA_UID: "99" # Unraid; TrueNAS apps use 568:568, elsewhere run `id`
       MEDIA_GID: "100"
     volumes:
-      - /path/to/your/media:/media
+      - /mnt/user/data/media/anime-tv:/data/media/anime-tv
       - ~/dubtitlerr:/config
     extra_hosts:
       - "host.docker.internal:host-gateway"
 ```
 
-Change the two `volumes` lines and `ANIME_ROOT` to match your library. Then:
+Change the left side of the two `volumes` lines to your own folders. Then:
 
 ```sh
 docker compose up -d
@@ -162,11 +162,8 @@ docker compose logs -f
 `docker compose up -d` builds the image from the tree you cloned (`Dockerfile`); no GPU runtime
 is needed, because transcription is an endpoint call.
 
-**`ANIME_ROOT` and `MERGE_ROOTS` have different built-in defaults**, which is why the
-compose file sets all three roots explicitly — leave those lines in place for the first start.
-They are also rows in **Settings > General** (`#/settings/general`), so once the container is up
-you can move a root there instead of editing this file: a stored value wins over the environment,
-and the page then reads "Overrides the container value".
+The anime folder is the only library path you need. Change the left side to your folder and leave the right
+side alone: it is where DubTitlerr looks by default (**Anime library** in **Settings > General**).
 
 ---
 

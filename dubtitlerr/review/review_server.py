@@ -35,7 +35,7 @@ Env:
   REVIEW_PORT    default 8842
   REVIEW_TOKEN   see above
   DECISIONS_DIR  default /config/decisions   (the token lives beside it)
-  MERGE_ROOTS    default /media/Anime Library  (colon list; the only stems accepted)
+  MERGE_ROOTS    default /data/media/anime-tv  (colon list; the only stems accepted)
   REVIEW_USERNAME, REVIEW_PASSWORD, REVIEW_PASSWORD_FILE
                  imported once as the first admin account when no account exists yet
                  (review_auth.import_env_admin); not read again afterwards.
@@ -56,7 +56,7 @@ import threading
 import time
 from pathlib import Path
 
-from dubtitlerr.core import artifact_store, common, decisions, media_select, unresolved
+from dubtitlerr.core import artifact_store, common, decisions, media_select, processing_state, unresolved
 from dubtitlerr.core.common import log
 from dubtitlerr.core.decisions import show_for
 from dubtitlerr.review import (
@@ -95,7 +95,7 @@ def token_dir_for(decisions_dir: str) -> str:
 
 
 TOKEN_DIR = token_dir_for(os.environ.get("DECISIONS_DIR", "/config/decisions"))
-ROOTS = os.environ.get("MERGE_ROOTS", "/media/Anime Library").split(":")
+ROOTS = os.environ.get("MERGE_ROOTS", "/data/media/anime-tv").split(":")
 # Read routes are ungated by design, and each one resolved a stem by walking the whole media
 # root. On a 20,000-episode library over CIFS that is a full recursive walk per
 # unauthenticated request. Cached with a SHORT ttl rather than forever, so an episode
@@ -1304,9 +1304,14 @@ def handle_healthz() -> tuple:
     """Return 200 OK or 503 Service Unavailable based on heartbeat conditions.
 
     Response shape: {"ok": True} on 200, {"ok": False, "reasons": [...]} on 503.
-    Never raises, never includes a filesystem path."""
+    Never raises, never includes a filesystem path. A paused or stopped app runs no sweep, so a missing or old one is
+    not a fault then: a new install starts paused and would otherwise read as unhealthy until its first sweep ends."""
     hb = common.read_heartbeat()
+    processing = processing_state.read()
+    idle = not processing["default"] and processing["state"] != "running"  # a missing or damaged file excuses nothing
     if hb is None:
+        if idle:
+            return 200, {"ok": True}
         return 503, {"ok": False, "reasons": ["no heartbeat yet"]}
 
     now = time.time()
@@ -1320,7 +1325,9 @@ def handle_healthz() -> tuple:
     stale_after = common.STALE_SWEEP_MULTIPLIER * rescan_interval
     reasons = []
 
-    if last_sweep_end is None:
+    if idle:
+        pass
+    elif last_sweep_end is None:
         reasons.append("stale: no sweep has completed yet")
     elif (now - last_sweep_end) > stale_after:
         reasons.append(f"stale: last sweep ended {now - last_sweep_end:.0f}s ago (threshold {stale_after}s)")

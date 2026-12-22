@@ -66,62 +66,43 @@ Measured on 2026-12-21 against official dub captions, on 44 episodes from 11 sho
 
 ## Quick start
 
-This sets up DubTitlerr and tries it on **one season**, without changing your video files. For more help with each step, follow [Your first show](docs/wiki/Your-First-Show.md).
+Pick your server. Each guide sets up the container and tries it on **one season**, without changing your video files.
 
-**1. Download it and create your settings file.**
+| Server | How to install | File owner |
+| --- | --- | --- |
+| **[Unraid](docs/wiki/Installation.md#unraid)** | Template, filled in for you | `99:100` |
+| **[TrueNAS](docs/wiki/Installation.md#truenas)** | Install via YAML | `568:568` |
+| **[Synology](docs/wiki/Installation.md#synology)** | Container Manager project | Your `docker` user |
+| **[Other Docker hosts](docs/wiki/Installation.md#other-docker-hosts)** | Docker Compose or `docker run` | Your own user |
 
-```sh
-git clone https://github.com/SaxxyToo/DubTitlerr && cd DubTitlerr
-cp .env.example .env
-```
+**On Unraid, in short:**
 
-**2. Edit `.env`.**
+1. In a terminal on your server, download the template:
 
-| Setting | What to enter |
-| --- | --- |
-| `MEDIA_ROOT` | The folder on your server that contains your anime folder, such as `/srv/media` |
-| `ANIME_ROOT` | The anime folder as the container sees it. `/srv/media/Anime` becomes `/media/Anime` |
-| `ASR_URL` | Your speech-to-text server's full address, ending in `/audio/transcriptions` |
-| `MEDIA_UID`, `MEDIA_GID` | The user and group that own your media files |
+   ```sh
+   wget -O /boot/config/plugins/dockerMan/templates-user/my-dubtitlerr.xml \
+     https://raw.githubusercontent.com/SaxxyToo/DubTitlerr/main/deploy/unraid/dubtitlerr.xml
+   ```
 
-**3. Start it.**
+2. Go to **Docker > Add Container**, choose the **dubtitlerr** template, check the anime folder and the speech-to-text address, and press **Apply**.
+3. Open the **WebUI** and follow [the first run](docs/wiki/Installation.md#first-run). DubTitlerr starts paused, so nothing happens until you press **Start**.
 
-```sh
-docker compose pull && docker compose up -d
-```
+The template and these guides need a version after 0.7.3.
 
-**4. Create your account** at `http://<your-server>:8842/review/setup`.
+### Folders
 
-**5. Choose safe settings for a first try.** DubTitlerr starts paused, so nothing is processed yet.
+You map two folders, following the [TRaSH Guides](https://trash-guides.info/File-and-Folder-Structure/) layout:
 
-- **Settings > Output:** make sure **Output mode** is `sidecar`, so subtitles are saved beside the video. The other choice, `mux`, rewrites the video file to put them inside it, and is the default up to 0.7.3.
-- **Settings > Schedule:** turn off **Sweep the whole library**, so only what you ask for is processed.
-- **Settings > Connections:** add your language model, test it, and select it for the repair and punctuation stages.
+| | On Unraid | Inside the container |
+| --- | --- | --- |
+| Anime | `/mnt/user/data/media/anime-tv` | `/data/media/anime-tv` |
+| Settings | `/mnt/user/appdata/dubtitlerr` | `/config` |
 
-**6. Run one season.** Queue it on the **Runs** page, then press **Start** in **Settings > General**. In versions after 0.7.3, each show then waits until you approve its list of names on the **Glossary** page.
+DubTitlerr sees only your anime folder, so it can never touch your other shows or movies. Keep only anime in it.
 
-When it finishes, look for a file ending in `.eng.dubtitles.ass` or `.eng.dubtitles.srt` beside each episode, and choose that subtitle in your player. You may need to rescan your library first. When you are happy with the result, turn the library sweep back on.
+Your folders can be somewhere else on the server. If you already run DubTitlerr, [keep the paths you have](docs/wiki/Installation.md#updating-from-073-or-earlier): changing them makes it process your library again.
 
-<details>
-<summary>Use <code>docker run</code> instead of Compose</summary>
-
-```sh
-docker run -d --name dubtitlerr --restart unless-stopped --stop-timeout 900 \
-  -p 8842:8842 --add-host=host.docker.internal:host-gateway \
-  -v /path/to/anime:/media/anime -v /path/to/config:/config \
-  -e ANIME_ROOT=/media/anime -e MERGE_ROOTS=/media/anime -e MUX_ROOTS=/media/anime \
-  -e ASR_BACKEND=endpoint \
-  -e ASR_URL=http://host.docker.internal:11434/v1/audio/transcriptions \
-  -e ASR_MODEL=whisper-large-v3-turbo \
-  -e OUTPUT_MODE=sidecar \
-  ghcr.io/saxxytoo/dubtitlerr:latest
-```
-
-`--stop-timeout 900` gives an episode in progress time to finish when you stop the container.
-
-</details>
-
-**Updating:** this is beta software, and an update can make DubTitlerr process episodes again. Set `DUBTITLERR_TAG` in `.env` to a [release](https://github.com/SaxxyToo/DubTitlerr/releases) to choose when you update, and read the release notes first.
+**Updating:** this is beta software, and an update can make DubTitlerr process episodes again. Use a fixed [release](https://github.com/SaxxyToo/DubTitlerr/releases) tag instead of `latest` to choose when you update, and read the release notes first.
 
 ## How it works
 
@@ -142,7 +123,8 @@ Finished episodes are remembered, so later runs only handle what is new or out o
 
 | I want to… | Read |
 | --- | --- |
-| Set it up from start to finish | [Your first show](docs/wiki/Your-First-Show.md) |
+| Install it on my server | [Install](docs/wiki/Installation.md) |
+| Follow one show from start to finish | [Your first show](docs/wiki/Your-First-Show.md) |
 | Solve one problem | [How-to guides](docs/wiki/How-To-Guides.md) |
 | Look up a setting or file | [Reference](docs/wiki/Reference.md) |
 | Connect Sonarr, Radarr or Scryer | [Connect them](docs/wiki/How-To-Guides.md#connect-sonarr-radarr-and-scryer) |

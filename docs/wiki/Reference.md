@@ -829,20 +829,23 @@ Every variable in this section is editable from **Settings** under its category,
 
 | Var              | Default                     | Meaning                                            |
 | ---------------- | --------------------------- | -------------------------------------------------- |
-| `MEDIA_ROOT`     | `/media`                    | Media mount                                        |
+| `MEDIA_ROOT`     | `/data/media`               | Prefix that `OUTPUT_ROOT` replaces. `/media` when `ANIME_ROOT` is under `/media` |
 | `OUTPUT_ROOT`    | _(empty)_                   | Write sidecars elsewhere than beside the video     |
-| `ANIME_ROOT`     | `/media/Anime Library`      | Root the generate loop walks. Editable in Settings > General; requires a restart |
-| `MERGE_ROOTS`    | `/media/Anime Library`      | Roots the merge pass walks (colon-separated). Editable in Settings > General; requires a restart |
-| `MUX_ROOTS`      | `/media/Anime Library`      | Roots `mux.py` walks. Editable in Settings > General; requires a restart |
+| `ANIME_ROOT`     | `/data/media/anime-tv`      | Root the generate loop walks. Editable in Settings > General; requires a restart |
+| `MERGE_ROOTS`    | `/data/media/anime-tv`      | Roots the merge pass walks (colon-separated). Editable in Settings > General; requires a restart |
+| `MUX_ROOTS`      | `/data/media/anime-tv`      | Roots `mux.py` walks. Editable in Settings > General; requires a restart |
 | `ANIME_ORDER`    | `/config/anime_order.txt`   | Show order file; if missing, the builder queues the library tree |
 | `GLOSSARY_DIR`   | `/config/glossaries`        | Per-show glossaries                                |
 | `DECISIONS_DIR`  | `/config/decisions`         | Per-show verdict stores                            |
 | `WIKI_CACHE_DIR` | `/config/wiki_cache`        | Cached Fandom wiki responses                       |
 | `MODEL_DIR`      | `/subgen/models`            | Whisper model directory                            |
 
-> **`ANIME_ROOT`, `MERGE_ROOTS` and `MUX_ROOTS` share one default,** `/media/Anime Library`,
-> which is where `compose.yaml` mounts the media volume. A library elsewhere needs all three set
-> to the same path, in Settings > General or in the container environment.
+> **Set `ANIME_ROOT` and the other two follow.** In the container, `MERGE_ROOTS` and `MUX_ROOTS` take
+> its value unless they are set themselves. The default is where `compose.yaml` and
+> the Unraid template mount the anime folder ([TRaSH Guides layout](Installation.md#folders)). An install
+> from before these defaults that never set the paths or file owner gets its old values stored once, at
+> its first start after the update. Changing the path of a working install processes its library again,
+> because episodes are identified by path.
 
 ### Transcription
 
@@ -1144,7 +1147,7 @@ Every wiki fetch is https-only. A redirect to another scheme is refused before t
 | `SIGNS_MERGE` | `0` | `1` merges the release's signs and songs exactly as typeset, in the fansub's font and without signs two tracks both carry. Off, its English lyrics and translated on-screen text show at the top as plain text |
 | `REVIEW_GATE_SHOWS`       | _(empty)_                | Shows whose episodes wait for review before muxing                                                |
 | `REVIEW_GATE_STALE_DAYS`  | `7`                      | A hold older than this is reported loudly and **stays held**. It buys a log line, never a release |
-| `MEDIA_UID` / `MEDIA_GID` | `1000` / `100`           | Ownership set on written files. Editable in Settings > General; requires a restart |
+| `MEDIA_UID` / `MEDIA_GID` | `99` / `100` (Unraid)    | Ownership set on written files. Editable in Settings > General; requires a restart |
 
 The muxed `Dubtitles` track is appended last and flagged default, so the relative order of the other subtitle tracks is unchanged while players pick it up through the default flag. An MP4 or M4V source is removed only after the remuxed MKV verifies and the stamp writes. If the stamp write itself fails, the new MKV is rolled back and the original file is left untouched, so a failed run always leaves something complete on disk. Plex reads `.ass` sidecars and renders styling and positioning on direct-play clients; transcoding clients burn them in.
 
@@ -1771,6 +1774,7 @@ periods (`STALE_SWEEP_MULTIPLIER × RESCAN_INTERVAL` — 18 hours by default). O
 | `last_sweep_end` within `3 × RESCAN_INTERVAL`                | `200`, `{"ok": true}`                              | `idle`       |
 | `last_sweep_end` older than that                             | `503`, reason `stale: last sweep ended Ns ago`     | `stalled`    |
 | `roots_readable` / `order_file_present` is false             | `503`, with that reason                            | reported in `loop` |
+| processing is paused or stopped                              | `200`, unless the row above applies: no sweep is expected | unchanged    |
 | the soft-stop flag exists                                    | unchanged                                          | `stopping`   |
 
 A container that has not yet **completed** a sweep is unhealthy on purpose: at this granularity an

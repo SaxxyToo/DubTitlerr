@@ -89,7 +89,7 @@ COPY . /app/
 COPY --from=review-ui /ui/dist/ /app/web/dist/
 
 # NO `USER` ON PURPOSE. This image runs as root, and that is a requirement, not an oversight:
-#   * generate.py chowns every sidecar it writes to MEDIA_UID:MEDIA_GID (default 1000:100)
+#   * generate.py chowns every sidecar it writes to MEDIA_UID:MEDIA_GID (default 99:100)
 #     inside a bind-mounted media library. chown needs CAP_CHOWN, which a non-root USER does
 #     not have; a fixed image user would either fail to set the ownership Plex and the host
 #     need, or require the library to be world-writable.

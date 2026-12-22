@@ -21,8 +21,8 @@ def test_compose_gives_the_container_a_stop_grace_period():
     )
 
 
-def test_readme_docker_run_gives_the_container_a_stop_timeout():
-    text = (ROOT / "README.md").read_text(encoding="utf-8")
+def test_documented_docker_run_gives_the_container_a_stop_timeout():
+    text = (ROOT / "docs" / "wiki" / "Installation.md").read_text(encoding="utf-8")
     idx = text.index("docker run -d --name dubtitlerr")
     block = text[idx : idx + 1200]
-    assert "--stop-timeout" in block, "the README docker run example must carry --stop-timeout (900)"
+    assert "--stop-timeout" in block, "the documented docker run example must carry --stop-timeout (900)"

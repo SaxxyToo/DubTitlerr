@@ -259,13 +259,13 @@ RUNTIME_ENV_FILE^general^string^""^container^restart^bootstrap^Old runtime file^
 EFFECTIVE_ENV_FILE^general^string^""^container^restart^bootstrap^Effective report file^Where the generate loop reports what it runs with.
 STOP_FLAG^general^string^"/tmp/dubtitlerr.stop"^container^restart^bootstrap^Soft stop flag^File whose presence asks the loops to stop between units.
 PYTHONPATH^general^string^""^container^restart^bootstrap^Python path^Module search path inside the container.
-MEDIA_UID^general^int^1000^container^restart^-^Media user id^Owner id for files the builder writes.
+MEDIA_UID^general^int^99^container^restart^-^Media user id^Owner id for files the builder writes.
 MEDIA_GID^general^int^100^container^restart^-^Media group id^Group id for files the builder writes.
-MEDIA_ROOT^general^string^"/media"^container^restart^bootstrap^Media root^Mount root of the media library.
+MEDIA_ROOT^general^string^"/data/media"^container^restart^bootstrap^Media root^Mount root of the media library.
 OUTPUT_ROOT^general^string^""^container^restart^bootstrap^Output root^Redirects writes onto another disk.
-ANIME_ROOT^general^string^"/media/Anime Library"^container^restart^-^Anime library^Folder holding the shows.
-MUX_ROOTS^general^path_list^"/media/Anime Library"^container^restart^-^Mux roots^Library folders the muxer may write in.
-MERGE_ROOTS^general^path_list^"/media/Anime Library"^container^restart^-^Merge roots^Library folders the merge pass walks.
+ANIME_ROOT^general^string^"/data/media/anime-tv"^container^restart^-^Anime library^Folder holding the shows.
+MUX_ROOTS^general^path_list^"/data/media/anime-tv"^container^restart^-^Mux roots^Library folders the muxer may write in. Unset: the anime library.
+MERGE_ROOTS^general^path_list^"/data/media/anime-tv"^container^restart^-^Merge roots^Library folders the merge pass walks. Unset: the anime library.
 HARDLINK_ROOTS^general^path_list^""^container^restart^retired^Hardlink roots (retired)^Retired 2026-11-30: nothing read it. mux walks MUX_ROOTS; hardlinks are followed wherever those roots are.
 GLOSSARY_DIR^general^string^"/config/glossaries"^container^restart^bootstrap^Glossary folder^Where per-show glossaries live.
 MODEL_DIR^general^string^"/subgen/models"^container^restart^bootstrap^Model folder^Where speech models are stored.
