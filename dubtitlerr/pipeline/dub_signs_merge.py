@@ -45,6 +45,7 @@ from collections import Counter
 import pysubs2
 
 from dubtitlerr.core import names
+from dubtitlerr.core.atomic_file import atomic_write_bytes
 from dubtitlerr.core.common import (
     KARAOKE,
     MEDIA_GID,
@@ -740,6 +741,89 @@ def _merge_short_source_lines(cards):
     return out
 
 
+def _song_card_keep(cards, song_spans, spoken):
+    """``(keep, in_song)``, one flag per dub card: which cards survive the release's songs."""
+    # Song spans: a dub card inside an opening or ending is whisper hearing the song -- unless the
+    # release's own dialogue track has a line under it. Measured 2026-11-18 on 30 regenerated
+    # episodes: of 493 cards inside a song, the fansub had dialogue under 5 (four real lines over
+    # Frieren S01E28's ending) and lyrics only under 488. With no reference dialogue at all, nothing
+    # tells a line from a lyric, and the whole span drops as it always did.
+    keep = [True] * len(cards)
+    in_song = [_overlaps_any(ev.start, ev.end, song_spans) for ev in cards]
+    if any(in_song):
+        for i, ev in enumerate(cards):
+            if in_song[i]:
+                keep[i] = bool(spoken) and _overlap_ms(ev.start, ev.end, spoken) >= SONG_DIALOGUE_MIN_OVERLAP_MS
+        # A sentence whose opening words whisper stretched back into the song: "Denken," and "the
+        # Imperial" ran straight into a kept "Mage, I know all about you." (Frieren S01E28). A dropped
+        # card with no sentence-final punctuation that runs straight into a kept one is its start.
+        # Only a SHORT stretched start (<= SONG_SENTENCE_START_WORDS words, at most
+        # SONG_SENTENCE_START_CARDS cards back): unpunctuated back-to-back lyric lines would
+        # otherwise chain all the way back through the song (Angel Beats! S01E01, legacy subtitle).
+        chain = 0
+        for i in range(len(cards) - 2, -1, -1):
+            if not keep[i + 1] or not in_song[i + 1]:
+                chain = 0
+            if (
+                in_song[i]
+                and not keep[i]
+                and keep[i + 1]
+                and chain < SONG_SENTENCE_START_CARDS
+                and cards[i + 1].start - cards[i].end <= SONG_SENTENCE_GAP_MS
+                and len(cards[i].plaintext.split()) <= SONG_SENTENCE_START_WORDS
+                and not cards[i].plaintext.rstrip().endswith((".", "!", "?", "\u2026", "\u266a"))
+            ):
+                keep[i] = True
+                chain += 1
+            elif not keep[i]:
+                chain = 0
+    return keep, in_song
+
+
+def drop_song_cards(video, srt):
+    """Take whisper's lines inside songs out of a dialogue-only .srt (#479). Returns how many.
+
+    The merge has always dropped them, but SIGNS_MERGE is off by default (#425), so by default
+    they shipped. The same rule decides, from the same tracks, with one stricter condition: a
+    release with no reference dialogue leaves the file alone, because nothing there tells a
+    spoken line from a lyric. Blocks are removed whole and the rest renumbered, so no kept
+    card's text or timing changes."""
+    songs = []
+    dedicated = signs_track_dedicated(video, SUB_LANGS)
+    for idx in signs_sub_streams(video, SUB_LANGS):
+        with tempfile.TemporaryDirectory() as td:
+            ex = os.path.join(td, "s.ass")
+            if extract(video, idx, ex):
+                songs += [ev for ev in pysubs2.load(ex).events if keep_event(ev, not dedicated, dedicated)]
+    spans = _song_spans(songs)
+    if not spans:
+        return 0
+    with open(srt, encoding="utf-8") as f:
+        blocks = re.split(r"\n\s*\n", f.read().strip())
+    cards = [ev for ev in pysubs2.load(srt) if not ev.is_comment]
+    if len(blocks) != len(cards):
+        log("  song cards left in place: the .srt does not split into one block per card")
+        return 0
+    if not any(_overlaps_any(ev.start, ev.end, spans) for ev in cards):
+        return 0
+    spoken = _reference_dialogue_ms(video)
+    if not spoken:
+        log("  song cards left in place: no reference dialogue to tell a line from a lyric")
+        return 0
+    keep, _in_song = _song_card_keep(cards, spans, spoken)
+    dropped = keep.count(False)
+    if not dropped or dropped == len(cards):
+        return 0
+    kept = [b.split("\n", 1)[1] for b, k in zip(blocks, keep) if k]
+    text = "".join(f"{n}\n{b}\n\n" for n, b in enumerate(kept, 1))
+    atomic_write_bytes(srt, text)
+    try:
+        os.chown(srt, MEDIA_UID, MEDIA_GID)
+    except OSError as e:
+        log(f"chown failed for {srt}: {e}")
+    return dropped
+
+
 def build(video, dub_srt, out_ass):
     loaded_tracks = []
     resolutions = []
@@ -937,48 +1021,16 @@ def build(video, dub_srt, out_ass):
     dub = pysubs2.load(dub_srt)
     song_spans = _song_spans(kept)
     added = dropped_song = spared_song = 0
-    # Song spans: a dub card inside an opening or ending is whisper hearing the song -- unless the
-    # release's own dialogue track has a line under it. Measured 2026-11-18 on 30 regenerated
-    # episodes: of 493 cards inside a song, the fansub had dialogue under 5 (four real lines over
-    # Frieren S01E28's ending) and lyrics only under 488. With no reference dialogue at all, nothing
-    # tells a line from a lyric, and the whole span drops as it always did.
     cards = [ev for ev in dub if not ev.is_comment]
-    keep = [True] * len(cards)
-    in_song = [_overlaps_any(ev.start, ev.end, song_spans) for ev in cards]
-    if any(in_song):
-        spoken = _reference_dialogue_ms(video)
-        for i, ev in enumerate(cards):
-            if in_song[i]:
-                keep[i] = bool(spoken) and _overlap_ms(ev.start, ev.end, spoken) >= SONG_DIALOGUE_MIN_OVERLAP_MS
-        # A sentence whose opening words whisper stretched back into the song: "Denken," and "the
-        # Imperial" ran straight into a kept "Mage, I know all about you." (Frieren S01E28). A dropped
-        # card with no sentence-final punctuation that runs straight into a kept one is its start.
-        # Only a SHORT stretched start (<= SONG_SENTENCE_START_WORDS words, at most
-        # SONG_SENTENCE_START_CARDS cards back): unpunctuated back-to-back lyric lines would
-        # otherwise chain all the way back through the song (Angel Beats! S01E01, legacy subtitle).
-        chain = 0
-        for i in range(len(cards) - 2, -1, -1):
-            if not keep[i + 1] or not in_song[i + 1]:
-                chain = 0
-            if (
-                in_song[i]
-                and not keep[i]
-                and keep[i + 1]
-                and chain < SONG_SENTENCE_START_CARDS
-                and cards[i + 1].start - cards[i].end <= SONG_SENTENCE_GAP_MS
-                and len(cards[i].plaintext.split()) <= SONG_SENTENCE_START_WORDS
-                and not cards[i].plaintext.rstrip().endswith((".", "!", "?", "\u2026", "\u266a"))
-            ):
-                keep[i] = True
-                chain += 1
-            elif not keep[i]:
-                chain = 0
+    if any(_overlaps_any(ev.start, ev.end, song_spans) for ev in cards):
+        keep, in_song = _song_card_keep(cards, song_spans, _reference_dialogue_ms(video))
         spared_song = sum(1 for i, s_ in enumerate(in_song) if s_ and keep[i])
         dropped_song = sum(1 for i, s_ in enumerate(in_song) if s_ and not keep[i])
+        cards = [ev for ev, k in zip(cards, keep) if k]
     # Merge the source track's own line breaks AFTER the song filtering: the
     # stretched-song-start rule above reads the original per-line cards (a spare
     # 'Denken,' chained to 'the Imperial' must stay visible to it).
-    for ev in _merge_short_source_lines([ev for ev, k in zip(cards, keep) if k]):
+    for ev in _merge_short_source_lines(cards):
         ev.style = "Dubtitles"
         base.events.append(ev)
         added += 1
@@ -1024,6 +1076,12 @@ def process_one(srt):
                 log(f"could not remove the earlier {out_ass}: {e}")
                 write_stage(stem, "signs", "build-error", "stale-ass")
                 return "build-error"
+        try:
+            dropped = drop_song_cards(video, srt)
+            if dropped:
+                log(f"  dropped {dropped} whisper card(s) inside songs")
+        except Exception as e:  # noqa: BLE001 - an unreadable track must not hold back the dialogue
+            log(f"WARNING: song cards not checked ({type(e).__name__})")
         write_stage(stem, "signs", "ok", "disabled")
         return "disabled"
     part = out_ass + ".part"

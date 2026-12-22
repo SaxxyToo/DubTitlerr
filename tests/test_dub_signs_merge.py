@@ -2122,3 +2122,68 @@ def test_with_signs_off_an_earlier_signs_ass_is_removed(tmp_path, monkeypatch):
     monkeypatch.setenv("SIGNS_MERGE", "off")
     assert dsm.process_one(srt) == "disabled"
     assert os.path.exists(srt) and not os.path.exists(ass)
+
+
+# --- #479: whisper's lines inside songs go even with signs off --------------------------
+
+
+def _song_case(tmp_path, monkeypatch, spoken, style="OP English"):
+    """A 4-card .srt whose cards 2 and 3 sit inside a song at 10-20 s."""
+    srt, stem, ass = _signs_setup(tmp_path, monkeypatch, lambda p: pytest.fail("build must not run"))
+    monkeypatch.setenv("SIGNS_MERGE", "0")
+    with open(srt, "w", encoding="utf-8") as f:
+        f.write(
+            "1\n00:00:01,000 --> 00:00:03,000\nBefore it.\n\n"
+            "2\n00:00:11,000 --> 00:00:13,000\nInvented lyric.\n\n"
+            "3\n00:00:15,000 --> 00:00:17,000\n- Two\n- speakers.\n\n"
+            "4\n00:00:30,000 --> 00:00:32,000\n<i>After it.</i>\n\n"
+        )
+
+    def extract(video, idx, out):
+        subs = pysubs2.SSAFile()
+        subs.styles[style] = pysubs2.SSAStyle()
+        subs.events = [pysubs2.SSAEvent(start=10000, end=20000, text="la la", style=style)]
+        subs.save(out)
+        return True
+
+    monkeypatch.setattr(dsm, "signs_sub_streams", lambda video, langs: [2])
+    monkeypatch.setattr(dsm, "signs_track_dedicated", lambda video, langs: True)
+    monkeypatch.setattr(dsm, "extract", extract)
+    monkeypatch.setattr(dsm, "_reference_dialogue_ms", lambda video: spoken)
+    return srt, ass
+
+
+def test_with_signs_off_song_cards_are_dropped_and_the_rest_is_untouched(tmp_path, monkeypatch):
+    srt, ass = _song_case(tmp_path, monkeypatch, spoken=[(1000, 3000), (15000, 17000)])
+    assert dsm.process_one(srt) == "disabled"
+    assert open(srt, encoding="utf-8").read() == (
+        "1\n00:00:01,000 --> 00:00:03,000\nBefore it.\n\n"
+        "2\n00:00:15,000 --> 00:00:17,000\n- Two\n- speakers.\n\n"
+        "3\n00:00:30,000 --> 00:00:32,000\n<i>After it.</i>\n\n"
+    )
+    assert not os.path.exists(ass)
+    once = open(srt, "rb").read()
+    assert dsm.process_one(srt) == "disabled" and open(srt, "rb").read() == once
+
+
+def test_with_signs_off_no_reference_dialogue_leaves_song_cards_alone(tmp_path, monkeypatch):
+    srt, _ass = _song_case(tmp_path, monkeypatch, spoken=[])
+    before = open(srt, "rb").read()
+    assert dsm.process_one(srt) == "disabled" and open(srt, "rb").read() == before
+
+
+def test_with_signs_off_an_unmarked_song_changes_nothing(tmp_path, monkeypatch):
+    srt, _ass = _song_case(tmp_path, monkeypatch, spoken=[(1000, 3000)], style="Default")
+    before = open(srt, "rb").read()
+    assert dsm.process_one(srt) == "disabled" and open(srt, "rb").read() == before
+
+
+def test_with_signs_off_an_unreadable_track_does_not_hold_the_episode(tmp_path, monkeypatch):
+    srt, _ass = _song_case(tmp_path, monkeypatch, spoken=[(1000, 3000)])
+    before = open(srt, "rb").read()
+
+    def boom(video, idx, out):
+        raise OSError("ffmpeg")
+
+    monkeypatch.setattr(dsm, "extract", boom)
+    assert dsm.process_one(srt) == "disabled" and open(srt, "rb").read() == before
