@@ -203,20 +203,18 @@ def handle_library(anime_root=None):
 def _loop_state(heartbeat, now):
     """unknown | stopping | running | stalled | idle, from the heartbeat the builders write.
 
-    Staleness uses the same STALE_SWEEP_MULTIPLIER x RESCAN_INTERVAL threshold /healthz uses, so
-    the two routes can never disagree about a sweep that stopped reporting (one constant, in
-    dubtitlerr.core.heartbeat)."""
-    rescan = int(os.environ.get("RESCAN_INTERVAL", "21600"))
+    Whether the loop is stuck is the rule /healthz uses (dubtitlerr.core.heartbeat.fault), so the two routes
+    cannot disagree about it."""
     if heartbeat is None:
         return "unknown"
     if common.stop_requested():
         return "stopping"
     start, end = _num(heartbeat.get("last_sweep_start")), _num(heartbeat.get("last_sweep_end"))
+    stuck = bool(common.heartbeat_fault(heartbeat, now))
     if start is not None and (end is None or start > end):
-        return "running"
-    if end is None:
-        return "stalled"
-    return "stalled" if (now - end) > common.STALE_SWEEP_MULTIPLIER * rescan else "idle"
+        # Without last_progress (a document from an older version) a sweep in progress cannot be told from a stuck one.
+        return "stalled" if stuck and heartbeat.get("last_progress") is not None else "running"
+    return "stalled" if stuck else "idle"
 
 
 def handle_system_status(snapshot=None, health=None, now=None):

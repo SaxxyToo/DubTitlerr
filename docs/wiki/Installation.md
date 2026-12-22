@@ -218,6 +218,10 @@ glossaries, settings or keys from anyone else.
 | `wiki_cache/`, `heartbeat.json`, `effective.env` | Rebuilt when needed | No |
 | `*.lock`, `migrations.json`, `apikey.retired`, `review_token` | Internal. Leave them alone | With the rest |
 
+**Editing over a network share:** the show order (`anime_order.txt`) and `glossaries/` belong to the file owner you
+set (`99:100` on Unraid), so you can open and change them. Everything else belongs to `root` on purpose,
+because it holds keys, accounts and settings. Change those on the web page.
+
 `artifacts.db-wal` and `artifacts.db-shm` belong to `artifacts.db`. Stop the container before copying the
 folder, so the three match.
 

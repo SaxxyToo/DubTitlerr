@@ -75,6 +75,16 @@ def heartbeat(**fields):
     return _heartbeat.write(HEARTBEAT_PATH, **fields)
 
 
+def report_progress():
+    """Tell the health check the generate loop is moving. Called for each episode."""
+    _heartbeat.progress()
+
+
+def heartbeat_fault(doc, now=None):
+    """Why the generate loop counts as stuck, or "". One rule for /healthz and loop.state."""
+    return _heartbeat.fault(doc, now)
+
+
 def read_heartbeat():
     """Read the heartbeat JSON document, returning a dict or None if missing/invalid."""
     return _heartbeat.read(HEARTBEAT_PATH)

@@ -106,6 +106,7 @@ wait_for_window() {
 		if stop_requested; then return 0; fi
 		check_window_open
 		[ "$is_open" = "open" ] && return 0
+		heartbeat_note ping # waiting for the window is not being stuck
 		echo "gen_loop: schedule window closed — sleeping ${SCHEDULE_CHECK_INTERVAL:-60}s"
 		sleep_unless_stopped "${SCHEDULE_CHECK_INTERVAL:-60}"
 	done
@@ -144,6 +145,7 @@ prep_show() {
 		return 0
 	fi
 	_ps_props_before=$(python3 -m dubtitlerr.glossary.approval count "$GLOSS_DIR/$_ps_show.json" </dev/null 2>/dev/null || echo 0)
+	heartbeat_note show --name "$_ps_show" # prep can take an hour: name the show, and report between its steps
 	echo "#### MINE $_ps_show $(date)"
 	# $2: a request's episode filter, so MINE reads only the episodes the run is about (empty in
 	# the library sweep, which mines every new episode).
@@ -161,6 +163,7 @@ prep_show() {
 			_prep_stopped=1
 			return 0
 		fi
+		heartbeat_note ping
 		echo "#### ACQUIRE $_ps_show $(date)"
 		# acquire_cache only memoises escalate()'s LLM adjudication now, never a
 		# proposal's final verdict, so a dry run and a later --apply run always
@@ -185,6 +188,7 @@ prep_show() {
 			_prep_stopped=1
 			return 0
 		fi
+		heartbeat_note ping
 		echo "#### VERIFY $_ps_show $(date)"
 		# 300s was sized for INCREMENTAL verification -- pending_terms() skips anything
 		# already in `verified`, so a steady-state run adjudicates a handful of terms. A
@@ -210,6 +214,7 @@ prep_show() {
 			_prep_stopped=1
 			return 0
 		fi
+		heartbeat_note ping
 		echo "#### WIKI DRAFT $_ps_show $(date)"
 		timeout 1800 python3 -m dubtitlerr.glossary.wiki_build "$_ps_gloss" "$ANIME/$_ps_show" </dev/null 2>&1 ||
 			echo "  wiki draft stopped early (continuing; the next sweep resumes)"
@@ -223,6 +228,7 @@ prep_show() {
 			_prep_stopped=1
 			return 0
 		fi
+		heartbeat_note ping
 		echo "#### GLOSSARY AUDIT $_ps_show $(date)"
 		audit_rc=0
 		timeout "${AUDIT_TIMEOUT:-300}" python3 -m dubtitlerr.glossary.glossary_audit "$_ps_gloss" </dev/null 2>&1 || audit_rc=$?
@@ -405,9 +411,9 @@ while :; do
 	fi
 	if [ "$sweep" -eq 1 ] && [ ! -f "$ORDER" ]; then
 		echo "gen_loop: no order file $ORDER — idle 300s"
-		# Liveness only: no sweep has completed, so /healthz stays "no sweep has completed yet"
-		# by design, but the loop itself must not look dead (the file mtime is the Dashboard's age).
-		heartbeat_note ping
+		# The loop is alive but has nothing to work from: /healthz reports the missing order file (and the
+		# library folder, when that is why the queue could not be built).
+		heartbeat_note ping --root "$ANIME" --order "$ORDER"
 		sleep_unless_stopped 300
 		continue
 	fi
@@ -484,8 +490,7 @@ while :; do
 		case "$_show_pending" in '' | *[!0-9]*) _show_pending=0 ;; esac
 		sweep_review_pending=$((sweep_review_pending + _show_pending))
 	done <"$ORDER"
-	# The sweep is over (it always completes the show loop -- a soft stop exits above). Sweep end
-	# is the timestamp /healthz and loop.state judge freshness from; with LIBRARY_SWEEP off no
+	# The sweep is over (it always completes the show loop -- a soft stop exits above). With LIBRARY_SWEEP off no
 	# order file gated the sweep, so none is recorded as missing.
 	if [ "$sweep" -eq 1 ]; then
 		heartbeat_note sweep-end --root "$ANIME" --order "$ORDER" --shows "$sweep_shows" --failed "$sweep_failed"
@@ -528,9 +533,7 @@ while :; do
 					drain_requests
 				fi
 			fi
-			# Keep the document fresh while idle: /healthz judges staleness from last_sweep_end (3x
-			# RESCAN_INTERVAL), so this changes no verdict, but the Dashboard's heartbeat age comes
-			# from the file mtime, which would otherwise grow for the whole RESCAN_INTERVAL idle.
+			# The idle wait is not being stuck either, and the Dashboard's heartbeat age is the file's mtime.
 			heartbeat_note ping
 		fi
 		sleep_unless_stopped 1

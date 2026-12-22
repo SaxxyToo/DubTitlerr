@@ -11,6 +11,7 @@ and `from dubtitlerr.core.common import SIDECAR_MODE` keep working.
 """
 
 import os
+import stat
 import tempfile
 
 # Sidecars must be GROUP-WRITABLE. 2026-08-21: every sidecar shipped 0644, so only the
@@ -76,6 +77,62 @@ def atomic_write_bytes(path, data, mode=SIDECAR_MODE, fsync=False, quiet=False):
     return _atomic_replace(path, lambda f: f.write(data), mode, fsync, quiet, binary=True, newline=None)
 
 
+def _under(path, folder):
+    return path == folder or path.startswith(folder.rstrip("/") + "/")
+
+
+def appdata_roots(environ=None):
+    """(show order file, glossary folder): the appdata a person opens and edits by hand, so it belongs to MEDIA_UID:MEDIA_GID.
+
+    Everything else in the config folder stays root's: keys, accounts, settings, the store, and the folder itself, because
+    whoever owns a folder can replace any file in it, the accounts file included. A glossary folder that holds the
+    config folder is refused (None) for the same reason."""
+    environ = os.environ if environ is None else environ
+    config = os.path.abspath(environ.get("CONFIG_DIR") or "/config")
+    order = os.path.abspath(environ.get("ANIME_ORDER") or os.path.join(config, "anime_order.txt"))
+    glossaries = os.path.abspath(environ.get("GLOSSARY_DIR") or os.path.join(config, "glossaries"))
+    return order, None if _under(config, glossaries) else glossaries
+
+
+def appdata_owner(path, environ=None):
+    """(uid, gid) for a file a person edits, or None: not one of those, not running as root, or no usable ids."""
+    environ = os.environ if environ is None else environ
+    if os.geteuid() != 0:
+        return None
+    path = os.path.abspath(path)
+    order, glossaries = appdata_roots(environ)
+    if path != order and not (glossaries and _under(path, glossaries)):
+        return None
+    try:
+        uid, gid = int(environ.get("MEDIA_UID") or 99), int(environ.get("MEDIA_GID") or 100)
+    except ValueError:
+        return None
+    return (uid, gid) if uid >= 0 and gid >= 0 else None
+
+
+def adopt(path, environ=None):
+    """Give one existing file or folder to its appdata_owner. Best-effort; never follows a link.
+
+    A file with a second hard link, or one only root may read inside the glossary folder, is left alone: a link to a secret
+    could otherwise be planted there and handed over. A folder also becomes group-writable, so a new file can be saved in it."""
+    owner = appdata_owner(path, environ)
+    if owner is None:
+        return
+    try:
+        st = os.lstat(path)
+        folder = stat.S_ISDIR(st.st_mode)
+        private = not st.st_mode & 0o077 and os.path.abspath(path) != appdata_roots(environ)[0]
+        if not folder and (not stat.S_ISREG(st.st_mode) or st.st_nlink > 1 or private):
+            return
+        if (st.st_uid, st.st_gid) != owner:
+            os.chown(path, *owner, follow_symlinks=False)
+        if folder and st.st_mode & 0o070 != 0o070:
+            os.chmod(path, stat.S_IMODE(st.st_mode) | 0o070)
+    except OSError:
+        # Access over a share is a convenience: a filesystem that refuses must not fail a start or a write.
+        pass
+
+
 def _resolve_mode(path, mode):
     """MODE_KEEP -> the target's current permission bits (a new target gets SIDECAR_MODE);
     anything else is the mode to install verbatim."""
@@ -114,7 +171,15 @@ def _atomic_replace(path, write, mode, fsync, quiet, binary, newline):
     try:
         fd, tmp = tempfile.mkstemp(dir=d, prefix=os.path.basename(path) + ".", suffix=".tmp")
         kwargs = {} if binary else {"encoding": "utf-8", "newline": newline}
+        owner = appdata_owner(path)
+        if owner is not None:
+            adopt(d)  # the folder may have been made since the start
         with os.fdopen(fd, "wb" if binary else "w", **kwargs) as f:
+            if owner is not None:
+                try:
+                    os.fchown(f.fileno(), *owner)
+                except OSError:
+                    pass  # as in adopt(): the write matters more than its owner
             write(f)
             if fsync:
                 f.flush()

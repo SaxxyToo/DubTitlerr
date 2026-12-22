@@ -104,10 +104,9 @@ def test_healthz_over_http_goes_200_once_the_loop_reports(server, tmp_path):
     assert _get(port, "/api/v1/health") == (503, {"ok": False, "status": 503, "reasons": ["no heartbeat yet"]})
     assert _get(port, "/api/v1/system/status")[1]["loop"]["state"] == "unknown"
 
-    # A sweep start: the loop is alive but has not completed a sweep yet (documented as 503).
+    # A first sweep in progress: healthy, because the loop has just reported.
     _write_heartbeat(config, "sweep-start", "--root", str(tmp_path))
-    status, body = _get(port, "/healthz")
-    assert status == 503 and "stale: no sweep has completed yet" in body["reasons"]
+    assert _get(port, "/healthz") == (200, {"ok": True})
     assert _get(port, "/api/v1/system/status")[1]["loop"]["state"] == "running"
 
     # A finished sweep: healthy, and the loop reports a real state instead of "unknown".
@@ -130,14 +129,14 @@ def test_health_goes_back_to_503_when_the_sweep_grows_stale(server, tmp_path):
 
     assert _get(port, "/healthz")[0] == 200
 
-    # Rewrite the document as if the last sweep ended 19 hours ago (3 x the default 6 h idle),
-    # moving the start with it: a recent start would read as a sweep in progress, not a stall.
+    # Rewrite the document as if the loop last reported 19 hours ago, when its sweep ended.
     path = config / "heartbeat.json"
     doc = json.loads(path.read_text())
     doc["last_sweep_end"] = time.time() - 19 * 3600
     doc["last_sweep_start"] = doc["last_sweep_end"] - 60
+    doc["last_progress"] = doc["last_sweep_end"]
     path.write_text(json.dumps(doc))
 
     status, body = _get(port, "/healthz")
-    assert status == 503 and any(r.startswith("stale: last sweep ended") for r in body["reasons"])
+    assert status == 503 and any(r.startswith("stale: no progress for") for r in body["reasons"])
     assert _get(port, "/api/v1/system/status")[1]["loop"]["state"] == "stalled"

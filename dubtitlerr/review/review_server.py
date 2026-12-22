@@ -1305,7 +1305,7 @@ def handle_healthz() -> tuple:
 
     Response shape: {"ok": True} on 200, {"ok": False, "reasons": [...]} on 503.
     Never raises, never includes a filesystem path. A paused or stopped app runs no sweep, so a missing or old one is
-    not a fault then: a new install starts paused and would otherwise read as unhealthy until its first sweep ends."""
+    not a fault then: a new install starts paused and would otherwise read as unhealthy until it is started."""
     hb = common.read_heartbeat()
     processing = processing_state.read()
     idle = not processing["default"] and processing["state"] != "running"  # a missing or damaged file excuses nothing
@@ -1314,23 +1314,10 @@ def handle_healthz() -> tuple:
             return 200, {"ok": True}
         return 503, {"ok": False, "reasons": ["no heartbeat yet"]}
 
-    now = time.time()
-    try:
-        last_sweep_end = None if hb.get("last_sweep_end") is None else float(hb["last_sweep_end"])
-    except (TypeError, ValueError):
-        # A document we wrote is numeric; a hand-edited or corrupt one must fail closed as
-        # "no sweep has completed yet", never raise out of a probe.
-        last_sweep_end = None
-    rescan_interval = int(os.environ.get("RESCAN_INTERVAL", "21600"))
-    stale_after = common.STALE_SWEEP_MULTIPLIER * rescan_interval
     reasons = []
-
-    if idle:
-        pass
-    elif last_sweep_end is None:
-        reasons.append("stale: no sweep has completed yet")
-    elif (now - last_sweep_end) > stale_after:
-        reasons.append(f"stale: last sweep ended {now - last_sweep_end:.0f}s ago (threshold {stale_after}s)")
+    stuck = "" if idle else common.heartbeat_fault(hb)
+    if stuck:
+        reasons.append(stuck)
 
     if not hb.get("roots_readable", True):
         reasons.append("roots_readable is false")

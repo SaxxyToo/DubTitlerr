@@ -1754,7 +1754,8 @@ a fresh one:
 | `gen_loop.sh`   | at the start of every sweep                        | `last_sweep_start`, `roots_readable`, `current_show` (cleared)                                           |
 | `gen_loop.sh`   | before each show, and before each run request      | `current_show`                                                                                           |
 | `gen_loop.sh`   | when the sweep's show loop finishes                | `last_sweep_end`, `current_show` (cleared), `roots_readable`, `order_file_present`, `sweep_shows`, `sweep_failed` |
-| `gen_loop.sh`   | on every idle poll while waiting for a rescan      | `last_beat` (liveness only)                                                                              |
+| `gen_loop.sh`   | between the steps of a show, for each episode, and while it waits | `last_progress`                                                                            |
+| `gen_loop.sh`   | when there is no show order to work from           | `order_file_present`, `roots_readable`                                                                   |
 | `merge_pass.sh` | when a merge pass starts, and when it ends         | `merge_last_start`, `merge_last_end`, `merge_delivered`, `merge_failed`                                   |
 
 Every write merges into the existing document (so the two loops never drop each other's fields),
@@ -1762,24 +1763,23 @@ is atomic, and is best-effort: a heartbeat that cannot be written is never allow
 a sweep, the same rule runtime notifications follow. A misbuilt image without the writer module
 still runs — it just has no heartbeat, so `/healthz` stays at `503`.
 
-**What the readers decide.** `RESCAN_INTERVAL` (default 21600 s, six hours) is the loop's idle
-period between sweeps; a heartbeat is **stale** once `last_sweep_end` is older than three idle
-periods (`STALE_SWEEP_MULTIPLIER × RESCAN_INTERVAL` — 18 hours by default). One constant, in
-`dubtitlerr/core/heartbeat.py`, so the two routes cannot disagree:
+**What the readers decide.** The generate loop is healthy while it keeps reporting. It is **stuck** when it
+has reported nothing for three hours (`PROGRESS_STALE_SECONDS` in `dubtitlerr/core/heartbeat.py`, one rule
+for both routes):
 
 | Heartbeat state                                             | `/healthz` and `/api/v1/health`                    | `loop.state` |
 | ----------------------------------------------------------- | -------------------------------------------------- | ------------ |
 | no document at all                                          | `503`, reason `no heartbeat yet`                   | `unknown`    |
-| a sweep is in progress (no `last_sweep_end` yet)             | `503`, reason `stale: no sweep has completed yet`  | `running`    |
-| `last_sweep_end` within `3 × RESCAN_INTERVAL`                | `200`, `{"ok": true}`                              | `idle`       |
-| `last_sweep_end` older than that                             | `503`, reason `stale: last sweep ended Ns ago`     | `stalled`    |
+| progress in the last 3 hours, during a sweep                 | `200`, `{"ok": true}`                              | `running`    |
+| progress in the last 3 hours, between sweeps                 | `200`, `{"ok": true}`                              | `idle`       |
+| no progress for longer than that                             | `503`, reason `stale: no progress for Ns`          | `stalled`    |
 | `roots_readable` / `order_file_present` is false             | `503`, with that reason                            | reported in `loop` |
 | processing is paused or stopped                              | `200`, unless the row above applies: no sweep is expected | unchanged    |
 | the soft-stop flag exists                                    | unchanged                                          | `stopping`   |
 
-A container that has not yet **completed** a sweep is unhealthy on purpose: at this granularity an
-in-progress sweep cannot be told from one wedged mid-episode, and that is the failure the probe
-exists to catch. An install with `LIBRARY_SWEEP=off` reports `order_file_present: true` at sweep
+A first run over a big library takes days and is healthy the whole time, as long as it moves. A merge pass
+does not count as progress, because it keeps running beside a stuck generate loop. A document from a version
+before `last_progress` is judged by its last completed sweep (`3 × RESCAN_INTERVAL`) until the loop reports. An install with `LIBRARY_SWEEP=off` reports `order_file_present: true` at sweep
 end, because no order file gated its request-only run. `current_show` is what the Dashboard shows
 while a sweep works on a show.
 

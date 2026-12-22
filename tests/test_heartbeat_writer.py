@@ -186,6 +186,55 @@ def test_staleness_boundary_is_one_constant_shared_by_healthz_and_loop_state(tmp
     assert rs.handle_healthz()[0] == 503 and _loop_state() == "stalled"
 
 
+def test_a_first_sweep_is_healthy_for_days_while_it_moves_and_stuck_once_it_stops(tmp_path, monkeypatch):
+    path = tmp_path / "heartbeat.json"
+    monkeypatch.setattr(common, "HEARTBEAT_PATH", str(path))
+    now = time.time()
+    common.heartbeat(last_sweep_start=now - 4 * 86400, last_progress=now - 600, roots_readable=True)
+    assert rs.handle_healthz() == (200, {"ok": True}) and _loop_state() == "running"
+
+    common.heartbeat(last_progress=now - heartbeat.PROGRESS_STALE_SECONDS - 5)
+    _cli(path, "merge-start")
+    _cli(path, "merge-end")
+    status, payload = rs.handle_healthz()
+    assert status == 503 and payload["reasons"][0].startswith("stale: no progress for"), "a merge pass must not hide it"
+    assert _loop_state() == "stalled"
+
+    _cli(path, "ping")
+    assert rs.handle_healthz()[0] == 200 and _loop_state() == "running"
+
+
+def test_a_loop_with_no_show_order_reports_that_until_a_sweep_starts(tmp_path, monkeypatch):
+    path = tmp_path / "heartbeat.json"
+    monkeypatch.setattr(common, "HEARTBEAT_PATH", str(path))
+    _cli(path, "ping", "--root", str(tmp_path), "--order", str(tmp_path / "none.txt"))
+    assert rs.handle_healthz() == (503, {"ok": False, "reasons": ["order_file_present is false"]})
+
+    _cli(path, "sweep-start", "--root", str(tmp_path))
+    assert rs.handle_healthz() == (200, {"ok": True})
+
+
+def test_progress_from_inside_a_show_is_written_at_most_once_a_minute(tmp_path, monkeypatch):
+    path = tmp_path / "heartbeat.json"
+    monkeypatch.setenv("HEARTBEAT_PATH", str(path))
+    monkeypatch.setattr(heartbeat, "_reported_at", None)
+    heartbeat.write(path, current_show="Frieren", last_progress=1.0)
+
+    common.report_progress()
+    doc = heartbeat.read(path)
+    assert doc["last_progress"] > 1.0 and doc["current_show"] == "Frieren"
+
+    heartbeat.write(path, last_progress=2.0)
+    common.report_progress()
+    assert heartbeat.read(path)["last_progress"] == 2.0, "within the minute: no second write"
+
+
+def test_a_damaged_progress_value_falls_back_to_the_old_rule(tmp_path, monkeypatch):
+    monkeypatch.setattr(common, "HEARTBEAT_PATH", str(tmp_path / "heartbeat.json"))
+    common.heartbeat(last_progress="soon")
+    assert rs.handle_healthz() == (503, {"ok": False, "reasons": ["stale: no sweep has completed yet"]})
+
+
 def test_the_writer_module_imports_no_third_party_package():
     """The shell loops call this from a minimal app dir with no pysubs2 (like notify.py and
     atomic_file.py); importing it must not drag the pipeline in."""
@@ -257,12 +306,15 @@ def _fields_for(*argv):
 @pytest.mark.parametrize(
     "argv, expected",
     [
-        (["sweep-start", "--show", "S"], {"last_sweep_start", "current_show", "last_beat", "beat_by"}),
-        (["show", "--name", "S"], {"current_show", "last_beat", "beat_by"}),
-        (["sweep-end"], {"last_sweep_end", "current_show", "order_file_present", "last_beat", "beat_by"}),
+        (
+            ["sweep-start", "--show", "S"],
+            {"last_sweep_start", "current_show", "last_beat", "last_progress", "order_file_present", "beat_by"},
+        ),
+        (["show", "--name", "S"], {"current_show", "last_beat", "last_progress", "beat_by"}),
+        (["sweep-end"], {"last_sweep_end", "current_show", "order_file_present", "last_beat", "last_progress", "beat_by"}),
         (["merge-start"], {"merge_last_start", "last_beat", "beat_by"}),
         (["merge-end"], {"merge_last_end", "last_beat", "beat_by"}),
-        (["ping"], {"last_beat", "beat_by"}),
+        (["ping"], {"last_beat", "last_progress", "beat_by"}),
     ],
 )
 def test_each_event_writes_exactly_its_own_fields(argv, expected):

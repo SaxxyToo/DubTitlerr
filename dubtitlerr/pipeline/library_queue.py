@@ -98,7 +98,7 @@ def main(argv=None):
     parent = os.path.dirname(args.out)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    atomic_write_bytes(args.out, "\n".join(names) + "\n", mode=0o644)
+    atomic_write_bytes(args.out, "\n".join(names) + "\n")
     print(f"library_queue: {len(names)} show(s) -> {args.out}")
     return 0
 

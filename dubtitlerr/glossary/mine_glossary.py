@@ -41,7 +41,7 @@ from collections.abc import Collection
 
 import pysubs2
 
-from dubtitlerr.core import artifact_store, data_lists, reftracks, toolcheck
+from dubtitlerr.core import artifact_store, common, data_lists, reftracks, toolcheck
 from dubtitlerr.core.common import (
     EXTRA_DIRS,
     NON_DIALOGUE_STYLE,
@@ -661,6 +661,7 @@ def _mine(show_dir, show, gpath, bootstrap=False, bootstrap_limit=DEFAULT_BOOTST
         if bootstrap and mined_eps >= bootstrap_limit:
             print(f"mine[{show}]: bootstrap bound reached ({bootstrap_limit} mineable episode(s))")
             break
+        common.report_progress()
         fn = os.path.basename(path)
         stem = os.path.splitext(path)[0]
         # only NEW episodes -> each episode mined exactly once, additively. "Not new" is a
