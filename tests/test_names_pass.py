@@ -42,6 +42,23 @@ def test_ordinary_words_and_other_names_are_never_changed():
     assert _texts(main) == ["We", "need", "the", "map", "Vessa", "said", "so", "too."]
 
 
+def test_a_possessive_name_keeps_its_ending_and_is_never_swapped():
+    names = ["Korrin", "Vessa"]
+    cases = [
+        ("Korrin's", "Korrin", 0, "Korrin's"),  # already the name: untouched
+        ("Korrin's", "Vessa", 0, "Korrin's"),  # already a name: never another one
+        ("Corin's", "Korrin's", 1, "Korrin's"),
+        ("Corin's", "Korrin", 1, "Korrin's"),
+        ("Corins", "Korrin's", 1, "Korrin's"),
+        ("Corin", "Korrin's", 1, "Korrin"),  # only the spelling is borrowed
+    ]
+    for heard, prompted, count, want in cases:
+        main = _w("We", "all", "went", "to", heard, "house", "last", "night.")
+        other = _w("We", "all", "went", "to", prompted, "house", "last", "night.")
+        assert names_pass.respell(main, other, names) == count, (heard, prompted)
+        assert _texts(main)[4] == want, (heard, prompted)
+
+
 def test_nothing_happens_without_names_or_a_second_transcript():
     main = _w("Corin", "went", "home.")
     assert names_pass.respell(main, [], ["Korrin"]) == 0

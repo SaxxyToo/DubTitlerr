@@ -135,14 +135,20 @@ def _gaps(a: list[str], b: list[str]):
             ia, ib = blk.a + blk.size, blk.b + blk.size
 
 
+def _bare(token: str) -> tuple[str, str]:
+    """A normalized token split into its base and a trailing ``'s`` (possessive or contraction)."""
+    return (token[:-2], "'s") if token.endswith("'s") and len(token) > 2 else (token, "")
+
+
 def respell(words: list[dict], other: list[dict], names: list[str]) -> int:
     """Carry name spellings from ``other`` (the names pass) into ``words`` (the main pass), in place.
 
     Both are lists of ``{"text", "start", "end", ...}``. Where the two transcripts disagree on a
     stretch of equal length (or two main-pass words against one names-pass word), and the names
     pass has a single-word glossary name that the main pass does not, the main-pass word takes the
-    name, keeping its own surrounding punctuation and timing; two words merge into one. Returns
-    how many words were respelled.
+    name, keeping its own surrounding punctuation and timing; two words merge into one. A name is
+    recognised under ``'s`` on either side, and the main pass's own ``'s`` is kept. Returns how
+    many words were respelled.
     """
     canon = {n.casefold(): n for n in names if n and " " not in n.strip()}
     if not canon or not words or not other:
@@ -161,8 +167,9 @@ def respell(words: list[dict], other: list[dict], names: list[str]) -> int:
         else:
             pairs = [([a0 + i for i in src], b0 + j) for src, j in _pairs(ta[a0:a1], tb[b0:b1])]
         for asrc, bj in pairs:
-            name = canon.get(tb[bj])
-            if not name or (len(asrc) == 1 and ta[asrc[0]] in canon):
+            other_base, other_s = _bare(tb[bj])
+            name = canon.get(tb[bj]) or canon.get(other_base)
+            if not name or (len(asrc) == 1 and (ta[asrc[0]] in canon or _bare(ta[asrc[0]])[0] in canon)):
                 continue  # one main-pass word that is already a name stays: never swap one name for another
             items = sorted({ia[k] for k in asrc})
             if any(len(_norm(words[i].get("text", ""))) != 1 for i in items) or drop.intersection(items):
@@ -171,6 +178,10 @@ def respell(words: list[dict], other: list[dict], names: list[str]) -> int:
             lead = re.match(r"^\s*", first.get("text", "")).group(0)
             pre = _CORE.match(first["text"].strip()).group(1)
             post = _CORE.match(last["text"].strip()).group(3)
+            heard = ta[asrc[-1]]
+            # "Corins" against "Korrin's" is the same possessive heard without its apostrophe.
+            if not name.casefold().endswith("'s") and (_bare(heard)[1] or (other_s and heard.endswith("s"))):
+                post = "'s" + post
             first["text"] = lead + pre + name + post
             if len(items) > 1:
                 first["end"] = last["end"]
