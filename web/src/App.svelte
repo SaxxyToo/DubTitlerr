@@ -42,6 +42,7 @@
   import { waveLeft, waveTrace } from './lib/waveform.js';
   import { formatCount } from './lib/format.js';
   import { preview } from './lib/preview.svelte';
+  import { client } from './lib/client.svelte';
   import { rememberFocus, restoreFocus } from './lib/focus.js';
   import { isSaveShortcut } from './lib/settingsModel.js';
   import { EPISODE_SORTS, LINE_SORTS, readSortPref, sortEpisodes, writeSortPref } from './lib/episodeSort.js';
@@ -61,20 +62,16 @@
   // signed out keeps its hash because nothing below rewrites it until the operator navigates.
   const initialView = parseHash(typeof location === 'undefined' ? '' : location.hash);
   let view = $state<View>(initialView);
-  type Account = { state: 'loading' | 'setup' | 'login' | 'in'; username: string; role: string };
-  let account = $state<Account>({ state: 'loading', username: '', role: '' });
-  let accountsOk = $state(true);
+  // The client's 401 wording depends on which view is on screen; it asks through this getter.
+  client.useView(() => view);
   // The settings category page ('' is the card grid); it rides in the hash as #/settings/<category>.
   let settingsCategory = $state(parseSettingsCategory(typeof location === 'undefined' ? '' : location.hash));
   let settingsDirty = $state(false); // Settings.svelte reports unsaved edits through bind:dirty
   let settingsPage = $state<{ save: () => Promise<void> } | undefined>();
   // A move away from an edited settings page waits here until the operator answers the "Unsaved changes" dialog.
   let unsavedGo = $state<(() => void) | null>(null);
-  let authenticated = $state(false);
   let loading = $state(false);
   let saving = $state(false);
-  let message = $state('');
-  let error = $state('');
   let episodes = $state<Episode[]>([]);
   let selected = $state<Episode | null>(null);
   let entries = $state<Entry[]>([]);
@@ -105,10 +102,6 @@
   let episodeOrder = $state<string>(readSortPref(storage(), EPISODE_SORT_KEY, EPISODE_SORTS, 'default'));
   let showHelp = $state(false);
   let mobileNav = $state(false);
-  let health = $state('Unknown');
-  // The release the server is running, shown in the sidebar footer so a bug report can name it.
-  // Read from /api/v1/system/status once a session exists; '' until then (and if the call fails).
-  let appVersion = $state('');
   let occurrence = $state(0);
   let correction = $state<HTMLTextAreaElement>();
   let reviewPanel = $state<HTMLElement>();
@@ -193,63 +186,42 @@
 
   // `extra` carries per-call headers; they go in the request headers, never in the JSON body.
   // `method` defaults to POST with a body and GET without; PUT and body-less POST (reset) name theirs.
-  async function api<T>(
+  // The session and the request chokepoint live in lib/client.svelte.ts; these two are the local
+  // spellings the pages already take as props.
+  const api = <T,>(
     path: string,
     body?: object,
     extra?: Record<string, string>,
     method?: string,
-  ): Promise<T> {
-    const res = await apiFetch(path, {
-      method: method ?? (body ? 'POST' : 'GET'),
-      headers: { ...extra, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-    if (res.status === 401) {
-      authenticated = false;
-      account = { state: 'login', username: '', role: '' };
-      // Staged review choices live in this tab; glossary or run-form text does not survive the login panel.
-      error =
-        view === 'inbox' || view === 'shared'
-          ? 'Your session ended. Sign in again. Your staged choices are still held in this tab.'
-          : 'Your session ended. Sign in again; unsaved text on that page was not kept.';
-      throw new Error(error);
-    }
-    const result = await res.json();
-    // An ApiError keeps the HTTP status and body, so a page can tell a 409 from a 503 instead of matching message text.
-    if (!res.ok || result.error)
-      throw new ApiError(result.error || `Request failed (${res.status})`, res.status, result);
-    return result as T;
-  }
+  ): Promise<T> => client.api<T>(path, body, extra, method);
+  const report = (exc: unknown) => client.report(exc);
   // Runs.svelte and Settings.svelte call api(path, { method, body, headers }); adapt that to the wrapper above.
   const optionsApi = (
     path: string,
     options?: { method?: string; body?: object; headers?: Record<string, string> },
   ) => api<any>(path, options?.body, options?.headers, options?.method);
-  function report(exc: unknown) {
-    error = exc instanceof Error ? exc.message : 'Request failed. Please try again.';
-  }
   async function loadIndex() {
     episodes = (await api<{ episodes: Episode[] }>('/api/episodes')).episodes;
   }
   // Called once a session exists (a restored one on page load, or a fresh sign-in or setup).
   async function enter(user: { username: string; role: string }) {
-    account = { state: 'in', username: user.username, role: user.role };
-    error = '';
+    client.account = { state: 'in', username: user.username, role: user.role };
+    client.error = '';
     try {
       await loadIndex();
-      authenticated = true;
+      client.authenticated = true;
       try {
         const res = await fetch('/healthz');
         const data = await res.json();
-        health = data.ok ? 'Healthy' : 'Needs attention';
+        client.health = data.ok ? 'Healthy' : 'Needs attention';
       } catch {
-        health = 'Unknown';
+        client.health = 'Unknown';
       }
       try {
         const status = await api<{ version?: { app?: string } }>('/api/v1/system/status');
-        appVersion = status.version?.app ?? '';
+        client.appVersion = status.version?.app ?? '';
       } catch {
-        appVersion = '';
+        client.appVersion = '';
       }
       if (view === 'shared') shared = (await api<{ pairs: Shared[] }>('/api/shared')).pairs;
       else if (selected) await loadEpisode(selected);
@@ -350,7 +322,7 @@
   }
   async function switchView(next: View) {
     if (next === 'settings') settingsCategory = parseSettingsCategory(location.hash);
-    if (!authenticated) {
+    if (!client.authenticated) {
       view = next; // signed out: just remember the requested view; login() loads whatever it needs
       return;
     }
@@ -365,8 +337,8 @@
     risk = 'all';
     refFilter = 'all';
     mobileNav = false;
-    message = '';
-    error = '';
+    client.message = '';
+    client.error = '';
     if (next === 'shared') {
       loading = true;
       try {
@@ -410,8 +382,8 @@
   async function selectEpisode(ep: Episode) {
     if (saving || loading || !discardOK()) return;
     loading = true;
-    error = '';
-    message = '';
+    client.error = '';
+    client.message = '';
     drafts = {};
     stopAudio();
     try {
@@ -460,7 +432,7 @@
     const rows = view === 'shared' ? shared : entries;
     const wanted = rows.filter((e) => drafts[e.id]);
     if (wanted.some((e) => drafts[e.id].verdict === 'correct' && blank(drafts[e.id].text))) {
-      error = 'A correction needs visible text. Fill it in or clear that choice.';
+      client.error = 'A correction needs visible text. Fill it in or clear that choice.';
       return;
     }
     if (
@@ -471,8 +443,8 @@
     )
       return;
     saving = true;
-    error = '';
-    message = '';
+    client.error = '';
+    client.message = '';
     try {
       const decisions = wanted.map((e) => ({
         ...drafts[e.id],
@@ -488,8 +460,8 @@
       else if (selected) await loadEpisode(selected);
       const live = new Set((view === 'shared' ? shared : entries).map((e) => e.id));
       for (const id of Object.keys(drafts)) if (!live.has(id)) delete drafts[id];
-      message = `${result.saved} choice${result.saved === 1 ? '' : 's'} saved. ${result.warning ?? 'Apply is a separate step; media was not rewritten.'}`;
-      if (result.errors?.length) error = result.errors.map((e) => e.error).join(' · ');
+      client.message = `${result.saved} choice${result.saved === 1 ? '' : 's'} saved. ${result.warning ?? 'Apply is a separate step; media was not rewritten.'}`;
+      if (result.errors?.length) client.error = result.errors.map((e) => e.error).join(' · ');
       stopAudio();
       await loadIndex();
     } catch (exc) {
@@ -502,13 +474,13 @@
     if (saving || loading || !discardOK()) return;
     drafts = {};
     loading = true;
-    error = '';
+    client.error = '';
     stopAudio();
     try {
       await loadIndex();
       if (view === 'shared') shared = (await api<{ pairs: Shared[] }>('/api/shared')).pairs;
       else if (selected) await loadEpisode(selected);
-      message = 'Review data refreshed. New episodes appear after server discovery completes.';
+      client.message = 'Review data refreshed. New episodes appear after server discovery completes.';
     } catch (exc) {
       report(exc);
     } finally {
@@ -518,7 +490,7 @@
   async function apply() {
     if (!selected || saving || loading) return;
     if (staged) {
-      error = 'Save or clear your staged choices before applying saved decisions.';
+      client.error = 'Save or clear your staged choices before applying saved decisions.';
       return;
     }
     if (
@@ -528,10 +500,10 @@
     )
       return;
     saving = true;
-    error = '';
+    client.error = '';
     try {
       const result = await api<{ changed: number }>('/api/apply', { stem: selected.stem });
-      message = result.changed
+      client.message = result.changed
         ? `${result.changed} matching card(s); subtitles rebuilt and remux queued.`
         : 'No matching saved decisions to apply.';
     } catch (exc) {
@@ -569,7 +541,7 @@
       closeDrawer(true);
       return;
     }
-    if (view === 'settings' && isSaveShortcut(e) && authenticated) {
+    if (view === 'settings' && isSaveShortcut(e) && client.authenticated) {
       e.preventDefault(); // Ctrl+S / Cmd+S saves the settings page, never the browser's "save page as"
       void settingsPage?.save();
       return;
@@ -579,12 +551,12 @@
       e.target instanceof HTMLElement &&
       (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A', 'AUDIO'].includes(e.target.tagName) ||
         e.target.isContentEditable);
-    if ((e.ctrlKey || e.metaKey) && e.key === 's' && authenticated) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 's' && client.authenticated) {
       e.preventDefault();
       void save();
       return;
     }
-    if (input || showHelp || !authenticated || saving || loading) return;
+    if (input || showHelp || !client.authenticated || saving || loading) return;
     const key = e.key.toLowerCase();
     if (key === 'j' || key === 'arrowdown') {
       e.preventDefault();
@@ -629,10 +601,7 @@
     shared = [];
     episodes = [];
     selected = null;
-    authenticated = false;
-    account = { state: 'login', username: '', role: '' };
-    message = '';
-    error = '';
+    client.signedOut();
     // The account menu that started this unmounts with the session; without this, focus falls to
     // <body>. Land it on the page content, which is now the sign-in panel.
     void tick().then(() => document.getElementById('main')?.focus());
@@ -644,13 +613,13 @@
       try {
         const who = await fetchMe();
         if (who.state === 'in') await enter(who);
-        else account = { state: who.state, username: '', role: '' };
+        else client.account = { state: who.state, username: '', role: '' };
         if (who.state === 'login') {
           const mode = await fetch('/api/auth-mode').then((r) => r.json());
-          accountsOk = mode.accounts_ok !== false;
+          client.accountsOk = mode.accounts_ok !== false;
         }
       } catch {
-        account = { state: 'login', username: '', role: '' };
+        client.account = { state: 'login', username: '', role: '' };
       }
     })();
     const narrowQuery = window.matchMedia('(max-width: 768px)');
@@ -673,7 +642,7 @@
 <div class="app-shell">
   <Sidebar
     {view}
-    {authenticated}
+    authenticated={client.authenticated}
     busy={saving || loading}
     count={toReview}
     open={mobileNav}
@@ -681,7 +650,7 @@
     {settingsCategory}
     onnavigate={navigate}
     onpick={() => closeDrawer(false)}
-    version={appVersion}
+    version={client.appVersion}
   />
 
   <div class="main-shell" inert={mobileNav && narrow}>
@@ -692,22 +661,22 @@
           aria-label="Toggle navigation"
           bind:this={toggleBtn}
           onclick={() => (mobileNav = !mobileNav)}><Menu size={20} /></button
-        >{#if authenticated}<span>Workspace</span><ChevronRight size={14} /><strong
+        >{#if client.authenticated}<span>Workspace</span><ChevronRight size={14} /><strong
             >{VIEW_LABELS[view]}</strong
           >{:else}<strong>Sign in</strong>{/if}
       </div>
       <div class="topbar-actions">
         <span class="health"
-          ><span class:warning={health !== 'Healthy'} class="status-dot"></span>{authenticated
-            ? health
+          ><span class:warning={client.health !== 'Healthy'} class="status-dot"></span>{client.authenticated
+            ? client.health
             : 'Sign in required'}</span
         >{#if view === 'inbox' || view === 'shared'}<button
             class="icon-button"
             aria-label="Keyboard shortcuts"
             onclick={() => (showHelp ? closeHelp() : openHelp())}><CircleHelp size={19} /></button
-          >{/if}{#if authenticated}<AccountMenu
-            username={account.username}
-            role={account.role}
+          >{/if}{#if client.authenticated}<AccountMenu
+            username={client.account.username}
+            role={client.account.role}
             onlogout={logout}
             disabled={saving}
           />{/if}
@@ -715,38 +684,38 @@
     </header>
 
     <main id="main" tabindex="-1">
-      {#if account.state === 'loading'}
+      {#if client.account.state === 'loading'}
         <p class="page-sub" role="status">Checking your session…</p>
-      {:else if account.state === 'setup'}
+      {:else if client.account.state === 'setup'}
         <Setup
           onsignedin={enter}
           onalreadysetup={(message) => {
-            account = { state: 'login', username: '', role: '' };
-            error = message;
+            client.account = { state: 'login', username: '', role: '' };
+            client.error = message;
           }}
         />
-      {:else if !authenticated}
+      {:else if !client.authenticated}
         <Login
           onsignedin={enter}
-          notice={error ||
-            (accountsOk
+          notice={client.error ||
+            (client.accountsOk
               ? ''
               : 'The accounts file cannot be read. An administrator can recover with: python3 -m dubtitlerr.review.review_users reset-admin <name>')}
         />
       {:else if view === 'glossary'}
-        <Glossary {api} bind:dirty={glossaryDirty} role={account.role} />
+        <Glossary {api} bind:dirty={glossaryDirty} role={client.account.role} />
       {:else if view === 'dashboard'}
         <Dashboard {api} />
       {:else if view === 'audit'}
         <Audit {api} pending={toReview} onopeninbox={() => navigate('inbox')} />
       {:else if view === 'runs'}
-        <Runs api={optionsApi} role={account.role} />
+        <Runs api={optionsApi} role={client.account.role} />
       {:else if view === 'settings'}
         <Settings
           bind:this={settingsPage}
           bind:dirty={settingsDirty}
           api={optionsApi}
-          role={account.role}
+          role={client.account.role}
           category={settingsCategory}
         />
       {:else}
@@ -757,18 +726,18 @@
           >
         </header>
         <p class="page-sub">{loading && !episodes.length ? 'Loading the review inbox…' : queueSummary}</p>
-        {#if message}<div class="notice success" role="status">
-            <Check size={18} /><span>{message}</span><button
+        {#if client.message}<div class="notice success" role="status">
+            <Check size={18} /><span>{client.message}</span><button
               class="icon-button"
               aria-label="Dismiss message"
-              onclick={() => (message = '')}><X size={16} /></button
+              onclick={() => (client.message = '')}><X size={16} /></button
             >
           </div>{/if}
-        {#if error}<div class="notice failure" role="alert">
-            <ShieldCheck size={18} /><span>{error}</span><button
+        {#if client.error}<div class="notice failure" role="alert">
+            <ShieldCheck size={18} /><span>{client.error}</span><button
               class="icon-button"
               aria-label="Dismiss error"
-              onclick={() => (error = '')}><X size={16} /></button
+              onclick={() => (client.error = '')}><X size={16} /></button
             >
           </div>{/if}
 
