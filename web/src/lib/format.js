@@ -88,3 +88,15 @@ export function formatAgo(at, now = Date.now() / 1000) {
 export function formatCount(n) {
   return Number(n).toLocaleString();
 }
+
+/**
+ * A file size as "535 MB" or "1.2 GB"; '' when unreadable.
+ * @param {unknown} bytes
+ * @returns {string}
+ */
+export function formatSize(bytes) {
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return '';
+  const mb = bytes / 1e6;
+  if (mb < 1) return 'under 1 MB';
+  return mb < 1000 ? `${Math.round(mb)} MB` : `${(mb / 1000).toFixed(1)} GB`;
+}

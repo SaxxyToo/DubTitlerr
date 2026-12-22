@@ -190,3 +190,20 @@ def test_a_config_folder_on_a_network_share_is_recognised(tmp_path):
     assert cb.network_filesystem("/mnt/my nas/config", str(mounts)) == "nfs4"
     assert cb.network_filesystem("/mnt/my nas/local/config", str(mounts)) == ""
     assert cb.network_filesystem("/mnt/my nas2", str(mounts)) == ""
+
+
+def test_the_page_can_list_and_make_one_as_an_admin_only(config, monkeypatch):
+    from dubtitlerr.review import review_auth
+    from dubtitlerr.review import review_server as rs
+
+    for key in (("GET", "/api/system/backups"), ("POST", "/api/system/backup")):
+        assert review_auth.ROUTE_ROLES[key] == "admin"
+    assert rs.ADMIN_ROUTES[("GET", "/api/system/backups")]({}) == (200, {"backups": [], "keep": cb.KEEP, "last_error": ""})
+    status, doc = rs.ADMIN_ROUTES[("POST", "/api/system/backup")]({})
+    assert status == 200 and [b["reason"] for b in doc["backups"]] == ["asked"] and doc["backups"][0]["size"] > 0
+    assert str(config) not in json.dumps(doc)
+
+    monkeypatch.setattr(cb, "make", lambda *_a, **_k: (_ for _ in ()).throw(cb.BackupError("no room")))
+    status, doc = rs.ADMIN_ROUTES[("POST", "/api/system/backup")]({})
+    assert status == 500 and doc["error"] == "no room" and len(doc["backups"]) == 1
+    assert cb.state()["last_error"] == "no room"

@@ -35,6 +35,7 @@
   import SettingRow from './settings/SettingRow.svelte';
   import Security from './Security.svelte';
   import Accounts from './Accounts.svelte';
+  import Backups from './Backups.svelte';
 
   let {
     api,
@@ -428,8 +429,8 @@
         </div>
       {/each}
     </div>
-    <!-- The login plan's account tools live on the General page, for admins only. -->
-    {#if category === 'general' && canEdit}<Security /><Accounts />{/if}
+    <!-- Backups and the login plan's account tools live on the General page, for admins only. -->
+    {#if category === 'general' && canEdit}<Backups /><Security /><Accounts />{/if}
     {#if bootstrapRows.length}
       <section class="settings-section" aria-label="Bootstrap">
         <h2>Bootstrap</h2>

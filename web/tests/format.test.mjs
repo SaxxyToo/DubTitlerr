@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   formatAge,
+  formatSize,
   formatAgo,
   formatCount,
   formatTime,
@@ -61,4 +62,11 @@ test('formatCount groups thousands', () => {
   assert.equal(formatCount(7), '7');
   assert.equal(formatCount(1234), (1234).toLocaleString());
   assert.ok(formatCount(1234567).replace(/\D/g, '').length >= 7);
+});
+
+test('formatSize reads as MB, then GB', () => {
+  assert.deepEqual(
+    [0, 535e6, 3.74e9, null, -1].map((n) => formatSize(n)),
+    ['under 1 MB', '535 MB', '3.7 GB', '', ''],
+  );
 });
