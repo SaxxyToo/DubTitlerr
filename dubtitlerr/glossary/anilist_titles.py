@@ -32,6 +32,7 @@ import json
 import os
 import re
 import time
+import urllib.error
 import urllib.request
 
 ANILIST_URL = "https://graphql.anilist.co"
@@ -39,6 +40,7 @@ HTTP_TIMEOUT = int(os.environ.get("ANILIST_HTTP_TIMEOUT", "20"))
 CACHE_DIR = os.environ.get("ANILIST_CACHE_DIR", "/config/anilist_cache")
 CACHE_TTL = int(os.environ.get("ANILIST_CACHE_TTL", str(14 * 24 * 3600)))  # a show's cast does not move weekly
 MAX_PER_PAGE = 50
+RETRY_PAUSE = float(os.environ.get("ANILIST_RETRY_PAUSE", "5.0"))
 
 # Cast sizes measured on the library's own shows: main + supporting reaches a few hundred entries on
 # a long shounen title, and every name past the first few hundred is a one-scene bit part that the
@@ -69,6 +71,42 @@ _NOT_ALNUM = re.compile(r"[^0-9a-z]+")
 _EPISODE_NUMBER = re.compile(r"^\s*(?:episode|ep\.?)\s*(\d+)\s*[-–:]?\s*", re.I)
 
 
+def search_name(show: str) -> str:
+    """The string to hand AniList's search: the library folder's own suffixes removed.
+
+    A library folder carries what the *arr stack appends -- "Show Title (2019) [tvdbid-123]". Sent
+    verbatim that string matches nothing, because AniList indexes titles, not folder names. The
+    year and the id tag come off; the punctuation inside the title stays, since search tolerates it.
+    """
+    text = _TVDB_TAG.sub(" ", show or "")
+    text = _YEAR_SUFFIX.sub(" ", text)
+    return " ".join(text.split())
+
+
+def search_ladder(show: str) -> list[str]:
+    """Search strings to try, widest first.
+
+    AniList's search is a token match and a long title with a subtitle ("Show: Beyond the End")
+    over-constrains it, so the full name can return nothing while the first words return the show.
+    Narrowing is safe here only because ``_match`` then demands exact normalised equality: a short
+    query cannot sneak a different anime through, it can only fail to find ours.
+    """
+    full = search_name(show)
+    words = full.split()
+    out = [full]
+    for n in (4, 3, 2):
+        if len(words) > n:
+            out.append(" ".join(words[:n]))
+    if len(words) > 1:
+        out.append(words[0])
+    seen, unique = set(), []
+    for q in out:
+        if q and q not in seen:
+            seen.add(q)
+            unique.append(q)
+    return unique
+
+
 def normalise(name: str) -> str:
     """Comparison key: case, punctuation, spacing and a trailing year all fall away.
 
@@ -89,8 +127,17 @@ def _graphql(query: str, variables: dict) -> dict:
         data=body,
         headers={"Content-Type": "application/json", "User-Agent": "DubTitlerr-glossary-anilist"},
     )
-    with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as r:
-        payload = json.loads(r.read())
+    # One retry, only for the two answers that mean "ask again later": AniList rate-limits by the
+    # minute and a sweep must not lose a show to a 429 it could have waited out.
+    for attempt in (0, 1, 2):
+        try:
+            with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as r:
+                payload = json.loads(r.read())
+            break
+        except urllib.error.HTTPError as exc:
+            if attempt == 2 or exc.code not in (429, 500, 502, 503, 504):
+                raise
+            time.sleep(RETRY_PAUSE * (attempt + 1))
     if payload.get("errors"):
         first = payload["errors"][0]
         raise ValueError("anilist: " + str(first.get("message"))[:120])
@@ -126,8 +173,12 @@ def resolve(
             if not media:
                 return None, "no-match"
             return media, "explicit"
-        page = _graphql(SEARCH_QUERY, {"search": show}) or {}
-        candidates = (page.get("Page") or {}).get("media") or []
+        candidates = []
+        for query in search_ladder(show):
+            page = _graphql(SEARCH_QUERY, {"search": query}) or {}
+            candidates = (page.get("Page") or {}).get("media") or []
+            if candidates:
+                break
         hits = [m for m in candidates if _match(m, show, year, episodes)]
         if not hits:
             return None, "no-match"

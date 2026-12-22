@@ -224,3 +224,50 @@ def test_an_empty_source_answer_does_not_mask_the_wiki(monkeypatch):
     )
     assert titles == {"WikiName"}
     assert method in ("fallback-allpages", "no-episode-tag")
+
+
+def test_search_name_strips_the_folder_suffix_but_keeps_the_title():
+    assert at.search_name("Demon Slayer: Kimetsu no Yaiba (2019) [tvdbid-348545]") == ("Demon Slayer: Kimetsu no Yaiba")
+    assert at.search_name("Frieren Beyond Journeys End (2023)") == "Frieren Beyond Journeys End"
+    assert at.search_name("86 Eighty Six") == "86 Eighty Six"
+
+
+def test_a_rate_limit_is_waited_out_once(monkeypatch):
+    import io
+    import urllib.error
+
+    calls = []
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return io.BytesIO(b'{"data": {"Media": {"id": 7}}}').read()
+
+    def fake_urlopen(req, timeout=None):
+        calls.append(1)
+        if len(calls) == 1:
+            raise urllib.error.HTTPError(at.ANILIST_URL, 429, "slow down", {}, io.BytesIO(b""))
+        return Response()
+
+    monkeypatch.setattr(at.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(at, "RETRY_PAUSE", 0)
+    assert at._graphql(at.ONE_MEDIA_QUERY, {"id": 7})["Media"]["id"] == 7
+    assert len(calls) == 2
+
+
+def test_a_second_rate_limit_is_reported_not_retried_forever(monkeypatch):
+    import io
+    import urllib.error
+
+    def fake_urlopen(req, timeout=None):
+        raise urllib.error.HTTPError(at.ANILIST_URL, 429, "slow down", {}, io.BytesIO(b""))
+
+    monkeypatch.setattr(at.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(at, "RETRY_PAUSE", 0)
+    with pytest.raises(urllib.error.HTTPError):
+        at._graphql(at.ONE_MEDIA_QUERY, {"id": 7})

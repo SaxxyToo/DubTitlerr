@@ -841,6 +841,8 @@ Every variable in this section is editable from **Settings** under its category,
 | `ANILIST_CACHE_DIR` | `/config/anilist_cache` | Cached AniList cast/episode pulls (one file per anime id) |
 | `ANILIST_CACHE_TTL` | 14 days | How long a cached cast is trusted. A show's cast does not move weekly |
 | `ANILIST_CAST_CAP`  | `300` | Cast entries kept per show; longer casts are truncated, never paged forever |
+| `ANILIST_HTTP_TIMEOUT` | `20` | Limit for one AniList request, in seconds |
+| `ANILIST_RETRY_PAUSE` | `5` | Wait before re-asking AniList after a rate limit or a transient error; two waits, then the answer is reported unavailable |
 | `MODEL_DIR`      | `/subgen/models`            | Whisper model directory                            |
 
 > **`ANIME_ROOT`, `MERGE_ROOTS` and `MUX_ROOTS` share one default,** `/media/Anime Library`,

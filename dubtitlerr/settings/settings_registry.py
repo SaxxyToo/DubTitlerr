@@ -332,6 +332,11 @@ WIKI_ALLOW_HTTP^glossary^bool^false^gen^next_show^-^Allow plain-http wikis^Allow
 WIKI_MIN_ARTICLES^glossary^int^50^gen^next_show^-^Smallest auto-picked wiki^A wiki found automatically must hold at least this many articles; a set wiki is used as given.
 WIKI_CACHE_DIR^glossary^string^"/config/wiki_cache"^gen^next_show^-^Wiki cache folder^Where fetched wiki indexes are cached.
 WIKI_CACHE_TTL^glossary^int^2592000^gen^next_show^-^Wiki cache lifetime (s)^How long a cached wiki index is reused.
+ANILIST_CACHE_DIR^glossary^string^"/config/anilist_cache"^gen^next_show^-^AniList cache folder^Where the AniList cast and episode-title pulls are cached, one file per anime id.
+ANILIST_CACHE_TTL^glossary^int^1209600^gen^next_show^-^AniList cache lifetime (s)^How long a cached cast is trusted before it is fetched again. Default 14 days: a show's cast does not move weekly.
+ANILIST_CAST_CAP^glossary^int^300^gen^next_show^-^AniList cast cap^Cast entries kept per show. A longer cast is truncated rather than paged forever, so one long-running show cannot flood a glossary prompt.
+ANILIST_HTTP_TIMEOUT^glossary^int^20^gen^next_show^-^AniList request timeout (s)^Limit for one AniList request.
+ANILIST_RETRY_PAUSE^glossary^float^5.0^gen^next_show^-^AniList retry pause (s)^How long to wait before re-asking AniList after a rate limit or a transient server error. Two waits, then the answer is reported as unavailable.
 WIKI_HOST_ALLOW^glossary^string^""^gen^next_show^retired^Allowed wiki hosts (retired)^Retired 2026-12-20: no stage reads it. A wiki fetch may target any https host that resolves to a public address (glossary_verify._wiki_url_problem). The row stays so a stored value still validates.
 WIKI_HTTP_TIMEOUT^glossary^int^20^gen^next_show^-^Wiki request timeout (s)^Limit for one wiki request.
 WORDLIST_PATH^glossary^string^"/usr/share/dict/american-english"^gen,merge^next_show^-^Word list file^Dictionary used to spot ordinary words.
