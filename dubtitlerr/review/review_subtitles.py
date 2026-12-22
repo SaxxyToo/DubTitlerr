@@ -21,6 +21,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from dubtitlerr.core import safe_http
+
 TIMEOUT = 10  # seconds per Bazarr request; the panel is opened by a person who is waiting
 
 USED = "used"
@@ -109,8 +111,8 @@ def _get(base: str, key: str, path: str, query: dict | None = None) -> dict:
     url = base + path + ("?" + urllib.parse.urlencode(query, doseq=True) if query else "")
     req = urllib.request.Request(url, headers={"X-API-KEY": key, "Accept": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-            doc = json.loads(r.read())
+        with safe_http.open_same_host(req, TIMEOUT) as r:
+            doc = json.loads(safe_http.read_limited(r))
     except urllib.error.HTTPError as e:
         raise Unreachable(f"Bazarr answered HTTP {e.code}") from e
     except (urllib.error.URLError, OSError, ValueError) as e:

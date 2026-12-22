@@ -51,6 +51,7 @@ import urllib.error
 import urllib.request
 from datetime import UTC, datetime
 
+from dubtitlerr.core import safe_http
 from dubtitlerr.core.atomic_file import atomic_write
 
 WATCHSTATE_URL = os.environ.get("WATCHSTATE_URL", "")
@@ -74,8 +75,8 @@ class Unreachable(Exception):
 def _get(url: str, headers: dict | None = None) -> bytes:
     try:
         req = urllib.request.Request(url, headers=headers or {})
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-            return r.read()
+        with safe_http.open_same_host(req, TIMEOUT) as r:
+            return safe_http.read_limited(r)
     except (urllib.error.URLError, urllib.error.HTTPError, OSError, ValueError) as e:
         raise Unreachable(f"{url.split('?')[0]}: {e}") from e
 
@@ -114,7 +115,10 @@ def from_watchstate(since: int) -> dict:
         rows = doc.get("history")
         if rows is None:
             raise Unreachable("watchstate: no `history` key in response")
-        pages = int((doc.get("paging") or {}).get("last_page") or 1)
+        try:
+            pages = int((doc.get("paging") or {}).get("last_page") or 1)
+        except (TypeError, ValueError) as e:
+            raise Unreachable(f"watchstate: unusable page count on page {page}") from e
         for it in rows:
             if it.get("type") != "episode" or not it.get("watched"):
                 continue  # watched=0 rows carry an air date in `updated`, not a play time
@@ -136,8 +140,8 @@ def from_plex(since: int) -> dict:
     indication the filter had not applied."""
     if not (PLEX_URL and PLEX_TOKEN):
         raise Unreachable("PLEX_URL/PLEX_TOKEN not set")
-    url = f"{PLEX_URL.rstrip('/')}/status/sessions/history/all?librarySectionID={PLEX_SECTION}&X-Plex-Token={PLEX_TOKEN}"
-    xml = _get(url).decode("utf-8", "replace")
+    url = f"{PLEX_URL.rstrip('/')}/status/sessions/history/all?librarySectionID={PLEX_SECTION}"
+    xml = _get(url, {"X-Plex-Token": PLEX_TOKEN}).decode("utf-8", "replace")
     out: dict[str, int] = {}
     show_tvdb: dict[str, str | None] = {}
     for row in re.findall(r"<Video\b[^>]*>", xml):
@@ -162,7 +166,7 @@ def _plex_show_tvdb(key: str, cache: dict) -> str | None:
     title can still make, so it must not turn a readable source into an unreadable one."""
     if key not in cache:
         try:
-            xml = _get(f"{PLEX_URL.rstrip('/')}{key}?X-Plex-Token={PLEX_TOKEN}").decode("utf-8", "replace")
+            xml = _get(f"{PLEX_URL.rstrip('/')}{key}", {"X-Plex-Token": PLEX_TOKEN}).decode("utf-8", "replace")
             m = re.search(r'<Guid id="tvdb://(\d+)"', xml)
             cache[key] = m.group(1) if m else None
         except Unreachable:

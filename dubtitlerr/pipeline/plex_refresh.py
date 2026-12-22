@@ -12,6 +12,8 @@ import sys
 import urllib.parse
 import urllib.request
 
+from dubtitlerr.core import safe_http
+
 TIMEOUT = 20.0
 
 
@@ -34,9 +36,10 @@ def refresh(environ=None, opener=None, label=None):
     path = environ.get("PLEX_PATH") or ""
     query = "?path=" + urllib.parse.quote(path) if path else ""
     request = urllib.request.Request(f"{base}/library/sections/{sec}/refresh{query}", headers={"X-Plex-Token": tok})
-    opener = urllib.request.urlopen if opener is None else opener
+    opener = safe_http.open_same_host if opener is None else opener
     try:
-        opener(request, timeout=TIMEOUT).read()
+        with opener(request, timeout=TIMEOUT) as answer:
+            answer.read(1024)  # only that it answered matters
     except Exception as e:  # noqa: BLE001 -- a refresh is best-effort: the merge pass must never fail on it
         # Only the exception's class: a URLError's text can quote the request it failed on.
         return f"plex refresh fail: {type(e).__name__}"

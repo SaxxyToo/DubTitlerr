@@ -1072,6 +1072,8 @@ def _mp3_for_upload(wav, path):
 def _post_multipart(url, fields, filename, payload, content_type, headers, timeout):
     import urllib.request
 
+    from dubtitlerr.core import safe_http
+
     boundary = "----dubtitlerr" + os.urandom(8).hex()
     chunks = []
     for name, value in fields:
@@ -1090,8 +1092,8 @@ def _post_multipart(url, fields, filename, payload, content_type, headers, timeo
     req.add_header("Content-Length", str(len(body)))
     for k, v in headers.items():
         req.add_header(k, v)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.status, resp.read().decode("utf-8", "replace")
+    with safe_http.open_same_host(req, timeout) as resp:
+        return resp.status, safe_http.read_limited(resp).decode("utf-8", "replace")
 
 
 def _video_for(stem):

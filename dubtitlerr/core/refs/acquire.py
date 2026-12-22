@@ -33,6 +33,8 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
 import zipfile
 from dataclasses import dataclass, field
 
@@ -41,6 +43,7 @@ from dubtitlerr.core.refs import match
 from dubtitlerr.core.refs.jimaku import Jimaku, JimakuAuthError, JimakuError
 
 MAX_MEMBER_BYTES = 20 * 1024 * 1024
+EXTRACT_TIMEOUT = 120  # seconds for one member
 MAX_CANDIDATES = 6
 DEFAULT_LANGUAGE = "ja"
 
@@ -108,7 +111,7 @@ def probe_duration(video):
 
 def _safe_member(name):
     """True for a subtitle member of an archive: a plain basename, no traversal, right suffix."""
-    if not name or name.startswith("/") or ".." in name.replace("\\", "/").split("/"):
+    if not name or name.startswith(("/", "-")) or ".." in name.replace("\\", "/").split("/"):
         return False
     return match.is_subtitle(os.path.basename(name))
 
@@ -128,9 +131,12 @@ def extract_subtitles(name, data):
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 for info in archive.infolist():
-                    if info.is_dir() or not _safe_member(info.filename) or info.file_size > MAX_MEMBER_BYTES:
+                    if info.is_dir() or not _safe_member(info.filename):
                         continue
-                    out.append((os.path.basename(info.filename), archive.read(info)))
+                    with archive.open(info) as member:  # the size in the header is only a claim
+                        content = member.read(MAX_MEMBER_BYTES + 1)
+                    if len(content) <= MAX_MEMBER_BYTES:
+                        out.append((os.path.basename(info.filename), content))
         except (zipfile.BadZipFile, OSError) as exc:
             raise JimakuError(f"acquisition: {name} is not a readable zip ({exc})") from exc
         return out
@@ -142,26 +148,37 @@ def extract_subtitles(name, data):
 def _extract_rar(name, data):
     if not shutil.which("bsdtar"):
         raise JimakuError(f"acquisition: {name} is a rar and bsdtar is not installed")
-    try:
-        listing = subprocess.run(["bsdtar", "-tf", "-"], input=data, capture_output=True, timeout=60, check=False)
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise JimakuError(f"acquisition: cannot list {name} ({exc})") from exc
-    if listing.returncode != 0:
-        raise JimakuError(f"acquisition: bsdtar cannot list {name}")
-    out = []
-    for member in listing.stdout.decode("utf-8", "replace").splitlines():
-        if not _safe_member(member):
-            continue
-        extracted = subprocess.run(
-            ["bsdtar", "-xOf", "-", member],
-            input=data,
-            capture_output=True,
-            timeout=120,
-            check=False,
-        )
-        if extracted.returncode == 0 and extracted.stdout and len(extracted.stdout) <= MAX_MEMBER_BYTES:
-            out.append((os.path.basename(member), extracted.stdout))
-    return out
+    with tempfile.NamedTemporaryFile(suffix=".rar") as archive:
+        archive.write(data)
+        archive.flush()
+        try:
+            listing = subprocess.run(["bsdtar", "-tf", archive.name], capture_output=True, timeout=60, check=False)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise JimakuError(f"acquisition: cannot list {name} ({exc})") from exc
+        if listing.returncode != 0:
+            raise JimakuError(f"acquisition: bsdtar cannot list {name}")
+        members = [m for m in listing.stdout.decode("utf-8", "replace").splitlines() if _safe_member(m)]
+        contents = [(os.path.basename(m), _read_member(archive.name, m)) for m in members]
+    return [(member, content) for member, content in contents if content]
+
+
+def _read_member(archive, member):
+    """One member's bytes, or None when it cannot be read, takes too long or is over the limit.
+
+    ``--`` ends the options: a member name is a stranger's text and must never be read as one."""
+    with subprocess.Popen(
+        ["bsdtar", "-xOf", archive, "--", member], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL
+    ) as proc:
+        timer = threading.Timer(EXTRACT_TIMEOUT, proc.kill)
+        timer.start()
+        try:
+            content = proc.stdout.read(MAX_MEMBER_BYTES + 1)
+            if len(content) > MAX_MEMBER_BYTES:
+                proc.kill()
+                return None
+            return content if proc.wait() == 0 else None
+        finally:
+            timer.cancel()
 
 
 def _read_candidate(name, payload, entry_id, language, duration, witness):

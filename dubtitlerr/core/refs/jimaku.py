@@ -52,6 +52,9 @@ class JimakuRateLimitError(JimakuError):
     """Jimaku answered 429: back off before asking again."""
 
 
+ERROR_BYTES = 64 * 1024  # an error page is never parsed
+
+
 @dataclass
 class Response:
     status: int
@@ -65,12 +68,18 @@ class Response:
             raise JimakuError(f"jimaku: response is not JSON ({exc})") from exc
 
 
+class _CheckedRedirect(urllib.request.HTTPRedirectHandler):
+    """The key goes with every hop, so a hop is checked before it is made."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _check_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _urllib_opener(url, headers, timeout):
     request = urllib.request.Request(url, headers=headers, method="GET")
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # https enforced by _check_url
-            start = response.geturl()
-            _check_url(start)
+        with urllib.request.build_opener(_CheckedRedirect).open(request, timeout=timeout) as response:
             body = b""
             while True:
                 chunk = response.read(65536)
@@ -81,7 +90,7 @@ def _urllib_opener(url, headers, timeout):
                     raise JimakuError(f"jimaku: response over {MAX_BYTES} bytes")
             return Response(response.status, body, dict(response.headers))
     except urllib.error.HTTPError as exc:
-        return Response(exc.code, exc.read() or b"", dict(exc.headers or {}))
+        return Response(exc.code, exc.read(ERROR_BYTES) or b"", dict(exc.headers or {}))
     except urllib.error.URLError as exc:
         raise JimakuError(f"jimaku: cannot reach {urllib.parse.urlsplit(url).netloc}: {exc.reason}") from exc
 

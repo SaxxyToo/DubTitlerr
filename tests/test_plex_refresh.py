@@ -5,6 +5,7 @@ proxy in front of it, and to any capture file on the way. Plex accepts the heade
 token goes there and only the (non-secret) folder path stays in the query.
 """
 
+import io
 import urllib.error
 
 import pytest
@@ -15,9 +16,8 @@ TOKEN = "plex-secret-token"  # gitleaks:allow -- test fixture, not a credential
 BASE = "http://127.0.0.1:32400"
 
 
-class _Response:
-    def read(self):
-        return b""
+class _Response(io.BytesIO):
+    pass
 
 
 def _recording_opener(seen):
