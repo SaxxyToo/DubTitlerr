@@ -24,6 +24,7 @@ GLOSS = {
         ("the spir iflora", "The Spiriflora", False),  # the subtitles use it; nobody has ruled on it yet
         ("it 's gone", "It's gone", False),
         ("i ll go", "I'll go", False),
+        ("a smart man", "a Mar's man", True),  # the letters are inside another word, not words put together
         ("Don't go.", "Doesn't go.", True),  # not the same letters: another word
         ("Marco's lab.", "Marlow's lab.", True),
         ("Shugan-san, wait.", "Shogai-san, wait.", True),
@@ -39,6 +40,8 @@ def test_a_known_name_in_another_form_is_not_invented(orig, new, invented):
         ("we crossed the brige", "we crossed the bridge.", "we crossed the bridge"),
         ("we crossed the brige,", "we crossed the bridge.", "we crossed the bridge,"),
         ('he said "the brige', 'he said "the bridge."', 'he said "the bridge"'),
+        ('he said "the brige,"', 'he said "the bridge."', 'he said "the bridge,"'),
+        ("we crossed the brige", "we crossed the bridge...", ""),  # an ellipsis is not cut to two dots
         ("we crossed the bridge", "We crossed the bridge.", ""),  # nothing else to keep
     ],
 )
