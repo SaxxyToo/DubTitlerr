@@ -93,12 +93,7 @@
   onMount(previewBatch);
 </script>
 
-<dialog
-  bind:this={dialog}
-  class="dialog-shell"
-  aria-labelledby="safefix-title"
-  onclose={onclose}
->
+<dialog bind:this={dialog} class="dialog-shell" aria-labelledby="safefix-title" {onclose}>
   <div class="panel-title">
     <h2 id="safefix-title">Fix layout defects</h2>
     <button class="icon-button" aria-label="Close" onclick={() => dialog?.close()}><X size={20} /></button>

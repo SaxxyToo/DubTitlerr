@@ -902,7 +902,10 @@
                             onseeked={() => preview.onTime()}
                           ></audio>{/if}<span class="timecode"
                           >{timecode(review.current.starts[occurrence] ?? review.current.starts[0])}</span
-                        ><CpsChip text={review.current.proposed_text} span={spanOf(review.current, occurrence)} />{#if review.current.starts.length > 1}<select
+                        ><CpsChip
+                          text={review.current.proposed_text}
+                          span={spanOf(review.current, occurrence)}
+                        />{#if review.current.starts.length > 1}<select
                             aria-label="Audio occurrence"
                             value={occurrence}
                             onchange={(e) => {
@@ -1047,10 +1050,8 @@
                     class="secondary apply-button"
                     onclick={apply}
                     disabled={saving || loading}>Apply saved decisions</button
-                  ><button
-                    class="secondary"
-                    disabled={saving || loading}
-                    onclick={() => (safeFixOpen = true)}>Fix layout defects</button
+                  ><button class="secondary" disabled={saving || loading} onclick={() => (safeFixOpen = true)}
+                    >Fix layout defects</button
                   >{/if}<button class="primary" onclick={save} disabled={!review.staged || saving || loading}
                   >{#if saving}<LoaderCircle size={16} class="spin" />{:else}<Save size={16} />{/if}{saving
                     ? 'Working…'

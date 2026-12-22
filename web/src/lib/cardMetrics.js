@@ -25,7 +25,9 @@ export const MAX_LINES = 2;
  * @returns {number | null}
  */
 export function cps(text, start, end) {
-  const chars = String(text ?? '').replace(/\s+/g, ' ').trim().length;
+  const chars = String(text ?? '')
+    .replace(/\s+/g, ' ')
+    .trim().length;
   const dur = Number(end) - Number(start);
   if (!(dur > 0) || !chars) return null;
   return chars / dur;

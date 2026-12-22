@@ -4,10 +4,7 @@
   /** The card under review, as the pipeline will measure it: reading speed plus the gate's own
    *  limits, stated in the operator's words on hover. A card with no derived span shows a muted
    *  dash instead of a number, because a guessed reading speed would be worse than none. */
-  let {
-    text = '',
-    span = null,
-  }: { text?: string; span?: { start: number; end: number } | null } = $props();
+  let { text = '', span = null }: { text?: string; span?: { start: number; end: number } | null } = $props();
 
   const chip = $derived(cpsChip(cardMetrics(text, span)));
 </script>
