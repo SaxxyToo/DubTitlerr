@@ -17,8 +17,9 @@ What a reset does, inside the scope:
 * **``--transcripts``:** the transcript, the audio analyses and the stamp go too, so the episode
   is transcribed again from the audio.
 * **``--glossary``** (whole show only): the glossary is rebuilt from what a person decided. It keeps
-  ``show``, ``wiki``, the wiki-confirmed names (``verified``) and entries a person made
-  (``run``/``by`` = ``review``). Everything learned automatically goes: mined names, fixes,
+  ``show``, ``wiki``, ``anilist_id``, the wiki-confirmed names (``verified``) and what a person
+  decided: the fixes and names they accepted, and every ruling, so nothing they refused is asked
+  again. Everything learned automatically goes: mined names, fixes,
   acquired and flagged entries, automatic rulings, the machine prompt.
   The files beside it (acquire cache and journal, audits, run summaries, old ``.bak`` copies) move
   into the backup. A glossary marked ``_curated`` is hand-written and is left alone.
@@ -47,8 +48,8 @@ from dubtitlerr.core import artifact_store
 
 AUDIO_KINDS = ("words", "silence", "cuts")  # made from the audio; kept unless --transcripts
 STAMP_KIND = "done"
-GLOSSARY_KEEP = ("show", "wiki", "verified")  # verified = names the wiki confirmed
-HUMAN_MARKS = ("review", "human")
+GLOSSARY_KEEP = ("show", "wiki", "anilist_id", "verified")  # verified = names the wiki confirmed
+HUMAN_MARKS = ("review", "human", "operator")  # record_decision signs entries "review" and rulings "operator"
 
 
 def season_dir(season: int) -> str:
@@ -90,19 +91,32 @@ def _is_human(meta) -> bool:
 
 
 def clean_glossary(doc: dict) -> tuple[dict, dict]:
-    """(new glossary, counts of what was dropped by section). Keeps show, wiki and human entries."""
+    """(new glossary, counts of what was dropped by section). Keeps show, wiki and human entries.
+
+    An accepted proposal is stored in two places: its record in ``acquired`` says a person decided,
+    and the fix or name itself sits in ``hard_fixes``, ``names`` or ``phrases`` as a bare string.
+    Both are kept, or the record would survive while the fix it describes stopped working."""
     new = {k: doc[k] for k in GLOSSARY_KEEP if k in doc}
     dropped = {}
+    acquired = doc.get("acquired") if isinstance(doc.get("acquired"), dict) else {}
+    accepted = {str(t).casefold(): str(m.get("canonical") or "") for t, m in acquired.items() if _is_human(m)}
+    accepted_names = {c.casefold() for c in accepted.values() if c}
     for section, value in doc.items():
         if section in GLOSSARY_KEEP:
             continue
         if isinstance(value, dict):
-            human = {k: v for k, v in value.items() if _is_human(v)}
+            if section == "hard_fixes":
+                human = {k: v for k, v in value.items() if v and accepted.get(str(k).casefold()) == v}
+            else:
+                human = {k: v for k, v in value.items() if _is_human(v)}
             if human:
                 new[section] = human
             n = len(value) - len(human)
         elif isinstance(value, list):
-            n = len(value)
+            kept = [v for v in value if section in ("names", "phrases") and str(v).casefold() in accepted_names]
+            if kept:
+                new[section] = kept
+            n = len(value) - len(kept)
         else:
             n = 1
         if n:

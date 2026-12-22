@@ -157,3 +157,28 @@ def test_a_curated_glossary_is_left_alone(tmp_path):
 def test_glossary_reset_needs_the_whole_show(tmp_path):
     with pytest.raises(SystemExit):
         reset_state.run(_args(tmp_path, glossary=True, season=1))
+
+
+def test_a_reset_keeps_what_a_person_accepted_and_refused():
+    """Decisions made through the review page's own function still work after the reset (#450)."""
+    from dubtitlerr.glossary import glossary, glossary_acquire
+
+    waiting = {"reason": glossary.APPROVAL_REASON, "source": "transcript"}
+    doc = {
+        "show": "Show",
+        "anilist_id": 7,
+        "names": ["Korrin", "Mined"],
+        "hard_fixes": {"auto": "Automatic"},
+        "acquired": {"auto": {"canonical": "Automatic", "run": "auto:p32"}},
+        "flagged": {"Corin": {**waiting, "canonical": "Korrin"}, "Bolick": {**waiting, "canonical": "Bolic"}},
+    }
+    doc = glossary_acquire.record_decision(doc, "Corin", accept=True)
+    doc = glossary_acquire.record_decision(doc, "Bolick", accept=False)
+    new, _dropped = reset_state.clean_glossary(doc)
+
+    assert new["hard_fixes"] == {"Corin": "Korrin"}
+    assert new["names"] == ["Korrin"], "the accepted spelling stays a name; the mined one goes"
+    assert new["anilist_id"] == 7
+    assert glossary.correct("Corin is here.", glossary.load_dict(new))[0] == "Korrin is here."
+    assert set(new["review_rulings"]) == {"corin", "bolick"}, "a refused name is not asked about again"
+    assert "auto" not in new["acquired"]
