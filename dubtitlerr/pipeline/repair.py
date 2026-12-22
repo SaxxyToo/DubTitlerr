@@ -147,6 +147,7 @@ from dubtitlerr.pipeline.guards.style import (
     STYLE_CONTINUATION_BREAK,
     STYLE_CONTINUATION_CAP,
     STYLE_TONE_FLATTENED,
+    _continuation_break,
     flips_negation,  # noqa: F401 - re-exported: tests call repair.flips_negation
 )
 from dubtitlerr.pipeline.guards.tokens import (
@@ -370,16 +371,35 @@ def _recase_first_word(orig, new):
     return "" if out == new or out.lower() == (orig or "").lower() else out
 
 
-def _salvage_cut(orig, new, gloss, guard_name):
+def _undo_full_stop(orig, new):
+    """``new`` ending the way ``orig`` ended (nothing, or a comma or dash) instead of with the full stop it added, or
+    "" when only that is left of it."""
+    body = (new or "").rstrip()
+    closers = body[len(body.rstrip("\"')]}\u201d\u2019")) :]
+    body = body[: len(body) - len(closers)]
+    if not body.endswith("."):
+        return ""
+    ending = re.search(r"[,;:\u2014\u2013-]*$", (orig or "").rstrip()).group()
+    out = body[:-1].rstrip() + ending + closers
+    return "" if out.lower() == (orig or "").rstrip().lower() else out
+
+
+def _salvage_cut(orig, new, gloss, guard_name, next_text=None):
     """The cut-down of a refused reply to offer the gate again, or "".
 
     A continuation-cap refusal is offered with the card's first word re-cased the way the original had it: the
     capital is the only style fault. Measured on the gold run (#339): of 385 such refusals, 86 carry a word fix
-    that passes every other guard (23 cards better, 1 worse); the rest were case-only and stay refused. Otherwise,
-    and as the fallback, the reply is cut down to its glossary-name fixes."""
+    that passes every other guard (23 cards better, 1 worse); the rest were case-only and stay refused. A full stop
+    added where the next card carries the sentence on is taken off the same way (#570). Otherwise, and as the
+    fallback, the reply is cut down to its glossary-name fixes."""
     names_cut = salvage_name_fixes(orig, new, gloss)
     if guard_name == STYLE_CONTINUATION_CAP:
-        return _recase_first_word(orig, new) or names_cut
+        cut = _recase_first_word(orig, new)
+        if cut and _continuation_break(orig, cut, next_text):
+            cut = _undo_full_stop(orig, cut)
+        return cut or names_cut
+    if guard_name == STYLE_CONTINUATION_BREAK:
+        return _undo_full_stop(orig, new) or names_cut
     return names_cut
 
 
@@ -858,7 +878,7 @@ def _process_episode(target):
                 # guard still judges it (a longer spelling that does not fit the card is still
                 # refused), it queues as an ordinary proposal, and nothing is loosened. The raw
                 # reply's refusal above stays recorded as the evidence for why it was cut.
-                cut = _salvage_cut(c["text"], new, gloss, guard_name)
+                cut = _salvage_cut(c["text"], new, gloss, guard_name, next_text)
                 if cut and accept_repair(c["text"], cut, ref, dur, gloss, prev_text, ref_role=ref_role, next_text=next_text):
                     salvaged += 1
                     new = cut
