@@ -75,3 +75,12 @@ def _deterministic_word_list(monkeypatch, tmp_path_factory):
     monkeypatch.setenv("WORDLIST_PATH", str(empty))
     monkeypatch.setattr(glossary, "WORDLIST_PATH", str(empty))
     monkeypatch.setattr(glossary, "_WORDS", None)  # is_english's own cache
+
+
+@pytest.fixture(autouse=True)
+def _plenty_of_free_disk(monkeypatch):
+    """mux skips an episode when the disk has less than MIN_FREE_GB spare, and tests must not depend on how full the
+    HOST's temp disk is: under 5 GB free turned 65 unrelated tests red. A test about a full disk sets its own value."""
+    from dubtitlerr.pipeline import mux
+
+    monkeypatch.setattr(mux, "_free_bytes", lambda _path: float("inf"))
