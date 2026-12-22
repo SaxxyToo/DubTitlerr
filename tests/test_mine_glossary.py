@@ -1118,3 +1118,25 @@ def test_an_empty_starter_glossary_does_not_end_the_bootstrap(tmp_path, monkeypa
     monkeypatch.setattr(sys, "argv", ["mine_glossary.py", str(show)])
     assert mine_glossary.main() == 0
     assert len(read) == 2 and list(json.loads(gpath.read_text())["flagged"]) == ["Brownbeard"]
+
+
+def test_eng_sub_text_never_reads_dub_captions(monkeypatch):
+    """#479: dub captions are scoring-only, so the glossary may not learn from them either."""
+    streams = [
+        {"index": 2, "codec_name": "ass", "tags": {"language": "eng", "title": "English (Dub)"}},
+        {"index": 3, "codec_name": "subrip", "tags": {"language": "eng", "title": "English SDH"}},
+        {"index": 4, "codec_name": "ass", "tags": {"language": "eng", "title": "Full Subtitles"}},
+    ]
+    mapped = []
+
+    def run(cmd, **kwargs):
+        if cmd[0] == "ffprobe":
+            return type("R", (), {"stdout": json.dumps({"streams": streams}), "returncode": 0})()
+        mapped.append(cmd[cmd.index("-map") + 1])
+        return type("R", (), {"stdout": "", "returncode": 1})()
+
+    monkeypatch.setattr(mine_glossary.subprocess, "run", run)
+    mine_glossary.eng_sub_text("v.mkv")
+    assert mapped == ["0:4"]
+    streams.pop()
+    assert mine_glossary.eng_sub_text("v.mkv") == "" and mapped == ["0:4"]
