@@ -150,7 +150,7 @@ def test_a_repair_reservation_without_an_episode_id_is_refused_when_an_episode_c
     monkeypatch.setenv("BUDGET_CAP_EPISODE", "0.000001")  # 1 micro
     body = {"model": "m", "messages": [{"role": "user", "content": "x"}], "max_tokens": 10}
     with pytest.raises(budget.BudgetHoldError) as ei:
-        repair_http._repair_budget_begin(body)
+        repair_http._budget_begin(body)
     assert ei.value.result["reason"] == "episode_id_required"
 
 
@@ -184,5 +184,50 @@ def test_a_cap_without_prices_says_so_instead_of_passing_in_silence(env, monkeyp
     repair_http.llm_openai("P", None)
     out = capsys.readouterr().out
     assert len(calls) == (0 if strict else 1)
-    assert ("repair is held: BUDGET_STRICT needs" if strict else "the spending limit does NOT apply to repair") in out
+    assert ("repair: held: BUDGET_STRICT needs" if strict else "the spending limit does NOT apply to repair") in out
     assert "REPAIR_PRICE_IN_PER_MTOK" in out
+
+
+# -- the other stages (#594): punctuation and the glossary checks go through common.llm_chat -----------------------
+
+
+def _chat():
+    from dubtitlerr.core import common
+
+    url = "https://api.example.test/v1/chat/completions"
+    out = common.llm_chat("P", backend="openai", openai_url=url, openai_key_env="TEST_REPAIR_KEY", model="m", openai_fallback="")
+    return out, common.llm_last_outcome()
+
+
+def test_every_chat_stage_counts_towards_the_same_limit(env, monkeypatch):
+    monkeypatch.setenv("BUDGET_CAP_DAY", "1")
+    script(monkeypatch, OK_USAGE)
+    assert _chat()[0] == "fixed line"
+    repair_http.llm_openai("P", None)
+    doc = json.loads(open(env, encoding="utf-8").read())
+    assert sorted(k.split(":")[0] for k in doc["reservations"]) == ["other", "repair"]
+    assert budget.usage(caps=budget.caps_from_env(), path=env)["day"]["committed_micro"] == 2 * 530
+
+
+def test_a_reached_limit_stops_the_other_stages_before_anything_is_sent(env, monkeypatch, capsys):
+    monkeypatch.setenv("BUDGET_CAP_DAY", "0.000001")
+    calls = script(monkeypatch, OK_USAGE)
+    assert _chat() == ("", "fail:budget hold") and calls == []
+    assert "BUDGET HOLD" in capsys.readouterr().out
+
+
+def test_a_per_episode_limit_does_not_block_calls_that_belong_to_no_episode(env, monkeypatch):
+    monkeypatch.setenv("BUDGET_CAP_EPISODE", "0.000001")
+    assert len(script(monkeypatch, OK_USAGE)) == 0
+    assert _chat()[0] == "fixed line" and not os.path.exists(env)
+
+
+def test_a_failed_call_is_not_charged_and_an_unclear_one_stays_charged(env, monkeypatch):
+    monkeypatch.setenv("BUDGET_CAP_DAY", "1")
+    unclear = TimeoutError("read timed out")
+    unclear.not_sent = False
+    script(monkeypatch, repair_http._HttpError(400, None), unclear)
+    _chat()
+    _chat()
+    states = [r["status"] for r in json.loads(open(env, encoding="utf-8").read())["reservations"].values()]
+    assert sorted(states) == ["released", "uncertain"]

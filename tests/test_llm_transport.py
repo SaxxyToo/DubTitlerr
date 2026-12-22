@@ -94,8 +94,14 @@ def test_llamacpp_body_turns_thinking_off_and_omits_an_empty_model():
 
 
 def test_ollama_body_turns_thinking_off():
-    body = llm_transport.ollama_body("P", model="m")
-    assert body == {"model": "m", "prompt": "P", "stream": False, "think": False, "options": {"temperature": 0}}
+    body = llm_transport.ollama_body("P", model="m", max_tokens=80)
+    assert body == {
+        "model": "m",
+        "prompt": "P",
+        "stream": False,
+        "think": False,
+        "options": {"temperature": 0, "num_predict": 1024},
+    }
 
 
 # -- endpoints and the chain ----------------------------------------------------------------------------------------
@@ -184,3 +190,8 @@ def test_repair_and_the_chat_stages_send_the_same_request_to_the_same_endpoint(m
     assert repair_req["body"] == chat_req["body"]
     assert repair_req["auth"] == chat_req["auth"] == f"Bearer {KEY}"
     assert (repair_req["ua"], chat_req["ua"]) == ("DubTitlerr/repair", "DubTitlerr/glossary")
+
+
+def test_a_local_answer_may_be_longer_but_never_endless():
+    limit = lambda n: llm_transport.ollama_body("P", model="m", max_tokens=n)["options"]["num_predict"]  # noqa: E731
+    assert (limit(80), limit(4000)) == (llm_transport.OLLAMA_MIN_TOKENS, 4000)

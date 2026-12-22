@@ -354,7 +354,7 @@ def _first_line(out):
 
 def ask_ollama(ollama, model, prompt):
     # think=False keeps qwen3/qwen3.5 from emitting <think> blocks (ignored by qwen2.5)
-    body = llm_transport.ollama_body(prompt, model=model)
+    body = llm_transport.ollama_body(prompt, model=model, max_tokens=80)
     t0 = time.monotonic()
     try:
         out = _first_line(_post_json(ollama, body).get("response", "").strip())

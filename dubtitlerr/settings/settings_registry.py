@@ -389,15 +389,15 @@ ASR_PRICE_ROUNDING_S^transcription^int^1^gen,merge^next_show^-^ASR billable roun
 ASR_PRICE_REVISION^transcription^string^""^gen,merge^next_show^-^ASR price revision^Identifier for the configured rate (e.g. pricing-2026-12-18), recorded on every estimate.
 ASR_PRICE_EFFECTIVE^transcription^string^""^gen,merge^next_show^-^ASR price date^Date the configured rate was checked (YYYY-MM-DD), shown with every estimate.
 ASR_PRICE_SOURCE^transcription^string^""^gen,merge^next_show^-^ASR price source^Where the rate came from (provider pricing page or contract); shown with every estimate.
-REPAIR_PRICE_IN_PER_MTOK^repair^string^""^gen,merge^next_show^-^Repair input price per Mtok^Token price per million input tokens for repair; empty means unknown (never assumed free).
-REPAIR_PRICE_OUT_PER_MTOK^repair^string^""^gen,merge^next_show^-^Repair output price per Mtok^Token price per million output tokens for repair; empty means unknown.
+REPAIR_PRICE_IN_PER_MTOK^repair^string^""^gen,merge^next_show^-^Model input price per Mtok^Price per million input tokens, used to count every language-model call towards the spending limit. With several models, enter the highest price. Empty means unknown (never assumed free).
+REPAIR_PRICE_OUT_PER_MTOK^repair^string^""^gen,merge^next_show^-^Model output price per Mtok^Price per million output tokens, used to count every language-model call towards the spending limit. With several models, enter the highest price. Empty means unknown (never assumed free).
 REPAIR_PRICE_CURRENCY^repair^string^"USD"^gen,merge^next_show^-^Repair price currency^Currency code for the configured repair token prices.
 REPAIR_PRICE_REVISION^repair^string^""^gen,merge^next_show^-^Repair price revision^Identifier for the configured repair rate, recorded on every estimate.
 REPAIR_PRICE_EFFECTIVE^repair^string^""^gen,merge^next_show^-^Repair price date^Date the configured repair rate was checked (YYYY-MM-DD).
 REPAIR_PRICE_SOURCE^repair^string^""^gen,merge^next_show^-^Repair price source^Where the repair rate came from.
-BUDGET_CAP_EPISODE^general^string^""^gen,merge^next_show^-^Episode budget cap^Maximum spend per episode in BUDGET_CAP_CURRENCY; empty means no per-episode cap. Counts repair and transcription only, and only with their prices set.
-BUDGET_CAP_DAY^general^string^""^gen,merge^next_show^-^Daily budget cap^Maximum spend per calendar day (BUDGET_TIMEZONE) in BUDGET_CAP_CURRENCY; empty means no daily cap. Counts repair and transcription only, and only with their prices set.
-BUDGET_CAP_MONTH^general^string^""^gen,merge^next_show^-^Monthly budget cap^Maximum spend per calendar month (BUDGET_TIMEZONE) in BUDGET_CAP_CURRENCY; empty means no monthly cap. Counts repair and transcription only, and only with their prices set.
+BUDGET_CAP_EPISODE^general^string^""^gen,merge^next_show^-^Episode budget cap^Maximum spend per episode in BUDGET_CAP_CURRENCY; empty means no per-episode cap. Counts transcription and repair, once their prices are set.
+BUDGET_CAP_DAY^general^string^""^gen,merge^next_show^-^Daily budget cap^Maximum spend per calendar day (BUDGET_TIMEZONE) in BUDGET_CAP_CURRENCY; empty means no daily cap. Counts transcription and language-model calls, once their prices are set.
+BUDGET_CAP_MONTH^general^string^""^gen,merge^next_show^-^Monthly budget cap^Maximum spend per calendar month (BUDGET_TIMEZONE) in BUDGET_CAP_CURRENCY; empty means no monthly cap. Counts transcription and language-model calls, once their prices are set.
 BUDGET_CAP_CURRENCY^general^string^"USD"^gen,merge^next_show^-^Budget cap currency^Currency the caps are expressed in; a reservation in another currency is refused.
 BUDGET_TIMEZONE^general^string^"UTC"^gen,merge^next_show^-^Budget period timezone^IANA timezone whose calendar day and month boundaries the caps use; persisted in the budget ledger.
 BUDGET_STRICT^general^bool^false^gen,merge^next_show^-^Strict budget holds^When caps are set, hold a paid dispatch whose cost upper bound is unknown instead of allowing it. Your own speech-to-text server then needs an ASR price of 0.

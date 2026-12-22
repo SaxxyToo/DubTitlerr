@@ -222,7 +222,7 @@ def _post_json(url, body, headers=None):
 def llm_ollama(prompt, model=None):
     """Ollama /api/generate backend (the original/default path — byte-for-byte the same
     request shape and response parsing as before A1's dispatch refactor)."""
-    body = llm_transport.ollama_body(prompt, model=model or MODEL)
+    body = llm_transport.ollama_body(prompt, model=model or MODEL, max_tokens=env_int("REPAIR_MAX_TOKENS", 80, lo=1))
     try:
         return llm_reply.subtitle_line(_post_json(OLLAMA, body).get("response", ""))
     except Exception as e:  # noqa: BLE001
@@ -399,8 +399,11 @@ def _endpoint(spec, model, default_extra):
     )
 
 
-def _repair_budget_begin(body, episode_id=None):
-    """Reserve a conservative token-cost upper bound for one paid repair POST (caps on only).
+def _budget_begin(body, episode_id=None, what="repair"):
+    """Reserve a conservative token-cost upper bound for one paid model POST (caps on only).
+
+    ``what`` names the work in the log. Only repair knows its episode, so the per-episode cap applies to repair
+    alone: every other call counts towards the day and the month.
 
     Upper bound: the serialized chat request's UTF-8 bytes + 32 for the chat template as
     the prompt-token ceiling (a byte-level BPE tokenizer emits at most one token per byte),
@@ -410,9 +413,11 @@ def _repair_budget_begin(body, episode_id=None):
     ledger refuses the dispatch.
     """
     caps = budget.caps_from_env()
+    if what != "repair":
+        caps = {**caps, "episode": None}
     if not budget.caps_enabled(caps):
         return None
-    if episode_id is None:
+    if episode_id is None and what == "repair":
         episode_id = _active_episode.get()
     price = budget.token_price_from_env()
     serialized = json.dumps(body, ensure_ascii=False, sort_keys=True).encode("utf-8")
@@ -425,21 +430,21 @@ def _repair_budget_begin(body, episode_id=None):
     est = budget.estimate_tokens(prompt_upper, max_out, price)
     upper = est["amount_micro"] if est.get("known") else None
     currency = (price or {}).get("currency") or caps.get("currency") or budget.DEFAULT_CURRENCY
-    rid = f"repair:{uuid.uuid4().hex[:16]}"
+    rid = f"{what.split()[0]}:{uuid.uuid4().hex[:16]}"
     path = budget.ledger_path()
     res = budget.reserve(rid, upper, currency=currency, episode_id=episode_id, caps=caps, path=path)
     if not res.get("ok"):
         if upper is None:
-            log_once("budget-price", f"  repair is held: BUDGET_STRICT needs its price. Set {budget.REPAIR_PRICES}")
+            log_once(f"budget-price:{what}", f"  {what}: held: BUDGET_STRICT needs a price. Set {budget.REPAIR_PRICES}")
         raise budget.BudgetHoldError(res)
     if not res.get("enforced"):
-        log_once("budget-price", budget.not_counted("repair", budget.REPAIR_PRICES))
+        log_once(f"budget-price:{what}", budget.not_counted(what, budget.REPAIR_PRICES))
         return None
     return (rid, upper, price, path)
 
 
-def _repair_budget_settle(entry, answer):
-    """Settle a successful repair POST against reported usage, else the reserved bound."""
+def _budget_settle(entry, answer):
+    """Settle a successful POST against reported usage, else the reserved bound."""
     if not entry:
         return
     rid, reserved, price, path = entry
@@ -454,10 +459,10 @@ def _repair_budget_settle(entry, answer):
                     used = est["amount_micro"]
         budget.settle(rid, used, path=path)
     except Exception as e:  # noqa: BLE001 - an accounting failure must not discard a good reply
-        log(f"  warning: repair budget settle failed for {rid}: {type(e).__name__}")
+        log(f"  warning: budget settle failed for {rid}: {type(e).__name__}")
 
 
-def _repair_budget_failed(entry, exc):
+def _budget_failed(entry, exc):
     """Release when nothing could be billed (not sent, or a definitive HTTP answer such as
     4xx/429/5xx); an ambiguous transport failure after sending stays charged as uncertain."""
     if not entry:
@@ -469,7 +474,7 @@ def _repair_budget_failed(entry, exc):
         else:
             budget.mark_uncertain(rid, reason=type(exc).__name__, path=path)
     except Exception as e:  # noqa: BLE001 - bookkeeping must not mask the transport error
-        log(f"  warning: repair budget update failed for {rid}: {type(e).__name__}")
+        log(f"  warning: budget update failed for {rid}: {type(e).__name__}")
 
 
 def _ask_endpoint(prompt, ep, raw=False, episode_id=None):
@@ -502,15 +507,15 @@ def _ask_endpoint(prompt, ep, raw=False, episode_id=None):
         if attempt and stop_requested():
             return "fail", "soft stop"
         try:
-            entry = _repair_budget_begin(body, episode_id=episode_id)
+            entry = _budget_begin(body, episode_id=episode_id)
             try:
                 try:
                     answer = _post_with_transport_retries(ep["url"], body, headers, retries + 1 - posts)
                 except BaseException as exc:
-                    _repair_budget_failed(entry, exc)
+                    _budget_failed(entry, exc)
                     raise
                 else:
-                    _repair_budget_settle(entry, answer)
+                    _budget_settle(entry, answer)
             finally:
                 posts += _last_posts
                 quota_ledger.record_attempt(ep.get("key_env"), _last_posts, model=ep.get("model"))

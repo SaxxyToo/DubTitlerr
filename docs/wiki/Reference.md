@@ -1748,8 +1748,10 @@ exactly as before.
 - **A cap needs prices.** Without them a paid request goes out uncounted, and the log and the Settings page say
   so. Set both repair prices, and `ASR_PRICE_PER_MINUTE` for a paid speech-to-text service. With `BUDGET_STRICT`
   on, a request without a known price is held instead, so set `ASR_PRICE_PER_MINUTE=0` for your own server.
-  Caps count transcription and repair only. Punctuation, glossary checks and the other model calls are not
-  counted, so also set a spending limit at your provider.
+  Caps count transcription and every chat-model call: repair, punctuation and glossary checks. They all use the
+  repair prices, so with several models enter the highest. The per-episode cap counts transcription and repair
+  only, because the other calls do not know their episode. Decision-model calls are not counted, so also set a
+  spending limit at your provider.
 - **Rates are only what you configure** (`ASR_PRICE_PER_MINUTE` + currency, rounding,
   revision, effective date and source; token prices `REPAIR_PRICE_IN_PER_MTOK` /
   `REPAIR_PRICE_OUT_PER_MTOK`). An unset or partial price is *unknown*

@@ -1449,7 +1449,7 @@ def _llm_chat_openai(prompt, *, url, key_env, extra_body, model, max_tokens, fir
 
 def _llm_chat_endpoint(prompt, ep, first_line):
     """One endpoint of a chat chain: ("ok", text) | ("denied", "") | ("fail", reason). Never raises."""
-    from dubtitlerr.pipeline import quota_ledger, repair_http  # at call time: repair_http imports this module
+    from dubtitlerr.pipeline import budget, quota_ledger, repair_http  # at call time: repair_http imports this module
 
     key_name = ep["key_env"] or "VERIFY_OPENAI_KEY_ENV"
     raw_key = os.environ.get(ep["key_env"], "") if ep["key_env"] else ""
@@ -1477,13 +1477,22 @@ def _llm_chat_endpoint(prompt, ep, first_line):
     headers = {"Authorization": f"Bearer {key}", "User-Agent": "DubTitlerr/glossary"}
     for attempt in range(OPENAI_RETRIES + 1):
         try:
+            entry = repair_http._budget_begin(body, what="other model calls")
             try:
                 answer = repair_http._post_json(ep["url"], body, headers=headers)
+            except BaseException as exc:
+                repair_http._budget_failed(entry, exc)
+                raise
+            else:
+                repair_http._budget_settle(entry, answer)
             finally:
                 quota_ledger.record_attempt(ep.get("key_env"), model=ep.get("model"))
             quota_ledger.record_success(ep.get("key_env"), model=ep.get("model"))
             content, finish = llm_transport.chat_choice(answer)
             out = llm_reply.subtitle_line(content) if first_line else llm_reply.strip_reasoning(content)
+        except budget.BudgetHoldError as e:
+            log(f"  BUDGET HOLD: {e}")
+            return "fail", "budget hold"
         except repair_http._HttpError as e:
             if e.status == 429 and not e.retry_after:
                 # No Retry-After: the bucket's cap is gone, not "slow down". The hint in the body
@@ -1561,7 +1570,7 @@ def llm_chat(
     if backend == "llamacpp":
         url, body = llamacpp_url, llm_transport.llamacpp_body(prompt, model=model, max_tokens=max_tokens)
     else:
-        url, body = ollama_url, llm_transport.ollama_body(prompt, model=model)
+        url, body = ollama_url, llm_transport.ollama_body(prompt, model=model, max_tokens=max_tokens)
     try:
         data = _post_json(url, body)
         out = (llm_transport.chat_choice(data)[0] if backend == "llamacpp" else data.get("response", "")) or ""

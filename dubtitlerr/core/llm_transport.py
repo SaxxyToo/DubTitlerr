@@ -157,9 +157,16 @@ def llamacpp_body(prompt, *, model, max_tokens):
     return body
 
 
-def ollama_body(prompt, *, model):
-    """Ollama's /api/generate. ``think: false`` keeps qwen3-class models from emitting reasoning (older models ignore it)."""
-    return {"model": model, "prompt": prompt, "stream": False, "think": False, "options": {"temperature": 0}}
+OLLAMA_MIN_TOKENS = 1024
+
+
+def ollama_body(prompt, *, model, max_tokens):
+    """Ollama's /api/generate. ``think: false`` keeps qwen3-class models from emitting reasoning (older models ignore it).
+
+    Without ``num_predict`` a model that loops writes until the request times out. It is never below OLLAMA_MIN_TOKENS:
+    the limit is there to stop a loop, and a model that reasons anyway must still reach its answer."""
+    options = {"temperature": 0, "num_predict": max(int(max_tokens), OLLAMA_MIN_TOKENS)}
+    return {"model": model, "prompt": prompt, "stream": False, "think": False, "options": options}
 
 
 def chat_choice(answer):
