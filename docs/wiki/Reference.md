@@ -1032,8 +1032,12 @@ than "done, 12 delivered".
    list and on [Wikidata](https://www.wikidata.org), which can also name the wiki directly. A wiki
    found this way is used only when its own name matches one of the show's titles.
 
-Only show titles are sent, to Fandom and Wikidata. The AniDB list is one file, kept in
-`WIKI_CACHE_DIR` and refreshed weekly. Neither service needs a key.
+4. With no wiki at all, names are checked against the show's cast and episode titles on
+   [AniList](https://anilist.co). Its spelling need not be the dub's, so every fix from it waits for a
+   person's approval. If two anime share the title, set `anilist_id` in the glossary.
+
+Only show titles are sent, to Fandom, Wikidata and AniList. The AniDB list is one file, kept in
+`WIKI_CACHE_DIR` and refreshed weekly. None of these needs a key.
 
 ### Glossary write guards and the review queue
 
@@ -1367,6 +1371,7 @@ python3 -m dubtitlerr.core.notify subscribed --event episode.delivered   # exit 
 | `review_rulings`     | object | Durable review verdicts, keyed by the casefolded term: `{decision: "dismiss"\|"apply", reason, canonical, by: "auto"\|"operator", policy}`. A dismissed variant never re-queues |
 | `review_policy`      | object | Last per-tier counter snapshot written by the review policy (P33 reads this)                                                                                              |
 | `arc_tags`           | object | Lower-cased name to the arcs it belongs to. Nothing writes it any more; repair still lists a tagged name first in its arc                                                 |
+| `anilist_id`         | int    | The show's AniList id, for when its title matches two anime. Used only when the show has no wiki. You write it                                                             |
 
 **Flag reasons.** What a human sees in `python3 -m dubtitlerr.glossary.glossary_acquire --review`:
 

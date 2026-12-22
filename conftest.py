@@ -88,11 +88,12 @@ def _plenty_of_free_disk(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_wiki_discovery_network(monkeypatch):
-    """resolve_wiki falls back to wiki_discover, which downloads AniDB's title list. No test may do that for real;
-    test_wiki_discover.py exercises the module with its own fakes."""
-    from dubtitlerr.glossary import wiki_discover
+    """A show with no wiki is looked up on AniDB, Wikidata and AniList. No test may do that for real; the modules'
+    own tests bring their fakes."""
+    from dubtitlerr.glossary import anilist_titles, wiki_discover
 
-    def refuse(url, limit):
+    def refuse(*args):
         raise OSError("no network in tests")
 
     monkeypatch.setattr(wiki_discover, "_download", refuse)
+    monkeypatch.setattr(anilist_titles, "_graphql", refuse)
