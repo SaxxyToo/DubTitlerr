@@ -20,7 +20,6 @@ ORDINARY = {"burn", "sun", "brook", "robin", "d", "do"}
 @pytest.fixture
 def wordlist(monkeypatch):
     monkeypatch.setattr(glossary, "_ORDINARY", set(ORDINARY))
-    monkeypatch.setattr(glossary, "_ORDINARY_STATUS", "ok")
 
 
 def flagged(term, canon):

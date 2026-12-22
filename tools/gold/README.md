@@ -11,8 +11,7 @@ paste their caches into issues or PRs.
 **Inputs.** A local copy of `artifacts.db` with its `-wal` and `-shm` (never open it over NFS),
 a config snapshot directory holding `glossaries/`, and read access to the media. Nothing is
 written beside the media. Set `WORDLIST_PATH` to the same word list the container uses
-(Debian `wamerican`); without it the glossary falls back to a small built-in list and name
-matching behaves unlike production.
+(Debian `wamerican`); without one the glossary stops with an error.
 
 ## The gold set in the repo
 

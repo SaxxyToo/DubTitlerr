@@ -226,6 +226,7 @@ def _run_merge_pass(tmp_path, *, drop=None, **extra_env):
         (app / "dubtitlerr" / "pipeline" / script).write_text(_STAGE_STUB.format(repo=str(REPO), name=name))
     stage_stub.pass_through(app, "publish_gate")
     (app / "dubtitlerr" / "core" / "notify.py").write_text(_NOTIFY_STUB)
+    shutil.copytree(REPO / "data", app / "data")
     (app / "shell").mkdir()
     (app / "shell" / "lib.sh").write_text((REPO / "shell" / "lib.sh").read_text())
     if drop:

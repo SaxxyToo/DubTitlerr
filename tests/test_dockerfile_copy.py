@@ -294,7 +294,7 @@ def test_the_image_runs_as_root_on_purpose():
 # The image was once built by listing what seemed needed and shipped without mkvtoolnix (found
 # on the first real merge pass: "FATAL: mkvmerge not found"). Each dependency below was invisible
 # until real work ran: jellyfish (glossary.py's phonetic name tier switches itself off when the
-# import fails), wamerican (the common-word guard falls back to a small bundled list), tzdata
+# import fails), wamerican (the word list the name guards need; the boot check stops without it), tzdata
 # (MERGE_WINDOW and the schedule read local time), libarchive-tools (bsdtar for the .rar archives
 # Jimaku entries ship). Pin them here so dropping one is a test failure, not a field failure.
 

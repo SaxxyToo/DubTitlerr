@@ -42,7 +42,6 @@ ORDINARY = {
 @pytest.fixture(autouse=True)
 def pinned_wordlist(monkeypatch):
     monkeypatch.setattr(glossary, "_ORDINARY", set(ORDINARY))
-    monkeypatch.setattr(glossary, "_ORDINARY_STATUS", "ok")
 
 
 # The live file's names after both cleanup waves, plus the junk that was removed (so the audit has something to find),

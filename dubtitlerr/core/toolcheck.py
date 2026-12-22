@@ -14,6 +14,9 @@ Tiers, because the requirements are not equally strict:
             raises a scoped JimakuError per archive and moves on). Losing it costs those
             candidates, not the library: reported, never fatal.
 
+  the word list  (glossary.WORDLIST_PATH, apt wamerican) — the name guards tell ordinary words
+            from names with it.
+
   REQUIRED_MODULES  jellyfish — a declared dependency (pyproject: jellyfish>=1.0, pinned in
             the Dockerfile), so its absence is a broken install rather than a choice. The
             import is guarded in glossary.py, which means a missing package silently drops
@@ -72,6 +75,17 @@ def missing_tools(tools: dict[str, str] | None = None) -> dict[str, str]:
     return {name: why for name, why in wanted.items() if shutil.which(name) is None}
 
 
+def missing_wordlist() -> dict[str, str]:
+    """The English word list, when it cannot be used, mapped to what breaks without it."""
+    from dubtitlerr.glossary import glossary
+
+    try:
+        glossary.ordinary_words()
+    except RuntimeError as e:
+        return {"word list": f"telling names from ordinary words. {e}"}
+    return {}
+
+
 def describe(missing: dict[str, str]) -> str:
     """One line per missing entry: `ffprobe: reading a video's stream ...`."""
     return "\n".join(f"  {name}: {why}" for name, why in sorted(missing.items()))
@@ -101,6 +115,8 @@ def main(argv: list[str] | None = None) -> int:
     """Exit 1 when a required tool or package is missing, naming it. Optional gaps only warn."""
     missing = missing_tools(REQUIRED)
     missing_pkgs = missing_modules(REQUIRED_MODULES)
+    if not missing_pkgs:  # the glossary package needs them to import
+        missing = {**missing, **missing_wordlist()}
     if missing or missing_pkgs:
         lines = ["boot check: missing REQUIRED component(s):"]
         if missing:

@@ -341,9 +341,11 @@ def test_publish_updates_the_readme_table_and_commits_it(tmp_path):
     # alongside, like atomic_file.py. llm_reply.py and llm_transport.py are common.llm_chat's reply cleanup and wire, also
     # stdlib-only. names.py is the working/delivered subtitle naming (#429), stdlib-only too.
     core = ("__init__.py", "common.py", "atomic_file.py", "heartbeat.py", "media_types.py", "artifact_store.py")
-    core += ("llm_reply.py", "llm_transport.py", "names.py")
+    core += ("llm_reply.py", "llm_transport.py", "names.py", "data_lists.py")
     for name in core:
         shutil.copy(os.path.join(ROOT, "dubtitlerr", "core", name), tmp_path / "dubtitlerr" / "core" / name)
+
+    shutil.copytree(os.path.join(ROOT, "data"), tmp_path / "data")
 
     proc = _run_publish(subs, tmp_path, PUBLISH_APPLY="1")
 

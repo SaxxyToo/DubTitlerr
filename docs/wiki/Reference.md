@@ -1021,7 +1021,7 @@ than "done, 12 delivered".
 | `VERIFY_WORKERS`     | `4`                                | Concurrent wiki lookups                                                                                  |
 | `WIKI_HTTP_TIMEOUT`  | `20`                               | Seconds                                                                                                  |
 | `WIKI_CACHE_TTL`     | `2592000`                          | 30 days, in seconds                                                                                      |
-| `WORDLIST_PATH`      | `/usr/share/dict/american-english` | The real-English-word gate                                                                               |
+| `WORDLIST_PATH`      | `/usr/share/dict/american-english` | The English dictionary that tells ordinary words from names. Required: without it nothing starts         |
 
 #### The new glossary, drafted from the wiki
 

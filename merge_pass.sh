@@ -40,6 +40,7 @@ _preflight="dubtitlerr/pipeline/repair.py dubtitlerr/pipeline/dub_signs_merge.py
 # gate_fix.py is the bounded deterministic remediation a refusal now triggers before
 # the episode is parked, so a missing one must fail the pass up front (same reason).
 _preflight="$_preflight dubtitlerr/pipeline/publish_gate.py dubtitlerr/pipeline/gate_fix.py"
+_preflight="$_preflight shell/lib.sh data/extras.txt" # the shared helpers, and the folders that are never episodes
 for _f in $_preflight; do
 	if [ ! -f "$APP/$_f" ]; then
 		echo "FATAL: $_f not found under APP=$APP — set APP_DIR to the directory holding the pipeline scripts"
@@ -111,21 +112,7 @@ esac
 # names the library after the directory behind it has been swapped.
 ROOT_ABS=$PWD
 
-# EXTRA_DIRS single source of truth (B7/B9): data/extras.txt via shell/lib.sh, with an
-# inline fallback (the pre-consolidation regex) if the lib or data file isn't present
-# (e.g. run under the deprecated $APP=/scripts flow, which doesn't ship these files).
-#
-# The file test is load-bearing, NOT belt-and-braces: `.` is a POSIX special builtin, so
-# sourcing a missing file is a fatal error that terminates a non-interactive shell BEFORE
-# the `|| true` is ever considered. Written as `. file || true`, this whole script exited
-# silently -- no output, status 2, nothing assembled -- whenever APP_DIR was not /app,
-# which is exactly the fallback case the comment above claims to support.
-[ -f "$APP/shell/lib.sh" ] && . "$APP/shell/lib.sh"
-# Soft stop: stop_requested comes from lib.sh; without it nothing ever stops.
-command -v stop_requested >/dev/null 2>&1 || stop_requested() { return 1; }
-command -v library_sweep_enabled >/dev/null 2>&1 || library_sweep_enabled() { return 0; }
-command -v detail_logged >/dev/null 2>&1 || detail_logged() { return 1; }
-command -v hold_while_paused >/dev/null 2>&1 || hold_while_paused() { return 0; }
+. "$APP/shell/lib.sh" # the preflight above checked it exists
 
 # SCAN_DIRS ("$@" below): where the pass looks. The whole library by default. With LIBRARY_SWEEP off, only the show folders that
 # have a run request (pending, running, or done within the 7-day prune window), so nothing spends repair tokens unqueued.
@@ -165,7 +152,11 @@ in_scope() {
 		cat
 	fi
 }
-PATTERN=$(extras_grep_pattern "$APP/data/extras.txt" 2>/dev/null || echo '(Behind The Scenes|Deleted Scenes|Featurettes|Interviews|Scenes|Shorts|Trailers|Other|Extras)')
+# Extras folders ("Trailers", ...) are never episodes: data/extras.txt, the same list the Python side reads.
+PATTERN=$(extras_grep_pattern "$APP/data/extras.txt") || {
+	echo "FATAL: $APP/data/extras.txt has no entries — restore it from the repo or the image"
+	exit 1
+}
 # The pass is real work from here until merge-end below (everything that could decline to run has
 # already exited). /api/v1/system/status does not read merge_* (its loop object describes the
 # generate loop), so these fields are additive: what the merge loop last did, without touching the

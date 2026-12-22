@@ -95,6 +95,7 @@ def main():
         os.environ.pop("WEBHOOK_TOKEN", None)
         os.environ["HEARTBEAT_PATH"] = str(base / "heartbeat.json")
         os.environ["GLOSSARY_DIR"] = str(glossary_dir)
+        os.environ["WORDLIST_PATH"] = str(Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "common_words.txt")
         os.environ["DECISIONS_DIR"] = str(ddir)
         from dubtitlerr.core import artifact_store, common, decisions, unanchored, unresolved
         from dubtitlerr.review import review_auth, review_settings

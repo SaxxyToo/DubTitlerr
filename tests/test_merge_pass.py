@@ -16,6 +16,7 @@ import stat
 import subprocess
 import sys
 
+import pytest
 import stage_stub
 import store_seed
 
@@ -265,6 +266,7 @@ def _stub_app(tmp_path, gate="pass"):
         (app / "dubtitlerr" / "pipeline" / script).write_text(_STUB.format(repo=_REPO, name=name))
     if gate == "pass":
         stage_stub.pass_through(app, "publish_gate")
+    shutil.copytree(os.path.join(_REPO, "data"), app / "data")  # the extras list the pass requires
     (app / "shell").mkdir()  # the real helpers, as in the image (/app/shell/lib.sh)
     (app / "shell" / "lib.sh").write_text(open(os.path.join(_REPO, "shell", "lib.sh")).read())
     return app
@@ -932,3 +934,14 @@ def test_busy_video_skips_merge_but_not_another_episode(tmp_path):
     assert result.returncode == 0
     assert calls == ["repair ep02", "signs ep02", "mux ep02"]
     assert "episode busy" in result.stdout
+
+
+@pytest.mark.parametrize("lost", ["data/extras.txt", "shell/lib.sh"])
+def test_a_missing_list_or_helper_stops_the_pass_by_name(tmp_path, lost):
+    """An empty extras pattern would match every path, and an old built-in copy would hide every later edit."""
+    root, _ = _episode(tmp_path)
+    app = _stub_app(tmp_path)
+    (app / lost).unlink()
+    res, calls = _gated_run(tmp_path, root)
+    assert res.returncode != 0 and lost in res.stdout + res.stderr
+    assert calls == []

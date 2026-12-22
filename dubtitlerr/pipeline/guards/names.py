@@ -182,11 +182,11 @@ def invents_name(orig, new, gloss, exempt=None):
     # constantly: `that's` -> `That's` after a new sentence boundary, `human` -> `Human`
     # rebuilding a garbled line. Comparing against the capitalised cores alone reported both
     # as fabricated names -- two real repairs refused, caught by the existing suite.
-    # (`that's` is doubly exposed: _read_words drops every wordlist entry containing an
+    # (`that's` is doubly exposed: _read_entries drops every word-list entry containing an
     # apostrophe, so is_english() can never be True for a contraction.)
     proper_cores = _proper_cores
     # Compared on letters, so an apostrophe restoration (Shes -> She's, thats -> That's) reads
-    # as the same word: _read_words drops every wordlist entry with an apostrophe, so
+    # as the same word: _read_entries drops every word-list entry with an apostrophe, so
     # is_english() can never vouch for a contraction and a literal comparison treats the
     # gained "She's" as a fabricated name.
     orig_all = {_letters(m.group(2)) for m in (glossary._TOKEN_RE.match(t) for t in (orig or "").split()) if m}

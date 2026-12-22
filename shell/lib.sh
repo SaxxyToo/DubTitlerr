@@ -1,20 +1,11 @@
 # shellcheck shell=sh  # sourced by merge_pass.sh, which is #!/bin/sh
 # Shared shell helpers for the DubTitlerr pipeline stages (merge_pass.sh, post_show.sh).
-# The Python-side single source of truth is common.py::load_extras(); this is its shell
-# counterpart, both reading data/extras.txt. Meant to be `source`d, not executed.
+# Meant to be `source`d, not executed.
 
-# extras_grep_pattern [path] — reads data/extras.txt (one dir name per line, `#` comments
-# allowed, default path "data/extras.txt") and prints a grep -iE alternation pattern, e.g.
-# '(Behind The Scenes|Deleted Scenes|Featurettes|Interviews|Scenes|Shorts|Trailers|Other|Extras)'
-# — the same set the pre-consolidation inline regex in merge_pass.sh/post_show.sh matched
-# (title-case is cosmetic only: callers use `grep -i`, so matching is case-insensitive
-# regardless). Fails (prints nothing, returns 1) if the file is missing/empty/unreadable
-# -- callers should fall back to an inline pattern in that case (see B9); a pattern that
-# always prints even a hollow "()" would make `grep -ivE` match (and thus exclude) every
-# line, since an empty alternation matches the empty string in any input.
-# Returns 1 (prints nothing) if the file is missing/empty/unreadable so callers can
-# detect the failure via `||` on the command substitution. That source/fallback shape is
-# deliberate: a missing extras file must never turn into an empty pattern that matches everything.
+# extras_grep_pattern [path] — reads data/extras.txt (one folder name per line, `#` comments allowed) and
+# prints a `grep -iE` alternation, e.g. '(Behind The Scenes|Deleted Scenes|Extras)'. Prints nothing and
+# returns 1 when the file is missing or empty, and the caller must stop: an empty "()" matches every
+# line, so it would exclude the whole library.
 extras_grep_pattern() {
 	dir="${1:-data/extras.txt}"
 	pattern=$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$dir" 2>/dev/null |

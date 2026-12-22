@@ -12,10 +12,10 @@ Pure stdlib, deterministic, runs in the subgen image. Card dicts are
 
 from __future__ import annotations
 
-import os
 import re
 from collections import Counter
 
+from dubtitlerr.core import data_lists
 from dubtitlerr.pipeline import reflow
 
 # The two no_speech_prob-gated rules that used to live here -- `music`
@@ -47,35 +47,8 @@ TOKEN_RUN_MIN_REPEATS = 15  # ...and repeats at least this many times
 TOKEN_RUN_KEEP_REPEATS = 6  # reduce to this many repeats + an ellipsis
 TOKEN_RUN_MIN_LEN = 30  # below this length a repeated unit is a scream or a stutter, not a loop
 
-# Known whisper hallucination phrases (music/credits/UGC boilerplate). Conservative —
-# only phrases that are never real dub dialogue. V2 C8: sourced from
-# data/hallucination_blocklist.txt (one regex alternative per line, # comments allowed)
-# so it can be tuned without a code change; falls back to this exact inline pattern if
-# the file is missing/unreadable (backward-compatible, e.g. a dev checkout without data/).
-_BLOCKLIST_PATTERN_FALLBACK = (
-    r"amara\.org|thank you for watching[.!]*\s*$|thanks for watching[.!]*\s*$|thanks for your support[.!]*\s*$|"
-    r"please subscribe|subscribe to (the|our|my) channel|like and subscribe|"
-    r"see you (in the )?next (video|time)|subtitles by|captions? by|transcri(bed|ption) by|"
-    r"translated by|copyright|www\.|http|to be continued|we.?ll be right back"
-)
-
-
-# The repo's data/ folder, found from this file -- not the working directory.
-_BLOCKLIST_PATH = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "hallucination_blocklist.txt"
-)
-
-
-def _load_blocklist(path: str = _BLOCKLIST_PATH) -> re.Pattern:
-    try:
-        with open(path, encoding="utf-8") as f:
-            alts = [ln.strip() for ln in f if ln.strip() and not ln.startswith("#")]
-    except OSError:
-        alts = []
-    return re.compile("|".join(alts) if alts else _BLOCKLIST_PATTERN_FALLBACK, re.I)
-
-
-BLOCKLIST = _load_blocklist()
+# Known whisper hallucination phrases (music, credits, video-site boilerplate): data/hallucination_blocklist.txt.
+BLOCKLIST = re.compile("|".join(data_lists.read_list("hallucination_blocklist.txt")), re.I)
 
 
 def is_repetition(text: str) -> bool:

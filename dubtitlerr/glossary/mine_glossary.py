@@ -41,18 +41,16 @@ from collections.abc import Collection
 
 import pysubs2
 
-from dubtitlerr.core import artifact_store, reftracks, toolcheck
+from dubtitlerr.core import artifact_store, data_lists, reftracks, toolcheck
 from dubtitlerr.core.common import (
+    EXTRA_DIRS,
     NON_DIALOGUE_STYLE,
     SIGNS_TITLE,
     is_our_track,
-    load_extras,
     stop_requested,
     stream_title,
 )
 from dubtitlerr.glossary import approval, glossary
-
-EXTRA_DIRS = load_extras()  # data/extras.txt is the source (see common.load_extras)
 
 GLOSS_DIR = os.environ.get("GLOSSARY_DIR", "/config/glossaries")
 MIN_COUNT = int(os.environ.get("MINE_MIN_COUNT", "3"))
@@ -204,39 +202,8 @@ MAX_LOWER_SHARE = 0.6
 MIN_LOWER_EVIDENCE = 3
 MIN_SHARE_FLOOR = 0.3  # a lower MINE_MAX_LOWER_SHARE would drop real names (Heaven .25): ignored
 SKIP_FILE_RE = re.compile(r"\bNC(ED|OP|BD)\b|-\s*scene\b|creditless", re.I)
-# words that are capitalized for position/grammar, not proper nouns — never mine these.
-# V2 C8: sourced from data/common_proper_noun_deny.txt (one word per line, # comments
-# allowed) so the deny-list can be tuned without a code change; falls back to this exact
-# inline set if the file is missing/unreadable (backward-compatible).
-_COMMON_FALLBACK = """the a an and or but of to in on at is was are were be been being have has had do does did
-will would can could should shall may might must i you he she it we they me him her us them my your his
-her its our their this that these those with from for not no nor yes all out up down here there then now
-what who whom whose when where why how which while because if so as than too very just only even still
-oh ah hey hmm well yeah yes okay ok hello goodbye please thank thanks sorry sir madam mister missus doctor
-get got go going gone come came see saw seen know knew known think thought say said tell told want need
-make made take took give gave find found let look looked good bad great little big small new old one two
-three four five six seven eight nine ten first last next every some any many much more most right left
-wait stop help yes mom dad mother father brother sister friend everyone someone something nothing
-today tomorrow yesterday day night morning time year hand way thing people man woman boy girl
-master lady lord king queen captain general doctor mister""".split()
-
-
-# The repo's data/ folder, found from this file -- not the working directory.
-_COMMON_PATH = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "common_proper_noun_deny.txt"
-)
-
-
-def _load_common(path: str = _COMMON_PATH) -> set:
-    try:
-        with open(path, encoding="utf-8") as f:
-            words = {ln.strip().lower() for ln in f if ln.strip() and not ln.startswith("#")}
-    except OSError:
-        words = set()
-    return words or set(_COMMON_FALLBACK)
-
-
-COMMON = _load_common()
+# Words capitalised for position or grammar, not proper nouns: never mined as names. data/common_proper_noun_deny.txt.
+COMMON = {w.lower() for w in data_lists.read_list("common_proper_noun_deny.txt")}
 
 
 # A backstop against a wedged ffmpeg, not a budget. 120s was not enough: the miner walks

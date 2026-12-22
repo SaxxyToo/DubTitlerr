@@ -164,4 +164,4 @@ def _continuation_cap(orig, new, prev_text, gloss):
     known |= {str(v).lower() for v in (gloss.get("token_fixes") or {}).values()}
     if core in known:
         return False
-    return glossary.wordlist_status() != "missing" and glossary.is_ordinary_word(word_new)
+    return glossary.is_ordinary_word(word_new)

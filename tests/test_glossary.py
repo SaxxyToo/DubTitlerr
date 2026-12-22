@@ -1,4 +1,4 @@
-"""Unit tests for glossary.py (C1). Pure functions; wordlist from the bundled fallback."""
+"""Unit tests for glossary.py (C1). Pure functions; word list from tests/fixtures."""
 
 import json
 import os
@@ -137,13 +137,11 @@ def test_one_char_indel_still_stops_at_an_ordinary_english_word():
 def test_a_capitalised_one_letter_substitution_on_a_short_name_is_fixed(monkeypatch):
     # Five letters: the ratio cutoff is 0.95 and a single substitution scores 0.80, so the
     # guarded-fuzzy tier cannot reach this class. The token is written like a name.
-    monkeypatch.setattr(glossary, "_can_expand_matches", lambda: True)
     g = gloss(names=["Casca"])
     assert glossary.correct("Then Caspa spoke", g) == ("Then Casca spoke", 1)
 
 
 def test_a_lowercase_one_letter_substitution_stays_put(monkeypatch):
-    monkeypatch.setattr(glossary, "_can_expand_matches", lambda: True)
     g = gloss(names=["Casca"])
     assert glossary.correct("then caspa spoke", g) == ("then caspa spoke", 0)
 
@@ -159,8 +157,6 @@ def test_a_substitution_whose_token_is_an_english_word_stays_put(monkeypatch, tm
     words.write_text("sober\nthan\nyou\n", encoding="utf-8")
     monkeypatch.setattr(glossary, "WORDLIST_PATH", str(words))
     monkeypatch.setattr(glossary, "_WORDS", None)
-    monkeypatch.setattr(glossary, "_HAS_EXTERNAL_WORDS", True)
-    monkeypatch.setattr(glossary, "_can_expand_matches", lambda: True)
     g = gloss(names=["Saber"])
     assert glossary.correct("Sober than you", g)[0] == "Sober than you"
 
@@ -586,18 +582,6 @@ def external_dictionary(monkeypatch, tmp_path):
     path.write_text("along\nthat\nexample\n", encoding="utf-8")
     monkeypatch.setattr(glossary, "WORDLIST_PATH", str(path))
     monkeypatch.setattr(glossary, "_WORDS", None)
-    monkeypatch.setattr(glossary, "_HAS_EXTERNAL_WORDS", False)
-
-
-@pytest.mark.parametrize("missing", [True, False])
-def test_no_expansion_with_missing_or_empty_dictionary(monkeypatch, tmp_path, missing):
-    path = tmp_path / "words"
-    if not missing:
-        path.write_text("", encoding="utf-8")
-    monkeypatch.setattr(glossary, "WORDLIST_PATH", str(path))
-    monkeypatch.setattr(glossary, "jellyfish", None)
-    g = gloss(names=["Velrix"], hard_fixes={"verax": "Velrix"})
-    assert glossary.correct("Verix Verix's Verax’s", g) == ("Verix Verix's Velrix’s", 1)
 
 
 @pytest.mark.parametrize("token, expected", [("Verix!", "Velrix!"), ("(Veltrix)", "(Velrix)")])
