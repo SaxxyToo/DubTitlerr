@@ -204,7 +204,8 @@ def invents_name(orig, new, gloss, exempt=None):
     known |= {_letters(w) for w in gloss.get("protected") or ()}
     known |= {_letters(w) for w in (exempt or ())}
 
-    joined = _letters(orig)
+    parts = [_letters(t) for t in (orig or "").split()]
+    joined = {"".join(parts[i : i + n]) for i in range(len(parts)) for n in (2, 3)}
 
     def invented(core):
         if _letters(core) in orig_all or _letters(core) in known:

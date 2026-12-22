@@ -373,15 +373,18 @@ def _recase_first_word(orig, new):
     return "" if out == new or out.lower() == (orig or "").lower() else out
 
 
+_CLOSING = "\"')]}\u201d\u2019"
+
+
 def _undo_full_stop(orig, new):
     """``new`` ending the way ``orig`` ended (nothing, or a comma or dash) instead of with the full stop it added, or
     "" when only that is left of it."""
     body = (new or "").rstrip()
-    closers = body[len(body.rstrip("\"')]}\u201d\u2019")) :]
+    closers = body[len(body.rstrip(_CLOSING)) :]
     body = body[: len(body) - len(closers)]
-    if not body.endswith("."):
-        return ""
-    ending = re.search(r"[,;:\u2014\u2013-]*$", (orig or "").rstrip()).group()
+    if not body.endswith(".") or body.endswith(".."):
+        return ""  # nothing to undo; an ellipsis is no full stop
+    ending = re.search(r"[,;:\u2014\u2013-]*$", (orig or "").rstrip().rstrip(_CLOSING)).group()
     out = body[:-1].rstrip() + ending + closers
     return "" if out.lower() == (orig or "").rstrip().lower() else out
 
