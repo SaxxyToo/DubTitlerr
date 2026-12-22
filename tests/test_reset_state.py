@@ -215,3 +215,37 @@ def test_a_glossary_in_use_is_not_reset(tmp_path, monkeypatch):
         reset_state.run(_args(tmp_path, glossary=True, apply=True))
     assert json.loads(main.read_text())["names"] == ["A"]
     assert store.exists(_ep(tmp_path, SHOW, 1, 1), "conf")
+
+
+def test_an_unfinished_subtitle_moves_to_the_backup_and_the_published_one_stays(tmp_path):
+    """#450: generation skips an episode that has a working subtitle, so a held episode's old
+    attempt was published, unrepaired, by the first pass after a reset."""
+    a, other = _ep(tmp_path, SHOW, 1, 1), _ep(tmp_path, "Other Show", 1, 1)
+    for stem in (a, other):
+        _seed(stem)
+        os.makedirs(os.path.dirname(stem), exist_ok=True)
+        for suffix in (".eng.dubtitles.ass.work", ".eng.dubtitles.srt.work", ".eng.dubtitles.ass"):
+            with open(stem + suffix, "w") as f:
+                f.write(suffix)
+    assert reset_state.run(_args(tmp_path))["unfinished_subtitles_moved"] == 2
+    assert os.path.exists(a + ".eng.dubtitles.ass.work")  # a dry run moves nothing
+
+    reset_state.run(_args(tmp_path, apply=True))
+    assert sorted(os.listdir(os.path.dirname(a))) == ["ep01.eng.dubtitles.ass"]
+    assert len(os.listdir(os.path.dirname(other))) == 3
+    saved = [f for _, _, files in os.walk(tmp_path / "backup" / "unfinished") for f in files]
+    assert sorted(saved) == ["ep01.eng.dubtitles.ass.work", "ep01.eng.dubtitles.srt.work"]
+
+
+def test_an_unfinished_subtitle_under_the_output_root_is_moved_too(tmp_path, monkeypatch):
+    a = _ep(tmp_path, SHOW, 1, 1)
+    _seed(a)
+    monkeypatch.setattr(reset_state.common, "MEDIA_ROOT", str(tmp_path / "media"))
+    monkeypatch.setattr(reset_state.common, "OUTPUT_ROOT", str(tmp_path / "out"))
+    assert reset_state.run(_args(tmp_path))["unfinished_subtitles_moved"] == 0
+    assert not os.path.exists(tmp_path / "out")  # looking creates no folders
+    work = a.replace(str(tmp_path / "media"), str(tmp_path / "out")) + ".eng.dubtitles.srt.work"
+    os.makedirs(os.path.dirname(work))
+    open(work, "w").close()
+    reset_state.run(_args(tmp_path, apply=True))
+    assert not os.path.exists(work)

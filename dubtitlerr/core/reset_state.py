@@ -24,6 +24,11 @@ What a reset does, inside the scope:
   The files beside it (acquire cache and journal, audits, run summaries, old ``.bak`` copies) move
   into the backup. A glossary marked ``_curated`` is hand-written and is left alone.
 
+* **Always: unfinished subtitles.** An episode the final check held keeps its working subtitle
+  (``*.eng.dubtitles.<ext>.work``) beside the video. It was built from the history being cleared,
+  and generation skips an episode that has one, so the next pass would publish it without repair.
+  It moves into the backup.
+
 The published subtitles beside the videos are never touched: a rebuild replaces one only when it
 passes the final check.
 
@@ -44,7 +49,7 @@ import shutil
 import sqlite3
 import sys
 
-from dubtitlerr.core import artifact_store
+from dubtitlerr.core import artifact_store, common, names
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write_bytes
 from dubtitlerr.glossary import glossary_lock
 from dubtitlerr.glossary.review_policy import SIDECAR
@@ -92,6 +97,18 @@ def plan_store(stems: list[str], transcripts: bool, path: str | None = None) -> 
             elif kind == STAMP_KIND:
                 stale.append(stem)
     return {"delete": delete, "stale_stamp": stale}
+
+
+def work_files(stems: list[str]) -> list[str]:
+    """Unfinished working subtitles of these episodes, beside the video or under OUTPUT_ROOT."""
+    found = []
+    for stem in stems:
+        places = [stem]
+        if common.OUTPUT_ROOT and stem.startswith(common.MEDIA_ROOT):
+            places.append(common.OUTPUT_ROOT + stem[len(common.MEDIA_ROOT) :])  # out_for() would create the folder
+        for place in dict.fromkeys(places):
+            found += names.work_files(place)
+    return list(dict.fromkeys(found))
 
 
 def _is_human(meta) -> bool:
@@ -166,11 +183,13 @@ def snapshot_store(dest: str, path: str | None = None) -> None:
 def run(args, path: str | None = None) -> dict:
     stems = stems_in_scope(args.show, args.season, path=path)
     plan = plan_store(stems, args.transcripts, path=path)
+    unfinished = work_files(stems)
     report = {
         "scope": {"show": args.show, "season": args.season},
         "episodes": len(stems),
         "artifacts_to_delete": len(plan["delete"]),
         "stamps_marked_text_stale": len(plan["stale_stamp"]),
+        "unfinished_subtitles_moved": len(unfinished),
         "transcripts": bool(args.transcripts),
         "applied": bool(args.apply),
     }
@@ -217,6 +236,11 @@ def run(args, path: str | None = None) -> dict:
                 new, _ = clean_glossary(json.load(fh))
             atomic_write_bytes(main, json.dumps(new, indent=2, ensure_ascii=False).encode("utf-8"), mode=MODE_KEEP)
 
+    # Before the store changes: a reset that stops here can be run again and still finds the rest.
+    for i, src in enumerate(unfinished):
+        dest = os.path.join(args.backup, "unfinished", str(i))
+        os.makedirs(dest, exist_ok=True)
+        shutil.move(src, os.path.join(dest, os.path.basename(src)))
     for stem, kind in plan["delete"]:
         artifact_store.delete(stem, kind, path=path)
     for stem in plan["stale_stamp"]:

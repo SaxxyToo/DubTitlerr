@@ -214,6 +214,8 @@ docker exec dubtitlerr python3 -m dubtitlerr.core.reset_state --show "Show (2020
 | `--glossary` | Whole show only. Rebuilds the glossary from the wiki: it keeps `show`, `wiki`, the wiki-confirmed names and entries a person made, and drops everything learned automatically. The files beside it (acquire cache, journals, audits, old backups) move into the backup. A glossary marked `_curated` is left alone. |
 | `--apply --backup DIR` | Makes the changes, after writing a consistent snapshot of the whole store and a copy of the show's glossary files to `DIR`. A `DIR` that already holds a snapshot is refused. |
 
+An episode the final check held has an unfinished subtitle (`.work`) beside its video. A reset moves it into `DIR/unfinished`, so the next pass rebuilds the episode instead of publishing the old attempt.
+
 The published subtitles beside the videos are not touched. A rebuilt episode replaces its subtitle only when it passes the final check.
 
 To undo, stop the pipeline and put the snapshot's `artifacts.db` and the glossary files back.
