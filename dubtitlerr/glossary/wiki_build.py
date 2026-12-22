@@ -2,7 +2,7 @@
 
 The wiki decides who exists and how they are spelled. The translation subtitles decide which of them
 matter. The stored transcript shows how the speech model mishears them. Everything found is a draft for a
-person to approve; nothing here changes the glossary the pipeline reads.
+person to approve; nothing here changes the glossary the pipeline reads (``draft.view`` does, on approval).
 
 An entry::
 

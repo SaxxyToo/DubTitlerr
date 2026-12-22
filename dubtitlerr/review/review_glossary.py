@@ -26,7 +26,7 @@ import re
 import shutil
 import unicodedata
 
-from dubtitlerr.core import decisions, unanchored
+from dubtitlerr.core import decisions, reset_state, unanchored
 from dubtitlerr.core.common import MODE_KEEP, atomic_write_bytes, log
 from dubtitlerr.glossary import approval, draft, glossary_acquire, glossary_lock, glossary_verify, wiki_discover
 
@@ -85,7 +85,8 @@ def approval_states(shows):
             _raw, cfg = _load(show)
         except _Refused:
             continue
-        out[show] = "approved" if approval.is_approved(cfg) else "awaiting"
+        done = approval.is_approved(cfg) or approval.glossary.approved_view(_path(show)) is not None
+        out[show] = "approved" if done else "awaiting"
     return out
 
 
@@ -261,9 +262,21 @@ def wiki_find(body):
     }
 
 
+def _draft_view(show, data):
+    """The glossary the draft stands for now, with what a person decided in the show's earlier one."""
+    return draft.view(data, reset_state.clean_glossary(_load(show)[1])[0])
+
+
 def _draft_payload(show, raw, data):
-    keep = ("wiki", "better_wiki", "episodes", "entries", "approved")
+    """``approved`` says who and when; ``in_use`` that the pipeline reads it; ``changed`` that approving again
+    would change what it reads."""
+    keep = ("wiki", "better_wiki", "episodes", "entries")
+    approved = data.get("approved") or {}
+    used = approved.get("glossary")
     return {
+        **({"approved": {k: approved.get(k) for k in ("at", "by")}} if approved else {}),
+        "in_use": used is not None,
+        "changed": used is not None and used != _draft_view(show, data),
         "draft": True,
         "show": show,
         "version": draft.version(raw),
@@ -304,7 +317,7 @@ def _draft_change(body, role):
 
 def write_draft(body, operator, role="user"):
     """(status, payload) for POST /api/glossary/draft: ``decide`` (a list of keys) with ``keep`` true, false or
-    null, or ``approve`` true or false. Nothing outside the draft changes."""
+    null, or ``approve`` true or false. The pipeline uses what was approved from the next run on."""
     try:
         keys, keep, approve = _draft_change(body, role)
         show = _check_show(body.get("show"))
@@ -327,7 +340,7 @@ def write_draft(body, operator, role="user"):
             else:
                 data = {k: v for k, v in data.items() if k != "approved"}
                 if approve:
-                    data["approved"] = {"at": at, "by": operator}
+                    data["approved"] = {"at": at, "by": operator, "glossary": _draft_view(show, data)}
             try:
                 raw = draft.save(path, data)
             except OSError:

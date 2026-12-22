@@ -584,7 +584,7 @@ test.describe('new glossary from the wiki', () => {
         names: decisions.gehhen ? 0 : 1,
         misheard: ['nisa > misa', 'meesa > misa'].filter((k) => !decisions[k]).length,
       },
-      ...(approved ? { approved } : {}),
+      ...(approved ? { approved, in_use: true } : {}),
       ...extra,
     });
     await page.route(/\/api\/glossary\/draft/, (route) => {
@@ -646,6 +646,16 @@ test.describe('new glossary from the wiki', () => {
     await expect(view.getByText('Approved by sam on 2026-12-22.')).toBeVisible();
     await view.getByRole('button', { name: 'Withdraw approval' }).click();
     await expect(view.getByRole('button', { name: 'Approve new glossary' })).toBeVisible();
+  });
+
+  test('says when the new glossary is in use, and offers changes for approval', async ({ page }) => {
+    const approved = { at: '2026-12-22T00:00:00+00:00', by: 'sam' };
+    await withDraft(page, { approved, in_use: true, changed: true });
+    const view = page.getByRole('region', { name: 'New glossary' });
+    await expect(view.getByText('It is in use.', { exact: false })).toBeVisible();
+    await expect(view.getByRole('button', { name: 'Approve changes' })).toBeVisible();
+    await view.getByRole('button', { name: 'Back to the old glossary' }).click();
+    await expect(page.getByText('This show uses its new glossary', { exact: false })).toBeVisible();
   });
 
   test('says when the wiki is probably the wrong one', async ({ page }) => {

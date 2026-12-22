@@ -1033,9 +1033,18 @@ groups and terms (`glossary/wiki_build.py`). It keeps the pages the translation 
 adds two kinds of question: names the wiki does not list, and words the speech model may have misheard.
 The **Glossary** page shows it under **Open new glossary**.
 
-The draft is in `drafts/` inside `GLOSSARY_DIR`. **Nothing in the pipeline reads it yet**; the glossary
-in use does not change. Answers and the approval are kept when the draft is made again. The first sweep
-reads every video's subtitles once, so it takes longer.
+The draft is in `drafts/` inside `GLOSSARY_DIR`. **The pipeline uses it once an admin approves it.** Until
+then the show keeps its earlier glossary. Approving stores a copy, and that copy is what every step reads:
+
+- New entries from later episodes, and answers given later, are used after you approve again.
+- A name the wiki does not list is left alone until you answer: it is never changed to another name, and
+  no other word is changed to it. **Keep** makes it a name like any other.
+- A suspected mishearing is corrected only after **Keep**.
+- What a person decided in the earlier glossary is kept. Automatic guesses are not.
+- **Withdraw approval** puts the earlier glossary back.
+
+Approving does not transcribe anything again, and it does not change finished episodes by itself. The first
+sweep reads every video's subtitles once, so it takes longer.
 
 #### How a show's wiki is found
 
@@ -1593,7 +1602,7 @@ Access is controlled by `ROUTE_ROLES`. Every route requires a specific role: `pu
 | POST   | `/api/glossary/wiki-test` | `admin`   | Probe MediaWiki siteinfo for a wiki URL override                         |
 | POST   | `/api/glossary/wiki-find` | `admin`   | List the wikis that could be a show's, with name, size and which one is in use |
 | GET    | `/api/glossary/draft?show=` | `user` | The glossary drafted from the show's wiki, with the answers given so far. `draft: false` when there is none |
-| POST   | `/api/glossary/draft`   | `user`    | `decide` (a list of names) with `keep` true, false or null; or, for an admin, `approve` true or false. Changes only the draft |
+| POST   | `/api/glossary/draft`   | `user`    | `decide` (a list of names) with `keep` true, false or null; or, for an admin, `approve` true or false. An approval puts the draft in use |
 | POST   | `/api/requests`           | `admin`   | Enqueue a new run request                                                |
 | PUT    | `/api/schedule`           | `admin`   | Update schedule window settings                                          |
 | PUT    | `/api/settings`           | `admin`   | Save setting values, connections, and stage assignments                  |
