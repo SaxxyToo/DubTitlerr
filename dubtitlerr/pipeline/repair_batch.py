@@ -2,9 +2,9 @@
 
 Measured on the CSM S01 bench (370 anchored lines, production prompt and gate): five lines
 per request returns 2.3–2.8× the repairs per request at 37–49% of the single-line per-line
-rate (see docs/free-lane/BATCH-DESIGN.md). It is a QUOTA lever for a request-metered
-endpoint, not a quality lever, so it is off unless ``REPAIR_BATCH_SIZE`` >= 2 AND the
-backend is an OpenAI-compatible API.
+rate (see docs/free-lane/BATCH-DESIGN.md). On the current model, ten lines per request loses
+no accuracy against one and is about three times as fast (#498), so it is the default for an
+OpenAI-compatible backend. ``REPAIR_BATCH_SIZE`` set to 0 or 1 turns it off.
 
 Fail-safe by construction: a transport failure, a reply that is not the expected JSON, a
 group that comes back short, or a duplicate line index returns NOTHING for that group, and
@@ -39,12 +39,18 @@ _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.S)
 _ARRAY = re.compile(r"\[.*\]", re.S)
 
 
+DEFAULT_SIZE = 10  # the plan's decided size (#284); 0 or 1 in REPAIR_BATCH_SIZE turns batching off
+
+
 def size():
     """Lines per request; 0 or 1 means the feature is off."""
+    raw = os.environ.get("REPAIR_BATCH_SIZE", "").strip()
+    if not raw:
+        return DEFAULT_SIZE
     try:
-        n = int(os.environ.get("REPAIR_BATCH_SIZE", "0") or 0)
+        n = int(raw)
     except ValueError:
-        return 0
+        return DEFAULT_SIZE
     return max(0, min(n, 20))
 
 

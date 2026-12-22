@@ -581,7 +581,7 @@ def _process_episode(target):
                 if j not in ref_seen:
                     ref_seen[j] = _ref_for(conf[j])
                 r, _t = ref_seen[j]
-                if r and not skips_unanchored(r, gloss):
+                if not skips_unanchored(r, gloss):  # a line with no reference joins the batch too (#498)
                     items.append(
                         {
                             "text": conf[j]["text"],

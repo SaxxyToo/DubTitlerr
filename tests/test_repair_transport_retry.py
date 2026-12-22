@@ -22,6 +22,7 @@ def env(monkeypatch):
     monkeypatch.setattr(repair_http, "OPENAI_KEY_ENV", "TEST_REPAIR_KEY")
     monkeypatch.setenv("TEST_REPAIR_KEY", "sk-test-0123456789")  # gitleaks:allow -- test fixture, not a real credential
     monkeypatch.setenv("REPAIR_EXTRA_BODY", "")
+    monkeypatch.setenv("REPAIR_BATCH_SIZE", "0")  # these count single requests
     monkeypatch.delenv("REPAIR_OPENAI_RETRIES", raising=False)
     monkeypatch.delenv("REPAIR_TRANSPORT_RETRIES", raising=False)
     sleeps = []

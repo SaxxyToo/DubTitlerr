@@ -446,6 +446,36 @@ def test_process_batches_lines_into_one_request(tmp_path, monkeypatch):
     assert "Denji" in (_repair_csv(stem) or ""), "a batched reply still ships through the gate"
 
 
+def test_process_batches_lines_that_have_no_reference(tmp_path, monkeypatch):
+    """#498: an episode with no subtitles used to cost one request per line."""
+    stem = str(tmp_path / "ep")
+    conf_path = stem + repair.CONF_SUFFIX
+    open(stem + repair.SRT_SUFFIX, "w").close()
+    lines = ["look out denji", "what is it", "run now go"]
+    store_seed.conf(
+        conf_path,
+        [{"start": float(i), "end": i + 1.0, "text": t, "avg_logprob": -0.6, "no_speech_prob": 0.1} for i, t in enumerate(lines)],
+    )
+    monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep.mkv"))
+    monkeypatch.setattr(repair, "glossary_for", lambda video: gl())
+    monkeypatch.setattr(repair, "reference_tracks", lambda *a, **k: [])
+    single, batches = [], []
+    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: single.append(prompt) or "")
+
+    def fake_batch(prompt, model=None, raw=False):
+        batches.append(prompt)
+        return json.dumps([{"i": i, "line": t} for i, t in enumerate(["Look out, Denji.", "What is it?", "Run now, go."], 1)])
+
+    monkeypatch.setattr(repair_http, "llm_openai", fake_batch)
+    monkeypatch.setattr(repair_http, "REPAIR_BACKEND", "openai")
+    monkeypatch.delenv("REPAIR_BATCH_SIZE", raising=False)
+
+    repair.process(conf_path)
+
+    assert len(batches) == 1 and single == []
+    assert "3 | run now go" in batches[0] and "R|" not in batches[0].split("LINES", 1)[1].split("\n", 1)[1]
+
+
 def test_process_batch_failure_falls_back_to_per_line(tmp_path, monkeypatch):
     """An unparsable group costs nothing: every line is asked again, one at a time."""
     stem = str(tmp_path / "ep")
