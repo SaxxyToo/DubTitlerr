@@ -578,3 +578,17 @@ def test_house_style_leaves_initials_decimals_and_titles_alone():
         assert not restoration._spacing_bad(text), text
     assert restoration.house_style("He left.She stayed.") == "He left. She stayed."
     assert restoration.house_style("Go , now .") == "Go, now."
+
+
+def test_an_added_mark_moves_the_line_break_instead_of_overflowing():
+    before = "We were supposed to be there by noon today\nor so I heard"
+    after = restoration.relayout(before, "We were supposed to be there by noon today, or so I heard.")
+    assert after is not None
+    assert max(len(line) for line in after.split("\n")) <= presentation.MAX_LINE
+    assert after.split() == "We were supposed to be there by noon today, or so I heard.".split()
+
+
+def test_a_speaker_turn_keeps_its_break_when_a_line_overflows():
+    before = "- We were supposed to be there by noon toda\n- Or so I heard"
+    after = restoration.relayout(before, "We were supposed to be there by noon toda. Or so I heard.")
+    assert after == "- We were supposed to be there by noon toda.\n- Or so I heard."

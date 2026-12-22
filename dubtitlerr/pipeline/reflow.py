@@ -41,7 +41,7 @@ CUT_SNAP = 0.25  # a card boundary this close to a scene cut is moved onto the c
 LEAD_IN = 0.12  # a card may appear this long before its first word is spoken
 LINGER = 0.30  # ...and stay this long after its last word, into silence only
 MAX_END_TRIM = 0.60  # a word end this far inside a measured silence is an ASR overrun
-CHAIN_GAP = 0.50  # gaps below this are closed to MIN_GAP when nothing blocks it
+CHAIN_GAP = 12 * 1001 / 24000  # 12 film frames (0.5005 s): gaps below this are closed to MIN_GAP when nothing blocks it
 GAP_MAX = 0.5  # hard span break: never glue words across a pause this long
 # Within a whisper segment the words are one continuous utterance, so any gap is an
 # alignment artifact, not silence — close it (== GAP_MAX so the only real splits left

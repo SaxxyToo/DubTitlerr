@@ -117,7 +117,7 @@ from dubtitlerr.core import names
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write
 from dubtitlerr.core.common import llm_last_outcome
 from dubtitlerr.glossary import glossary
-from dubtitlerr.pipeline import presentation, punctuation
+from dubtitlerr.pipeline import presentation, punctuation, reflow
 
 RESTORATION_EPOCH = 3  # 3 = one-card renumbered answers. The zero-ten number rule is
 # prompt-only for NEW text: bumping this to 4 re-restores all 883 delivered episodes
@@ -420,6 +420,12 @@ def relayout(original: str, restored: str) -> str | None:
         out.append(("- " if marked else "") + " ".join(line))
     if at != len(toks):
         return None
+    if max((len(ln) for ln in out), default=0) > presentation.MAX_LINE and not any(marked for marked, _n in groups):
+        # An added mark can push a full line over the limit. The break is only layout here (no
+        # speaker turn), so move it when that makes every line fit.
+        moved = split_lines(reflow.wrap_balance(" ".join(toks)))
+        if len(moved) <= reflow.MAX_LINES and max(len(ln) for ln in moved) <= presentation.MAX_LINE:
+            out = moved
     text = "\n".join(out)
     if max((len(ln) for ln in out), default=0) > presentation.HARD_LINE:
         return None
