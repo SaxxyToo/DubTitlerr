@@ -15,6 +15,7 @@
     wikiNote,
     wikiSite,
   } from '../lib/glossary.js';
+  import DraftReview from '../lib/DraftReview.svelte';
   import { isAdmin } from '../lib/roles.js';
   import Loading from '../lib/Loading.svelte';
   import { Search } from '@lucide/svelte';
@@ -47,6 +48,8 @@
     hard_fixes: 'Hard fixes',
     review: 'Flagged terms',
   };
+
+  let draftOpen = $state(false);
 
   let shows = $state<string[]>([]);
   let show = $state('');
@@ -495,358 +498,378 @@
             >{name}{showStates[name] === 'awaiting' ? ' — needs approval' : ''}</option
           >{/each}
       </select>
-      <div class="glossary-tabs">
-        {#each TABS as key (key)}<button
-            type="button"
-            class="secondary"
-            aria-pressed={tab === key}
-            disabled={loading || saving}
-            onclick={() => {
-              tab = key;
-              editTerm = null;
-            }}
-            >{TAB_LABELS[key]}{#if key === 'review' && flaggedTotal > 0}<span class="count" aria-hidden="true"
-                >{flaggedTotal}</span
-              >{/if}</button
-          >{/each}
-      </div>
-      <label class="search-field glossary-search"
-        ><Search size={16} aria-hidden="true" /><input
-          bind:this={searchEl}
-          bind:value={query}
-          placeholder="Filter terms…"
-          aria-label="Search terms"
-        /></label
-      >
+      {#if !draftOpen}<div class="glossary-tabs">
+          {#each TABS as key (key)}<button
+              type="button"
+              class="secondary"
+              aria-pressed={tab === key}
+              disabled={loading || saving}
+              onclick={() => {
+                tab = key;
+                editTerm = null;
+              }}
+              >{TAB_LABELS[key]}{#if key === 'review' && flaggedTotal > 0}<span
+                  class="count"
+                  aria-hidden="true">{flaggedTotal}</span
+                >{/if}</button
+            >{/each}
+        </div>
+        <label class="search-field glossary-search"
+          ><Search size={16} aria-hidden="true" /><input
+            bind:this={searchEl}
+            bind:value={query}
+            placeholder="Filter terms…"
+            aria-label="Search terms"
+          /></label
+        >{/if}
     </div>
 
-    {#if show && !loading}
-      {#if approvalRec?.state === 'approved'}
-        <p class="page-sub approval-done">
-          Approved{approvalRec.by ? ` by ${approvalRec.by}` : ''}{approvalRec.at
-            ? ` on ${approvalRec.at.slice(0, 10)}`
-            : ''}.
-          {#if proposals}{proposals} new {proposals === 1 ? 'entry waits' : 'entries wait'} under Flagged terms.{:else}New
-            names will wait under Flagged terms.{/if}
-          {#if isAdmin(role)}<button
-              class="secondary"
-              type="button"
-              disabled={saving}
-              onclick={() => void setApproval('withdraw')}>Withdraw approval</button
-            >{/if}
-        </p>
-      {:else}
-        <div class="notice info-notice approval-needed" role="status">
-          <span>
-            <strong>This glossary needs your approval.</strong> Its episodes are not transcribed until it is
-            approved. Check the names, phrases and hard fixes (each shows where it came from){proposals
-              ? ` and the ${proposals} proposed ${proposals === 1 ? 'entry' : 'entries'} under Flagged terms`
-              : ''}. Delete or reject anything wrong; Approve accepts the proposals still pending.
-          </span>
-          {#if isAdmin(role)}<button
-              class="primary"
-              type="button"
-              disabled={saving}
-              onclick={() => void setApproval('approve')}>Approve glossary</button
-            >{:else}<span class="muted">An admin approves.</span>{/if}
-        </div>
+    {#if show}
+      {#key show}
+        <DraftReview {api} {show} {role} bind:open={draftOpen} />
+      {/key}
+    {/if}
+
+    {#if draftOpen}
+      <!-- DraftReview shows the draft in place of the glossary in use. -->
+    {:else}
+      {#if show && !loading}
+        {#if approvalRec?.state === 'approved'}
+          <p class="page-sub approval-done">
+            Approved{approvalRec.by ? ` by ${approvalRec.by}` : ''}{approvalRec.at
+              ? ` on ${approvalRec.at.slice(0, 10)}`
+              : ''}.
+            {#if proposals}{proposals} new {proposals === 1 ? 'entry waits' : 'entries wait'} under Flagged terms.{:else}New
+              names will wait under Flagged terms.{/if}
+            {#if isAdmin(role)}<button
+                class="secondary"
+                type="button"
+                disabled={saving}
+                onclick={() => void setApproval('withdraw')}>Withdraw approval</button
+              >{/if}
+          </p>
+        {:else}
+          <div class="notice info-notice approval-needed" role="status">
+            <span>
+              <strong>This glossary needs your approval.</strong> Its episodes are not transcribed until it is
+              approved. Check the names, phrases and hard fixes (each shows where it came from){proposals
+                ? ` and the ${proposals} proposed ${proposals === 1 ? 'entry' : 'entries'} under Flagged terms`
+                : ''}. Delete or reject anything wrong; Approve accepts the proposals still pending.
+            </span>
+            {#if isAdmin(role)}<button
+                class="primary"
+                type="button"
+                disabled={saving}
+                onclick={() => void setApproval('approve')}>Approve glossary</button
+              >{:else}<span class="muted">An admin approves.</span>{/if}
+          </div>
+        {/if}
       {/if}
-    {/if}
 
-    {#if show && !loading && unanchored.episodes && !unanchoredRepair}
-      <div class="notice info-notice" role="status">
-        <span>
-          <strong>{unanchored.episodes}</strong>
-          {unanchored.episodes === 1 ? 'episode has' : 'episodes have'}
-          no English subtitle to anchor repair, so names can stay misheard. Enable unanchored repair for this show?
-          It repairs from the glossary alone — wider guesses, fewer missed names.
-        </span>
-        <button class="primary" type="button" disabled={saving} onclick={() => void enableUnanchored()}>
-          Enable unanchored repair
-        </button>
-      </div>
-    {:else if show && !loading && unanchoredRepair && unanchored.episodes}
-      <p class="page-sub">Unanchored repair is on for this show.</p>
-    {/if}
+      {#if show && !loading && unanchored.episodes && !unanchoredRepair}
+        <div class="notice info-notice" role="status">
+          <span>
+            <strong>{unanchored.episodes}</strong>
+            {unanchored.episodes === 1 ? 'episode has' : 'episodes have'}
+            no English subtitle to anchor repair, so names can stay misheard. Enable unanchored repair for this
+            show? It repairs from the glossary alone — wider guesses, fewer missed names.
+          </span>
+          <button class="primary" type="button" disabled={saving} onclick={() => void enableUnanchored()}>
+            Enable unanchored repair
+          </button>
+        </div>
+      {:else if show && !loading && unanchoredRepair && unanchored.episodes}
+        <p class="page-sub">Unanchored repair is on for this show.</p>
+      {/if}
 
-    {#if loading}
-      <Loading label="Loading glossary…" />
-    {:else if show}
-      <div class="glossary-wiki">
-        {#if isAdmin(role)}
+      {#if loading}
+        <Loading label="Loading glossary…" />
+      {:else if show}
+        <div class="glossary-wiki">
+          {#if isAdmin(role)}
+            <form
+              onsubmit={(e) => {
+                e.preventDefault();
+                void saveWiki();
+              }}
+            >
+              <label for="glossary-wiki">Wiki</label>
+              <input
+                id="glossary-wiki"
+                bind:value={wikiDraft}
+                maxlength={300}
+                placeholder="https://yugioh.fandom.com"
+                autocomplete="off"
+                spellcheck="false"
+                aria-describedby="glossary-wiki-help"
+              />
+              <button
+                class="secondary"
+                type="button"
+                disabled={wikiBusy || saving || !wikiDraft.trim()}
+                onclick={() => void testWiki()}>Test wiki</button
+              >
+              <button
+                class="secondary"
+                type="button"
+                disabled={wikiFinding || saving}
+                onclick={() => void findWikis()}>{wikiFinding ? 'Searching…' : 'Find wikis'}</button
+              >
+              <button class="primary" type="submit" disabled={saving || wikiBusy || wikiDraft.trim() === wiki}
+                >Save wiki</button
+              >
+            </form>
+          {:else}
+            <p><span class="wiki-label">Wiki</span> {wiki || 'auto-detect'}</p>
+          {/if}
+          <p id="glossary-wiki-help" class="page-sub">
+            Fandom or MediaWiki site URL, e.g. https://yugioh.fandom.com. Empty = auto-detect.
+          </p>
+          {#if wikiResult}<p
+              class="notice {wikiResult.ok ? 'success' : 'failure'}"
+              role={wikiResult.ok ? 'status' : 'alert'}
+            >
+              {wikiResult.text}
+            </p>{/if}
+          {#if wikiSearch && wikiSearch.show === show}
+            <section class="wiki-choices" aria-label="Wikis found">
+              {#if wikiSearch.unreachable}
+                <p class="notice failure" role="alert">
+                  The {wikiSearch.saved ? 'saved ' : ''}wiki does not answer: {wikiSite(
+                    wikiSearch.unreachable,
+                  )}
+                </p>
+              {/if}
+              {#if wikiSearch.candidates.length === 0}
+                <p class="page-sub" role="status">
+                  No wiki found for this show. If you know one, paste its address above.
+                </p>
+              {:else}
+                <ul>
+                  {#each wikiSearch.candidates as choice (choice.api)}
+                    {@const current = choice.api === wikiSearch.in_use}
+                    <li class:current>
+                      <div>
+                        <a href={choice.site} target="_blank" rel="noreferrer noopener">{choice.sitename}</a>
+                        <span class="page-sub">{wikiNote(choice)}</span>
+                      </div>
+                      {#if current}
+                        <span class="wiki-current"
+                          >{wikiSearch.saved ? 'In use (saved)' : 'In use (found automatically)'}</span
+                        >
+                      {:else}
+                        <button
+                          class="secondary"
+                          type="button"
+                          disabled={saving}
+                          aria-label="Use {choice.sitename}"
+                          onclick={() => void useWiki(choice)}>Use this wiki</button
+                        >
+                      {/if}
+                      {#if !choice.match}
+                        <p class="wiki-warning">
+                          This wiki's name does not match the show. Open it to check it is the right one.
+                        </p>
+                      {/if}
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </section>
+          {/if}
+        </div>
+        {#if tab !== 'review'}
           <form
+            class="glossary-add"
             onsubmit={(e) => {
               e.preventDefault();
-              void saveWiki();
+              void add();
             }}
           >
-            <label for="glossary-wiki">Wiki</label>
+            <label for="glossary-new-term">New term</label>
             <input
-              id="glossary-wiki"
-              bind:value={wikiDraft}
-              maxlength={300}
-              placeholder="https://yugioh.fandom.com"
+              id="glossary-new-term"
+              bind:this={newTermEl}
+              bind:value={newTerm}
+              maxlength={limit}
+              placeholder={tab === 'hard_fixes' ? 'Misheard text' : 'Term to add'}
               autocomplete="off"
               spellcheck="false"
-              aria-describedby="glossary-wiki-help"
             />
-            <button
-              class="secondary"
-              type="button"
-              disabled={wikiBusy || saving || !wikiDraft.trim()}
-              onclick={() => void testWiki()}>Test wiki</button
-            >
-            <button
-              class="secondary"
-              type="button"
-              disabled={wikiFinding || saving}
-              onclick={() => void findWikis()}>{wikiFinding ? 'Searching…' : 'Find wikis'}</button
-            >
-            <button class="primary" type="submit" disabled={saving || wikiBusy || wikiDraft.trim() === wiki}
-              >Save wiki</button
-            >
-          </form>
-        {:else}
-          <p><span class="wiki-label">Wiki</span> {wiki || 'auto-detect'}</p>
-        {/if}
-        <p id="glossary-wiki-help" class="page-sub">
-          Fandom or MediaWiki site URL, e.g. https://yugioh.fandom.com. Empty = auto-detect.
-        </p>
-        {#if wikiResult}<p
-            class="notice {wikiResult.ok ? 'success' : 'failure'}"
-            role={wikiResult.ok ? 'status' : 'alert'}
-          >
-            {wikiResult.text}
-          </p>{/if}
-        {#if wikiSearch && wikiSearch.show === show}
-          <section class="wiki-choices" aria-label="Wikis found">
-            {#if wikiSearch.unreachable}
-              <p class="notice failure" role="alert">
-                The {wikiSearch.saved ? 'saved ' : ''}wiki does not answer: {wikiSite(wikiSearch.unreachable)}
-              </p>
+            {#if tab === 'hard_fixes'}
+              <label for="glossary-new-value">Replacement</label>
+              <input
+                id="glossary-new-value"
+                bind:value={newValue}
+                maxlength={limit}
+                placeholder="Correct text"
+                autocomplete="off"
+                spellcheck="false"
+              />
             {/if}
-            {#if wikiSearch.candidates.length === 0}
-              <p class="page-sub" role="status">
-                No wiki found for this show. If you know one, paste its address above.
-              </p>
-            {:else}
-              <ul>
-                {#each wikiSearch.candidates as choice (choice.api)}
-                  {@const current = choice.api === wikiSearch.in_use}
-                  <li class:current>
-                    <div>
-                      <a href={choice.site} target="_blank" rel="noreferrer noopener">{choice.sitename}</a>
-                      <span class="page-sub">{wikiNote(choice)}</span>
-                    </div>
-                    {#if current}
-                      <span class="wiki-current"
-                        >{wikiSearch.saved ? 'In use (saved)' : 'In use (found automatically)'}</span
-                      >
+            <button class="primary" type="submit" disabled={saving || !newTerm.trim()}>Add term</button>
+          </form>
+        {/if}
+
+        {#if tab === 'review'}
+          <section class="review-queue" aria-label="Flagged terms">
+            <p class="page-sub">
+              {#if flaggedTotal === 0}
+                No flagged entries to review.
+              {:else}
+                {reviewRows.length} of {flaggedTotal} flagged {flaggedTotal === 1 ? 'entry' : 'entries'} shown.
+                Accepting writes the canonical, rejecting records the spelling as known.
+              {/if}
+            </p>
+            <ul class="review-list">
+              {#each reviewRows as item (item.term)}
+                <li class="review-card">
+                  <div class="review-head">
+                    <span class="review-term">{item.term}</span>
+                    {#if item.canonical}
+                      <span class="review-arrow" aria-hidden="true">→</span>
+                      <span class="review-canonical">{item.canonical}</span>
                     {:else}
+                      <span class="review-canonical muted">(no canonical)</span>
+                    {/if}
+                    {#if item.reason}<span class="review-reason">{item.reason}</span>{/if}
+                  </div>
+                  <p class="review-evidence">
+                    {#each evidenceRows(item) as row, i (i)}<span class="review-datum"
+                        ><span class="review-datum-label">{row.label}</span> {row.value}</span
+                      >{/each}
+                  </p>
+                  {#if reviewNote(item)}<p class="page-sub review-note">{reviewNote(item)}</p>{/if}
+                  <div class="review-actions">
+                    <button class="primary" type="button" disabled={saving} onclick={() => void decide(item)}>
+                      {reviewAction(item).label}
+                    </button>
+                    {#if item.canonical}
                       <button
                         class="secondary"
                         type="button"
                         disabled={saving}
-                        aria-label="Use {choice.sitename}"
-                        onclick={() => void useWiki(choice)}>Use this wiki</button
+                        onclick={() => void decide(item, false)}>Reject</button
                       >
                     {/if}
-                    {#if !choice.match}
-                      <p class="wiki-warning">
-                        This wiki's name does not match the show. Open it to check it is the right one.
-                      </p>
-                    {/if}
-                  </li>
-                {/each}
-              </ul>
-            {/if}
+                  </div>
+                </li>
+              {:else}
+                <li class="empty-row">
+                  {flaggedTotal === 0 ? 'No flagged terms yet.' : 'No flagged terms match.'}
+                </li>
+              {/each}
+            </ul>
           </section>
-        {/if}
-      </div>
-      {#if tab !== 'review'}
-        <form
-          class="glossary-add"
-          onsubmit={(e) => {
-            e.preventDefault();
-            void add();
-          }}
-        >
-          <label for="glossary-new-term">New term</label>
-          <input
-            id="glossary-new-term"
-            bind:this={newTermEl}
-            bind:value={newTerm}
-            maxlength={limit}
-            placeholder={tab === 'hard_fixes' ? 'Misheard text' : 'Term to add'}
-            autocomplete="off"
-            spellcheck="false"
-          />
-          {#if tab === 'hard_fixes'}
-            <label for="glossary-new-value">Replacement</label>
-            <input
-              id="glossary-new-value"
-              bind:value={newValue}
-              maxlength={limit}
-              placeholder="Correct text"
-              autocomplete="off"
-              spellcheck="false"
-            />
-          {/if}
-          <button class="primary" type="submit" disabled={saving || !newTerm.trim()}>Add term</button>
-        </form>
-      {/if}
-
-      {#if tab === 'review'}
-        <section class="review-queue" aria-label="Flagged terms">
-          <p class="page-sub">
-            {#if flaggedTotal === 0}
-              No flagged entries to review.
-            {:else}
-              {reviewRows.length} of {flaggedTotal} flagged {flaggedTotal === 1 ? 'entry' : 'entries'} shown. Accepting
-              writes the canonical, rejecting records the spelling as known.
-            {/if}
-          </p>
-          <ul class="review-list">
-            {#each reviewRows as item (item.term)}
-              <li class="review-card">
-                <div class="review-head">
-                  <span class="review-term">{item.term}</span>
-                  {#if item.canonical}
-                    <span class="review-arrow" aria-hidden="true">→</span>
-                    <span class="review-canonical">{item.canonical}</span>
+        {:else if tab === 'hard_fixes'}
+          <table class="data-table glossary-table">
+            <thead
+              ><tr
+                ><th scope="col">Misheard</th><th scope="col">Replacement</th><th scope="col">Actions</th></tr
+              ></thead
+            >
+            <tbody>
+              {#each pairRows as [term, value], i (term)}
+                <tr>
+                  {#if editTerm === term}
+                    <td>{term}</td>
+                    <td>
+                      <label for="glossary-edit-{i}">Replacement</label>
+                      <input
+                        id="glossary-edit-{i}"
+                        bind:value={editValue}
+                        maxlength={limit}
+                        autocomplete="off"
+                        spellcheck="false"
+                      />
+                    </td>
+                    <td>
+                      <button class="primary" type="button" disabled={saving} onclick={() => void saveEdit()}
+                        >Save</button
+                      >
+                      <button
+                        class="secondary"
+                        type="button"
+                        disabled={saving}
+                        onclick={() => (editTerm = null)}>Cancel</button
+                      >
+                    </td>
                   {:else}
-                    <span class="review-canonical muted">(no canonical)</span>
+                    <td>{term}{@render source('hard_fixes', term)}</td>
+                    <td>{value}</td>
+                    <td>
+                      <button
+                        class="secondary"
+                        type="button"
+                        disabled={saving}
+                        onclick={() => startEdit(term)}>Edit</button
+                      >
+                      <button
+                        class="secondary danger"
+                        type="button"
+                        disabled={saving}
+                        onclick={() => void remove(term)}>Delete</button
+                      >
+                    </td>
                   {/if}
-                  {#if item.reason}<span class="review-reason">{item.reason}</span>{/if}
-                </div>
-                <p class="review-evidence">
-                  {#each evidenceRows(item) as row, i (i)}<span class="review-datum"
-                      ><span class="review-datum-label">{row.label}</span> {row.value}</span
-                    >{/each}
-                </p>
-                {#if reviewNote(item)}<p class="page-sub review-note">{reviewNote(item)}</p>{/if}
-                <div class="review-actions">
-                  <button class="primary" type="button" disabled={saving} onclick={() => void decide(item)}>
-                    {reviewAction(item).label}
-                  </button>
-                  {#if item.canonical}
-                    <button
-                      class="secondary"
-                      type="button"
-                      disabled={saving}
-                      onclick={() => void decide(item, false)}>Reject</button
-                    >
+                </tr>
+              {:else}
+                <tr><td class="empty-row" colspan="3">No terms match.</td></tr>
+              {/each}
+            </tbody>
+          </table>
+        {:else}
+          <table class="data-table glossary-table">
+            <thead><tr><th scope="col">Term</th><th scope="col">Actions</th></tr></thead>
+            <tbody>
+              {#each textRows as term, i (i + ':' + term)}
+                <tr>
+                  {#if editTerm === term}
+                    <td>
+                      <label for="glossary-edit-{i}">Term</label>
+                      <input
+                        id="glossary-edit-{i}"
+                        bind:value={editDraft}
+                        maxlength={limit}
+                        autocomplete="off"
+                        spellcheck="false"
+                      />
+                    </td>
+                    <td>
+                      <button class="primary" type="button" disabled={saving} onclick={() => void saveEdit()}
+                        >Save</button
+                      >
+                      <button
+                        class="secondary"
+                        type="button"
+                        disabled={saving}
+                        onclick={() => (editTerm = null)}>Cancel</button
+                      >
+                    </td>
+                  {:else}
+                    <td>{term}{@render source(tab === 'phrases' ? 'phrases' : 'names', term)}</td>
+                    <td>
+                      <button
+                        class="secondary"
+                        type="button"
+                        disabled={saving}
+                        onclick={() => startEdit(term)}>Edit</button
+                      >
+                      <button
+                        class="secondary danger"
+                        type="button"
+                        disabled={saving}
+                        onclick={() => void remove(term)}>Delete</button
+                      >
+                    </td>
                   {/if}
-                </div>
-              </li>
-            {:else}
-              <li class="empty-row">
-                {flaggedTotal === 0 ? 'No flagged terms yet.' : 'No flagged terms match.'}
-              </li>
-            {/each}
-          </ul>
-        </section>
-      {:else if tab === 'hard_fixes'}
-        <table class="data-table glossary-table">
-          <thead
-            ><tr><th scope="col">Misheard</th><th scope="col">Replacement</th><th scope="col">Actions</th></tr
-            ></thead
-          >
-          <tbody>
-            {#each pairRows as [term, value], i (term)}
-              <tr>
-                {#if editTerm === term}
-                  <td>{term}</td>
-                  <td>
-                    <label for="glossary-edit-{i}">Replacement</label>
-                    <input
-                      id="glossary-edit-{i}"
-                      bind:value={editValue}
-                      maxlength={limit}
-                      autocomplete="off"
-                      spellcheck="false"
-                    />
-                  </td>
-                  <td>
-                    <button class="primary" type="button" disabled={saving} onclick={() => void saveEdit()}
-                      >Save</button
-                    >
-                    <button
-                      class="secondary"
-                      type="button"
-                      disabled={saving}
-                      onclick={() => (editTerm = null)}>Cancel</button
-                    >
-                  </td>
-                {:else}
-                  <td>{term}{@render source('hard_fixes', term)}</td>
-                  <td>{value}</td>
-                  <td>
-                    <button class="secondary" type="button" disabled={saving} onclick={() => startEdit(term)}
-                      >Edit</button
-                    >
-                    <button
-                      class="secondary danger"
-                      type="button"
-                      disabled={saving}
-                      onclick={() => void remove(term)}>Delete</button
-                    >
-                  </td>
-                {/if}
-              </tr>
-            {:else}
-              <tr><td class="empty-row" colspan="3">No terms match.</td></tr>
-            {/each}
-          </tbody>
-        </table>
-      {:else}
-        <table class="data-table glossary-table">
-          <thead><tr><th scope="col">Term</th><th scope="col">Actions</th></tr></thead>
-          <tbody>
-            {#each textRows as term, i (i + ':' + term)}
-              <tr>
-                {#if editTerm === term}
-                  <td>
-                    <label for="glossary-edit-{i}">Term</label>
-                    <input
-                      id="glossary-edit-{i}"
-                      bind:value={editDraft}
-                      maxlength={limit}
-                      autocomplete="off"
-                      spellcheck="false"
-                    />
-                  </td>
-                  <td>
-                    <button class="primary" type="button" disabled={saving} onclick={() => void saveEdit()}
-                      >Save</button
-                    >
-                    <button
-                      class="secondary"
-                      type="button"
-                      disabled={saving}
-                      onclick={() => (editTerm = null)}>Cancel</button
-                    >
-                  </td>
-                {:else}
-                  <td>{term}{@render source(tab === 'phrases' ? 'phrases' : 'names', term)}</td>
-                  <td>
-                    <button class="secondary" type="button" disabled={saving} onclick={() => startEdit(term)}
-                      >Edit</button
-                    >
-                    <button
-                      class="secondary danger"
-                      type="button"
-                      disabled={saving}
-                      onclick={() => void remove(term)}>Delete</button
-                    >
-                  </td>
-                {/if}
-              </tr>
-            {:else}
-              <tr><td class="empty-row" colspan="2">No terms match.</td></tr>
-            {/each}
-          </tbody>
-        </table>
+                </tr>
+              {:else}
+                <tr><td class="empty-row" colspan="2">No terms match.</td></tr>
+              {/each}
+            </tbody>
+          </table>
+        {/if}
       {/if}
     {/if}
   {/if}

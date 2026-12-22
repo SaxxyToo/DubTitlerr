@@ -259,6 +259,7 @@ _JSON_REQUIRED = frozenset(
         ("POST", "/api/settings/probe"),
         ("POST", "/api/settings/reset"),
         ("POST", "/api/glossary"),
+        ("POST", "/api/glossary/draft"),
         ("POST", "/api/glossary/wiki-test"),
         ("POST", "/api/glossary/wiki-find"),
         ("POST", "/api/users"),
@@ -1277,7 +1278,7 @@ def _route(method: str, path: str, bare: str, body: dict, decision, client: str,
         # ONE read of the cache global: list and fill time always come from the same fill.
         snapshot = _STEMS_CACHE
         return review_status.handle(method, path, body, stems_cache=snapshot, open_entries=open_entries, now=time.monotonic())
-    if path == "/api/glossary" and method in ("GET", "POST"):
+    if path in ("/api/glossary", "/api/glossary/draft") and method in ("GET", "POST"):
         p = decision.principal
         who = f"{p.kind}:{p.name}" if p and p.name else ("token" if auth_required() else "anonymous")
         return review_glossary.handle(method, path, body, operator=who, role=decision.role or "user")

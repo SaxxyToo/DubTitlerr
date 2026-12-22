@@ -202,6 +202,18 @@ prep_show() {
 			echo "  verify TIMED OUT after ${VERIFY_TIMEOUT:-1200}s (continuing; terms stay unverified)" ||
 			echo "  verify failed rc=$rc (continuing)"; }
 	fi
+	# Draft the show's glossary from its wiki's own lists (#537). A draft for a person to look at on the Glossary page:
+	# nothing in the pipeline reads it. Each video's subtitles are read once and kept, so a timeout loses nothing.
+	if [ -n "$_ps_gloss" ]; then
+		if stop_requested; then
+			echo "gen_loop: soft stop, not starting WIKI DRAFT on $_ps_show"
+			_prep_stopped=1
+			return 0
+		fi
+		echo "#### WIKI DRAFT $_ps_show $(date)"
+		timeout 1800 python3 -m dubtitlerr.glossary.wiki_build "$_ps_gloss" "$ANIME/$_ps_show" </dev/null 2>&1 ||
+			echo "  wiki draft stopped early (continuing; the next sweep resumes)"
+	fi
 	# Names-hygiene report (P24): names x flagged x the wiki cache VERIFY just refreshed. It lists names that look like
 	# junk (guard-classified, or a capitalised ordinary word with no exact wiki page) and changes nothing: only a person
 	# removes an entry (#450). `glossary_audit --fix` by hand still removes them. Failure-swallowed like every prep step.
