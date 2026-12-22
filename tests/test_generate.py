@@ -2685,6 +2685,22 @@ def test_endpoint_key_problem(monkeypatch, url, keyed, refused):
     assert bool(generate.endpoint_key_problem()) is refused
 
 
+@pytest.mark.parametrize(
+    "key_env, expected",
+    [
+        # keyless by design: a llama-swap whisper on the LAN wants no key
+        ("", "keyless endpoint (ASR_KEY_ENV is empty)"),
+        # a NAME that holds nothing is a misconfiguration, and the line has to say which one
+        ("OPENROUTER_API_KEY", "ASR_KEY_ENV names OPENROUTER_API_KEY, which is empty"),
+    ],
+)
+def test_the_keyless_warning_says_what_is_missing(monkeypatch, key_env, expected):
+    monkeypatch.setattr(generate_config, "ASR_KEY_ENV", key_env)
+    line = generate.keyless_warning()
+    assert expected in line
+    assert "$" not in line, "the old line ended in a bare $ when the variable name was empty"
+
+
 def test_a_key_is_never_posted_to_a_plain_http_lan_endpoint(monkeypatch, tmp_path):
     wav = _stub_endpoint(monkeypatch, tmp_path, '{"segments": [{"start": 0, "end": 1, "text": "hi"}]}')
     posted = []

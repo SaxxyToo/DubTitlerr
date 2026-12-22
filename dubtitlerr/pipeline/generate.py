@@ -1449,6 +1449,19 @@ def _endpoint_request(wav, fields, headers, episode_id=None):
     return _map_endpoint_doc(segs, doc.get("words") or [])
 
 
+def keyless_warning() -> str:
+    """The line the endpoint path logs when no ASR key is being sent.
+
+    Two situations, and the operator's next move differs: ``ASR_KEY_ENV`` empty is the keyless
+    spelling (a llama-swap whisper on the LAN wants no key), while a NAME that holds nothing is a
+    misconfiguration to fix. The old line printed ``no key in $`` -- ``$`` followed by nothing --
+    which named neither.
+    """
+    if gc.ASR_KEY_ENV:
+        return f"warning: ASR_BACKEND=endpoint: ASR_KEY_ENV names {gc.ASR_KEY_ENV}, which is empty — sending no key"
+    return "warning: ASR_BACKEND=endpoint: keyless endpoint (ASR_KEY_ENV is empty) — sending no key"
+
+
 def endpoint_transcribe(wav, *, episode_id=None):
     """Transcribe via an OpenAI-compatible endpoint; return the local decoder's shapes.
 
@@ -1466,7 +1479,7 @@ def endpoint_transcribe(wav, *, episode_id=None):
     if not key:
         # Keyless endpoints exist (a llama-swap whisper on the LAN). Don't refuse here:
         # an endpoint that wants a key answers 401 and the error carries that.
-        log(f"warning: ASR_BACKEND=endpoint with no key in ${gc.ASR_KEY_ENV} — sending none")
+        log(keyless_warning())
     fields = [
         ("model", gc.ASR_MODEL),
         ("language", "en"),
