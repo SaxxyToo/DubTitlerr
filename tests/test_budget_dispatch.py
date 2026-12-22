@@ -54,7 +54,7 @@ def _stub_endpoint(monkeypatch, *, post=None):
         }
         return 200, json.dumps(doc)
 
-    monkeypatch.setattr(generate, "_mp3_for_upload", fake_mp3)
+    monkeypatch.setattr(generate, "_flac_for_upload", fake_mp3)
     monkeypatch.setattr(generate, "_wav_duration", lambda p: 60.0)
     monkeypatch.setattr(generate, "_asr_key", lambda: "")
     monkeypatch.setattr(generate, "endpoint_key_problem", lambda: "")

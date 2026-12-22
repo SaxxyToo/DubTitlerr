@@ -481,3 +481,11 @@ def test_token_run_reduces_only_the_offending_token_and_keeps_the_layout():
 def test_token_run_preserves_quotes_around_the_reduced_token():
     cards, _ = h.reduce_token_runs([card('"' + "A" * 57 + '"')])
     assert cards[0]["text"] == '"AAAAAA…"'
+
+
+def test_a_held_scream_of_different_letters_is_shortened_and_real_long_words_are_not():
+    cards, reductions = h.reduce_token_runs([card("A" * 200 + "h" * 237 + "!"), card("ah" + "A" * 9 + "hhaH" * 30)])
+    assert cards[0]["text"] == "AAAhhh\u2026!"
+    assert all(len(c["text"]) <= 14 for c in cards) and len(reductions) == 2
+    real = "antidisestablishmentarianistically"
+    assert h.reduce_token_runs([card(real), card("Nooooooooo!")])[1] == []

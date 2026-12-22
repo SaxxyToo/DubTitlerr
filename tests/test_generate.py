@@ -482,27 +482,6 @@ def test_word_probs_stay_with_their_own_card_across_a_forward_steal(monkeypatch,
     assert 0.05 in conf[1]["word_probs"]  # the card that said it is
 
 
-# --- V2 A8: WHISPER_AUDIO_FILTER in extract_wav() -----------------------------
-
-
-def test_extract_wav_appends_audio_filter_by_default(monkeypatch, tmp_path):
-    """The default WHISPER_AUDIO_FILTER (highpass+compand) is appended as -af to the
-    ffmpeg command, right before the output path."""
-    calls = []
-    monkeypatch.setattr(
-        generate.subprocess,
-        "run",
-        lambda cmd, **kw: calls.append(cmd) or generate.subprocess.CompletedProcess(cmd, 0),
-    )
-    wav = tmp_path / "a.wav"
-    wav.write_bytes(b"x" * 2000)  # extract_wav's success check is stat-only; run() is faked
-    assert generate.extract_wav("ep.mkv", 1, str(wav)) is True
-    cmd = next(c for c in calls if c[0] == "ffmpeg")  # a channel probe may run first
-    assert cmd[-1] == str(wav)
-    assert cmd[-3:-1] == ["-af", generate.AUDIO_FILTER]
-    assert generate.AUDIO_FILTER.startswith("highpass=f=80")  # matches the spec's Data contracts default
-
-
 def _fake_ffmpeg(monkeypatch, returncode, size):
     """subprocess.run stand-in that writes a `size`-byte wav to the output path (the last
     argv element) and reports `returncode`."""
@@ -564,22 +543,6 @@ def test_process_logs_chown_failure_instead_of_swallowing(monkeypatch, tmp_path,
     assert out.count("chown failed for") == 1  # srt
 
 
-def test_extract_wav_no_filter_when_empty(monkeypatch, tmp_path):
-    """Empty WHISPER_AUDIO_FILTER ("" -- the pre-A8 opt-out) must NOT add -af at all,
-    reproducing the exact pre-A8 ffmpeg command."""
-    calls = []
-    monkeypatch.setattr(generate_config, "AUDIO_FILTER", "")
-    monkeypatch.setattr(
-        generate.subprocess,
-        "run",
-        lambda cmd, **kw: calls.append(cmd) or generate.subprocess.CompletedProcess(cmd, 0),
-    )
-    wav = tmp_path / "a.wav"
-    wav.write_bytes(b"x" * 2000)
-    generate.extract_wav("ep.mkv", 1, str(wav))
-    assert "-af" not in calls[0]
-
-
 # --- V2 C1: glossaries/<show>.lastrun.json ------------------------------------
 
 
@@ -588,7 +551,7 @@ def test_lastrun_json_written_after_show(monkeypatch, tmp_path):
     explicit-file run (one file = "a show" here), main() writes GLOSS_DIR's
     <show>.lastrun.json with the run's totals. GLOSS_DIR is redirected to tmp_path
     (module-level constant, not re-read from env at call time -- monkeypatch the
-    attribute, same as AUDIO_FILTER above)."""
+    attribute)."""
     v = tmp_path / "ep.mkv"
     v.write_bytes(b"x" * 1000)
     monkeypatch.setattr(generate, "eng_audio_index", lambda video: 1)
@@ -759,7 +722,7 @@ def _stub_endpoint(monkeypatch, tmp_path, body):
         open(out, "wb").write(b"fake-mp3")
         return True
 
-    monkeypatch.setattr(generate, "_mp3_for_upload", _mk)
+    monkeypatch.setattr(generate, "_flac_for_upload", _mk)
     monkeypatch.setattr(generate, "_asr_key", lambda: "k")
     # A keyed call needs https; the built-in default is a keyless plain-http LAN endpoint.
     monkeypatch.setattr(generate_config, "ASR_URL", "https://asr.example.test/v1/audio/transcriptions")
@@ -2992,7 +2955,7 @@ def _chunked(monkeypatch, tmp_path, bodies):
         return True
 
     monkeypatch.setattr(generate, "_cut_chunk", cut)
-    monkeypatch.setattr(generate, "_mp3_for_upload", mp3)
+    monkeypatch.setattr(generate, "_flac_for_upload", mp3)
     it = iter(bodies)
     monkeypatch.setattr(generate, "_post_multipart", lambda *a, **k: (200, json.dumps(next(it))))
     return str(wav)
@@ -3272,7 +3235,7 @@ def test_the_endpoint_request_asks_for_segments_as_well_as_words(tmp_path, monke
         open(path, "wb").write(b"x" * 2048)  # the real one writes the file; the open below needs it
         return True
 
-    monkeypatch.setattr(generate, "_mp3_for_upload", _fake_mp3)
+    monkeypatch.setattr(generate, "_flac_for_upload", _fake_mp3)
     monkeypatch.setattr(generate, "_asr_key", lambda: "")
     monkeypatch.setattr(generate, "_post_multipart", _capture)
     monkeypatch.setattr(generate_config, "ASR_URL", "https://example.invalid/v1/audio/transcriptions")
@@ -3641,25 +3604,22 @@ def _af(cmd):
     return cmd[cmd.index("-af") + 1] if "-af" in cmd else ""
 
 
-def test_surround_audio_is_transcribed_from_the_centre_channel_before_the_filter(monkeypatch, tmp_path):
-    monkeypatch.setattr(generate.gc, "AUDIO_FILTER", "highpass=f=80")
+def test_surround_audio_is_transcribed_from_the_centre_channel(monkeypatch, tmp_path):
     calls = _capture_ffmpeg(monkeypatch, channels=6)
     assert generate.extract_wav("ep.mkv", 1, str(tmp_path / "a.wav"))
-    assert len(calls) == 1 and _af(calls[0]) == f"{generate.CENTER_PAN},highpass=f=80"
+    assert len(calls) == 1 and _af(calls[0]) == generate.CENTER_PAN
 
 
 def test_stereo_audio_keeps_the_plain_downmix(monkeypatch, tmp_path):
-    monkeypatch.setattr(generate.gc, "AUDIO_FILTER", "")
     calls = _capture_ffmpeg(monkeypatch, channels=2)
     assert generate.extract_wav("ep.mkv", 1, str(tmp_path / "a.wav"))
     assert len(calls) == 1 and "-af" not in calls[0]
 
 
 def test_a_layout_without_a_centre_channel_falls_back_to_the_downmix(monkeypatch, tmp_path):
-    monkeypatch.setattr(generate.gc, "AUDIO_FILTER", "highpass=f=80")
     calls = _capture_ffmpeg(monkeypatch, channels=4, fail_pan=True)
     assert generate.extract_wav("ep.mkv", 1, str(tmp_path / "a.wav"))
-    assert [_af(c) for c in calls] == [f"{generate.CENTER_PAN},highpass=f=80", "highpass=f=80"]
+    assert [_af(c) for c in calls] == [generate.CENTER_PAN, ""]
 
 
 # --- #479: dub captions are scoring-only; a build drops what the removed caption lane stored ---

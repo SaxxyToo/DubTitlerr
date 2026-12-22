@@ -249,11 +249,30 @@ sentence ends. The paid models punctuate better but lose words, so local whisper
 **A names prompt helps names and hurts words.** On a server that repeats the prompt for every
 window, names rose from 54.2% to 62.0% and word errors from 7.54% to 9.09% (24 episodes,
 [#450](https://github.com/SaxxyToo/DubTitlerr/issues/450)). With `--max-context 0`, whisper.cpp ignores
-the prompt altogether. The optional **names pass** uses this safely: it transcribes the episode a second
-time with a names prompt and takes only name spellings from it. See `ASR_NAMES_URL` in the
-[Reference](Reference.md#asr-backend).
+the prompt altogether.
 
-What follows for this project: changing the transcription model is unlikely to pay off. About 40% of
+**WhisperX uses the names without losing words.** It runs the same large-v3-turbo model, but cuts the audio
+at pauses in the speech, starts every chunk fresh with the title and names in front of it, and times the
+words with a second model. Finished subtitles after repair, 55 episodes from 11 shows
+([#527](https://github.com/SaxxyToo/DubTitlerr/issues/527)):
+
+| | whisper.cpp server | WhisperX with names |
+| --- | --- | --- |
+| Word error, captioned lines | 6.67% | **5.58%** |
+| Word error, whole episode | 7.40% | **5.79%** |
+| Names right | 80.9% | **86.1%** |
+| Lines starting more than 0.5 s off | 42.7% | **33.4%** |
+
+The word error gain is 0.74 to 1.42 points (95% interval), and no show got more than 0.23 points worse. The
+whisper.cpp side was measured before its split words were joined
+([#581](https://github.com/SaxxyToo/DubTitlerr/pull/581)). With that included, the gap before repair is
+7.25% to 6.18% on 65 episodes. To run it, see [the server](../../asr_server/README.md).
+
+What did not help: whisper.cpp's own voice detection (it cuts real lines), removing the music first,
+overlapping chunks, and the quiet-speech audio filter DubTitlerr used to apply. A 32 kbps mp3 upload cost
+WhisperX 1.7 points, so audio is now sent as FLAC.
+
+The model matters less than how it is fed. On the whisper.cpp server, about 40% of
 the remaining word errors are words the transcription never wrote, which no later step can recover.
 
 Since [#392](https://github.com/SaxxyToo/DubTitlerr/pull/392) the built-in transcription default

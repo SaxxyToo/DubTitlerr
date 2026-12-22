@@ -904,8 +904,6 @@ model to point an endpoint at.
 | `ASR_MODEL`                          | `whisper-large-v3-turbo`                           | Model name sent to the endpoint — for a router, this must be the router's entry name. **Read the shutdown note below before relying on the default**                                        |
 | `ASR_KEY_ENV`                        | empty (keyless)                                    | Which environment variable holds the endpoint key. Only a transcription provider key may be named here (`OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY`, `DEEPGRAM_API_KEY`, `ASSEMBLYAI_API_KEY`, `ELEVENLABS_API_KEY`, `FIREWORKS_API_KEY`, `TOGETHER_API_KEY`, `ASR_API_KEY`); empty sends no key. A key is sent only over https or loopback, and only to the host the container's own `ASR_URL` names |
 | `ENDPOINT_MAX_ATTEMPTS` | `3` | Consecutive endpoint failures before an episode is marked no-speech and stops retrying |
-| `ASR_NAMES_URL`                      | empty (off)                                        | Names pass: a second, keyless `/audio/transcriptions` URL whose decoder keeps a prompt (whisper.cpp `--max-context 64 --carry-initial-prompt`). Each endpoint-transcribed episode is sent there again with the glossary names as the prompt, ranked by how often the episode's translation subtitles say them; only name spellings are copied into the main transcript, where the two line up word for word. All other words and times stay. No key is sent and the paid-audio budget does not apply. A failed second pass is counted (`names_pass_failed`) and the episode continues. |
-| `ASR_NAMES_MODEL`                    | empty (same as `ASR_MODEL`)                        | Model name sent to `ASR_NAMES_URL`. |
 | `ASR_TIMEOUT`                        | `900`                                              | Per-request timeout, seconds                                                                                                                                                               |
 | `ASR_REFERER`                        | this fork's URL                                    | `HTTP-Referer`, sent to OpenRouter only; other endpoints ignore it                                                                                                                         |
 | `ASR_DEVICE`                         | `cuda`                                             | Device faster-whisper runs on. `local` backend only; ignored in endpoint mode                                                                                                              |
@@ -1784,7 +1782,7 @@ exactly as before.
 - **Dispatch wiring (endpoint ASR)**: `generate._endpoint_request` reserves before the POST
   when caps are set — conservative bound covering the billable duration (per-request
   rounding) and all `ENDPOINT_RETRIES` attempts — under a content-addressed id
-  (`asr:<model>:<mp3 digest>`), so the same audio chunk cannot be billed twice. A 200
+  (`asr:<model>:<audio digest>`), so the same audio chunk cannot be billed twice. A 200
   settles at one request; a definitive 4xx refusal releases; a timeout / dropped
   connection / 5xx / crash leaves the attempt `uncertain` at the full bound. `generate.main`
   logs `BUDGET HOLD: <reason> — next eligible <iso>`, clears the in-flight marker (never
