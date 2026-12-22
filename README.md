@@ -38,13 +38,17 @@ Everything downstream of transcription — reflow, glossary correction, LLM repa
 ```mermaid
 flowchart LR
     A[English dub audio] --> B[Transcribe<br/>local Whisper or endpoint]
-    B --> C[Reflow<br/>into cards]
-    C --> D[Fix names<br/>per-show glossary]
-    D --> E[Repair<br/>LLM]
-    E --> F[Hallucination<br/>gate]
-    F --> G[Add signs<br/>and songs]
-    G --> H[Publish sidecar<br/>or mux into file]
-    E -. changed lines .-> R[Review queue<br/>in the web UI]
+    B --> C[Punctuate<br/>LLM]
+    C --> D[Build cards<br/>from the words]
+    D --> E[Drop invented<br/>text]
+    E --> F[Fix names<br/>per-show glossary]
+    F --> G[Repair unsure lines<br/>LLM]
+    G --> H[Add signs<br/>and lyrics]
+    H --> I[Join sentences, set timing,<br/>tidy punctuation]
+    I --> J[Final check]
+    J --> K[Publish sidecar<br/>or mux into file]
+    J -. held episodes .-> R[Review page<br/>in the web UI]
+    F -. new names .-> R
 ```
 
 - Transcribe the English dub audio (the front-centre dialogue channel on surround tracks), either in-process with Whisper (large-v3-turbo by default) or through an OpenAI-compatible endpoint, restore sentence punctuation and capitals with an LLM, then reflow words into clean cards (at most 2 lines, 42 chars, about 17 cps, never shown before spoken).
