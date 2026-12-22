@@ -429,8 +429,11 @@ def _repair_budget_begin(body, episode_id=None):
     path = budget.ledger_path()
     res = budget.reserve(rid, upper, currency=currency, episode_id=episode_id, caps=caps, path=path)
     if not res.get("ok"):
+        if upper is None:
+            log_once("budget-price", f"  repair is held: BUDGET_STRICT needs its price. Set {budget.REPAIR_PRICES}")
         raise budget.BudgetHoldError(res)
     if not res.get("enforced"):
+        log_once("budget-price", budget.not_counted("repair", budget.REPAIR_PRICES))
         return None
     return (rid, upper, price, path)
 

@@ -810,3 +810,18 @@ test('a connect timeout error and a read timeout error both show', async ({ page
     card.locator('.field-error').filter({ hasText: 'read timeout must be a number' }),
   ).toBeVisible();
 });
+
+test('a spending limit without prices says it does not apply yet', async ({ page }) => {
+  await openSignedIn(page, '#/settings/general');
+  await page.getByRole('checkbox', { name: 'Show Advanced' }).check();
+  const cap = page.getByLabel('Daily budget cap', { exact: true });
+  const notice = page
+    .getByRole('alert')
+    .filter({ hasText: 'Your spending limit does not apply to repair yet' });
+  await expect(cap).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await cap.fill('3');
+  await expect(notice).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Show Advanced' }).uncheck();
+  await expect(notice).toBeVisible(); // the caps are hidden now; the warning is not
+});

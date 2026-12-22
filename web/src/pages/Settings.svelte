@@ -8,6 +8,7 @@
     RESET,
     RESTART_POLL_MS,
     buildValues,
+    capNotice,
     categoryRows,
     connectionsBody,
     connectionsChanged,
@@ -101,6 +102,9 @@
     view.bootstrap.map((e: any) => describeRow(e, values[e.key], { secretsWritable, canEdit })),
   );
 
+  // As the page stands now, so the notice goes away while the prices are being typed in.
+  const shown = (key: string) => (drafts[key] === RESET ? '' : (drafts[key] ?? values[key]?.value));
+  const capText = $derived(capNotice(shown));
   const valuesBody = $derived(buildValues(entries, values, drafts));
   const connectionsPayload = $derived(
     loaded && connectionsChanged(loaded.connections ?? [], connWork) ? connectionsBody(connWork) : null,
@@ -394,6 +398,10 @@
         {canEdit}
         {api}
       />
+    {/if}
+    <!-- Above the rows, because the caps themselves are advanced settings and may be hidden. -->
+    {#if category === 'general' && capText}
+      <p class="notice failure" role="alert">{capText}</p>
     {/if}
     <div class="setting-rows">
       {#each rows as row (row.key)}

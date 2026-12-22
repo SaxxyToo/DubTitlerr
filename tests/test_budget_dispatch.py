@@ -332,3 +332,23 @@ def test_a_clean_401_releases_and_the_corrected_retry_can_dispatch(tmp_path, mon
     doc = json.loads(open(path, encoding="utf-8").read())
     assert list(doc["reservations"]) and next(iter(doc["reservations"].values()))["status"] == "settled"
     assert budget.usage(caps=budget.caps_from_env(), path=path)["day"]["committed_micro"] == 6000
+
+
+@pytest.mark.parametrize(
+    ("strict", "key", "said"),
+    [("0", "paid", "does NOT apply to transcription"), ("0", "", ""), ("1", "", "transcription is held: BUDGET_STRICT needs")],
+)
+def test_a_cap_that_cannot_count_transcription_says_so(tmp_path, monkeypatch, capsys, strict, key, said):
+    """A server of one's own (no key) costs nothing, so only strict mode has something to say about it."""
+    for name, value in {"BUDGET_CAP_DAY": "1", "BUDGET_STRICT": strict, "BUDGET_LEDGER": str(tmp_path / "b.json")}.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("ASR_PRICE_PER_MINUTE", raising=False)
+    monkeypatch.setattr(generate, "_asr_key", lambda: key)
+    monkeypatch.setattr(generate, "_wav_seconds", lambda _wav: 60.0)
+    if strict == "1":
+        with pytest.raises(generate.BudgetHoldError):
+            generate._asr_budget_begin("x.wav", b"mp3", "ep")
+    else:
+        assert generate._asr_budget_begin("x.wav", b"mp3", "ep") is None
+    out = capsys.readouterr().out
+    assert said in out and (said or "WARNING" not in out)

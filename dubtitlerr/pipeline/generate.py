@@ -1371,8 +1371,12 @@ def _asr_budget_begin(wav, payload, episode_id):
     path = budget.ledger_path()
     res = budget.reserve(rid, upper, currency=currency, episode_id=episode_id, caps=caps, path=path)
     if not res.get("ok"):
+        if upper is None and price is None:
+            log("  transcription is held: BUDGET_STRICT needs a price. Set ASR_PRICE_PER_MINUTE (0 for your own server)")
         raise BudgetHoldError(res)
     if not res.get("enforced"):
+        if _asr_key():  # no key: a server of one's own, with nothing to limit
+            log(budget.not_counted("transcription", "ASR_PRICE_PER_MINUTE"))
         return None
     return (rid, success if success is not None else upper, path)
 

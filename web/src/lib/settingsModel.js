@@ -278,6 +278,28 @@ export function displayValue(row) {
   return text.length > 120 ? `${text.slice(0, 120)}…` : text;
 }
 
+/**
+ * What to say on the General page when a spending cap is set and cannot be applied, or ''. ``read`` gives a setting's
+ * value as the page shows it, unsaved edits included.
+ * @param {(key: string) => unknown} read
+ * @returns {string}
+ */
+export function capNotice(read) {
+  /** @param {string} key */
+  const text = (key) => String(read(key) ?? '').trim();
+  if (!['EPISODE', 'DAY', 'MONTH'].some((k) => text(`BUDGET_CAP_${k}`))) return '';
+  const priced = text('REPAIR_PRICE_IN_PER_MTOK') && text('REPAIR_PRICE_OUT_PER_MTOK');
+  if (read('BUDGET_STRICT') === true) {
+    const held = [!priced && 'repair', !text('ASR_PRICE_PER_MINUTE') && 'transcription'].filter(Boolean);
+    return held.length
+      ? `Strict budget holds is on and there is no price for ${held.join(' or ')}, so that work will wait. Set the prices; use 0 for your own server.`
+      : '';
+  }
+  return priced
+    ? ''
+    : 'Your spending limit does not apply to repair yet. Fill in the repair input and output prices under Settings > Repair, so the cost can be counted.';
+}
+
 // --- Connections (S-8) ------------------------------------------------------------------------------------------------------
 
 /** @param {{ timeout_defaults?: { timeout_connect?: number, timeout_read?: number } } | null | undefined} rules */
