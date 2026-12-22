@@ -129,6 +129,14 @@ def dub_vouches(orig, new, ref, ref_role=None) -> bool:
     return bool(added) and set(added) <= set(_words(ref))
 
 
+_HONORIFIC_END = re.compile(r"-(?:san|sama|chan|kun|dono|sensei|senpai)$", re.I)
+
+
+def _name_itself(core):
+    """``core`` without a possessive or an honorific: "Marcoh's" and "Shugen-san" name somebody the glossary knows."""
+    return _HONORIFIC_END.sub("", re.sub(r"['\u2019]s?$", "", core))
+
+
 def invents_name(orig, new, gloss, exempt=None):
     """True if ``new`` substitutes an INVENTED proper noun for one that was in ``orig``.
 
@@ -192,8 +200,20 @@ def invents_name(orig, new, gloss, exempt=None):
     orig_all = {_letters(m.group(2)) for m in (glossary._TOKEN_RE.match(t) for t in (orig or "").split()) if m}
     known = {_letters(n) for n in gloss["names"]} | {_letters(v) for v in gloss["token_fixes"].values()}
     known |= {_letters(w) for w in _phrase_tokens_in(new, gloss.get("phrases") or [])}
-    exempt = {_letters(w) for w in (exempt or ())}
-    return any(_letters(c) not in orig_all and _letters(c) not in known and _letters(c) not in exempt for c in proper_cores(new))
+    # Words the show's subtitles use as names that nobody has ruled on (#537): not the model's invention.
+    known |= {_letters(w) for w in gloss.get("protected") or ()}
+    known |= {_letters(w) for w in (exempt or ())}
+
+    joined = _letters(orig)
+
+    def invented(core):
+        if _letters(core) in orig_all or _letters(core) in known:
+            return False
+        if re.search(r"['\u2019]", core) and _letters(core) in joined:
+            return False  # "it 's" -> "It's", "i ll" -> "I'll": the same letters, put together
+        return _letters(_name_itself(core)) not in known
+
+    return any(invented(c) for c in proper_cores(new))
 
 
 def substitutes_a_vouched_name(orig, new, gloss):

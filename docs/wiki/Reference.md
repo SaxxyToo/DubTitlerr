@@ -756,6 +756,13 @@ the S01E05 card. Fix the glossary, not the gate. For the same reason S01E09's `S
 
 ### Salvaging a name fix out of a refused reply
 
+A reply refused only for its flow keeps its other fixes: a capital added where the sentence runs on from the
+card before is undone, and so is a full stop added where it runs on to the card after. The rest is offered to
+every check again (#570).
+
+A name the glossary knows is not an invention in another form ("Marcoh's", "Shugen-san"), nor is a word the
+show's subtitles use as a name, nor a contraction put back together ("it 's" to "It's").
+
 Because every refusal is correct about its LINE, the fix is not the gate: it is to cut the reply
 down. On the refusal path only, `repair.salvage_name_fixes` keeps just the same-length word
 replacements whose destination is a listed glossary name and whose source is not itself a name,
