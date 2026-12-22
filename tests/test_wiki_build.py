@@ -399,3 +399,27 @@ def test_a_character_page_of_exactly_that_name_needs_less_proof(lucy):
 
 def test_a_page_that_lists_characters_is_not_one():
     assert "Minor Characters" not in named(build({"Minor Characters": page("character")}, [episode("The Minor Characters.")]))
+
+
+@pytest.mark.parametrize("junk", ["ltadori", "itis", "ohohoh", "ing", "youl"])
+def test_misread_text_is_no_term(junk):
+    lines = ["I saw Itadori."] + [f"The {junk} went."] * 4
+    assert junk not in named(build({"Itadori": page("character")}, [episode(*lines), episode(*lines)]))
+
+
+def test_a_short_lyric_is_no_term():
+    out = named(
+        build(
+            {"Brakk": page("place")},
+            [episode("nanimo kangaenaoshitemo", "nanimo", "cyberpsycho", "cyberpsycho") for _ in range(6)],
+        )
+    )
+    assert not {"nanimo", "kangaenaoshitemo"} & set(out) and "cyberpsycho" in out
+
+
+def test_a_term_is_written_as_the_subtitles_write_it():
+    pages = {"Automail": page("term"), "Watch": page("term")}
+    lines = ["Automail!", "My automail broke.", "Fix the automail.", "This automail is new.", "My watch went.", "The watch."]
+    out = named(build(pages, [episode(*lines)]))
+    assert "watch" not in out, "an ordinary word is no term, wiki page or not"
+    assert out["automail"]["used"] == 4 and out["automail"]["wiki_page"] == "Automail" and "Automail" not in out

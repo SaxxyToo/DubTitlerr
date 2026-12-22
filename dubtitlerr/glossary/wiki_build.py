@@ -246,12 +246,23 @@ def episodes(show: str, show_dir: str) -> list[Episode]:
 
 
 def _sung(eps: list[Episode]) -> set:
-    """The cue texts that are song lyrics: romaji, or the same line in episode after episode."""
+    """The cue texts that are song lyrics: romaji, or the same line in episode after episode. A short cue
+    must also hold no English word (two words) or look like romaji (one): people do say "Cyberpsycho!" again
+    and again."""
     seen: dict = collections.defaultdict(set)
     for i, ep in enumerate(eps):
         for _start, _end, text in ep.cues:
             seen[text].add(i)
-    return {t for t, where in seen.items() if (len(where) > 2 and len(t.split()) > 2) or song_spans.is_lyric_shaped(t)}
+    out = set()
+    for text, where in seen.items():
+        words = song_spans.tokens(text)
+        if len(words) == 2:
+            foreign = not any(map(glossary.is_ordinary_word, words))
+        else:
+            foreign = len(words) > 2 or all(map(song_spans._romaji_shaped, words))
+        if (len(where) > 2 and foreign) or song_spans.is_lyric_shaped(text):
+            out.add(text)
+    return out
 
 
 class _Usage:
@@ -396,6 +407,12 @@ def _used(thing: dict, usage: _Usage, owners: dict) -> dict | None:
                 said.append(form)
                 count += n
                 where |= eps
+    title = fold(thing["name"])
+    if thing["kind"] == "term" and _single(title) and not _ordinary(title) and usage.spoken[title] > count:
+        thing = {**thing, "name": thing["name"].lower()}  # the wiki titles every page with a capital: "Automail"
+        said = [thing["name"], *(f for f in said if fold(f) != title)]
+        count += usage.spoken[title]
+        where |= usage.lower_in[title]
     if not any(not _single(f) or f == thing["name"] or owners[fold(f)] == {thing["name"]} for f in said):
         return None
     entry = {"name": thing["name"], "kind": thing["kind"], "wiki_page": thing["page"], "used": count, "episodes": len(where)}
@@ -461,12 +478,25 @@ def _ordinary(word: str) -> bool:
     return any(glossary.is_ordinary_word(s + end) for s in stems for end in ("", "e", "y"))
 
 
+_FUNCTION_WORDS = frozenset("i it is you we he she they that what in on to of a the do did not be l ll ve re".split())
+
+
+def _misread(key: str, taken: set) -> bool:
+    """A piece of text that is no word: a capital I read as l ("ltadori"), two words run together ("itis"), a
+    fragment, or a sound ("ohohoh")."""
+    if len(key) < 4 or re.fullmatch(r"(\w{1,3}?)\1+", key) or (key[0] == "l" and "i" + key[1:] in taken):
+        return True
+    return any(key[:n] in _FUNCTION_WORDS and key[n:] in _FUNCTION_WORDS for n in range(1, len(key)))
+
+
 def _terms(entries: list[dict], usage: _Usage) -> list[dict]:
     """Words the show made up and writes in lowercase ("cyberware"): no list has them and no capital marks them."""
     taken = {fold(w) for e in entries for f in forms(e) for w in f.split()}
     out = []
     for key, n in usage.spoken.items():
-        if n < TERM_USES or len(usage.lower_in[key]) < TERM_EPISODES or len(key) < 3 or "'" in key or key in taken:
+        if n < TERM_USES or len(usage.lower_in[key]) < TERM_EPISODES or "'" in key or key in taken:
+            continue
+        if _misread(key, taken):
             continue
         if _ordinary(key) or all(map(_ordinary, key.split("-"))) or usage.capital[key] > n:
             continue
