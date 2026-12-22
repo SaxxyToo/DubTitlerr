@@ -1707,6 +1707,11 @@ stdlib-only and off by default: with no `BUDGET_CAP_*` set, `reserve()` returns
 `{"ok": True, "enforced": False}` and never creates a ledger, so existing installs behave
 exactly as before.
 
+- **A cap needs prices.** Without them a paid request goes out uncounted, and the log and the Settings page say
+  so. Set both repair prices, and `ASR_PRICE_PER_MINUTE` for a paid speech-to-text service. With `BUDGET_STRICT`
+  on, a request without a known price is held instead, so set `ASR_PRICE_PER_MINUTE=0` for your own server.
+  Caps count transcription and repair only. Punctuation, glossary checks and the other model calls are not
+  counted, so also set a spending limit at your provider.
 - **Rates are only what you configure** (`ASR_PRICE_PER_MINUTE` + currency, rounding,
   revision, effective date and source; token prices `REPAIR_PRICE_IN_PER_MTOK` /
   `REPAIR_PRICE_OUT_PER_MTOK`). An unset or partial price is *unknown*

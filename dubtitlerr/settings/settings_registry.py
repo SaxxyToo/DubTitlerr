@@ -395,12 +395,12 @@ REPAIR_PRICE_CURRENCY^repair^string^"USD"^gen,merge^next_show^-^Repair price cur
 REPAIR_PRICE_REVISION^repair^string^""^gen,merge^next_show^-^Repair price revision^Identifier for the configured repair rate, recorded on every estimate.
 REPAIR_PRICE_EFFECTIVE^repair^string^""^gen,merge^next_show^-^Repair price date^Date the configured repair rate was checked (YYYY-MM-DD).
 REPAIR_PRICE_SOURCE^repair^string^""^gen,merge^next_show^-^Repair price source^Where the repair rate came from.
-BUDGET_CAP_EPISODE^general^string^""^gen,merge^next_show^-^Episode budget cap^Maximum spend per episode in BUDGET_CAP_CURRENCY; empty means no per-episode cap.
-BUDGET_CAP_DAY^general^string^""^gen,merge^next_show^-^Daily budget cap^Maximum spend per calendar day (BUDGET_TIMEZONE) in BUDGET_CAP_CURRENCY; empty means no daily cap.
-BUDGET_CAP_MONTH^general^string^""^gen,merge^next_show^-^Monthly budget cap^Maximum spend per calendar month (BUDGET_TIMEZONE) in BUDGET_CAP_CURRENCY; empty means no monthly cap.
+BUDGET_CAP_EPISODE^general^string^""^gen,merge^next_show^-^Episode budget cap^Maximum spend per episode in BUDGET_CAP_CURRENCY; empty means no per-episode cap. Counts repair and transcription only, and only with their prices set.
+BUDGET_CAP_DAY^general^string^""^gen,merge^next_show^-^Daily budget cap^Maximum spend per calendar day (BUDGET_TIMEZONE) in BUDGET_CAP_CURRENCY; empty means no daily cap. Counts repair and transcription only, and only with their prices set.
+BUDGET_CAP_MONTH^general^string^""^gen,merge^next_show^-^Monthly budget cap^Maximum spend per calendar month (BUDGET_TIMEZONE) in BUDGET_CAP_CURRENCY; empty means no monthly cap. Counts repair and transcription only, and only with their prices set.
 BUDGET_CAP_CURRENCY^general^string^"USD"^gen,merge^next_show^-^Budget cap currency^Currency the caps are expressed in; a reservation in another currency is refused.
 BUDGET_TIMEZONE^general^string^"UTC"^gen,merge^next_show^-^Budget period timezone^IANA timezone whose calendar day and month boundaries the caps use; persisted in the budget ledger.
-BUDGET_STRICT^general^bool^false^gen,merge^next_show^-^Strict budget holds^When caps are set, hold a paid dispatch whose cost upper bound is unknown instead of allowing it.
+BUDGET_STRICT^general^bool^false^gen,merge^next_show^-^Strict budget holds^When caps are set, hold a paid dispatch whose cost upper bound is unknown instead of allowing it. Your own speech-to-text server then needs an ASR price of 0.
 """
 
 

@@ -169,3 +169,20 @@ def test_the_paid_repair_call_passes_the_episode_id_and_honors_its_cap(env, monk
     entry = next(iter(doc["reservations"].values()))
     assert entry["episode_id"] == "ep1" and entry["status"] == "settled"
     assert budget.usage(caps=budget.caps_from_env(), path=env, episode_id="ep1")["episode"]["committed_micro"] == 530
+
+
+@pytest.mark.parametrize("strict", ["", "1"])
+def test_a_cap_without_prices_says_so_instead_of_passing_in_silence(env, monkeypatch, capsys, strict):
+    from dubtitlerr.pipeline import repair_common
+
+    monkeypatch.setattr(repair_common, "_LOGGED_ONCE", set(), raising=False)
+    monkeypatch.setenv("BUDGET_CAP_DAY", "1")
+    monkeypatch.setenv("BUDGET_STRICT", strict)
+    monkeypatch.delenv("REPAIR_PRICE_IN_PER_MTOK", raising=False)
+    monkeypatch.delenv("REPAIR_PRICE_OUT_PER_MTOK", raising=False)
+    calls = script(monkeypatch, OK_USAGE)
+    repair_http.llm_openai("P", None)
+    out = capsys.readouterr().out
+    assert len(calls) == (0 if strict else 1)
+    assert ("repair is held: BUDGET_STRICT needs" if strict else "the spending limit does NOT apply to repair") in out
+    assert "REPAIR_PRICE_IN_PER_MTOK" in out

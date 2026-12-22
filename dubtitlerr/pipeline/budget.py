@@ -369,6 +369,8 @@ def combine_estimates(estimates, *, currency=None, fx=None) -> dict:
     return {"known": True, "amount_micro": total, "currency": target, "parts": converted}
 
 
+REPAIR_PRICES = "REPAIR_PRICE_IN_PER_MTOK and REPAIR_PRICE_OUT_PER_MTOK"
+
 # --- caps -----------------------------------------------------------------------------
 
 
@@ -392,6 +394,11 @@ def caps_from_env(environ=None) -> dict:
 
 def caps_enabled(caps) -> bool:
     return any(caps.get(k) is not None for k in ("episode", "day", "month"))
+
+
+def not_counted(what: str, needs: str) -> str:
+    """The log line for a paid request a cap was meant to limit and cannot, because its price is unknown."""
+    return f"  WARNING: the spending limit does NOT apply to {what}: set {needs} so it can be counted"
 
 
 # --- ledger ---------------------------------------------------------------------------
