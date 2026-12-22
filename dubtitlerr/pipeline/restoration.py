@@ -116,6 +116,7 @@ import time
 from dubtitlerr.core import names
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write
 from dubtitlerr.core.common import llm_last_outcome
+from dubtitlerr.glossary import glossary
 from dubtitlerr.pipeline import presentation, punctuation
 
 RESTORATION_EPOCH = 3  # 3 = one-card renumbered answers. The zero-ten number rule is
@@ -575,6 +576,26 @@ def _tally(report: dict, before: str, after: str) -> None:
 # --- restoration --------------------------------------------------------------------
 
 
+_END_MARK = re.compile(r"[.!?\u2026]+(?=[\"\u201d\u2019')\]]*$)")
+
+
+def keep_flow(cards: list[dict], new: list[dict], i: int, candidate: str) -> str:
+    """``candidate`` for card ``i`` without an end mark, or a capital, that breaks a sentence running across cards.
+
+    The model sees a card as a sentence. Where the next card starts in lowercase the sentence goes on, so an end
+    mark added here is wrong, and it then makes the next card's capital look right. Measured on 52 episodes: of the
+    marks added at the end of a card, 389 were wrong and 137 right; inside a card, 599 right and 118 wrong."""
+    before = cards[i]["text"]
+    goes_on = i + 1 < len(cards) and first_alpha(cards[i + 1]["text"]).islower()
+    if goes_on and not ends_terminal(before) and ends_terminal(candidate):
+        candidate = _END_MARK.sub("", candidate.rstrip())
+    if first_alpha(before).islower() and first_alpha(candidate).isupper() and not is_sentence_start(new, i):
+        word = re.search(r"[^\W\d_][\w'\u2019]*", candidate)
+        if word and glossary.is_ordinary_word(word[0]) and word[0].split("'")[0].split("\u2019")[0] != "I":
+            candidate = candidate[: word.start()] + word[0][0].lower() + candidate[word.start() + 1 :]
+    return candidate
+
+
 def restore_cards(cards: list[dict], ask=None, stem: str | None = None) -> tuple[list[dict], dict]:
     """Restore the deficient cards in place (copy) and return the report.
 
@@ -658,7 +679,7 @@ def restore_cards(cards: list[dict], ask=None, stem: str | None = None) -> tuple
             if candidate is None:
                 report["llm_missing"] += 1
                 continue
-            candidate = house_style(candidate)
+            candidate = keep_flow(cards, new, i, house_style(candidate))
             if not invariant_ok(new[i]["text"], candidate):
                 report["rejected_guard"] += 1
                 if stem:
