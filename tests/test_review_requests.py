@@ -1607,3 +1607,13 @@ def test_recovery_continues_past_broken_records(tmp_path):
     assert (tmp_path / "failed" / "good.json").is_file()
     assert (tmp_path / "bad.running").is_file()
     assert (tmp_path / "list.running").is_file()
+
+
+def test_a_title_with_dots_in_a_row_can_be_requested_and_a_path_still_cannot(tmp_path):
+    root = tmp_path / "anime"
+    (root / "Oh... Show (2020)").mkdir(parents=True)
+    assert validate({"show": "Oh... Show (2020)"}, anime_root=str(root))["show"] == "Oh... Show (2020)"
+    for bad in (".", "..", "../anime", "a\\..\\b", "a/b"):
+        with pytest.raises(Refused):
+            validate({"show": bad}, anime_root=str(root))
+        assert not review_requests._one_folder(bad)

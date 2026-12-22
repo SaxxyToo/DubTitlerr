@@ -1714,7 +1714,7 @@ def test_api_shows_lists_only_directories_the_run_validator_accepts(tmp_path, mo
     from dubtitlerr.review import review_requests
 
     root = tmp_path / "lib"
-    for name in ("Frieren", "Bleach", "a..b"):
+    for name in ("Frieren", "Bleach", "Oh... Show", "a\\b"):  # a backslash is refused; dots in a title are not
         (root / name / "Season 1").mkdir(parents=True)
     (root / "notes.txt").write_text("x")
     (root / "linked").symlink_to(tmp_path)
@@ -1725,7 +1725,7 @@ def test_api_shows_lists_only_directories_the_run_validator_accepts(tmp_path, mo
     status, body = _shows_route(tmp_path, monkeypatch, root)
 
     assert status == 200
-    assert body == {"shows": ["Bleach", "Frieren"]}
+    assert body == {"shows": ["Bleach", "Frieren", "Oh... Show"]}
     for s in body["shows"]:
         review_requests.validate({"show": s}, anime_root=str(root))
 
@@ -1739,3 +1739,16 @@ def test_api_shows_requires_the_token(tmp_path, monkeypatch):
 
 def test_api_shows_is_empty_when_the_root_is_missing(tmp_path, monkeypatch):
     assert _shows_route(tmp_path, monkeypatch, tmp_path / "nope") == (200, {"shows": []})
+
+
+def test_applying_decisions_waits_for_another_write_to_the_same_files(monkeypatch):
+    """The safe-fix batch rewrites the file apply writes (#562)."""
+    held = []
+    monkeypatch.setattr(review_server, "_resolve", lambda stem: stem)
+    monkeypatch.setattr(review_server.decisions, "decisions_for", lambda _ep: ({}, None))
+    monkeypatch.setattr(review_server, "forget", lambda _ep: None)
+    monkeypatch.setattr(
+        review_server.review_apply, "apply_episode", lambda *_a, **_k: held.append(review_server._WRITE_LOCK.locked())
+    )
+    review_server.handle_apply("/x")
+    assert held == [True] and not review_server._WRITE_LOCK.locked()
