@@ -56,7 +56,7 @@ import threading
 import time
 from pathlib import Path
 
-from dubtitlerr.core import artifact_store, common, decisions, media_select, processing_state, unresolved
+from dubtitlerr.core import artifact_store, common, config_backup, decisions, media_select, processing_state, unresolved
 from dubtitlerr.core.common import log
 from dubtitlerr.core.decisions import show_for
 from dubtitlerr.review import (
@@ -282,6 +282,8 @@ ADMIN_ROUTES[("POST", "/api/requests")] = lambda body: review_requests.handle(
 )
 ADMIN_ROUTES[("POST", "/api/glossary/wiki-test")] = review_glossary.wiki_test
 ADMIN_ROUTES[("POST", "/api/glossary/wiki-find")] = review_glossary.wiki_find
+ADMIN_ROUTES[("GET", "/api/system/backups")] = lambda _body: (200, config_backup.state())
+ADMIN_ROUTES[("POST", "/api/system/backup")] = config_backup.handle_now
 ADMIN_ROUTES[("PUT", "/api/schedule")] = lambda body: review_requests.handle(
     "PUT", "/api/schedule", body, anime_root=_anime_root()
 )

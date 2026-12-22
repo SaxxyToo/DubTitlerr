@@ -233,6 +233,8 @@ about as large as `artifacts.db` and your settings together.
 disk dies. Copy `backups/` to another disk or server as well. It holds your keys and accounts, so keep the
 copy private. If a backup fails, the log says why and a **Pass failed** notification is sent.
 
+**Settings > General > Backups** shows the last one and has a **Back up now** button, for administrators.
+
 To go back to one:
 
 1. Stop the container.

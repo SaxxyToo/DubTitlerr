@@ -250,6 +250,29 @@ def run(when) -> bool:
     return status["ok"]
 
 
+def state() -> dict:
+    """What the page shows: the snapshots, newest first, and how the last attempt went. No paths."""
+    made = []
+    for name in reversed(names()):
+        info = _info(name)
+        size = _size(os.path.join(d, f) for d, _subs, files in os.walk(os.path.join(_root(), name)) for f in files)
+        made.append(
+            {"name": name, "at": info.get("at"), "version": info.get("version"), "reason": info.get("reason"), "size": size}
+        )
+    error = ""
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        with open(os.path.join(_root(), STATUS), encoding="utf-8") as f:
+            error = str(json.load(f).get("error") or "")
+    return {"backups": made, "keep": KEEP, "last_error": error}
+
+
+def handle_now(_body=None) -> tuple:
+    """POST /api/system/backup: make one now. 200 with the new state, or 500 with the reason it failed."""
+    ok = run("now")
+    doc = state()
+    return (200, doc) if ok else (500, {"error": doc["last_error"] or "the backup failed", **doc})
+
+
 def network_filesystem(path, mounts="/proc/self/mounts") -> str:
     """The type of the network filesystem ``path`` is on, or ""."""
     best = ("", "")

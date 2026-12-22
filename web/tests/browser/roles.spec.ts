@@ -30,6 +30,7 @@ test('as a user the General settings page has no Security or Accounts', async ({
   await expect(page.getByRole('heading', { name: 'General', level: 1 })).toBeVisible();
   await expect(page.locator('[data-key="REVIEW_PORT"]')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Security' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Backups' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Accounts' })).toHaveCount(0);
 });
 

@@ -1626,6 +1626,8 @@ Access is controlled by `ROUTE_ROLES`. Every route requires a specific role: `pu
 | POST   | `/api/system/start`       | `admin`   | Start processing: persist `running` and clear a stale stop flag          |
 | POST   | `/api/system/pause`       | `admin`   | Pause after the unit in flight: persist `paused`                         |
 | POST   | `/api/system/stop`        | `admin`   | Soft stop: persist `stopped`, write the stop flag, drain, exit           |
+| GET    | `/api/system/backups`     | `admin`   | The config folder's snapshots, newest first, and the last error if the newest attempt failed |
+| POST   | `/api/system/backup`      | `admin`   | Make a snapshot now. `500` with the reason when it fails                |
 | GET    | `/api/apikey`             | `admin`   | Retrieve current administrator API key                                   |
 | POST   | `/api/apikey/reset`       | `admin`   | Rotate administrator API key                                             |
 | GET    | `/api/users`              | `admin`   | List user accounts and roles                                             |
