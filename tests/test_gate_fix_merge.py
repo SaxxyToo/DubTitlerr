@@ -230,7 +230,7 @@ def test_an_unfixable_refusal_is_parked_surfaced_once_and_never_retried(tmp_path
     assert _audit_attempts(stem) == 1
 
     # Every later ordinary pass SKIPS it: no gate_fix invocation, no new audit attempt, no
-    # repeated notification. Michael: "no point in it constantly trying over and over again."
+    # repeated notification. The owner: "no point in it constantly trying over and over again."
     for _ in range(2):
         res2, calls2, sent2, _ = _run(tmp_path, _padded(blob, end=101.32), NOTIFY_SUBSCRIBED="1")
         assert "skip: parked ep01" in res2.stdout, res2.stdout

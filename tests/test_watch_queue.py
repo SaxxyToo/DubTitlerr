@@ -393,7 +393,7 @@ def test_jellyfin_refuses_at_the_page_backstop_instead_of_returning_a_slice(monk
 def test_jellyfin_aggregates_every_user_when_no_user_is_configured(monkeypatch):
     """Aggregation answers "is anyone watching" with a max across users, not the first
     account's answer."""
-    users = [{"Id": "u1", "Name": "Michael"}, {"Id": "u2", "Name": "Guest"}]
+    users = [{"Id": "u1", "Name": "Viewer"}, {"Id": "u2", "Name": "Guest"}]
     pages = {
         "u1": _jf_page(_jf_item("One Pace", "1970-01-01T00:00:02Z")),
         "u2": _jf_page(
@@ -416,7 +416,7 @@ def test_jellyfin_aggregates_every_user_when_no_user_is_configured(monkeypatch):
 
 
 def test_a_jellyfin_username_resolves_case_insensitively_to_its_id(monkeypatch):
-    users = [{"Id": "u1", "Name": "Michael"}]
+    users = [{"Id": "u1", "Name": "Viewer"}]
 
     def fake_get(url, headers=None):
         if url.endswith("/Users"):
@@ -426,14 +426,14 @@ def test_a_jellyfin_username_resolves_case_insensitively_to_its_id(monkeypatch):
         start = int(match.group(1)) if match else 0
         return _jf_page(_jf_item("One Pace", "1970-01-01T00:00:02Z")) if start == 0 else _jf_page()
 
-    _configure_jellyfin(monkeypatch, user="michael")
+    _configure_jellyfin(monkeypatch, user="viewer")
     monkeypatch.setattr(wq, "_get", fake_get)
     assert wq.from_jellyfin(0) == {"One Pace": 2}
 
 
 def test_an_unknown_jellyfin_user_refuses_instead_of_reading_nobody(monkeypatch):
     _configure_jellyfin(monkeypatch, user="nobody")
-    monkeypatch.setattr(wq, "_get", lambda url, headers=None: json.dumps([{"Id": "u1", "Name": "Michael"}]).encode())
+    monkeypatch.setattr(wq, "_get", lambda url, headers=None: json.dumps([{"Id": "u1", "Name": "Viewer"}]).encode())
     with pytest.raises(wq.Unreachable, match="not found"):
         wq.from_jellyfin(0)
 
