@@ -468,3 +468,70 @@ def test_a_show_without_subtitles_is_drafted_from_its_transcript(show, monkeypat
 def test_a_contraction_is_no_unknown_name():
     out = named(wiki_build.build_heard({"Brakk": page("place")}, wiki_build.spoken([heard(*["So I'll go."] * 6)])))
     assert out == {}
+
+
+# --- names the dub says and the subtitles do not ---
+
+
+def said(*sentences):
+    return wiki_build.spoken([heard(*sentences)])
+
+
+def test_a_wiki_name_only_the_dub_says_is_in_when_heard_twice():
+    pages = {"Korrin": page("character"), "Yagara": page("character")}
+    subs = [episode("I saw Yagara.")]
+    assert "Korrin" not in named(build(pages, subs))
+    assert "Korrin" not in named(build(pages, subs, said("I saw Korrin today.")))
+    assert named(build(pages, subs, said("I saw Korrin today.", "Then Korrin went.")))["Korrin"]["used"] == 2
+
+
+def test_a_name_heard_as_two_words_is_found():
+    pages = {"Kurourushi": page("character"), "Watchking": page("character"), "Yagara": page("character")}
+    out = named(build(pages, [episode("I saw Yagara.")], said(*["So Kuro Rushi went.", "The Watch King said so."] * 2)))
+    assert out["Kurourushi"]["misheard_as"] == [{"heard": "Kuro Rushi", "means": "Kurourushi", "times": 2, "confirmed": 0}]
+    assert [m["heard"] for m in out["Watchking"]["misheard_as"]] == ["Watch King"]
+
+
+def test_two_ordinary_words_must_spell_the_name_exactly():
+    pages = {"Watchkings": page("character")}
+    assert named(build(pages, [episode("I went.")], said(*["The Watch King said so."] * 3))) == {}
+
+
+def test_a_name_beside_another_word_is_not_a_split_name():
+    out = named(build({"Kurourushi": page("character")}, [episode("I went.")], said(*["So Kurourushi A went."] * 3)))
+    assert "misheard_as" not in out["Kurourushi"]
+
+
+def test_a_first_name_from_the_word_list_counts_alone(monkeypatch, tmp_path):
+    word_list(monkeypatch, tmp_path, "Reggie", "star", "light", "went", "saw")
+    lines = ["I saw Reggie.", "Is Reggie here?", "Then Reggie went."]
+    assert named(build({"Reggie Star": page("character")}, [episode(*lines)]))["Reggie Star"]["short_names"] == ["Reggie"]
+
+
+def test_an_earlier_name_with_a_wiki_page_outside_the_lists_is_looked_up(monkeypatch):
+    asked = []
+
+    def ask(api, query):
+        asked.append(urllib.parse.unquote(query))
+        return {
+            "query": {
+                "redirects": [{"from": "Judge Man", "to": "Judgeman"}],
+                "pages": {
+                    "1": {"title": "Judgeman", "ns": 0},
+                    "-1": {"title": "Zorblat", "ns": 0, "missing": ""},
+                    "2": {"title": "List of Foes", "ns": 0},
+                },
+            }
+        }
+
+    monkeypatch.setattr(wiki_build, "_ask", ask)
+    pages = {"Yagara": page("character")}
+    out = wiki_build.earlier_pages("https://x", pages, {"names": ["Yagara", "Judge Man", "Zorblat", "king"], "phrases": []})
+    assert set(out) == {"Yagara", "Judgeman"} and out["Judgeman"] == page("term", "Judge Man")
+    assert "Yagara" not in asked[0], "already listed"
+
+
+def test_a_failed_lookup_leaves_the_lists(monkeypatch):
+    monkeypatch.setattr(wiki_build, "_ask", lambda *a: (_ for _ in ()).throw(OSError("down")))
+    pages = {"Yagara": page("character")}
+    assert wiki_build.earlier_pages("https://x", pages, {"names": ["Zorblat"]}) == pages

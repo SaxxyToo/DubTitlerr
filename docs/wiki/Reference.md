@@ -1058,6 +1058,9 @@ then the show keeps its earlier glossary. Approving stores a copy, and that copy
 - A show without translation subtitles is drafted from its transcripts alone, and the page says so. The wiki's
   names that were heard right are in. A word heard five times or more that sounds like one wiki name is listed as
   a mishearing of it. With no subtitle to confirm them, about one in five of those is wrong or doubtful, so check them.
+- A wiki name the subtitles never write is kept when the transcripts have it at least twice, also when it was
+  heard as two words ("Judge Man" for Judgeman). A name from the earlier glossary that the wiki's lists do not have
+  is looked up on the wiki, and kept when it has a page and is said.
 - What a person decided in the earlier glossary is kept. Automatic guesses are not.
 - **Withdraw approval** puts the earlier glossary back.
 
