@@ -866,8 +866,9 @@ def handle_apply(stem: str) -> dict:
     if ep is None:
         return {"error": "unknown episode"}
     store, _ = decisions.decisions_for(ep)
-    forget(ep)  # apply_episode drops the stamp and rewrites sidecars; the cached queue is stale
-    return review_apply.apply_episode(ep, store, apply=True)
+    with _WRITE_LOCK:  # the safe-fix batch rewrites the same file
+        forget(ep)  # apply_episode drops the stamp and rewrites sidecars; the cached queue is stale
+        return review_apply.apply_episode(ep, store, apply=True)
 
 
 def handle_safe_fix(stem: str, apply: bool = False, undo: bool = False) -> dict:

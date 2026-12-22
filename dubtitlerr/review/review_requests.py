@@ -302,6 +302,11 @@ def _validate_episode_re_grammar(pattern: str) -> None:
         raise Refused(400, "empty or quantifier-only branch in episode_re")
 
 
+def _one_folder(name: str) -> bool:
+    """``name`` is one folder of the library, not a path. Dots inside a title are fine ("Oh... Show"); ``..`` alone is not."""
+    return name not in (".", "..") and not any(c in name for c in "/\\\0")
+
+
 def validate(body: dict, anime_root: str | None = None) -> dict:
     """Validate request body.
 
@@ -329,7 +334,7 @@ def validate(body: dict, anime_root: str | None = None) -> dict:
     if not show:
         raise Refused(400, "show must not be empty")
 
-    if "/" in show or "\\" in show or ".." in show or "\0" in show:
+    if not _one_folder(show):
         raise Refused(400, "invalid show name: path traversal characters not permitted")
 
     if _has_control_or_format_chars(show):
@@ -1384,7 +1389,7 @@ def main() -> None:
 
                 if not isinstance(show, str) or not show:
                     raise ValueError("invalid show name")
-                if "/" in show or "\\" in show or ".." in show or "\0" in show:
+                if not _one_folder(show):
                     raise ValueError("path traversal in show name")
                 if _has_control_or_format_chars(show):
                     raise ValueError("control chars in show name")
