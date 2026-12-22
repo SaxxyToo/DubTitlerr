@@ -309,6 +309,7 @@ def _run_publish(subs, tmp_path, **extra_env):
         "MEDIA_ROOT": str(media),
         "APP_DIR": str(tmp_path),
         "HOME": str(tmp_path),
+        **{k: v for k, v in os.environ.items() if k.startswith("GIT_CONFIG_")},  # conftest: no commit signing
         "PYTHONPATH": os.pathsep.join(p for p in sys.path if p),  # HOME is a tmp dir: keep user site-packages
         **extra_env,
     }

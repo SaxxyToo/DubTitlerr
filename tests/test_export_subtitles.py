@@ -628,6 +628,7 @@ def _run_publish(subs, tmp_path, **extra_env):
         "MEDIA_ROOT": str(media),
         "APP_DIR": str(tmp_path),
         "HOME": str(tmp_path),
+        **{k: v for k, v in os.environ.items() if k.startswith("GIT_CONFIG_")},  # conftest: no commit signing
         **extra_env,
     }
     return subprocess.run(["sh", script], env=env, capture_output=True, text=True)
