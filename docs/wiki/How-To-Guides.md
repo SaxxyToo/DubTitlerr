@@ -467,7 +467,8 @@ ASR_KEY_ENV=
 ```
 
 **The WhisperX server in this repository** makes the fewest mistakes of everything measured, and it spells
-names best because it is told the show's names. It needs an NVIDIA card with about 3 GB free. The folder
+names best because it is told the show's names. It runs on an NVIDIA card with about 3 GB free, or more slowly
+without a graphics card ([compare](Choosing-an-ASR-Model.md#pick-one-for-your-hardware)). The folder
 [`asr_server`](../../asr_server/README.md) has the container and the steps. Then:
 
 ```sh
