@@ -45,6 +45,8 @@ LOOP_MIN_TOKENS = 6
 TOKEN_RUN_MAX_PERIOD = 4  # the repeated unit is at most this many characters
 TOKEN_RUN_MIN_REPEATS = 15  # ...and repeats at least this many times
 TOKEN_RUN_KEEP_REPEATS = 6  # reduce to this many repeats + an ellipsis
+SCREAM_MAX_LETTERS = 4  # different letters in a held scream
+SCREAM_KEEP = 12  # letters kept of one
 TOKEN_RUN_MIN_LEN = 30  # below this length a repeated unit is a scream or a stutter, not a loop
 
 # Known whisper hallucination phrases (music, credits, video-site boilerplate): data/hallucination_blocklist.txt.
@@ -262,6 +264,21 @@ def _token_run(core: str) -> tuple[int, int] | None:
     return None
 
 
+_LETTER_RUN = re.compile(r"(.)\1{3,}", re.I)  # the same letter four or more times
+
+
+def _shorter_scream(prefix: str, core: str, suffix: str, names: set[str]) -> tuple[str, int, int] | None:
+    """A long token that is nothing but a few letters held ('Aaaa...hhhh', 441 to 849 characters on three
+    gold episodes, #527): keep three of each held letter, 12 letters at most, plus an ellipsis. No single
+    short unit repeats, so _token_run cannot see it. No English word this long has so few different letters."""
+    if len(core) < TOKEN_RUN_MIN_LEN or len(set(core.lower())) > SCREAM_MAX_LETTERS or core.lower() in names:
+        return None
+    if not _LETTER_RUN.search(core) and len(core) <= reflow.MAX_LINE:
+        return None  # it fits a line: leave it
+    short = _LETTER_RUN.sub(lambda m: m.group(0)[:3], core)[:SCREAM_KEEP]
+    return f"{prefix}{short}\u2026{suffix}", 1, len(core)
+
+
 def _reduced_token(token: str, names: set[str]) -> tuple[str, int, int] | None:
     """Reduce one whitespace token, or None when it is not a run / must be exempted.
 
@@ -276,7 +293,7 @@ def _reduced_token(token: str, names: set[str]) -> tuple[str, int, int] | None:
     prefix, core, suffix = edge.groups()
     run = _token_run(core)
     if run is None:
-        return None
+        return _shorter_scream(prefix, core, suffix, names)
     period, repeats = run
     if core.lower() in names or core[:period].lower() in names:
         return None

@@ -564,7 +564,7 @@ def test_run_endpoint_transcribes_through_the_real_http_path(tmp_path, monkeypat
             open(path, "wb").write(b"x" * 4096)  # a real POST goes out; only the encode is stubbed
             return True
 
-        monkeypatch.setattr(generate, "_mp3_for_upload", _fake_mp3)
+        monkeypatch.setattr(generate, "_flac_for_upload", _fake_mp3)
         monkeypatch.setattr(generate_config, "ASR_KEY_ENV", "")
         monkeypatch.setattr(generate_config, "ASR_URL", "http://127.0.0.1:1/never-used")
         monkeypatch.setattr(generate_config, "ASR_MODEL", "never-used")

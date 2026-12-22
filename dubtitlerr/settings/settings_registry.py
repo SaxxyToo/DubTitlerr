@@ -188,8 +188,6 @@ _wave('ASR_DEVICE', 'transcription', 'Transcription device', 'Device faster-whis
 _wave('ASR_BACKEND', 'transcription', 'Transcription backend', 'local runs Whisper inside this container; endpoint posts the audio to an OpenAI-compatible /audio/transcriptions URL and needs no local model.', 'enum', 'local', 'gen', 'next_show', enum=['local', 'endpoint'])
 _wave('ASR_URL', 'transcription', 'Endpoint URL', 'Full /audio/transcriptions URL used when the transcription backend is endpoint.', 'url', 'http://host.docker.internal:11434/v1/audio/transcriptions', 'gen', 'next_show')
 _wave('ASR_MODEL', 'transcription', 'Endpoint model', 'Model name sent to the endpoint, such as openai/whisper-1 or whisper-large-v3-turbo.', 'string', 'whisper-large-v3-turbo', 'gen', 'next_show', pattern=r"[A-Za-z0-9][A-Za-z0-9._/\-]{0,127}", pattern_help='must be a model name')
-_wave('ASR_NAMES_URL', 'transcription', 'Names pass URL', 'Optional second /audio/transcriptions URL that keeps a names prompt (whisper.cpp with --max-context 64 --carry-initial-prompt). Each episode is transcribed again there with the glossary names, and only name spellings are taken from it. No key is sent. Empty turns the names pass off.', 'url', '', 'gen', 'next_show')
-_wave('ASR_NAMES_MODEL', 'transcription', 'Names pass model', 'Model name sent to the names pass URL; empty means the endpoint model.', 'string', '', 'gen', 'next_show', pattern=r"(|[A-Za-z0-9][A-Za-z0-9._/\-]{0,127})", pattern_help='must be a model name')
 _wave('ASR_KEY_ENV', 'transcription', 'Endpoint key variable', 'Which environment variable holds the endpoint API key; only a transcription provider key may be named here, and empty means no key is sent. A key is only sent over https or to loopback, and only to the host the container was started with.', 'string', '', 'gen', 'next_show', pattern=ASR_KEY_ENV_PATTERN, pattern_help='must be one of ' + ", ".join(ASR_KEY_NAMES) + ', or empty for a keyless endpoint')
 _wave('ASR_TIMEOUT', 'transcription', 'Endpoint timeout (s)', 'Per-request timeout for the endpoint transcription call.', 'int', 900, 'gen', 'next_show', min=30, max=7200)
 _wave('ENDPOINT_MAX_ATTEMPTS', 'transcription', 'Endpoint retry limit', 'Consecutive endpoint failures before an episode is marked no-speech and stops retrying.', 'int', 3, 'gen', 'next_show', min=1, max=20)
@@ -287,7 +285,6 @@ RUNTIME_VERIFY_BACKENDS^general^string^""^server^restart^retired^Allowed verify 
 RUNTIME_DECISION_MODELS^general^string^""^server^restart^retired^Allowed decision models (retired)^No longer read; Connections replace it.
 FFMPEG_TIMEOUT^transcription^int^1800^gen^next_show^-^ffmpeg timeout (s)^Wall-clock limit for one audio decode.
 FFPROBE_TIMEOUT^transcription^int^60^gen^next_show^-^ffprobe timeout (s)^Wall-clock limit for one probe.
-WHISPER_AUDIO_FILTER^transcription^string^"highpass=f=80,compand=attacks=0.001:decays=0.2:points=-80/-80|-30/-15|0/-3|20/-3"^gen^next_show^-^Audio filter^ffmpeg filter applied before transcription; empty disables it.
 SEASON_PRIORITY_FILE^transcription^string^""^gen^next_show^-^Season priority file^File ordering seasons within a show.
 SEASON_START^transcription^int^0^gen^next_show^-^First season^Season the sweep starts from.
 DUR_TOL^output^float^2^merge^next_merge_pass^-^Duration tolerance (s)^Largest length difference allowed between video and subtitles.

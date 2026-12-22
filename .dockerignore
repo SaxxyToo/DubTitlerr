@@ -16,6 +16,8 @@ web/playwright-report
 # The image runs the pipeline and serves the review UI; the suite and the docs do not ship.
 tests/
 docs/
+# Its own container; the pipeline image has no speech model.
+asr_server/
 
 # The local config volume when a build runs from a checkout that already started the stack:
 # COPY . /app/ would bake secrets.json, users.json, apikey and artifacts.db into the image.

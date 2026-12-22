@@ -466,6 +466,20 @@ ASR_MODEL=whisper-large-v3-turbo
 ASR_KEY_ENV=
 ```
 
+**The WhisperX server in this repository** makes the fewest mistakes of everything measured, and it spells
+names best because it is told the show's names. It needs an NVIDIA card with about 3 GB free. The folder
+[`asr_server`](../../asr_server/README.md) has the container and the steps. Then:
+
+```sh
+ASR_BACKEND=endpoint
+ASR_URL=http://your-host:8178/v1/audio/transcriptions
+ASR_MODEL=whisperx-large-v3-turbo
+ASR_KEY_ENV=
+```
+
+Changing `ASR_MODEL` makes DubTitlerr transcribe every episode again, because stored transcripts belong to
+the model that made them.
+
 **OpenRouter.** `openai/whisper-1` shuts down on 2027-02-26, and it is the only hosted model that
 returns the word timings the pipeline needs. Your audio is sent to the provider. `compose.yaml` passes
 on only the variables it lists, so add `OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}` to its
@@ -479,7 +493,7 @@ ASR_KEY_ENV=OPENROUTER_API_KEY
 OPENROUTER_API_KEY=sk-or-v1-...
 ```
 
-**What to expect.** Audio is sent as a 32 kbps mono mp3: about 5.5 MB for a 24-minute episode, under
+**What to expect.** Audio is sent as lossless mono FLAC in pieces of about ten minutes, each under
 OpenRouter's 25 MB limit. Measured on this project's library, `whisper-large-v3-turbo` on a current GPU
 ran at about 11 times real time. OpenRouter's `whisper-1` cost $0.006 a minute, about $0.14 an episode.
 

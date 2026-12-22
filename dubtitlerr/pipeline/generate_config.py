@@ -73,14 +73,6 @@ ASR_MODEL = os.environ.get("ASR_MODEL", "whisper-large-v3-turbo").strip()
 ASR_KEY_ENV = os.environ.get("ASR_KEY_ENV", "").strip()
 
 
-# #466 names pass: a second, keyless endpoint that keeps a names prompt (whisper.cpp with
-# --max-context 64 --carry-initial-prompt). Empty = off. Only name spellings are taken from it.
-ASR_NAMES_URL = os.environ.get("ASR_NAMES_URL", "").strip()
-
-
-ASR_NAMES_MODEL = os.environ.get("ASR_NAMES_MODEL", "").strip()
-
-
 ASR_TIMEOUT = int(os.environ.get("ASR_TIMEOUT", "900"))
 
 
@@ -99,17 +91,9 @@ NO_SPEECH_KIND = "no-speech"
 ASR_REFERER = os.environ.get("ASR_REFERER", "https://github.com/SaxxyToo/dubtitlerr").strip()
 
 
-# V2 A8: optional pre-transcription audio cleanup (default highpass + dynamic-range
-# compand, tuned for noisy/quiet anime dub tracks). Empty string ("") disables it
-# entirely (the old, pre-A8 ffmpeg command) -- set WHISPER_AUDIO_FILTER="" to opt out.
-AUDIO_FILTER = os.environ.get(
-    "WHISPER_AUDIO_FILTER", "highpass=f=80,compand=attacks=0.001:decays=0.2:points=-80/-80|-30/-15|0/-3|20/-3"
-)
-
 # Surround dub tracks keep dialogue on the front-centre channel. A plain mono downmix averages it
 # with music and effects; transcribing the centre channel alone removed 378 of 4,010 word errors
 # on 22 gold episodes (#290: 10 of the 11 surround episodes better, 1 worse; stereo unchanged).
-# The audio filter still runs after it.
 
 
 # ffmpeg/ffprobe wall-clock limits. Both were literals until a full decode timed out

@@ -48,8 +48,7 @@ captions. Every number is reported show by show.
 
 "Now" for measures 1–3 is the headline run of 2026-12-21 (#479): `main` on 44 episodes from 11
 shows, after repair. Repair lowers word error there from 7.57% to 6.91% (95% interval −0.84 to −0.48
-points) and lifts names from 61.9% to 76.8%. The names pass (#488) is not in these numbers, because
-it is off by default. The run uses stored transcripts made before the current punctuation model, so it
+points) and lifts names from 61.9% to 76.8%. The run uses stored transcripts made before the current punctuation model, so it
 understates sentence ends. The milestones were set against the 2026-12-20 baseline (#391): 7.2% word
 error and 70% of names.
 
@@ -96,9 +95,9 @@ scoreboard post a week shows whether we are getting closer.
   words is 29–51%, against 78–90% overall, and a second whisper model sides with the captions on
   17–42% of disputed caption words. This is the case for a second opinion.
 - **Names** are the weakest measure: 77% after repair, 62% before. The translation track now supplies
-  spellings (#398, #436), and stub wikis are skipped (#349). An optional second transcription, the
-  names pass (#488), took names from 76.9% to 79.7% and word error from 6.93% to 6.82% on the same
-  44 episodes. That was measured before a later fix for possessive names, and it is off by default.
+  spellings (#398, #436), and stub wikis are skipped (#349). WhisperX, told the
+  show's names, takes them from 80.9% to 86.1% and word error from 6.67% to 5.58% after repair (#527,
+  55 episodes). It replaces the names pass (#488), which transcribed every episode a second time.
 - **Punctuation:** on raw transcripts, the restore pass lifts sentence ends from 88.2% to 92.2% F1
   (22 episodes, #351). Loudness, speaker changes, prompt changes and translation-track line ends
   were all tried and did not help.
@@ -129,9 +128,8 @@ headline score under rule 3.
       are held.
 3. **ASR model comparison. Done** (#397). Local whisper-large-v3-turbo stays. Large-v3 tied with it
    on words and was worse on punctuation; the paid audio models were worse on words.
-4. **A second opinion** (measures 1–2). The names pass (#488) is the first result: a second
-   transcription that lends only name spellings. Turning it on is an **[owner]** decision. Not
-   scored yet: voting word by word between two passes, and showing a second pass to repair on
+4. **WhisperX** (measures 1–2, #527). Passed its adoption rule. The server is in `asr_server/`. When to
+   switch the library to it is an **[owner]** decision, after the #450 pilot. Not scored yet: voting word by word between two passes, and showing a second pass to repair on
    low-confidence lines. Paid audio models are ruled out as a second opinion.
 5. **Repair inputs** (measures 1–3). Done: translation-track names (#398, #436), and reading speed is
    no longer a gate (#418). Tried without a gain: neighbouring lines and doubtful words in the
