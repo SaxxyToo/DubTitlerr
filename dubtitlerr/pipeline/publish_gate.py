@@ -53,6 +53,9 @@ MIN_CARDS_PER_MIN = 6.0
 MIN_PUNCT_ENDED = 0.50
 MAX_ORPHAN = 0.15
 MIN_NAME_LEN = 3
+VIDEO_EXTS = ("mkv", "mp4", "m4v")
+# Without the video's length nobody knows whether the subtitles stop halfway, so the episode is held (#557).
+NO_LENGTH = "the video's length could not be read, so nothing shows whether the subtitles cover it"
 
 # Sentence-terminal marks: what the orphan rule and "does this card end a sentence" read.
 END = (".", "!", "?", "\u2026", '"', "'", "\u201d", "\u2019")
@@ -138,7 +141,7 @@ def _read_cues(stem):
 
 
 def video_duration(stem):
-    for ext in ("mkv", "mp4", "m4v"):
+    for ext in VIDEO_EXTS:
         path = f"{stem}.{ext}"
         if not os.path.exists(path):
             continue
@@ -149,7 +152,8 @@ def video_duration(stem):
                 text=True,
                 timeout=60,
             )
-            return float(out.stdout.strip())
+            seconds = float(out.stdout.strip())
+            return seconds if math.isfinite(seconds) and seconds > 0 else None
         except (OSError, ValueError, subprocess.SubprocessError):
             return None
     return None
@@ -264,6 +268,17 @@ def evaluate(cues, duration=None, mishears=(), max_chars=MAX_CHARS, max_line=MAX
     return fails
 
 
+def verdict(stem, cues, duration, mishears=(), max_line=MAX_LINE):
+    """``evaluate`` for a file about to be published: a video whose length cannot be read is a refusal too.
+
+    With no video there is nothing to publish to, so that is not one. The re-pass stages call ``evaluate``
+    itself: they compare a delivered file with its own rewrite."""
+    fails = evaluate(cues, duration, mishears, max_line=max_line)
+    if duration or not any(os.path.exists(f"{stem}.{ext}") for ext in VIDEO_EXTS):
+        return fails
+    return [*fails, NO_LENGTH]
+
+
 def stats(cues, duration=None):
     """The numbers behind a verdict -- what LOG_DETAIL prints (cards, coverage, limits)."""
     out = {"cards": len(cues)}
@@ -306,6 +321,7 @@ _FAIL_RULES = (
     (re.compile(r"(\d+)% lowercase orphan cards"), "lowercase orphans", -1),
     (re.compile(r"known mishear"), "known mishear", -1),
     (re.compile(r"^no cues$|^no dialogue cards"), "no dialogue", 0),
+    (re.compile(re.escape(NO_LENGTH)), "video length", 0),
 )
 
 
@@ -391,7 +407,7 @@ def main(argv=None):
     duration = a.duration or video_duration(a.stem)
     gloss_path = a.glossary or glossary_for(a.stem, a.glossary_dir)
     mishears = glossary_mishears(gloss_path) if gloss_path else []
-    fails = evaluate(cues, duration, mishears, max_line=a.max_line)
+    fails = verdict(a.stem, cues, duration, mishears, max_line=a.max_line)
     songs = song_spans.describe(cues)
     if detail.enabled():
         print(f"gate: detail {os.path.basename(path)} " + json.dumps(stats(cues, duration), sort_keys=True), file=log)

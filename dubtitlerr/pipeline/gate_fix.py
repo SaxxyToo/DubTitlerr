@@ -1070,14 +1070,16 @@ def _signature(fails, artifact):
 # forever. Re-running it every merge pass (every MERGE_INTERVAL) burns the episode's slot
 # and proves nothing -- the owner, on four episodes churning every ~10 minutes: "no point in
 # it constantly trying over and over again." So the verdict is persisted WITH the code that
-# produced it, and the pass skips it until one of two things changes:
+# produced it, and the pass skips it until one of three things changes:
 #
 #   * the ATTEMPT STAMP (tier versions + GATE_FIX_EPOCH) stops matching what is running --
 #     a deployed fix retries the episode exactly once, and it either heals or re-parks
 #     under the new stamp; or
 #   * a run request for the show was created AFTER the park -- an explicit "try this again"
 #     beats the parked verdict once, and the re-park is newer than the request, so a second
-#     retry needs a second request.
+#     retry needs a second request; or
+#   * the park says the video's length could not be read, and now it can: a share that was slow
+#     for a moment must not hold a good episode, and asking costs one ffprobe, not a repair.
 #
 # The record is a `parked` row in the artifact store, keyed by the episode stem like the
 # `done` stamp and every other internal artifact.
@@ -1240,6 +1242,8 @@ def parked_state(stem, show=None):
         return False, "the attempt stamp changed since the park (a fix or version bump)"
     if request_since(show, float(doc.get("at") or 0)):
         return False, "a run request was created after the park"
+    if publish_gate.NO_LENGTH in (doc.get("fails") or []) and publish_gate.video_duration(stem):
+        return False, "the video's length can be read now"
     return True, (
         f"gate_fix gave up ({doc.get('outcome')}): {doc.get('summary', '')}"
         + " — retries on a version/epoch change or a new run request"
@@ -1302,7 +1306,7 @@ def attempt(stem, duration=None, max_line=GATE_MAX_LINE, dry_run=False):
     gloss_path = publish_gate.glossary_for(stem)
     mishears = publish_gate.glossary_mishears(gloss_path) if gloss_path else []
     gloss = glossary_text.load(gloss_path) if gloss_path else {}
-    before = publish_gate.evaluate(cues, dur, mishears, max_line=max_line)
+    before = publish_gate.verdict(stem, cues, dur, mishears, max_line=max_line)
     result["fails"] = before
     detail.log(f"gate_fix: detail {os.path.basename(stem)}: before={before}")
     if not before:
@@ -1323,7 +1327,7 @@ def attempt(stem, duration=None, max_line=GATE_MAX_LINE, dry_run=False):
     if corrections:
         result["corrections"] = corrections
         corrected_text = render(cues, range(len(cues)), corrected)
-        after = publish_gate.evaluate(_parse_rendered(path, corrected_text), dur, mishears, max_line=max_line)
+        after = publish_gate.verdict(stem, _parse_rendered(path, corrected_text), dur, mishears, max_line=max_line)
         result["fails_after"] = after
         if not after:
             result.update(code=0, outcome=OUTCOME_CORRECTED, summary=_corrections_summary(corrections) + " — gate passes")
@@ -1348,6 +1352,8 @@ def attempt(stem, duration=None, max_line=GATE_MAX_LINE, dry_run=False):
     # after). The in-memory re-gate decides: if any finding survives, nothing is written.
     if other and not music:
         summary = "not a layout fault (needs the transcript or a model): " + "; ".join(other)
+        if other == [publish_gate.NO_LENGTH]:
+            summary = f"{publish_gate.NO_LENGTH}; checked again every pass, or replace the video"
         if corrections:
             summary = _corrections_summary(corrections) + " — the gate still refuses: " + "; ".join(other)
         result.update(outcome=OUTCOME_UNSUPPORTED, summary=summary)
@@ -1382,7 +1388,7 @@ def attempt(stem, duration=None, max_line=GATE_MAX_LINE, dry_run=False):
     dropped = {a["index"] for a in actions if a["action"] == "drop-music"}
     new_text = render(new_cues, origin, touched, dropped)
     after_cues = _parse_rendered(path, new_text)
-    after = publish_gate.evaluate(after_cues, dur, mishears, max_line=max_line)
+    after = publish_gate.verdict(stem, after_cues, dur, mishears, max_line=max_line)
     result["fails_after"] = after
     if after:
         result.update(outcome=OUTCOME_STILL_FAILING, summary="fixed the layout but the gate still refuses: " + "; ".join(after))

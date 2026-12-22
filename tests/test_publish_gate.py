@@ -481,3 +481,15 @@ def test_adopted_ass_roles_match_quality_and_repair(tmp_path):
     assert [t for _, _, t in g.load_cues(stem)[1]] == expected == ["Hello."]
     assert [e["text"] for e in gate_fix._ass_events(text.splitlines())] == expected
     assert gate_fix._parse_rendered(str(path), text) == g.load_cues(stem)[1]
+
+
+def test_a_length_that_is_not_a_positive_number_counts_as_unreadable(tmp_path, monkeypatch):
+    (tmp_path / "ep.mkv").write_bytes(b"")
+    for said, expected in (("N/A", None), ("", None), ("nan", None), ("inf", None), ("0.0", None), ("1434.8\n", 1434.8)):
+        monkeypatch.setattr(g.subprocess, "run", lambda *a, _said=said, **k: g.subprocess.CompletedProcess(a, 0, _said, ""))
+        assert g.video_duration(str(tmp_path / "ep")) == expected, said
+
+
+def test_an_unreadable_length_is_not_a_regression_when_it_was_already_there():
+    assert g.regressions([g.NO_LENGTH], [g.NO_LENGTH]) == []
+    assert g.regressions([], [g.NO_LENGTH]) == [g.NO_LENGTH]

@@ -1642,3 +1642,53 @@ def test_the_glossary_applies_to_every_episode(tmp_path, monkeypatch):
     write_glossary(tmp_path, monkeypatch, hard_fixes={"zine": "Sein"}, names=["Sein"])
     artifact_store.put_json(stem, "text-source", {"source": "dub-captions"})  # a row left by the removed lane
     assert gate_fix.attempt(stem)["outcome"] == gate_fix.OUTCOME_CORRECTED
+
+
+# --- a video whose length cannot be read (#557) ------------------------------------------
+
+
+def _unmeasured(tmp_path, monkeypatch, seconds=None, video=True):
+    stem = write_episode(tmp_path, padded(100.0, 102.0, "This one is fine."))
+    if video:
+        (tmp_path / "Show" / "ep01.mkv").write_bytes(b"not a video")
+    length = {"value": seconds}
+    monkeypatch.setattr(publish_gate, "video_duration", lambda _stem: length["value"])
+    return stem, length
+
+
+def test_an_unreadable_length_holds_the_episode_and_says_why(tmp_path, monkeypatch):
+    stem, _ = _unmeasured(tmp_path, monkeypatch)
+    before = read(stem + ".eng.dubtitles.ass")
+
+    assert publish_gate.main([stem]) == 1
+    result = gate_fix.attempt(stem)
+
+    assert result["fails"] == [publish_gate.NO_LENGTH]
+    assert result["summary"].startswith(publish_gate.NO_LENGTH)
+    assert gate_fix.parked_state(stem)[0] is True
+    assert read(stem + ".eng.dubtitles.ass") == before
+
+
+def test_a_held_episode_is_retried_once_its_length_can_be_read(tmp_path, monkeypatch):
+    stem, length = _unmeasured(tmp_path, monkeypatch)
+    gate_fix.attempt(stem)
+
+    length["value"] = 1500.0
+
+    parked, note = gate_fix.parked_state(stem)
+    assert parked is False
+    assert "length can be read now" in note
+
+
+def test_another_refusal_does_not_ask_for_the_length_again(tmp_path, monkeypatch):
+    stem = write_episode(tmp_path, padded(100.0, 101.32, "Kek" * 149))
+    gate_fix.attempt(stem)
+    monkeypatch.setattr(publish_gate, "video_duration", lambda _stem: 1500.0)
+
+    assert gate_fix.parked_state(stem)[0] is True
+
+
+def test_subtitles_without_a_video_are_not_held_for_its_length(tmp_path, monkeypatch):
+    stem, _ = _unmeasured(tmp_path, monkeypatch, video=False)
+
+    assert publish_gate.main([stem]) == 0

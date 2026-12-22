@@ -518,6 +518,10 @@ finish within 10 ms of the video boundary or earlier. That allowance covers one 
 timestamp tick. Coverage stops at the video boundary, and cards outside the allowed
 range cannot satisfy coverage or density checks. These checks leave timings intact.
 
+When the video is there but its length cannot be read, nothing shows whether the subtitles cover the
+episode, so it is held and listed with that reason. Every pass asks for the length again and retries the
+episode once it can be read. A damaged file stays held until it is replaced.
+
 For ASS files with a declared Dubtitles style, only that style counts as dialogue.
 Otherwise the gate, quality report and repair tool exclude recognized sign and song
 styles and treat other styles as dialogue.
