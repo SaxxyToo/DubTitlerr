@@ -270,7 +270,7 @@ def _draft_view(show, data):
 def _draft_payload(show, raw, data):
     """``approved`` says who and when; ``in_use`` that the pipeline reads it; ``changed`` that approving again
     would change what it reads."""
-    keep = ("wiki", "better_wiki", "episodes", "entries")
+    keep = ("wiki", "better_wiki", "heard_only", "episodes", "entries")
     approved = data.get("approved") or {}
     used = approved.get("glossary")
     return {

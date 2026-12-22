@@ -23,6 +23,7 @@
     version: string;
     wiki: string;
     better_wiki?: string | null;
+    heard_only?: boolean;
     episodes: number;
     entries: Entry[];
     decisions: Record<string, 'keep' | 'drop'>;
@@ -156,10 +157,11 @@
           Built from <a href={wikiSite(draft.wiki)} target="_blank" rel="noreferrer noopener"
             >{wikiSite(draft.wiki).replace('https://', '')}</a
           >
-          and the subtitles of {draft.episodes}
-          {draft.episodes === 1 ? 'episode' : 'episodes'}. {draft.in_use
-            ? 'It is in use.'
-            : 'It is not in use yet.'}
+          and the {draft.heard_only ? 'transcripts' : 'subtitles'} of {draft.episodes}
+          {draft.episodes === 1 ? 'episode' : 'episodes'}. {draft.heard_only
+            ? 'This show has no subtitles to compare with, so check the mishearings with more care.'
+            : ''}
+          {draft.in_use ? 'It is in use.' : 'It is not in use yet.'}
         </p>
       </div>
       <button class="secondary" type="button" onclick={() => (open = false)}
