@@ -107,6 +107,7 @@ from dubtitlerr.core.common import (
     MEDIA_UID,
     atomic_write,
     find_video,
+    mark_unpresented,
     out_for,
     read_conf,
     read_words,
@@ -1064,6 +1065,7 @@ def _process_episode(target):
     # truncated file as a finished episode). The audit csv is an internal artifact and goes
     # to the central store (P39), rendered through the same csv.writer with newline="" so
     # its bytes are the ones the old beside-media file had.
+    mark_unpresented(stem)  # the next stages lay these cards out and tidy their text
     atomic_write(srt_out, _render_srt)
     rep_buf = io.StringIO(newline="")
     _render_csv(rep_buf)

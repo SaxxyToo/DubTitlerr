@@ -7,7 +7,7 @@ import os
 import sys
 
 from dubtitlerr.core import names
-from dubtitlerr.core.common import read_conf, ts_srt
+from dubtitlerr.core.common import mark_unpresented, read_conf, ts_srt
 from dubtitlerr.pipeline import reflow
 
 CONF_SUFFIX = ".dubtitles.conf.json"
@@ -27,6 +27,7 @@ def recreate(target: str) -> str | None:
     # conf stores text FLATTENED (generate.py replaces '\n' with ' '), so re-wrap
     # here -- same defect, same fix as repair.py's srt rewrite. Without it every episode
     # recreated this way ships as unwrapped single lines.
+    mark_unpresented(stem)
     with open(srt, "w") as f:
         for i, c in enumerate(d, 1):
             f.write(f"{i}\n{ts_srt(c['start'])} --> {ts_srt(c['end'])}\n{reflow.wrap_balance(c['text'])}\n\n")

@@ -118,6 +118,8 @@ MIN_DISPLAY = 1.0  # the floor this stage aims for "where achievable"
 # A short card may push what follows later (see _time_cards), but no start moves by more
 # than this: a caption well behind its speech is worse than one that is briefly short.
 MAX_START_DELAY = 0.5
+# A card shorter than this is not shown at all, and the publish gate refuses the whole file for it.
+MIN_VISIBLE = 0.05
 # The shortest card the re-pass leaves when it can help it: 20 frames (5/6 s, the Netflix
 # minimum the scoreboard measures) plus room for delivered times being rounded to 0.01 s.
 # reflow.MIN_DUR (0.83) is just under 20 frames, so it cannot be reused here.
@@ -424,6 +426,43 @@ def validate_ranges(
     return out
 
 
+def order_speech(
+    cards: list[dict],
+    aligned: list[tuple[int, int] | None],
+    ranges: list[tuple[int, int] | None],
+    words: list[dict] | None,
+) -> list[tuple[int, int] | None]:
+    """Keep an unmapped card from being timed after the line that follows it.
+
+    An unmapped card is timed from its display, and a run of short cards can leave that display
+    far behind the audio (28 s in one pilot episode). Its mapped successor is timed from the
+    words, so the two contradict each other, and every later card would queue up behind the late
+    one. ``align`` maps in text order, so when the display contradicts the next mapped card:
+
+    * a mapping dropped only for its distance (``RANGE_SLACK``) is taken back;
+    * a card with no mapping ends no later than the next card's speech starts.
+
+    Mutates the speech bounds of ``cards``; returns the ranges to use.
+    """
+    if not words:
+        return ranges
+    out = list(ranges)
+    bound = None  # where the next card's speech starts
+    for i in range(len(cards) - 1, -1, -1):
+        c, rng = cards[i], out[i]
+        if rng is None and bound is not None and c["speech_start"] > bound + reflow.EPS:
+            own = aligned[i]
+            if own is not None and words[own[0]]["start"] <= bound + reflow.EPS:
+                rng = out[i] = own
+            else:
+                length = max(c["speech_end"] - c["speech_start"], 0.0)
+                before = next((words[r[1]]["end"] for r in reversed(out[:i]) if r is not None), 0.0)
+                c["speech_start"] = min(max(bound - length, before), bound)
+                c["speech_end"] = bound
+        bound = words[rng[0]]["start"] if rng is not None else c["speech_start"]
+    return out
+
+
 # --- unit assembly ------------------------------------------------------------------
 
 
@@ -646,6 +685,11 @@ def _time_cards(cards: list[dict], audio_duration: float | None) -> tuple[list[d
     reflow. A shift that would run past the media's end, or move any start by more than
     ``MAX_START_DELAY``, is not made, and the card stays short (``short_unfixable``).
 
+    The exception is a card left with no display time at all (its successor's speech starts
+    at the same moment). It would make the file invalid and cost the episode its whole rebuild,
+    so it takes what ``MAX_START_DELAY`` allows, and the full ``MIN_CARD`` only when even that
+    does not fit (``zero_shown``).
+
     Last, every gap under ``reflow.CHAIN_GAP`` (12 frames) is closed to ``MIN_GAP`` by
     holding the earlier card, the Netflix rule the scoreboard measures (#283). A
     measured pause is closed too: the official dub captions close or span most of them,
@@ -659,6 +703,7 @@ def _time_cards(cards: list[dict], audio_duration: float | None) -> tuple[list[d
         "short_lengthened": 0,
         "starts_delayed": 0,
         "short_unfixable": 0,
+        "zero_shown": 0,
         "gaps_chained": 0,
     }
     n = len(cards)
@@ -711,6 +756,22 @@ def _time_cards(cards: list[dict], audio_duration: float | None) -> tuple[list[d
             stats["starts_delayed"] += len(displaced)
         en[j] = need
         stats["short_lengthened"] += 1
+    for j in range(n - 1):
+        if en[j] - st[j] >= MIN_VISIBLE:
+            continue
+        for room, limit in ((MAX_START_DELAY, MAX_START_DELAY), (MIN_CARD + MIN_GAP, None)):
+            st2, en2 = st[:], en[:]
+            try:
+                displaced = _lengthen_from_successors(st2, en2, j + 1, max(st[j] + room - st[j + 1], 0.0), audio_duration)
+            except reflow.CascadeInfeasible:
+                continue
+            if limit is not None and any(st2[k] - st[k] > limit + reflow.EPS for k in displaced):
+                continue
+            st, en = st2, en2
+            en[j] = st[j + 1] - MIN_GAP
+            stats["starts_delayed"] += len(displaced)
+            stats["zero_shown"] += 1
+            break
     for c, a, b in zip(cards, st, en):
         c["start"], c["end"] = a, b
     for i in range(n - 1):
@@ -954,6 +1015,7 @@ def restructure(
         "short_lengthened": 0,
         "starts_delayed": 0,
         "short_unfixable": 0,
+        "zero_shown": 0,
         "gaps_chained": 0,
         "unmapped_cards": 0,
         "refused_units": 0,
@@ -988,8 +1050,8 @@ def restructure(
     if words:
         repaired, wstats = repair_word_times(words)
         report.update(wstats)
-    ranges = align(norm, repaired) if repaired else [None] * len(norm)
-    ranges = validate_ranges(norm, ranges, repaired)
+    aligned = align(norm, repaired) if repaired else [None] * len(norm)
+    ranges = order_speech(norm, aligned, validate_ranges(norm, aligned, repaired), repaired)
     report["unmapped_cards"] = sum(1 for r in ranges if r is None)
 
     before_tokens = [t for c in norm for t in content_tokens(c["text"])]
