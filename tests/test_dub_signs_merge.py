@@ -2089,7 +2089,7 @@ def _song_case(tmp_path, monkeypatch, spoken, style="OP English"):
     monkeypatch.setattr(dsm, "signs_sub_streams", lambda video, langs: [2])
     monkeypatch.setattr(dsm, "signs_track_dedicated", lambda video, langs: True)
     monkeypatch.setattr(dsm, "extract", extract)
-    monkeypatch.setattr(dsm, "_reference_dialogue_ms", lambda video: spoken)
+    monkeypatch.setattr(dsm, "_reference_dialogue_ms", lambda video, cards: spoken)
     return srt, ass
 
 
@@ -2317,3 +2317,12 @@ def test_a_picture_signs_track_gives_only_what_the_dub_does_not_say(tmp_path, mo
     monkeypatch.setattr(dsm.picture_subs, "is_picture", lambda video, idx: True)
     assert dsm.process_one(srt) == "disabled"
     assert [e.plaintext for e in pysubs2.load(ass).events if e.style == "Signs"] == ["North Gate"]
+
+
+def test_song_lines_are_judged_without_untitled_dub_captions(monkeypatch):
+    from dubtitlerr.core import reftracks
+
+    asked = []
+    monkeypatch.setattr(reftracks, "references", lambda video, sample_text=None, **k: asked.append(sample_text) or [])
+    dsm._reference_dialogue_ms("v.mkv", [pysubs2.SSAEvent(text="{\\i1}We went"), pysubs2.SSAEvent(text="home.")])
+    assert asked == ["We went home."], "the dub's words are what tells its captions from a translation (#479)"

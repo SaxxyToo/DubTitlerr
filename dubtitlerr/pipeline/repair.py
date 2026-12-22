@@ -533,7 +533,7 @@ def _process_episode(target):
     # Dub captions are never evidence (#479); an English original's own captions are the exception.
     captions = captions_allowed(video)
     if _ref_classic():
-        ivals, ref_tracks = legacy_pool(video, captions), None
+        ivals, ref_tracks = legacy_pool(video, conf, captions), None
     else:
         ivals, ref_tracks = [], reference_tracks(video, conf, include_captions=captions)
     gloss = with_no_track_unanchored(gloss, ref_tracks)
