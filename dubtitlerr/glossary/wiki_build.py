@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 
 import jellyfish
 
-from dubtitlerr.core import artifact_store, reftracks
+from dubtitlerr.core import artifact_store, reftracks, song_spans
 from dubtitlerr.core.atomic_file import atomic_write_bytes
 from dubtitlerr.core.common import log, stop_requested
 from dubtitlerr.glossary import glossary, glossary_lock, glossary_verify, mine_glossary, wiki_discover
@@ -64,6 +64,8 @@ WORD = re.compile(r"[^\W\d_][\w'’-]*")
 _SMALL = frozenset("the of and de von van a an to in for no".split())
 _HONORIFIC = re.compile(r"-(san|sama|chan|kun|dono|sensei|senpai|tan)$")
 _MACRONS = str.maketrans("āīūēōĀĪŪĒŌ", "aiueoAIUEO")
+TERM_USES, TERM_EPISODES = 5, 2  # a lowercase word this common in the subtitles is one of the show's own terms
+SHORT_NAME_PROOF = 5  # times a mishearing of a three-letter name must be confirmed; a longer name needs two
 NEAR = 4.0  # seconds either side of a subtitle cue in which the dub says the same line
 
 
@@ -243,6 +245,15 @@ def episodes(show: str, show_dir: str) -> list[Episode]:
     return out
 
 
+def _sung(eps: list[Episode]) -> set:
+    """The cue texts that are song lyrics: romaji, or the same line in episode after episode."""
+    seen: dict = collections.defaultdict(set)
+    for i, ep in enumerate(eps):
+        for _start, _end, text in ep.cues:
+            seen[text].add(i)
+    return {t for t, where in seen.items() if (len(where) > 2 and len(t.split()) > 2) or song_spans.is_lyric_shaped(t)}
+
+
 class _Usage:
     """How the subtitles write each word."""
 
@@ -250,10 +261,14 @@ class _Usage:
         self.capital: collections.Counter = collections.Counter()
         self.inside: collections.Counter = collections.Counter()  # with a capital, not first in its sentence
         self.lower: collections.Counter = collections.Counter()
+        self.spoken: collections.Counter = collections.Counter()  # lowercase, outside the songs
+        self.lower_in: dict = collections.defaultdict(set)
+        self.lower_written: dict = collections.defaultdict(collections.Counter)
         self.where: dict = collections.defaultdict(set)
         self.written: dict = collections.defaultdict(collections.Counter)
         self.exact: collections.Counter = collections.Counter()
         self.texts = []
+        sung = _sung(eps)
         for i, ep in enumerate(eps):
             for _start, _end, text in ep.cues:
                 for sentence in re.split(r"[.!?…]+|\n", text.replace("\\N", " ")):
@@ -268,6 +283,10 @@ class _Usage:
                             self.written[key][word] += 1
                         else:
                             self.lower[key] += 1
+                            if text not in sung:
+                                self.spoken[key] += 1
+                                self.lower_in[key].add(i)
+                                self.lower_written[key][word] += 1
             self.texts.append(" ".join(fold(" ".join(t.replace("\\N", " ").split())) for _s, _e, t in ep.cues))
 
     def spelling(self, name: str) -> str:
@@ -383,6 +402,31 @@ def _undecided(entries: list[dict], usage: _Usage) -> list[dict]:
     return out
 
 
+_ENDINGS = ("ness", "less", "able", "ish", "ing", "ers", "er", "ed", "es", "ly", "s", "y")
+
+
+def _ordinary(word: str) -> bool:
+    """An English word, or one with an ending the word list leaves out ("doin", "flatlined")."""
+    if glossary.is_ordinary_word(word) or glossary.is_ordinary_word(word + "g"):
+        return True
+    stems = (word[: -len(e)] for e in _ENDINGS if word.endswith(e) and len(word) > len(e) + 2)
+    return any(glossary.is_ordinary_word(s + end) for s in stems for end in ("", "e", "y"))
+
+
+def _terms(entries: list[dict], usage: _Usage) -> list[dict]:
+    """Words the show made up and writes in lowercase ("cyberware"): no list has them and no capital marks them."""
+    taken = {fold(w) for e in entries for f in forms(e) for w in f.split()}
+    out = []
+    for key, n in usage.spoken.items():
+        if n < TERM_USES or len(usage.lower_in[key]) < TERM_EPISODES or len(key) < 3 or "'" in key or key in taken:
+            continue
+        if _ordinary(key) or all(map(_ordinary, key.split("-"))) or usage.capital[key] > n:
+            continue
+        word = usage.lower_written[key].most_common(1)[0][0]
+        out.append({"name": word, "kind": "term", "used": n, "episodes": len(usage.lower_in[key])})
+    return out
+
+
 def _sounds_like(heard: str, name: str) -> bool:
     if jellyfish.jaro_winkler_similarity(heard, name) >= 0.82:
         return True
@@ -391,18 +435,27 @@ def _sounds_like(heard: str, name: str) -> bool:
     return heard[0] == name[0] and jellyfish.metaphone(heard) == jellyfish.metaphone(name)
 
 
+def _run_together(heard: str, name: str) -> bool:
+    """'jufa' or 'tau-fa' for a name of two words, 'ju fa' or 'tao fa'."""
+    run = name.replace(" ", "")
+    return abs(len(heard) - len(run)) <= 1 and _sounds_like(heard.replace("-", ""), run)
+
+
 def _mishearings(entries: list[dict], pages: dict, usage: _Usage, eps: list[Episode]) -> dict:
     """{heard: (name, confirmed, times)}: words the transcript has where the subtitle has a name.
 
-    A word is never one when it is English, is in the wiki's lists or is used by the subtitles themselves: it
-    may be somebody else."""
-    targets = {}
+    A word is never one when it is an ordinary English word, is in the wiki's lists or is used by the subtitles
+    themselves: it may be somebody else. A first name the word list happens to know ("Conan") can be one. A name
+    of two words is also looked for run together ("Jufa" for Ju Fa)."""
+    targets, joined = {}, {}
     for e in entries:
         for form in [e["name"], *e.get("short_names", []), *e.get("also_called", [])]:
             english_ok = e["kind"] == "character" and form not in e.get("also_called", [])
-            if e["kind"] != UNDECIDED and _single(form) and len(form) > 3:
-                if english_ok or not glossary.is_english(fold(form)):
+            if e["kind"] != UNDECIDED and _single(form) and len(form) > 2:
+                if english_ok or form.islower() or not glossary.is_english(fold(form)):
                     targets[fold(form)] = form
+            elif e["kind"] != UNDECIDED and len(form.split()) == 2 and len(form) > 4:
+                joined[fold(form)] = form
     listed = {fold(base(w)) for page, meta in pages.items() for t in [page, *meta.get("also", [])] for w in WORD.findall(t)}
     pairs: dict = collections.defaultdict(collections.Counter)
     times: collections.Counter = collections.Counter()
@@ -410,22 +463,29 @@ def _mishearings(entries: list[dict], pages: dict, usage: _Usage, eps: list[Epis
         words = [(start, base(re.sub(r"^\W+|\W+$", "", text))) for start, _end, text in ep.words]
         times.update(fold(w) for _s, w in words)
         for start, end, text in ep.cues:
-            named = {fold(base(w)) for w in WORD.findall(text) if w[:1].isupper()} & targets.keys()
-            if not named:
+            written = {fold(base(w)): w for w in WORD.findall(text)}
+            named = {k for k, w in written.items() if k in targets and (w[:1].isupper() or targets[k].islower())}
+            line = fold(text)
+            together = {n for n in joined if n in line}
+            if not named and not together:
                 continue
             near = {(round(s, 1), w) for s, w in words if start - NEAR <= s <= end + NEAR}
-            for name in named - {fold(w) for _s, w in near}:
-                for _s, word in near:
-                    key = fold(word)
-                    if len(key) < 4 or not word[:1].isupper() or key in listed or usage.capital[key] or usage.lower[key]:
-                        continue
-                    if not glossary.is_english(key) and _sounds_like(key, name):
+            said = {fold(w) for _s, w in near}
+            for _s, word in near:
+                key = fold(word)
+                if len(key) < 3 or key in listed or usage.capital[key] or usage.lower[key] or glossary.is_ordinary_word(key):
+                    continue
+                runs = [n for n in together if _run_together(key, n)]
+                for name in runs or named - said:
+                    cased = runs or word[:1].isupper() or (targets[name].islower() and abs(len(key) - len(name)) <= 2)
+                    if cased and (runs or _sounds_like(key, name)):
                         pairs[key][name] += 1
     out = {}
     for heard, names in pairs.items():
         name, n = names.most_common(1)[0]
-        if n >= 2 and n >= 0.7 * sum(names.values()):
-            out[heard] = (targets[name], n, times[heard])
+        proof = SHORT_NAME_PROOF if min(len(name), len(heard)) < 4 else 2
+        if n >= proof and n >= 0.7 * sum(names.values()):
+            out[heard] = (targets.get(name) or joined[name], n, times[heard])
     return out
 
 
@@ -438,11 +498,17 @@ def build(pages: dict, eps: list[Episode]) -> list[dict]:
         for form in {fold(f) for f in [t["name"], *t["also"], *t["parts"]]}:
             owners[form].add(t["name"])
     entries = [e for e in (_used(t, usage, owners) for t in things) if e]
+    entries += _terms(entries, usage)
     entries += _undecided(entries, usage)
     for heard, (name, confirmed, times) in _mishearings(entries, pages, usage, eps).items():
         for e in entries:  # a surname two characters share is filed under the first, most used one
             if e["kind"] != UNDECIDED and fold(name) in map(fold, forms(e)):
-                row = {"heard": heard.capitalize(), "means": name, "times": times, "confirmed": confirmed}
+                row = {
+                    "heard": heard if name.islower() else heard.capitalize(),
+                    "means": name,
+                    "times": times,
+                    "confirmed": confirmed,
+                }
                 e.setdefault("misheard_as", []).append(row)
                 break
     for e in entries:
