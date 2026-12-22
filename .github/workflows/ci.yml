@@ -1,8 +1,8 @@
 name: CI
-# One run per pull request update and one per push to main. Feature-branch pushes used to run
-# this workflow twice (once on `push`, once on `pull_request` for the same commit); the PR run
-# is the contract, so `push` is scoped to main and tags are covered by release.yml's reusable
-# call. workflow_dispatch stays for a manual rerun from the Actions tab or `gh workflow run CI`.
+# One run per pull request update and one per push to main. CI used to run twice for a branch
+# push (once for the push, once for the PR on the same commit); the PR run is the contract, so
+# `push` is scoped to main and tags are covered by release.yml's reusable call.
+# workflow_dispatch stays for a manual rerun from the Actions tab or `gh workflow run CI`.
 on:
   push:
     branches: [main]
@@ -21,17 +21,14 @@ permissions:
   contents: read
 
 jobs:
-  # Both Python versions are load-bearing, not a duplicate of each other: 3.11 is the floor
-  # pyproject declares (requires-python = ">=3.11") and 3.13 is a current release. This was
-  # previously two separate workflow FILES, which drifted -- they pinned different versions
-  # of the same two actions -- so they are one matrix now. The 3.13 leg also measures branch
-  # coverage; 3.11 proves the floor, not the report.
+  # One interpreter, one install. This job used to be a 3.11 x 3.13 matrix whose legs both
+  # pip-installed the same hand-typed line (`pysubs2==1.8.1`, because 1.9 needs 3.12) -- so the
+  # 3.13 leg tested a pairing that shipped nowhere, while the image ran 3.11 with 1.8.1 anyway.
+  # The matrix is gone: pyproject's floor, the image base and this job are all 3.13 (tests/
+  # test_build_versions.py fails if they drift), and the test tools' versions live in
+  # pyproject's `test` dependency group, resolved once by uv.lock.
   test:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false # a 3.11-only break is exactly what the floor leg exists to find
-      matrix:
-        python: ["3.11", "3.13"]
     # Without this a hung job holds a runner for GitHub's six-hour default.
     timeout-minutes: 20
     steps:
@@ -40,36 +37,28 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: "${{ matrix.python }}"
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      # pysubs2 and jellyfish are import-time dependencies of the suite; without them every
-      # test module fails at collection and this job never really ran. faster_whisper is
-      # stubbed in tests (test_generate) and webrtcvad is monkeypatched (test_vad), so
-      # neither is installed here.
-      # Pinned, with scripts/check.sh pinning the same versions: a new release of a test tool
-      # must not fail a build on its own. pysubs2 1.9 needs Python 3.12; 1.8.1 is the newest that
-      # installs on the 3.11 leg (and is what the images' Python 3.11 resolves to).
-      # pytest-xdist runs the suite on every runner core (-n auto below): the test jobs were the
-      # slowest required checks at ~6.5 min, and every PR waits on them.
-      # rapidfuzz is a DEV-side tool, not an image dependency: tools/gold imports it, and
-      # test_gold_tools/test_gold_compare_runs gate on pytest.importorskip("rapidfuzz"). While it
-      # was installed only ad hoc, those tests skipped here and the job still went green -- the
-      # scorer's comparison logic, which is how an accuracy change is judged, ran untested.
-      - run: pip install pytest==9.2.0 pytest-xdist==3.9.0 pysubs2==1.8.1 jellyfish==1.3.0 rapidfuzz==4.0.1
-      - if: matrix.python == '3.13'
-        run: pip install pytest-cov==7.1.0
+          python-version: "3.13"
+      # uv is installed from PyPI, pinned, not through another third-party action: it is one
+      # binary, and release.yml already prefers three lines of shell to a new action that
+      # would itself need a pin and a review. The version is the Dockerfile's deps stage's, so
+      # the installer that read the lock inside the image is the installer CI reads it with.
+      - run: pip install uv==0.11.14
+      # pysubs2 and jellyfish come from the project's own dependencies -- the same two the
+      # image's export installs -- so the suite no longer runs against a dependency set the
+      # shipped image never uses. faster_whisper is stubbed in tests (test_generate) and
+      # webrtcvad is monkeypatched (test_vad), so neither is installed here.
+      - name: Install
+        run: uv sync --frozen --group test
+        env:
+          # The interpreter is setup-python's; uv must not quietly download another 3.13.
+          UV_PYTHON_DOWNLOADS: never
       # pyproject's [tool.pytest.ini_options] already sets addopts = "-q" and testpaths.
-      # Branch coverage lives in [tool.coverage.*]; a report is evidence, not a gate yet.
+      # Branch coverage lives in [tool.coverage.*]: covering a path no test takes is the failure
+      # this project fears, and with one leg the report no longer belongs to one of two.
+      # It is evidence, not a merge gate yet.
       - name: Test
-        run: |
-          if [ "${{ matrix.python }}" = "3.13" ]; then
-            pytest -n auto --cov=dubtitlerr --cov-branch --cov-report=term --cov-report=xml
-          else
-            pytest -n auto
-          fi
-      - if: matrix.python == '3.13'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        run: uv run --frozen --group test pytest -n auto --cov=dubtitlerr --cov-branch --cov-report=term --cov-report=xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-xml
           path: coverage.xml
@@ -82,18 +71,22 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        with: { python-version: "3.13", cache: pip, cache-dependency-path: pyproject.toml }
-      - run: pip install ruff==0.17.5
+        with: { python-version: "3.13" }
+      - run: pip install uv==0.11.14
+      # ruff's version is pyproject's `lint` dependency group, pinned exactly in uv.lock. It
+      # used to be a literal here and a second literal in scripts/check.sh, with a comment
+      # asking a human to keep them in step.
+      - run: uv sync --frozen --group lint
       # The whole tree, not a hand-maintained file list. The previous list named ten modules
       # and had stopped covering thirteen others as the repo grew -- including
       # the review server (dubtitlerr/review/review_server.py), an authenticated HTTP write surface that runs as root, and
       # decisions.py, which holds every human verdict. ruff's config lives in pyproject
       # (line-length, rule selection, the *.md exclude), so "." is the honest argument.
-      - run: ruff check .
+      - run: uv run --frozen --group lint ruff check .
       # The same gate scripts/check.sh runs. The formatter's exclude list in pyproject is a
       # documented baseline (files that predate this gate), so this fails only on a NEW
       # unformatted file or on a baselined file that was edited and can now be formatted.
-      - run: ruff format --check .
+      - run: uv run --frozen --group lint ruff format --check .
 
   # The Svelte app's compiler, formatter, unit tests and production build. Split out of
   # review-ui so a TypeScript error fails in ~1 minute instead of after a Playwright install
@@ -124,8 +117,19 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        with: { python-version: "3.13", cache: pip, cache-dependency-path: pyproject.toml }
-      - run: pip install pysubs2==1.8.1 jellyfish==1.3.0
+        with: { python-version: "3.13" }
+      - run: pip install uv==0.11.14
+      # playwright.config.ts starts the fixture server as `python3 tests/fixture_server.py`, and
+      # that server imports the package itself -- so this job needs the project's runtime
+      # dependencies in the versions the image carries, which is what `uv sync --frozen` gives
+      # it. It used to be a hand-typed `pip install pysubs2==1.8.1 jellyfish==1.3.0`, a third
+      # copy of a pin that already lived in the Dockerfile and in check.sh.
+      - run: uv sync --frozen
+        env:
+          UV_PYTHON_DOWNLOADS: never
+      # Put that environment first on PATH so every later `python3` -- including the one
+      # playwright spawns -- is the 3.13 that owns pysubs2 and jellyfish.
+      - run: echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: npm ci
         working-directory: web
@@ -168,7 +172,9 @@ jobs:
       # Scans uv.lock directly, not pyproject.toml -- the maintainer's own gate hands
       # osv-scanner 2.5.1 pyproject.toml, which has no extractor in that version
       # (filed upstream). uv.lock is the scannable lockfile artifact and already scans
-      # clean (35 packages / 0 vulnerabilities, verified manually 2026-08-24).
+      # clean (35 packages / 0 vulnerabilities, verified manually 2026-08-24). Since the image
+      # installs the lock's own export rather than a hand-typed pair, this scan now describes
+      # the packages the image runs.
       - uses: google/osv-scanner-action/osv-scanner-action@6e4298ebc4db23e847df9b2e2de2939d6f066c67 # v2.5.1
         with:
           scan-args: |-
@@ -186,7 +192,12 @@ jobs:
       - name: Build the image
         run: docker build -f Dockerfile -t dubtitlerr:ci .
       - name: Smoke-test the image
-        run: docker run --rm --entrypoint python3 dubtitlerr:ci -m dubtitlerr --version
+        run: |
+          docker run --rm --entrypoint python3 dubtitlerr:ci -m dubtitlerr --version
+          # The image must import under the interpreter CI tested and the packages the lock
+          # resolved. A base image or an export drifting away from the suite otherwise surfaces
+          # first in production, where the only symptom is a half-written sidecar.
+          docker run --rm --entrypoint python3 dubtitlerr:ci -c "import sys, pysubs2, jellyfish; assert sys.version_info[:2] == (3, 13), sys.version; print('image python', sys.version.split()[0], 'pysubs2', pysubs2.VERSION)"
 
   # The shells are the most fragile surface in the tree and most of them are not Python.
   # shellcheck catches the quoting and variable mistakes that only fail on a live sweep.

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/SaxxyToo/DubTitlerr/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SaxxyToo/DubTitlerr/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/SaxxyToo/DubTitlerr?sort=semver&label=release)](https://github.com/SaxxyToo/DubTitlerr/releases)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![License: GPL-3.0](https://img.shields.io/github/license/SaxxyToo/DubTitlerr)](LICENSE)
 [![Status: beta](https://img.shields.io/badge/status-beta-orange)](#status)
 [![Fork of XenaRathon/DubTitlerr](https://img.shields.io/badge/fork%20of-XenaRathon%2FDubTitlerr-informational)](https://github.com/XenaRathon/DubTitlerr)
@@ -110,7 +110,7 @@ One image is built from this repository; each release publishes it to GHCR (see 
 
 | Image | Size | Contains | ASR |
 | --- | --- | --- | --- |
-| `dubtitlerr` (`Dockerfile`) | under 1 GB | `python:3.11-slim` + ffmpeg, mkvtoolnix, libarchive-tools, wamerican, tzdata, pysubs2, jellyfish + the review UI + the pipeline scripts | `ASR_BACKEND=endpoint` |
+| `dubtitlerr` (`Dockerfile`) | under 1 GB | `python:3.13-slim` + ffmpeg, mkvtoolnix, libarchive-tools, wamerican, tzdata, the runtime packages `uv.lock` resolves (pysubs2, jellyfish) + the review UI + the pipeline scripts | `ASR_BACKEND=endpoint` |
 
 ```sh
 # pull the published release
@@ -200,7 +200,9 @@ The goal is dub subtitles that match the official dub captions from the major st
 
 Beta. The endpoint backend and sidecar delivery are newer than the rest of the pipeline and have been run on a full library pass, not just unit tests. The version stamps are real — a change that raises one re-processes affected episodes — so pin a tag rather than tracking `main`.
 
-CI runs the Python suite on 3.11 and 3.13 with branch coverage, the Svelte checks and Playwright browser suite, shellcheck, CodeQL, dependency review, a `Dockerfile` build and a documentation link check. Security reports go through [private advisories](https://github.com/SaxxyToo/DubTitlerr/security/advisories/new); contributions follow [CONTRIBUTING.md](CONTRIBUTING.md).
+CI runs the Python suite on 3.13 -- the image's own interpreter, against the package versions
+`uv.lock` resolves -- with branch coverage, the Svelte checks and Playwright browser suite,
+shellcheck, CodeQL, dependency review, a `Dockerfile` build and a documentation link check. Security reports go through [private advisories](https://github.com/SaxxyToo/DubTitlerr/security/advisories/new); contributions follow [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

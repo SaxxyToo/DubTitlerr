@@ -10,7 +10,9 @@ GPL-3.0. Keep the upstream credit.
 
 ## Setup
 
-- **Python 3.11 or newer.** `uv` is what the checks use; `pip install -e ".[dev]"` works too.
+- **Python 3.13 or newer.** That is the image's interpreter, what CI tests, and what
+  `scripts/check.sh` runs: one version, not a range. `uv` is what the checks use;
+  `pip install -e ".[dev]"` works too.
   In-process ASR (`ASR_BACKEND=local`) needs the `local` extra, so a machine that runs the
   pipeline locally installs `.[dev,local]`; endpoint-only work and the test suite do not.
 - **ffmpeg and mkvtoolnix** if you are exercising the pipeline (the images bake both in).
@@ -42,7 +44,8 @@ scripts/check.sh --dash   # also the shell loops under dash (needs Docker)
 scripts/install-hooks.sh  # optional: a pre-commit hook that runs check.sh --fast (ruff only)
 ```
 
-Both must finish clean before a PR. CI runs the same gate on Python 3.11 and 3.13, plus the review
+Both must finish clean before a PR. CI runs the same gate on Python 3.13 -- the image's own
+interpreter, with the package versions uv.lock resolves -- plus the review
 UI's svelte-check, build, unit tests and Playwright suite.
 
 If you touched the web UI:

@@ -13,6 +13,8 @@ import fnmatch
 import os
 import re
 
+import tomllib  # stdlib since 3.11; ruff files it as third-party because target-version is py39
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # modules gen_loop.sh / container_run.sh actually run inside the container (as `python3 -m ...`)
 ENTRYPOINTS = [
@@ -298,6 +300,11 @@ def test_the_image_runs_as_root_on_purpose():
 # Jimaku entries ship). Pin them here so dropping one is a test failure, not a field failure.
 
 RUNTIME_APT = {"ffmpeg", "mkvtoolnix", "libarchive-tools", "wamerican", "tzdata"}
+# The image no longer names its Python packages: the build exports uv.lock and installs that
+# file with --require-hashes (tests/test_build_versions.py asserts that shape). What still has
+# to hold is that the lock carries the two packages the pipeline imports at module load -- a
+# missing one is an ImportError on container start, which is the qc.py failure this file is
+# about, and the export cannot add a package the lock does not have.
 RUNTIME_PIP = {"pysubs2", "jellyfish"}
 
 
@@ -308,23 +315,15 @@ def _apt_packages(body):
     return out
 
 
-def _pip_packages(body):
-    out = set()
-    for m in re.finditer(r"pip install\s+(.*?)(?:&&|\|\||\)|$)", body, re.M):
-        for token in m.group(1).split():
-            if token.startswith("-"):
-                continue
-            # A pinned install (`pysubs2==1.8.1`) is the same package as a bare one: what this
-            # test checks is that the image HAS it. The name is recorded so the assertion stays
-            # about the package set; tests/test_dockerfile_pins.py checks the pin itself.
-            out.add(re.split(r"[=<>!~\[]", token, maxsplit=1)[0])
-    return out
+def _locked_package_names():
+    with open(os.path.join(ROOT, "uv.lock"), "rb") as handle:
+        return {package["name"] for package in tomllib.load(handle)["package"]}
 
 
 def test_the_image_installs_the_runtime_packages():
     body = _dockerfile()
     missing_apt = RUNTIME_APT - _apt_packages(body)
-    missing_pip = RUNTIME_PIP - _pip_packages(body)
+    missing_pip = RUNTIME_PIP - _locked_package_names()
     assert not missing_apt and not missing_pip, f"image lacks apt {sorted(missing_apt)} pip {sorted(missing_pip)}"
 
 
