@@ -67,6 +67,38 @@ def test_undo_restores_the_file_byte_for_byte_and_verifies_it(tmp_path):
     assert open(path, "rb").read() == before
 
 
+def test_undo_is_one_step(tmp_path):
+    stem, path = fixable_episode(tmp_path)
+    sf.apply(stem)
+    assert sf.undo(stem)["undone"] is True
+    assert not os.path.exists(path + sf.BACKUP_SUFFIX)
+    assert sf.undo(stem)["reason"] == "nothing to undo for this episode"
+
+
+def test_undo_never_puts_an_older_subtitle_over_a_rebuilt_one(tmp_path):
+    """The pipeline rebuilt the episode after the fix: its file stays, and the old copy goes."""
+    stem, path = fixable_episode(tmp_path)
+    sf.apply(stem)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write("; rebuilt\n")
+    newer = open(path, "rb").read()
+
+    res = sf.undo(stem)
+
+    assert res["undone"] is False and "changed since" in res["reason"]
+    assert open(path, "rb").read() == newer
+    assert not os.path.exists(path + sf.BACKUP_SUFFIX)
+
+
+def test_undo_is_refused_when_what_was_applied_is_unknown(tmp_path):
+    stem, path = fixable_episode(tmp_path)
+    sf.apply(stem)
+    fixed = open(path, "rb").read()
+    artifact_store.delete(stem, sf.APPLIED_KIND)
+    assert sf.undo(stem)["undone"] is False
+    assert open(path, "rb").read() == fixed
+
+
 def test_undo_with_nothing_to_undo_says_so(tmp_path):
     stem, _path = fixable_episode(tmp_path)
     res = sf.undo(stem)
