@@ -57,3 +57,17 @@ def test_a_lowercase_name_gets_its_capital():
 def test_only_translation_tracks_are_read():
     cards = _cards((10.0, 12.0, "Amani's here."))
     assert tn.apply(cards, [_track((11.0, 13.0, "I met Amane."), role=reftracks.ROLE_DUB)], [], ORDINARY) == 0
+
+
+def test_between_two_equally_close_names_the_nearest_line_wins():
+    """The choice came from a set, so it changed from run to run (#511)."""
+    far, near = (4.0, 5.0, "Then came Amano again."), (11.0, 13.0, "I met Amane at the station.")
+    for events in ((far, near), (near, far)):
+        cards = _cards((10.0, 12.0, "Amani's here."))
+        assert tn.apply(cards, [_track(*events)], [], ORDINARY) == 1
+        assert cards[0]["text"] == "Amane's here."
+
+
+def test_the_choice_follows_the_order_given():
+    assert tn.snap_text("Amani left.", ["Amano", "Amane"], ORDINARY, set())[0] == "Amano left."
+    assert tn.snap_text("Amani left.", ["Amane", "Amano"], ORDINARY, set())[0] == "Amane left."
