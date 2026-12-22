@@ -90,7 +90,7 @@ fi
 # state. The store's own files are excluded -- artifacts.db came from ".backup" above, and a
 # -wal/-shm pair left by the live process must not be mixed into a different snapshot.
 rsync -a \
-    --exclude 'artifacts.db' --exclude 'artifacts.db-wal' --exclude 'artifacts.db-shm' \
+    --exclude '/backups' --exclude 'artifacts.db' --exclude 'artifacts.db-wal' --exclude 'artifacts.db-shm' \
     "$CONFIG_DIR/" "$OUT/"
 # rsync gave $OUT the config folder's date. After an idle stretch that is past the retention below, and the
 # snapshot just made would be the first one pruned.

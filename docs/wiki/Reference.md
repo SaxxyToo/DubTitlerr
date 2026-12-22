@@ -310,12 +310,14 @@ every row plain again and marks the store format 1.
 **`artifacts.db` is the one file that must be in the config-volume backup.** Before P39 the
 per-episode state lived beside the media, so a media-tree backup carried it; now a media backup
 carries only the media and the delivered subtitles. Losing the config volume costs a full
-re-transcription of every episode and destroys the review-queue evidence. `deploy/dubtitlerr-config-backup.sh`
+re-transcription of every episode and destroys the review-queue evidence. The container saves daily snapshots in
+`$CONFIG_DIR/backups` ([automatic backups](Installation.md#automatic-backups)). They share its disk, so for a
+copy elsewhere mirror that folder, or use the host script: `deploy/dubtitlerr-config-backup.sh`
 (systemd `deploy/dubtitlerr-config-backup.{service,timer}`) snapshots the config volume daily and
 takes the store through `sqlite3 ".backup"`, which is consistent while the pipeline is running —
 a plain `cp` of a live WAL database needs its `-wal`/`-shm` pair and can still tear. To restore,
-stop the container, put the snapshot's `artifacts.db` back as `$CONFIG_DIR/artifacts.db`, and
-start it; the rows are the episode state.
+stop the container, delete `artifacts.db-wal` and `artifacts.db-shm`, put the snapshot's `artifacts.db` back as
+`$CONFIG_DIR/artifacts.db`, and start it; the rows are the episode state.
 
 Why: the media tree used to carry 11–13 artifacts per episode (~8,477 files, 316 MB, measured
 2026-11-22). It is NFS-backed, so each entry also costs scan, sweep and backup metadata

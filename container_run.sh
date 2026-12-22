@@ -67,6 +67,10 @@ export PROCESSING_STATE_FILE
 export PROCESSING_POLL_INTERVAL
 PROCESSING_BOOT_DEFAULT=paused
 export PROCESSING_BOOT_DEFAULT
+# A snapshot of the config folder before an update changes any file in it (#560). Never a reason not to start.
+if [ -f "$APP_DIR/dubtitlerr/core/config_backup.py" ]; then
+	python3 -m dubtitlerr.core.config_backup boot || true
+fi
 # >>> stored settings
 # First the one-time import of an old runtime.env (idempotent). Then the container- and server-scope settings from settings.json /
 # secrets.json, exported BEFORE the defaults below and before any child
@@ -193,6 +197,19 @@ notify_send() {
 ) &
 merge_pid=$!
 
+backup_pid=
+# One snapshot of the config folder a day, paused or not (#560). It only reads what the loops write.
+if [ -f "$APP_DIR/dubtitlerr/core/config_backup.py" ]; then
+	(
+		while :; do
+			sleep_unless_stopped 3600
+			if stop_requested; then break; fi
+			python3 -m dubtitlerr.core.config_backup due || true
+		done
+	) &
+	backup_pid=$!
+fi
+
 # review server in the background. [S-8]: its failure must not take down the container, so
 # it is a restart loop inside a subshell rather than a bare launch -- a port already in use
 # or an unwritable token directory is an annoyance to be logged and retried, never an outage
@@ -271,7 +288,7 @@ if stop_requested; then
 fi
 
 # gen_loop died on its own: fail loud (container exits, the restart policy restarts it).
-kill "$merge_pid" "$review_pid" 2>/dev/null
+kill "$merge_pid" "$review_pid" $backup_pid 2>/dev/null
 notify_send --event pass.failed --loop generate \
 	--summary "generate loop exited (rc=$rc) — the container is restarting" \
 	--detail '{"stage":"generate","reason":"loop-exited"}'

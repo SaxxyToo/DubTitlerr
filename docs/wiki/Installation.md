@@ -216,11 +216,39 @@ glossaries, settings or keys from anyone else.
 | `settings.json`, `secrets.json`, `users.json`, `apikey` | Your settings, provider keys, accounts and API key | **Yes**, and keep the copy private |
 | `anime_order.txt`, `schedule.json`, `requests/`, `processing.json` | Show order, schedule, queue, and whether it is paused | Useful |
 | `wiki_cache/`, `heartbeat.json`, `effective.env` | Rebuilt when needed | No |
+| `backups/` | Daily snapshots, see below | Copy this folder to another disk |
 | `*.lock`, `migrations.json`, `apikey.retired`, `review_token` | Internal. Leave them alone | With the rest |
 
 **Editing over a network share:** the show order (`anime_order.txt`) and `glossaries/` belong to the file owner you
 set (`99:100` on Unraid), so you can open and change them. Everything else belongs to `root` on purpose,
 because it holds keys, accounts and settings. Change those on the web page.
+
+### Automatic backups
+
+DubTitlerr saves a snapshot of this folder in `backups/` once a day, and before the first start of a new
+version. It keeps the newest seven and makes none while nothing changes. There is nothing to set up. Each one is
+about as large as `artifacts.db` and your settings together.
+
+**They are on the same disk,** so they help after a bad update, a mistake or a damaged file, but not when the
+disk dies. Copy `backups/` to another disk or server as well. It holds your keys and accounts, so keep the
+copy private. If a backup fails, the log says why and a **Pass failed** notification is sent.
+
+To go back to one:
+
+1. Stop the container.
+2. List the snapshots, using your own appdata path and the version you want to run:
+
+   ```bash
+   docker run --rm -v /mnt/user/appdata/dubtitlerr:/config --entrypoint python3 \
+     ghcr.io/saxxytoo/dubtitlerr:latest -m dubtitlerr.core.config_backup list
+   ```
+
+3. Run the same command with `restore` and the name in place of `list`.
+4. Start the container.
+
+What the restore replaces is saved as one more snapshot first, so you can undo it the same way. Files made
+since the snapshot stay. If you changed `GLOSSARY_DIR`, `DECISIONS_DIR` or `ARTIFACT_STORE`, pass them and their
+folders too.
 
 `artifacts.db-wal` and `artifacts.db-shm` belong to `artifacts.db`. Stop the container before copying the
 folder, so the three match.
