@@ -29,6 +29,7 @@ from __future__ import annotations
 import hashlib
 import os
 
+from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write_bytes
 from dubtitlerr.pipeline import gate_fix
 
 BACKUP_SUFFIX = ".safefix.bak"
@@ -170,10 +171,7 @@ def _restore(keep: str, path: str) -> bool:
     try:
         with open(keep, "rb") as src:
             data = src.read()
-        tmp = path + ".safefix.tmp"
-        with open(tmp, "wb") as dst:
-            dst.write(data)
-        os.replace(tmp, path)
+        atomic_write_bytes(path, data, mode=MODE_KEEP)
         return True
     except OSError:
         return False

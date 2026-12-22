@@ -351,8 +351,9 @@ def known_stems() -> list:
 
 
 def _resolve(stem: str):
-    """The stem, only if it is one we already knew about. Never trust the client's path."""
-    return stem if stem in known_stems() else None
+    """OUR copy of the stem, only if it is one we already knew about. Never trust the client's path: what
+    comes back is the entry from the library walk, not the string that was sent."""
+    return next((known for known in known_stems() if known == stem), None)
 
 
 def _store_for(stem: str, cache: dict) -> dict:
@@ -864,6 +865,18 @@ def handle_apply(stem: str) -> dict:
     return review_apply.apply_episode(ep, store, apply=True)
 
 
+def handle_safe_fix(stem: str, apply: bool = False, undo: bool = False) -> dict:
+    """#520: preview, apply or undo the safe-fix batch, for an episode of this library only."""
+    ep = _resolve(stem)
+    if ep is None:
+        return {"error": "unknown episode"}
+    if not (apply or undo):
+        return review_safe_fix.handle(ep)
+    with _WRITE_LOCK:  # two clicks must not copy a half-fixed file over the one undo step
+        forget(ep)  # the file and its stamp change, so the cached queue is stale
+        return review_safe_fix.undo(ep) if undo else review_safe_fix.handle(ep, apply=True)
+
+
 # --- HTTP ----------------------------------------------------------------------------
 # route() is the entire request surface and is a pure function of (method, path, body,
 # token), so every test drives it directly and no socket is ever opened in the suite.
@@ -1238,9 +1251,9 @@ def _route(method: str, path: str, bare: str, body: dict, decision, client: str,
     # #520: the safe-fix batch. A dry run is the preview; `apply` writes it, keeps one copy and
     # re-opens the episode for mux. `/api/safe-fix/undo` is the single step back.
     if method == "POST" and path == "/api/safe-fix":
-        return 200, review_safe_fix.handle(str(body.get("stem", "")), apply=bool(body.get("apply")))
+        return 200, handle_safe_fix(str(body.get("stem", "")), apply=body.get("apply") is True)
     if method == "POST" and path == "/api/safe-fix/undo":
-        return 200, review_safe_fix.undo(str(body.get("stem", "")))
+        return 200, handle_safe_fix(str(body.get("stem", "")), undo=True)
     if method == "GET" and bare in ("/api/requests", "/api/schedule"):
         return review_requests.handle("GET", bare, body, anime_root=_anime_root())
     if bare in (

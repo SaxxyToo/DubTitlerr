@@ -7,11 +7,13 @@ imported rather than copied so the two suites cannot drift about what a fixable 
 
 import os
 
+import pytest
 import store_seed
 from test_gate_fix import LONG_LINE, padded, read, write_episode
 
 from dubtitlerr.core import artifact_store
 from dubtitlerr.review import review_safe_fix as sf
+from dubtitlerr.review import review_server as rs
 
 
 def fixable_episode(tmp_path, stem="ep01"):
@@ -96,3 +98,33 @@ def test_handle_previews_by_default_and_applies_on_request(tmp_path):
 
     assert sf.handle(stem, apply=True)["applied"] is True
     assert open(path, "rb").read() != before
+
+
+@pytest.mark.parametrize("path", ["/api/safe-fix", "/api/safe-fix/undo"])
+def test_the_routes_never_touch_a_file_outside_the_library(tmp_path, monkeypatch, path):
+    """The stem comes from the browser. One the library walk did not find is refused before any file is opened."""
+    stem, artifact = fixable_episode(tmp_path)
+    before = open(artifact, "rb").read()
+    monkeypatch.setattr(rs, "known_stems", list)
+    for name in ("attempt", "load_artifact"):
+        monkeypatch.setattr(sf.gate_fix, name, lambda *a, **k: pytest.fail("a file was opened"))
+    for sent in (stem, "/etc/passwd", stem + "/../ep01", ""):
+        assert rs._route("POST", path, path, {"stem": sent, "apply": True}, None, "", {})[1] == {"error": "unknown episode"}
+    assert open(artifact, "rb").read() == before and not os.path.exists(artifact + sf.BACKUP_SUFFIX)
+
+
+def test_the_routes_work_on_a_library_episode_and_only_true_applies(tmp_path, monkeypatch):
+    stem, artifact = fixable_episode(tmp_path)
+    os.chmod(artifact, 0o664)
+    before = open(artifact, "rb").read()
+    monkeypatch.setattr(rs, "known_stems", lambda: [stem])
+
+    def post(path, **body):
+        return rs._route("POST", path, path, {"stem": stem, **body}, None, "", {})[1]
+
+    assert post("/api/safe-fix", apply="false")["would_pass"] is True
+    assert open(artifact, "rb").read() == before
+    assert post("/api/safe-fix", apply=True)["applied"] is True
+    assert post("/api/safe-fix/undo")["verified"] is True
+    assert open(artifact, "rb").read() == before
+    assert os.stat(artifact).st_mode & 0o777 == 0o664  # undo keeps the file readable for the media server
