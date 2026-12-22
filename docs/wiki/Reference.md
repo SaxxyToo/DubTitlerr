@@ -1042,6 +1042,10 @@ then the show keeps its earlier glossary. Approving stores a copy, and that copy
 - A name the wiki does not list is left alone until you answer: it is never changed to another name, and
   no other word is changed to it. **Keep** makes it a name like any other.
 - A suspected mishearing is corrected only after **Keep**.
+- Words the show made up and writes in lowercase ("cyberware") are listed under terms, without a wiki page.
+  Repair is told about them; nothing is changed to one by a guess. Song lyrics are left out.
+- A mishearing can also be a first name from the English word list ("Conan" for Kounen) or a two-word name
+  heard as one ("Jufa" for Ju Fa). A name of three letters needs more evidence than a longer one.
 - What a person decided in the earlier glossary is kept. Automatic guesses are not.
 - **Withdraw approval** puts the earlier glossary back.
 

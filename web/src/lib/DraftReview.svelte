@@ -257,11 +257,13 @@
             {@const dropped = draft.decisions[fold(entry.name)] === 'drop'}
             <li class:dropped>
               <div>
-                <a
-                  href={pageUrl(draft.wiki, entry.wiki_page ?? entry.name)}
-                  target="_blank"
-                  rel="noreferrer noopener">{entry.name}</a
-                >
+                {#if entry.wiki_page}
+                  <a href={pageUrl(draft.wiki, entry.wiki_page)} target="_blank" rel="noreferrer noopener"
+                    >{entry.name}</a
+                  >
+                {:else}
+                  <strong>{entry.name}</strong>
+                {/if}
                 {#if entry.short_names || entry.also_called}<span class="page-sub"
                     >{[...(entry.short_names ?? []), ...(entry.also_called ?? [])].join(', ')}</span
                   >{/if}

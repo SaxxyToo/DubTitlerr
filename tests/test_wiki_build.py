@@ -18,6 +18,7 @@ def words(tmp_path, monkeypatch):
     path.write_text("light\nking\ndemon\nstark\nthe\nwatch\ngrave\nsaid\nwent\nrunner\n")
     monkeypatch.setattr(glossary, "WORDLIST_PATH", str(path))
     monkeypatch.setattr(glossary, "_WORDS", None)
+    monkeypatch.setattr(glossary, "_ORDINARY", None)
     monkeypatch.setattr(wiki_build, "PAUSE", 0)
 
 
@@ -115,6 +116,7 @@ def test_a_word_that_may_be_somebody_else_is_never_a_mishearing(word, extra):
 
 def test_an_english_word_is_never_a_mishearing(monkeypatch):
     monkeypatch.setattr(glossary, "_WORDS", {"dammit"})
+    monkeypatch.setattr(glossary, "_ORDINARY", {"dammit"})
     ep = episode("I saw Damit.", "Is Damit here?", heard=[(0, "Dammit"), (1, "Dammit")])
     assert not any(e.get("misheard_as") for e in build({"Damit": page("character")}, [ep]))
 
@@ -270,3 +272,72 @@ def test_a_wiki_that_does_not_know_the_show_is_reported_with_a_better_one(show, 
     assert draft["better_wiki"] == "https://y/api.php" and draft["wiki"] == "https://x/api.php"
     monkeypatch.setattr(wiki_build.wiki_discover, "discover", lambda show: found[:2])
     assert wiki_build.run(gloss, media)["better_wiki"] is None
+
+
+# --- terms, short names and names run together ---
+
+
+def word_list(monkeypatch, tmp_path, *entries):
+    path = tmp_path / "other-words"
+    path.write_text("\n".join(entries))
+    monkeypatch.setattr(glossary, "WORDLIST_PATH", str(path))
+    monkeypatch.setattr(glossary, "_WORDS", None)
+    monkeypatch.setattr(glossary, "_ORDINARY", None)
+
+
+def test_a_word_the_show_made_up_is_a_term_without_a_wiki_page():
+    lines = ["The nanoskin is torn."] * 3
+    pages = {"Brakk": page("place")}
+    out = named(build(pages, [episode(*lines), episode(*lines)]))
+    assert out["nanoskin"] == {"name": "nanoskin", "kind": "term", "used": 6, "episodes": 2}
+    assert "nanoskin" not in named(build(pages, [episode(*lines, *lines)])), "one episode is not a habit"
+
+
+@pytest.mark.parametrize("word", ["watches", "runners", "lighted", "kingly", "demon-watch", "sayin"])
+def test_ordinary_words_with_an_ending_are_no_terms(word, monkeypatch, tmp_path):
+    word_list(monkeypatch, tmp_path, "light", "king", "demon", "watch", "runner", "saying", "the")
+    lines = [f"The {word} went."] * 4
+    assert word not in named(build({"Brakk": page("place")}, [episode(*lines), episode(*lines)]))
+
+
+def test_a_mishearing_of_a_term_is_found_whatever_its_case():
+    lines = ["The nanoskin is torn."] * 3
+    eps = [episode(*lines, heard=[(0, "manoskin"), (1, "Manoskin")]), episode(*lines)]
+    assert named(build({"Brakk": page("place")}, eps))["nanoskin"]["misheard_as"] == [
+        {"heard": "manoskin", "means": "nanoskin", "times": 2, "confirmed": 2}
+    ]
+
+
+def test_a_first_name_from_the_word_list_can_be_a_mishearing(monkeypatch, tmp_path):
+    word_list(monkeypatch, tmp_path, "Conan", "king", "went")
+    heard = [(0, "Conan"), (1, "Conan")]
+    out = named(build({"Kounan": page("character")}, [episode("I saw Kounan.", "Then Kounan went.", heard=heard)]))
+    assert [m["heard"] for m in out["Kounan"]["misheard_as"]] == ["Conan"]
+
+
+@pytest.mark.parametrize(("times", "found"), [(4, False), (5, True)])
+def test_a_three_letter_name_needs_more_proof(times, found):
+    lines = ["I saw Zao."] * 5
+    out = named(build({"Zao": page("character")}, [episode(*lines, heard=[(i, "Zau") for i in range(times)])]))
+    assert ("misheard_as" in out["Zao"]) is found
+
+
+def test_a_two_word_name_heard_as_one_word():
+    lines = ["Then Ju Fa went."] * 2
+    out = named(build({"Ju Fa": page("character")}, [episode(*lines, heard=[(0, "Jufa"), (1, "Jufa")])]))
+    assert out["Ju Fa"]["misheard_as"] == [{"heard": "Jufa", "means": "Ju Fa", "times": 2, "confirmed": 2}]
+
+
+def test_a_lowercase_term_is_known_but_nothing_is_changed_to_it_by_a_guess():
+    from dubtitlerr.glossary import draft
+
+    view = draft.view({"entries": [{"name": "nanoskin", "kind": "term", "used": 6, "episodes": 2}]})
+    assert view["phrases"] == ["nanoskin"] and view["names"] == []
+
+
+def test_song_lyrics_are_no_terms():
+    pages, spoken = {"Brakk": page("place")}, ["The nanoskin is torn."] * 2
+    romaji = [f"sekai no hikari kimi to {w}" for w in ("mata", "ima", "koko")]
+    out = named(build(pages, [episode(*romaji, "Sing the banzoo song", *spoken) for _ in range(6)]))
+    assert "sekai" not in out and "hikari" not in out, "romaji"
+    assert "banzoo" not in out, "the same line in every episode"

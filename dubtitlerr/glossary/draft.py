@@ -88,7 +88,8 @@ def view(data: dict, person: dict | None = None) -> dict:
     """The glossary this draft stands for: ``names``, ``phrases``, ``hard_fixes`` and ``protected``.
 
     A one-word name that is an ordinary English word ("Light") goes with the phrases: the model and the guards
-    then know it, and no other word is ever changed to it. The plural of a name is protected, or "Elrics" would
+    then know it, and no other word is ever changed to it. So does a word the show writes in lowercase
+    ("cyberware"). The plural of a name is protected, or "Elrics" would
     become "Elric". ``person`` is what somebody decided in the show's earlier glossary; an answer here wins."""
     said = data.get("decisions") or {}
     entries = [e for e in data["entries"] if said.get(name_key(e["name"])) != DROP]
@@ -99,7 +100,7 @@ def view(data: dict, person: dict | None = None) -> dict:
     written += [n for n in [*(person.get("names") or []), *(person.get("phrases") or [])] if said.get(name_key(n)) != DROP]
     names, phrases = [], []
     for f in dict.fromkeys(written):
-        (phrases if " " in f or glossary.is_english(fold(f)) else names).append(f)
+        (phrases if " " in f or f.islower() or glossary.is_english(fold(f)) else names).append(f)
     protected |= {n + "s" for n in names if not n.endswith("s")} | {n[:-1] for n in names if n.endswith("s") and len(n) > 5}
     fixes = {k: v for k, v in (person.get("hard_fixes") or {}).items() if said.get(heard_key(k, v)) != DROP}
     for m in (m for e in kept for m in e.get("misheard_as", [])):
