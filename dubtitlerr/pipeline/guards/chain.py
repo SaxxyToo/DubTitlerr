@@ -31,15 +31,10 @@ from dubtitlerr.pipeline.guards.style import (
     STYLE_CONTINUATION_BREAK,
     STYLE_CONTINUATION_CAP,
     STYLE_TONE_FLATTENED,
-    _accept_punct_case_only,
     _continuation_break,
     _continuation_cap,
-    _guard_terminal_punct,
-    _no_new_layout_fault,
     _tone_flattened,
     flips_negation,
-    is_punct_case_only,
-    terminal_punct_changed,
 )
 from dubtitlerr.pipeline.guards.tokens import fold_glyphs
 
@@ -179,7 +174,7 @@ def unsupported_edit(orig, new, ref, gloss=None):
     return len(n) > len(o)  # grew with nothing behind the added words
 
 
-def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=None, ref_role=None, next_text=None):
+def rejecting_guard(orig, new, ref, dur, gloss, prev_text=None, ref_role=None, next_text=None):
     """The name of the FIRST guard that refuses ``new`` for ``orig``, or None when accept_repair admits it. accept_repair is
     exactly ``rejecting_guard(...) is None``; the name is what the review queue records (key 'guard') so a human, and later
     measurements, can tell why a proposal was refused:
@@ -230,14 +225,8 @@ def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=No
     a reference or glossary word pass. It runs after ``negation_flip``, so every more specific
     refusal keeps its label.
 
-    ``punct_case_ok`` (default: REPAIR_ACCEPT_PUNCT_CASE_ONLY=1) gives a proposal that changes only case and punctuation two
-    allowances: it is not "unchanged" when the case differs (only for case changes that cannot change meaning: a sentence start,
-    i -> I, ok -> OK, a glossary spelling), and fits_card is replaced by "no NEW kind of layout fault and at most +2 characters".
-    The relaxed path is for punctuation ADDITIONS only ('.' and ',' added, see is_punct_case_only). NOTE the ordinary gate never
-    judges punctuation for MEANING: 'Let's eat, Grandma' -> 'Let's eat Grandma', a moved comma or '?' -> '.'
-    all pass, with the flag off as well as on; that is why the flag stays off unless a human audits a sample. Measured
-    on a real queue, 7 of 100 rejected proposals changed no word, and fits_card refuses an edit that makes an already over-cps
-    card worse in ANY dimension, so one added period on a dense card was refused. Every other guard still applies.
+    The gate never judges punctuation for MEANING: 'Let's eat, Grandma' -> 'Let's eat Grandma', a moved comma or '?' -> '.'
+    all pass.
 
     ``ref_role='dub'`` (R3) switches the reference from "a different translation" to "a transcript of this audio". A proposal
     whose every ADDED word appears in that card's dub-caption window is all-vouched: ref_borrow stops counting against it (the
@@ -250,15 +239,10 @@ def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=No
         return "empty"
     if fold_glyphs(new) == fold_glyphs(orig):
         return "unchanged"  # a curly<->straight quote swap is not an edit: the rendered text is identical
-    if punct_case_ok is None:
-        punct_case_ok = _accept_punct_case_only()
-    special = punct_case_ok and is_punct_case_only(orig, new, gloss, prev_text)
     if _continuation_cap(orig, new, prev_text, gloss):
         return STYLE_CONTINUATION_CAP  # a capital at a continuation: a case-only edit, so this runs before "unchanged"
-    if new.lower() == (orig or "").lower() and not special:
+    if new.lower() == (orig or "").lower():
         return "unchanged"  # nothing changed
-    if _guard_terminal_punct() and terminal_punct_changed(orig, new):
-        return "terminal_punct"  # a question became a statement (or the reverse), or an ellipsis became '.'/'!'
     if _continuation_break(orig, new, next_text):
         return STYLE_CONTINUATION_BREAK  # a period added before a lowercase continuation
     if _tone_flattened(orig, new):
@@ -276,7 +260,7 @@ def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=No
     # 8 -> 21 char 'For your information,' case. fits_card below still decides displayability.
     if not (LEN_RATIO_MIN <= ratio <= (DUB_VOUCHED_MAX_RATIO if vouched else LEN_RATIO_MAX)):
         return "length_ratio"  # added or dropped a clause
-    if not (_no_new_layout_fault(new, dur, orig) if special else fits_card(new, dur, orig)):
+    if not fits_card(new, dur, orig):
         return "fits_card"  # unreadable/undisplayable on THIS card
     # A deleted clause changes the meaning of the line and neither the length band nor the card
     # fit can see it. Under role=dub the reference IS the audio's transcript, so a word it lacks

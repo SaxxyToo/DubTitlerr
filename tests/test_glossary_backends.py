@@ -359,43 +359,28 @@ def _refused_setup(monkeypatch, tmp_path):
     return str(path)
 
 
-def test_a_refused_verify_exits_zero_by_default(monkeypatch, tmp_path, capsys):
-    """GUARD: unchanged default -- exit 0, no REFUSED line."""
+def test_a_refused_verify_exits_zero(monkeypatch, tmp_path, capsys):
+    """A refusal is a logged no-op: it must not stop the sweep."""
     path = _refused_setup(monkeypatch, tmp_path)
-    monkeypatch.delenv("VERIFY_REFUSE_EXIT", raising=False)
     monkeypatch.setattr("sys.argv", ["glossary_verify", path])
     with pytest.raises(SystemExit) as e:
         gv.main()
     assert e.value.code == 0 and "REFUSED" not in capsys.readouterr().out
 
 
-def test_a_refused_verify_exits_nonzero_with_a_final_refused_line_when_asked(monkeypatch, tmp_path, capsys):
-    path = _refused_setup(monkeypatch, tmp_path)
-    monkeypatch.setenv("VERIFY_REFUSE_EXIT", "1")
-    monkeypatch.setattr("sys.argv", ["glossary_verify", path])
-    with pytest.raises(SystemExit) as e:
-        gv.main()
-    assert e.value.code not in (0, None)
-    assert capsys.readouterr().out.strip().splitlines()[-1].startswith("REFUSED")
+def high(canon):
+    return {"canonical": canon, "confidence": "high", "dub_note": ""}
 
 
-def test_a_refused_acquire_exits_nonzero_when_asked_and_zero_otherwise(monkeypatch, tmp_path, capsys):
-    path = _refused_setup(monkeypatch, tmp_path)
-    monkeypatch.setattr("sys.argv", ["glossary_acquire", path, str(tmp_path)])
-    monkeypatch.delenv("VERIFY_REFUSE_EXIT", raising=False)
-    ga.main()  # returns normally: exit 0, as before
-    assert "REFUSED" not in capsys.readouterr().out
-    monkeypatch.setenv("VERIFY_REFUSE_EXIT", "1")
-    with pytest.raises(SystemExit) as e:
-        ga.main()
-    assert e.value.code not in (0, None) and capsys.readouterr().out.strip().splitlines()[-1].startswith("REFUSED")
+@pytest.mark.parametrize("term", ["D", "3", "G-5"])
+def test_a_term_with_fewer_than_two_letters_is_flagged_under_the_whole_word_guard(monkeypatch, term):
+    monkeypatch.setattr(ga, "is_expansion", lambda t, c: True)
+    new = gv.apply_results({"show": "S", "names": [term], "phrases": [], "hard_fixes": {}}, {term: high(f"Monkey {term}. Luffy")})
+    assert new["flagged"][term]["reason"] == "respelling-needs-review" and new["names"] == [term] and new["phrases"] == []
 
 
-def test_a_healthy_run_never_exits_nonzero_for_refusal(monkeypatch, tmp_path):
-    monkeypatch.setenv("VERIFY_REFUSE_EXIT", "1")
-    path = tmp_path / "S.json"
-    path.write_text('{"show": "S", "names": [], "phrases": []}')
-    monkeypatch.setattr("sys.argv", ["glossary_verify", str(path)])
-    with pytest.raises(SystemExit) as e:
-        gv.main()
-    assert e.value.code == 0  # "nothing pending" is not a refusal
+def test_two_letters_are_enough(monkeypatch):
+    monkeypatch.setattr(ga, "is_expansion", lambda t, c: True)
+    g = {"show": "S", "names": ["Jo", "D"], "phrases": [], "hard_fixes": {}}
+    assert "Jo March" in gv.apply_results(g, {"Jo": high("Jo March")})["phrases"]
+    assert "Monkey D. Luffy" not in gv.apply_results(g, {"D": high("Monkey D. Luffy")})["phrases"]

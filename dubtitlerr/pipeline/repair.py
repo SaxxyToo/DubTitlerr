@@ -147,11 +147,7 @@ from dubtitlerr.pipeline.guards.style import (
     STYLE_CONTINUATION_BREAK,
     STYLE_CONTINUATION_CAP,
     STYLE_TONE_FLATTENED,
-    _accept_punct_case_only,
-    _guard_terminal_punct,
     flips_negation,  # noqa: F401 - re-exported: tests call repair.flips_negation
-    is_punct_case_only,
-    terminal_punct_changed,  # noqa: F401 - re-exported
 )
 from dubtitlerr.pipeline.guards.tokens import (
     fold_glyphs,  # noqa: F401 - re-exported
@@ -537,8 +533,6 @@ def _process_episode(target):
     salvaged = 0  # replies refused for their line whose cut-down (name fix, or first word re-cased) was admitted
     transport_retries_at_start = transport_retries_total()
     dismissed_large_change = 0  # subset of rejected: recorded but kept out of the queue (REPAIR_AUTO_DISMISS_WORDS)
-    accepted_punct_case_only = 0  # repairs admitted only by REPAIR_ACCEPT_PUNCT_CASE_ONLY
-    rejected_terminal_punct = 0  # subset of rejected: REPAIR_GUARD_TERMINAL_PUNCT refused them
     # Subset of rejected: the cue-flow style guards refused them.
     rejected_style_continuation_break = 0
     rejected_style_tone_flattened = 0
@@ -827,15 +821,6 @@ def _process_episode(target):
             c["text"], new, ref, dur, gloss, prev_text, ref_role=ref_role, next_text=next_text
         )
         salvaged_from_refusal = ""  # set when this card ships a cut-down of a refused reply
-        if (
-            admitted
-            and ruling not in APPLYING
-            and _accept_punct_case_only()
-            and is_punct_case_only(c["text"], new, gloss, prev_text)
-            and rejecting_guard(c["text"], new, ref, dur, gloss, punct_case_ok=False, ref_role=ref_role, next_text=next_text)
-            is not None
-        ):
-            accepted_punct_case_only += 1  # admitted only because of REPAIR_ACCEPT_PUNCT_CASE_ONLY
         if not admitted:
             # A cue-flow style refusal can be a CASE-ONLY proposal (the continuation cap), which the
             # old `new.lower() != orig.lower()` test called "the verbatim echo". It is a real refusal
@@ -881,7 +866,6 @@ def _process_episode(target):
                     salvaged_from_refusal = cut
                 else:
                     rejected += 1  # surfaced in the summary so the guard stays visible
-                    rejected_terminal_punct += guard_name == "terminal_punct"
                     rejected_style_continuation_break += guard_name == STYLE_CONTINUATION_BREAK
                     rejected_style_tone_flattened += guard_name == STYLE_TONE_FLATTENED
                     rejected_style_continuation_cap += guard_name == STYLE_CONTINUATION_CAP
@@ -1067,8 +1051,6 @@ def _process_episode(target):
         # the queue; the target is counted once, here and in `repaired`, so the buckets below add up.
         "salvaged": salvaged,
         **({"dismissed_large_change": dismissed_large_change} if unresolved.auto_dismiss_threshold() is not None else {}),
-        **({"accepted_punct_case_only": accepted_punct_case_only} if _accept_punct_case_only() else {}),
-        **({"rejected_terminal_punct": rejected_terminal_punct} if _guard_terminal_punct() else {}),
         # Each cue-flow style class on its own, so the run report shows which one fired.
         "rejected_style_continuation_break": rejected_style_continuation_break,
         "rejected_style_tone_flattened": rejected_style_tone_flattened,

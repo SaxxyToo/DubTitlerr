@@ -41,7 +41,6 @@ def build_show(d, pairs=PAIRS, extra=()):
 
 @pytest.fixture
 def acq(tmp_path, monkeypatch):
-    monkeypatch.delenv("ACQUIRE_NO_CACHE", raising=False)
     monkeypatch.setattr(gv, "VERIFY_BACKEND", "llamacpp")
     monkeypatch.setattr(gv, "BACKEND_PROBLEM", "")
     monkeypatch.setattr(gv, "backend_problem", lambda backend=None: "")
@@ -120,19 +119,6 @@ def test_an_unavailable_answer_is_never_journaled_and_is_retried(acq):
     assert len(acq.journal()) == len(PAIRS)
 
 
-def test_acquire_no_cache_neither_reads_nor_writes_the_journal(acq, monkeypatch):
-    monkeypatch.setenv("ACQUIRE_NO_CACHE", "1")
-    acq()
-    assert acq.journal() == []
-    monkeypatch.delenv("ACQUIRE_NO_CACHE")
-    acq()
-    n = len(acq.state["calls"])
-    acq.drop_cache()
-    monkeypatch.setenv("ACQUIRE_NO_CACHE", "1")
-    acq()
-    assert len(acq.state["calls"]) == n + len(PAIRS)
-
-
 def test_an_apply_compacts_the_journal_and_a_dry_run_does_not(acq):
     acq()
     acq.drop_cache()
@@ -144,7 +130,6 @@ def test_an_apply_compacts_the_journal_and_a_dry_run_does_not(acq):
 
 
 def test_tier_b_term_picks_are_journaled_and_reused(tmp_path, monkeypatch):
-    monkeypatch.delenv("ACQUIRE_NO_CACHE", raising=False)
     gp = tmp_path / "One Pace.json"
     gp.write_text(json.dumps({"show": "One Pace"}))
     store_seed.conf(
@@ -233,7 +218,6 @@ def run_acquire(d, gloss, die_after, apply):
     script = d / "runner.py"
     script.write_text(RUNNER)
     env = {**os.environ, "PYTHONPATH": str(ROOT)}
-    env.pop("ACQUIRE_NO_CACHE", None)
     return subprocess.run(
         [sys.executable, str(script), str(ROOT), str(gloss), str(d), str(die_after), "apply" if apply else "dry"],
         capture_output=True,
@@ -272,4 +256,4 @@ def test_the_help_says_how_to_bust_both_stored_answers(monkeypatch, capsys):
     with pytest.raises(SystemExit):
         ga.main()
     out = "".join(capsys.readouterr().out.split())  # argparse wraps the epilog, even inside a file name
-    assert "acquire-cache.json" in out and "acquire.journal.jsonl" in out and "ACQUIRE_NO_CACHE=1" in out
+    assert "acquire-cache.json" in out and "acquire.journal.jsonl" in out

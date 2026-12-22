@@ -74,7 +74,7 @@ without it.
 python3 tools/free_lane/report.py results/rows.jsonl [model-name-for-a-hand-judge-dump]
 ```
 
-`ship%` alone is misleading: `REPAIR_ACCEPT_PUNCT_CASE_ONLY` defaults on, so a line that only
+`ship%` alone is misleading: in that run a line that only
 gains a period counts as admitted. The `word` column is the substantive number; `borrow` is
 admitted edits that import reference wording and are review work, not auto-ships.
 

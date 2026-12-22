@@ -161,7 +161,6 @@ exclude = [
     "tests/test_review_settings.py",
     "tests/test_review_webhooks.py",
     "tests/test_settings_secret_leaks.py",
-    "tests/test_wiki_scope.py",
     "tools/asr_bakeoff.py",
     "tools/glossary_score.py",
     "tools/references_report.py",

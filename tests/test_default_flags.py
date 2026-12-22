@@ -14,16 +14,7 @@ def test_the_whole_word_guard_always_runs():
 
 def test_the_common_word_guard_always_runs(monkeypatch):
     monkeypatch.setattr(glossary, "is_ordinary_word", lambda t: t.lower() == "castle")
-    for var in ("VERIFY_COMMON_WORD_ARC_RESCUE", "VERIFY_ARC_GATE"):
-        monkeypatch.delenv(var, raising=False)
-    assert gv.write_decision("castle", "Castle Rock", None) == "common-word"
-
-
-def test_no_match_terms_are_not_queued_unless_set_to_1(monkeypatch):
-    monkeypatch.delenv("VERIFY_QUEUE_NO_MATCH", raising=False)
-    assert gv.queue_no_match() is False
-    monkeypatch.setenv("VERIFY_QUEUE_NO_MATCH", "1")
-    assert gv.queue_no_match() is True  # legacy
+    assert gv.write_decision("castle", "Castle Rock") == "common-word"
 
 
 def test_auto_dismiss_defaults_to_6_and_off_disables_it(monkeypatch):
@@ -39,13 +30,6 @@ def test_transport_retries_default_to_2_and_0_restores_one_attempt(monkeypatch):
     assert repair._transport_retries() == 2
     monkeypatch.setenv("REPAIR_TRANSPORT_RETRIES", "0")
     assert repair._transport_retries() == 0  # legacy
-
-
-def test_the_flags_that_stay_off_are_still_off(monkeypatch):
-    for var in ("REPAIR_ACCEPT_PUNCT_CASE_ONLY", "REPAIR_GUARD_TERMINAL_PUNCT", "VERIFY_ARC_GATE"):
-        monkeypatch.delenv(var, raising=False)
-    assert repair._accept_punct_case_only() is False
-    assert repair._guard_terminal_punct() is False
 
 
 def test_the_default_on_common_word_guard_survives_a_missing_word_list_and_says_so_once(monkeypatch, capsys, tmp_path):

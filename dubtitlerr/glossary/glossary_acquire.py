@@ -410,14 +410,12 @@ class StopRequested(Exception):
 BUST_HELP = (
     "Stored answers: pair adjudications are remembered in <glossary>.acquire-cache.json (the older cache, consulted FIRST, so it "
     "shadows the journal) and every completed adjudication in <glossary>.acquire.journal.jsonl. To re-ask the model, delete BOTH "
-    "files or set ACQUIRE_NO_CACHE=1 (which neither reads nor writes either)."
+    "files."
 )
 
 
 def open_journal(gloss_path: str):
-    """The acquire stage's adjudication journal for this glossary (beside acquire_cache), or None with ACQUIRE_NO_CACHE=1."""
-    if not glossary_verify.journal_enabled("acquire"):
-        return None
+    """The acquire stage's adjudication journal for this glossary (beside acquire_cache)."""
     base = gloss_path[:-5] if gloss_path.endswith(".json") else gloss_path
     return adjudication_journal.Journal(base + ".acquire.journal.jsonl", "acquire")
 
@@ -450,8 +448,8 @@ def escalate(proposals: list, ctx: dict, show: str, cache: dict | None = None, j
     acquire_cache's module docstring for why the PAIR's adjudication is cached and not the
     proposal's final verdict. Mutated in place; the caller owns saving it.
 
-    Clearing stored answers: delete BOTH <glossary>.acquire-cache.json and <glossary>.acquire.journal.jsonl, or set
-    ACQUIRE_NO_CACHE=1. The cache above is consulted BEFORE the journal, so an old cache shadows a fresher journal.
+    Clearing stored answers: delete BOTH <glossary>.acquire-cache.json and <glossary>.acquire.journal.jsonl.
+    The cache above is consulted BEFORE the journal, so an old cache shadows a fresher journal.
 
     `journal` (adjudication_journal), if given, makes each completed pair answer durable the moment it exists and serves a
     previous run's answer when its provenance (both context lists, model, prompt, threshold) is unchanged; unlike `cache` it
@@ -1121,7 +1119,7 @@ def record_decision(gloss: dict, term: str, accept: bool) -> dict:
         _drop(g.get("flagged", {}), term)
     elif effect == "additive":
         # verify's apply_results would have WRITTEN this expansion; a guard flagged it instead (the common-word guard, the
-        # arc gate, the whole-word guard). A human 'y' puts it where apply_results puts a write -- additive, the term stays.
+        # whole-word guard). A human 'y' puts it where apply_results puts a write -- additive, the term stays.
         dest = glossary_verify._shape_list(g.setdefault("names", []), g.setdefault("phrases", []), canon)
         if canon not in dest:
             dest.append(canon)
@@ -1272,8 +1270,7 @@ def _acquire(gloss_path: str, show_dir: str, apply: bool = False, override: str 
     if problem:
         log(f"glossary acquire refused: {problem}")
         return {"show": show, "note": f"refused: {problem}"}
-    # Completed adjudications (tier C pairs, tier B picks) are journaled as they finish, so a kill loses only the call in flight;
-    # ACQUIRE_NO_CACHE=1 turns this off with the rest of the memo.
+    # Completed adjudications (tier C pairs, tier B picks) are journaled as they finish, so a kill loses only the call in flight.
     journal = open_journal(gloss_path)
     # Harvest-first: nothing to score means no reason to spend a wiki round-trip.
     cands, mid, scope = harvest_candidates(show_dir)
@@ -1368,10 +1365,7 @@ def _acquire(gloss_path: str, show_dir: str, apply: bool = False, override: str 
         # verdict must not be (a cached verdict used to fold into `settled` and skip the
         # token everywhere downstream, which suppressed review-queue entries a dry run was
         # supposed to report). Every proposal still reaches propose()/source_gate() in full.
-        #
-        # ACQUIRE_NO_CACHE=1 forces a full run without editing the file, for the case where
-        # an operator wants to re-derive every adjudication after changing a threshold.
-        cache = {} if os.environ.get("ACQUIRE_NO_CACHE") else acquire_cache.load(gloss_path)
+        cache = acquire_cache.load(gloss_path)
         toks = sorted({p["variant"] for p in close} | {p["canonical"] for p in close})
         try:
             proposals = escalate(proposals, context_lines(show_dir, toks), show, cache=cache, journal=journal)
@@ -1753,7 +1747,6 @@ def main():
             f"bound {p.get('bound', 0.0):.3f}  {p['reason']}"
         )
     log(json.dumps({k: v for k, v in rep.items() if k != "proposals"}, ensure_ascii=False))
-    glossary_verify.refusal_exit(rep)
 
 
 if __name__ == "__main__":

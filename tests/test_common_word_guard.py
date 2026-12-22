@@ -1,8 +1,7 @@
-"""The common-word guard for glossary VERIFY auto-writes (VERIFY_SKIP_COMMON_WORDS=1).
+"""The common-word guard for glossary VERIFY auto-writes.
 
 A single-token English word expanded into a longer wiki title is flagged 'common-word' for
-review, not silently written.  Opt-in (default off: byte-identical behaviour).  The arc gate
-overrides: an English word that IS in the arc universe is written, not flagged."""
+review, not silently written."""
 
 import json
 
@@ -10,13 +9,6 @@ import pytest
 
 from dubtitlerr.glossary import glossary
 from dubtitlerr.glossary import glossary_verify as gv
-
-
-@pytest.fixture(autouse=True)
-def small_arcs_allowed(monkeypatch):
-    """These fixtures' arcs are tiny; the minimum-size rule (ARC_MIN_TITLES) has its own tests."""
-    monkeypatch.setenv("ARC_MIN_TITLES", "1")
-
 
 # The host's word list decides what the guard calls an ordinary word (the bundled list is 233 words here, production's image has
 # wamerican with ~100k, which spells proper names CAPITALISED: Hancock, Rayleigh; ordinary words lowercase: castle, lobby), so no
@@ -81,41 +73,6 @@ def test_non_english_single_token_unaffected(monkeypatch):
     assert "Momonosuke" not in new.get("flagged", {})
 
 
-# ---- arc-gate override: English word IN the arc universe is written ----------
-
-
-def test_arc_gate_overrides_common_word_guard_only_with_its_own_flag(monkeypatch):
-    """An English word whose canonical IS in the arc universe is written -- but only when VERIFY_COMMON_WORD_ARC_RESCUE=1:
-    measured, the rescue lets back 58 of the 99 wrong writes the guard blocks (generic words are on arc pages)."""
-    monkeypatch.setenv("VERIFY_ARC_GATE", "1")
-    monkeypatch.setenv("VERIFY_COMMON_WORD_ARC_RESCUE", "1")
-    g = _gloss(
-        names=["Castle"],
-        arc_titles={"Drum Island": ["Drum Castle", "Tony Tony Chopper"]},
-        arc_coverage={
-            a: {"titles": len(t), "redirects": True} for a, t in {"Drum Island": ["Drum Castle", "Tony Tony Chopper"]}.items()
-        },
-    )
-    new = gv.apply_results(g, {"Castle": high("Drum Castle")})
-    assert "Drum Castle" in new["phrases"]
-    assert "Castle" not in new.get("flagged", {})
-
-
-def test_arc_gate_does_not_override_when_canonical_not_in_universe(monkeypatch):
-    """An English word whose canonical is NOT in the arc universe stays flagged 'common-word',
-    not 'not-in-arc-pages' — the common-word check runs first."""
-    monkeypatch.setenv("VERIFY_ARC_GATE", "1")
-    g = _gloss(
-        names=["Government"],
-        arc_titles={"Drum Island": ["Drum Castle", "Tony Tony Chopper"]},
-        arc_coverage={
-            a: {"titles": len(t), "redirects": True} for a, t in {"Drum Island": ["Drum Castle", "Tony Tony Chopper"]}.items()
-        },
-    )
-    new = gv.apply_results(g, {"Government": high("World Government")})
-    assert new["flagged"]["Government"]["reason"] == "common-word"
-
-
 # ---- flagged entry shape equals other flagged reasons ------------------------
 
 
@@ -169,31 +126,11 @@ def test_the_guard_follows_the_word_list_file_and_ignores_case(monkeypatch, tmp_
 
 def test_a_name_that_is_also_an_english_word_is_flagged_for_review_not_dropped(monkeypatch):
     """The documented cost: a big dictionary holds words that are names in the show (Law, Smoker). The guard flags them for
-    review; it never deletes the term or the canonical, and the arc rescue (its own flag) can let them through."""
+    review; it never deletes the term or the canonical."""
     monkeypatch.setattr(glossary, "_ORDINARY", {w for w in ENTRIES if w == w.lower()} | {"law"})
     g = _gloss(names=["Law"])
     new = gv.apply_results(g, {"Law": high("Trafalgar D. Water Law")})
     assert new["names"] == ["Law"] and new["flagged"]["Law"]["reason"] == "common-word"
-    monkeypatch.setenv("VERIFY_ARC_GATE", "1")
-    monkeypatch.setenv("VERIFY_COMMON_WORD_ARC_RESCUE", "1")
-    g = _gloss(
-        names=["Law"],
-        arc_titles={"Dressrosa": ["Trafalgar D. Water Law"]},
-        arc_coverage={a: {"titles": len(t), "redirects": True} for a, t in {"Dressrosa": ["Trafalgar D. Water Law"]}.items()},
-    )
-    assert "Trafalgar D. Water Law" in gv.apply_results(g, {"Law": high("Trafalgar D. Water Law")})["phrases"]
-
-
-def test_without_the_rescue_flag_the_arc_gate_does_not_override(monkeypatch):
-    monkeypatch.setenv("VERIFY_ARC_GATE", "1")
-    monkeypatch.delenv("VERIFY_COMMON_WORD_ARC_RESCUE", raising=False)
-    g = _gloss(
-        names=["Castle"],
-        arc_titles={"Drum Island": ["Drum Castle"]},
-        arc_coverage={a: {"titles": len(t), "redirects": True} for a, t in {"Drum Island": ["Drum Castle"]}.items()},
-    )
-    new = gv.apply_results(g, {"Castle": high("Drum Castle")})
-    assert new["flagged"]["Castle"] == {"reason": "common-word", "canonical": "Drum Castle"}
 
 
 # ---- only a word the list spells in LOWERCASE is an ordinary word ------------------------------------------------
@@ -225,32 +162,7 @@ def test_the_ordinary_word_set_keeps_the_lists_case_and_the_fuzzy_path_is_untouc
     assert glossary.is_english("Hancock")  # is_english still lowercases everything: the fuzzy path is unchanged
 
 
-# ---- review fixes: the rescue needs the universe, a missing word list is loud ------------------------------
-
-
-def test_the_rescue_needs_the_canonical_to_be_in_the_universe(monkeypatch):
-    """Mutation guard: rescue flag + gate on, canonical NOT on an arc page: the English word stays flagged."""
-    monkeypatch.setenv("VERIFY_ARC_GATE", "1")
-    monkeypatch.setenv("VERIFY_COMMON_WORD_ARC_RESCUE", "1")
-    g = _gloss(
-        names=["Government"],
-        arc_titles={"Drum Island": ["Drum Castle"]},
-        arc_coverage={a: {"titles": len(t), "redirects": True} for a, t in {"Drum Island": ["Drum Castle"]}.items()},
-    )
-    new = gv.apply_results(g, {"Government": high("World Government")})
-    assert new["flagged"]["Government"]["reason"] == "common-word"
-
-
-def test_the_rescue_does_nothing_without_the_arc_gate(monkeypatch):
-    """The rescue reads the arc universe, which exists only with VERIFY_ARC_GATE=1."""
-    monkeypatch.setenv("VERIFY_COMMON_WORD_ARC_RESCUE", "1")
-    monkeypatch.delenv("VERIFY_ARC_GATE", raising=False)
-    g = _gloss(
-        names=["Castle"],
-        arc_titles={"Drum Island": ["Drum Castle"]},
-        arc_coverage={a: {"titles": len(t), "redirects": True} for a, t in {"Drum Island": ["Drum Castle"]}.items()},
-    )
-    assert gv.apply_results(g, {"Castle": high("Drum Castle")})["flagged"]["Castle"]["reason"] == "common-word"
+# ---- review fixes: a missing word list is loud ------------------------------
 
 
 def test_a_missing_word_list_is_logged_once_and_reported(monkeypatch, tmp_path, capsys):

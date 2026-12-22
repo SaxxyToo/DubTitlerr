@@ -111,7 +111,6 @@ def test_resolve_wiki_returns_none_for_a_bad_override_and_asks_nothing(urlopen, 
 def test_callers_that_swallow_fetch_errors_degrade_to_empty(urlopen, monkeypatch, tmp_path):
     monkeypatch.setattr(gv, "CACHE_DIR", str(tmp_path))
     assert gv.fetch_titles("file:///etc/passwd", "ShowX") == []
-    assert gv.arc_page_links_checked("file:///etc/passwd", "Arc") == (set(), False)
 
 
 def test_a_glossary_with_a_file_wiki_is_not_verified(tmp_path, monkeypatch):

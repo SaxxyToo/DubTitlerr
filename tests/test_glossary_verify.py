@@ -78,8 +78,7 @@ def test_apply_is_idempotent_on_a_second_run():
     assert twice["names"] == ["Doflamingo"]
 
 
-def test_apply_flags_low_and_no_match_without_changing(monkeypatch):
-    monkeypatch.setenv("VERIFY_QUEUE_NO_MATCH", "1")
+def test_apply_flags_low_and_records_no_match_without_changing():
     g = gl(names=["Krieg", "Blarg"])
     res = {
         "Krieg": {"canonical": "Don Krieg", "confidence": "low", "dub_note": ""},
@@ -87,7 +86,7 @@ def test_apply_flags_low_and_no_match_without_changing(monkeypatch):
     }
     out = gv.apply_results(g, res)
     assert "Krieg" in out["names"] and "Blarg" in out["names"]
-    assert "Krieg" in out["flagged"] and "Blarg" in out["flagged"]
+    assert set(out["flagged"]) == {"Krieg"} and "Blarg" in out["verified"]
 
 
 def test_apply_routes_a_dub_form_respelling_to_review():
@@ -344,93 +343,6 @@ def test_verify_preserves_term_result_pairing_despite_completion_order(monkeypat
     assert new["flagged"]["Ruffy"]["canonical"] == "Luffy"
 
 
-def test_arc_categories_are_discovered_by_search(monkeypatch):
-    """[S-2] Arc category naming is NOT uniform: measured 2026-08-26, `Category:Dressrosa
-    Arc` does not exist, while `Dressrosa Residents`, `Dressrosa Locations` and `Dressrosa
-    Saga Antagonists` do. So the categories are discovered by search, never guessed."""
-    calls = []
-
-    def fake(url):
-        calls.append(url)
-        return {
-            "query": {
-                "search": [
-                    {"title": "Category:Dressrosa Residents"},
-                    {"title": "Category:Dressrosa Locations"},
-                    {"title": "Category:Non-Canon Dressrosa Residents"},
-                ]
-            }
-        }
-
-    monkeypatch.setattr(gv, "_http_json", fake)
-    cats = gv.arc_categories_checked("https://x/api.php", "Dressrosa")[0]
-    assert "Category:Dressrosa Residents" in cats
-    assert "Category:Dressrosa Locations" in cats
-    # non-canon material must not become canonical spellings
-    assert not any("Non-Canon" in c for c in cats)
-    assert "srnamespace=14" in calls[0]
-
-
-def test_arc_titles_unions_the_categories_and_follows_continuation(monkeypatch):
-    """Members come back paged. A truncated union would silently under-tag an arc."""
-    pages = {
-        "one": {"query": {"categorymembers": [{"title": "Rebecca"}, {"title": "Kyros"}]}, "continue": {"cmcontinue": "MORE"}},
-        "two": {"query": {"categorymembers": [{"title": "Pica"}]}},
-    }
-    seen = []
-
-    def fake(url):
-        seen.append(url)
-        return pages["two"] if "MORE" in url else pages["one"]
-
-    monkeypatch.setattr(gv, "_http_json", fake)
-    monkeypatch.setattr(gv, "arc_categories_checked", lambda a, b: (["Category:Dressrosa Residents"], True))
-    titles = gv.fetch_arc_titles_checked("https://x/api.php", "Dressrosa")[0]
-    assert titles == {"Kyros", "Pica", "Rebecca"}
-
-
-def test_arc_titles_is_empty_when_discovery_finds_nothing(monkeypatch):
-    """[S-7] A season.nfo title that is not an arc -- `Gaimon` is a character -- must yield
-    NOTHING rather than some other page's cast. Emptiness is the fallback trigger."""
-    monkeypatch.setattr(gv, "arc_categories_checked", lambda a, b: ([], True))
-    assert gv.fetch_arc_titles_checked("https://x/api.php", "Gaimon")[0] == set()
-
-
-def test_arc_titles_survives_an_unreachable_wiki(monkeypatch):
-    """The wiki must never stall or fail a sweep."""
-
-    def boom(url):
-        raise OSError("network down")
-
-    monkeypatch.setattr(gv, "_http_json", boom)
-    assert gv.fetch_arc_titles_checked("https://x/api.php", "Dressrosa")[0] == set()
-
-
-def test_arc_categories_exclude_episode_and_chapter_listings(monkeypatch):
-    """Measured against the live wiki 2026-08-26: searching `Dressrosa` in namespace 14
-    returns `Dressrosa Arc Episodes` and `Dressrosa Arc Chapters` alongside the cast
-    categories. Those hold episode and chapter PAGES, not names -- including them took the
-    union from 96 to 294 entries of mostly `Episode 629`-shaped noise."""
-    monkeypatch.setattr(
-        gv,
-        "_http_json",
-        lambda url: {
-            "query": {
-                "search": [
-                    {"title": "Category:Dressrosa Residents"},
-                    {"title": "Category:Dressrosa Arc Episodes"},
-                    {"title": "Category:Dressrosa Arc Chapters"},
-                    {"title": "Category:Dressrosa Saga Antagonists"},
-                ]
-            }
-        },
-    )
-    cats = gv.arc_categories_checked("https://x/api.php", "Dressrosa")[0]
-    assert "Category:Dressrosa Residents" in cats
-    assert "Category:Dressrosa Saga Antagonists" in cats
-    assert not any("Episodes" in c or "Chapters" in c for c in cats)
-
-
 def test_plot_section_links_extracts_only_the_plot_section():
     wt = (
         "{{Infobox|junk=[[Navbox Junk]]}}\n"
@@ -501,33 +413,6 @@ def test_plot_section_links_unions_multiple_populated_sections_on_the_same_page(
     # both are real content, neither should be dropped in favour of the other.
     wt = "==Synopsis==\n[[Spike Spiegel]] hunts a bounty.\n==Plot==\n[[Jet Black]] pilots the [[Bebop]].\n"
     assert gv.plot_section_links(wt) == {"Spike Spiegel", "Jet Black", "Bebop"}
-
-
-def test_arc_page_links_supply_the_names_categories_miss(monkeypatch):
-    """Categories alone are not sufficient and this is measured, not theoretical: neither
-    `Rebecca` nor `Kyros` -- the arc's two most-mentioned characters -- appears in ANY
-    `Dressrosa *` category. Rebecca is filed under `Riku Family` and `Former Princesses`.
-    The arc PAGE's prose links carry them, so they are the primary source and categories
-    are the supplement."""
-    wikitext = (
-        "{{Infobox|junk=[[Navbox Junk]]}}\n"
-        "The [[Straw Hat Pirates]] arrive. [[Rebecca]] fights, and [[Kyros]] watches.\n"
-        "<ref>[[Reference Junk]]</ref>\n"
-    )
-    monkeypatch.setattr(gv, "_http_json", lambda url: {"parse": {"wikitext": {"*": wikitext}}})
-    names = gv.arc_page_links_checked("https://x/api.php", "Dressrosa")[0]
-    assert {"Rebecca", "Kyros", "Straw Hat Pirates"} <= names
-    # templates and refs are stripped: navbox pollution made prop=links unusable
-    assert "Navbox Junk" not in names
-    assert "Reference Junk" not in names
-
-
-def test_arc_page_links_is_empty_when_the_page_is_missing(monkeypatch):
-    def boom(url):
-        raise OSError("no such page")
-
-    monkeypatch.setattr(gv, "_http_json", boom)
-    assert gv.arc_page_links_checked("https://x/api.php", "Nonesuch")[0] == set()
 
 
 def test_resolve_redirects_follows_an_input_redirect_to_its_target(monkeypatch):
@@ -686,24 +571,6 @@ def test_resolve_redirects_parses_a_real_captured_mediawiki_response(monkeypatch
     assert {"Kirigaya Kazuto", "Kirito", "Kazuto", "Black Swordsman"} <= out
 
 
-def test_a_character_named_season_resolves_to_nothing(monkeypatch):
-    """[S-7], measured: `Gaimon` is a One Pace season.nfo title AND a character page. An
-    earlier cut fell back to the bare title when `<arc> Arc` was missing, resolved the
-    character page, and harvested 48 entities from it -- a wrong-but-resolved page passing
-    as a cast. Only `<arc> Arc` counts; anything else is no resolution."""
-    seen = []
-
-    def fake(url):
-        seen.append(url)
-        if "Gaimon%20Arc" in url or "Gaimon+Arc" in url:
-            raise OSError("no such page")
-        raise AssertionError("must not fall back to the bare title")
-
-    monkeypatch.setattr(gv, "_http_json", fake)
-    assert gv.arc_page_links_checked("https://x/api.php", "Gaimon")[0] == set()
-    assert len(seen) == 1
-
-
 # --- bounded flag storage (P24): guard verdicts are counts, not entries ---------
 
 
@@ -771,14 +638,17 @@ def test_verify_reruns_leave_flagged_flat_with_counts_archived(monkeypatch, tmp_
     """The 798-item pile: every run re-proposes and re-flags the guard classes. Stored as
     counts they stay flat, the evidence stays in the .archived.jsonl, and the real review
     item is the only entry left in `flagged`."""
-    monkeypatch.setenv("VERIFY_QUEUE_NO_MATCH", "1")  # the legacy queue-everything behaviour
     _mock_verify(monkeypatch, lambda term: {"canonical": "", "confidence": "none", "dub_note": ""})
     gloss_path = tmp_path / "g.json"
     gloss_path.write_text(
         json.dumps(
             gl(
                 names=["Magic", "Spandom", "Northern"],
-                flagged={"Raftel": {"reason": "respelling-needs-review", "canonical": "Ratel"}},
+                # an older version queued every no-match; those entries are still in installed glossaries
+                flagged={
+                    "Raftel": {"reason": "respelling-needs-review", "canonical": "Ratel"},
+                    **dict.fromkeys(("Magic", "Spandom", "Northern"), "no-match"),
+                },
             )
         )
     )
