@@ -535,3 +535,38 @@ def test_a_failed_lookup_leaves_the_lists(monkeypatch):
     monkeypatch.setattr(wiki_build, "_ask", lambda *a: (_ for _ in ()).throw(OSError("down")))
     pages = {"Yagara": page("character")}
     assert wiki_build.earlier_pages("https://x", pages, {"names": ["Zorblat"]}) == pages
+
+
+# --- a rebuild never loses what a fuller library gave ---
+
+
+@pytest.mark.parametrize(
+    ("old", "kept"),
+    [
+        ({"episodes": 50}, True),
+        ({"episodes": 1}, False),
+        ({"episodes": 50, "wiki": "https://other/api.php"}, False),  # a person chose another wiki
+        ({"episodes": 50, "entries": []}, False),
+    ],
+)
+def test_a_draft_made_from_more_episodes_stays(show, old, kept):
+    gloss, media = show[:2]
+    path = wiki_build.draft_path(gloss)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    before = {"wiki": "https://x/api.php", "entries": [{"name": "Zed", "kind": "character", "used": 9, "episodes": 9}], **old}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(before, f)
+    report = wiki_build.run(gloss, media)
+    with open(path, encoding="utf-8") as f:
+        after = json.load(f)
+    assert (after == before) is kept
+    assert report.get("note", "").startswith("kept") is kept
+
+
+def test_a_draft_made_with_subtitles_is_not_replaced_by_one_without(show, monkeypatch):
+    gloss, media = show[:2]
+    wiki_build.run(gloss, media)
+    monkeypatch.setattr(
+        wiki_build, "episodes", lambda show_, folder, transcripts: transcripts.append(heard("I saw Korrin.")) or []
+    )
+    assert "none can be read" in wiki_build.run(gloss, media)["note"]

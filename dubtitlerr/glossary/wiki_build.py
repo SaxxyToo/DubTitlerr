@@ -793,6 +793,25 @@ def wiki_doubt(entries: list[dict], show: str, api: str) -> dict:
     return {"better_wiki": better[0] if better else None}
 
 
+KEEP_SHARE = 0.8  # a draft made from more episodes than this allows for is better than what could be made now
+
+
+def _better_draft(gloss_path: str, api: str, episodes: int, heard_only: bool) -> str:
+    """Why the draft on disk should stay, or "". A folder with fewer episodes than it was made from (some removed,
+    a share half mounted, a test copy) would drop the names only the others have."""
+    from dubtitlerr.glossary import draft  # it imports this module
+
+    found = draft.load(gloss_path)
+    old = found[1] if found else {}
+    if not old.get("entries") or old.get("wiki") != api:
+        return ""  # nothing to lose, or a person chose another wiki
+    if heard_only and not old.get("heard_only"):
+        return "kept: made with subtitles, and none can be read now"
+    if episodes < KEEP_SHARE * (old.get("episodes") or 0):
+        return f"kept: made from {old['episodes']} episodes, {episodes} now"
+    return ""
+
+
 def run(gloss_path: str, show_dir: str) -> dict:
     """Write the show's draft; returns a report of counts."""
     try:
@@ -815,6 +834,9 @@ def run(gloss_path: str, show_dir: str) -> dict:
         eps = spoken(transcripts)
     if not eps:
         return {"show": show, "wiki": api, "pages": len(pages), "note": "no translation subtitles and no transcript"}
+    if kept := _better_draft(gloss_path, api, len(eps), heard_only):
+        log(f"wiki build: {show}: {kept}")
+        return {"show": show, "wiki": api, "episodes": len(eps), "note": kept}
     entries = build_heard(pages, eps) if heard_only else build(pages, eps, spoken(transcripts))
     doubt = wiki_doubt(entries, show, api)
     if doubt:

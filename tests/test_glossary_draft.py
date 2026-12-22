@@ -67,7 +67,7 @@ def test_a_rebuild_keeps_every_answer_and_the_approval(gloss, monkeypatch):
     more = [{**ENTRIES[0], "used": 30}, ENTRIES[1], {"name": "Vessa", "kind": "undecided", "used": 2, "episodes": 1}]
     monkeypatch.setattr(wiki_build.glossary_verify, "resolve_wiki", lambda *a, **k: "https://x/api.php")
     monkeypatch.setattr(wiki_build, "cached_pages", lambda *a: {"Korrin": {"kind": "character"}})
-    monkeypatch.setattr(wiki_build, "episodes", lambda *a: [wiki_build.Episode()])
+    monkeypatch.setattr(wiki_build, "episodes", lambda *a: [wiki_build.Episode()] * 2)
     monkeypatch.setattr(wiki_build, "build", lambda *a: more)
     wiki_build.run(gloss, "/media")
     out = get()[1]
