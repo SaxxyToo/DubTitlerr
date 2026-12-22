@@ -39,8 +39,9 @@
   import { apiFetch, logout as endSession, me as fetchMe } from './lib/session.js';
   import { canonicalHash, hashFor, parseHash, parseSettingsCategory } from './lib/route.js';
   import { VIEW_LABELS, type View } from './lib/nav.js';
-  import { waveFractionAt, waveLeft, waveTrace } from './lib/waveform.js';
+  import { waveLeft, waveTrace } from './lib/waveform.js';
   import { formatCount } from './lib/format.js';
+  import { preview } from './lib/preview.svelte';
   import { rememberFocus, restoreFocus } from './lib/focus.js';
   import { isSaveShortcut } from './lib/settingsModel.js';
   import { EPISODE_SORTS, LINE_SORTS, readSortPref, sortEpisodes, writeSortPref } from './lib/episodeSort.js';
@@ -91,95 +92,9 @@
   let refFilter = $state('all');
   // Audio Deck: the band's trace is generated deterministically (the same generator as the
   // accepted comp build); the playhead follows the real preview element and the wave is a seek
-  // surface. `audioFraction` is 0..1 through the clip, so the playhead and a click share one
+  // surface. `preview.fraction` is 0..1 through the clip, so the playhead and a click share one
   // coordinate system (lib/waveform.js owns the geometry of the trace's inset span).
-  let audioFraction = $state(0);
-  let audioElapsed = $state('0:00');
-  let band = $state<HTMLElement>();
-  let scrubbing = $state(false);
-  let pendingSeek: number | null = null;
-  let frameHandle = 0;
   const bandWave = waveTrace(925, 290, 330);
-  function clock(seconds: number): string {
-    const s = Math.max(0, Math.floor(seconds));
-    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-  }
-  function onPreviewTime(): void {
-    const el = player;
-    if (!el || !el.duration || !Number.isFinite(el.duration)) return;
-    audioFraction = el.currentTime / el.duration;
-    audioElapsed = clock(el.currentTime);
-  }
-  // `timeupdate` fires about four times a second, which reads as a stuttering playhead. While the
-  // clip runs, follow it per frame instead; pause, end and unmount stop the loop.
-  function followPlayhead(): void {
-    if (frameHandle) return;
-    frameHandle = requestAnimationFrame(() => {
-      frameHandle = 0;
-      const el = player;
-      if (!el) return;
-      onPreviewTime();
-      if (!el.paused && !el.ended) followPlayhead();
-    });
-  }
-  function stopFollowing(): void {
-    if (frameHandle) cancelAnimationFrame(frameHandle);
-    frameHandle = 0;
-  }
-  function bandFraction(e: PointerEvent): number {
-    const rect = band?.getBoundingClientRect();
-    if (!rect || !rect.width) return 0;
-    return waveFractionAt(e.clientX, rect.left, rect.width);
-  }
-  function seekTo(fraction: number): void {
-    audioFraction = fraction;
-    const el = player;
-    if (el && el.duration && Number.isFinite(el.duration)) {
-      el.currentTime = fraction * el.duration;
-      audioElapsed = clock(el.currentTime);
-      return;
-    }
-    // The clip is a blob and is not fetched until someone asks to hear it. Remember where the click
-    // landed, pull it, and land the seek as soon as the element reports its duration.
-    pendingSeek = fraction;
-    audioElapsed = clock(0);
-    void loadClip().then((loaded) => {
-      // A failed fetch must not leave the playhead parked where there is no audio.
-      if (loaded || audioUrl || audioLoading) return;
-      if (pendingSeek === fraction) pendingSeek = null;
-      audioFraction = 0;
-      audioElapsed = clock(0);
-    });
-  }
-  function startScrub(e: PointerEvent): void {
-    if (e.button !== 0 || !(e.currentTarget instanceof HTMLElement)) return;
-    e.preventDefault(); // no text selection while dragging
-    scrubbing = true;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    seekTo(bandFraction(e));
-  }
-  function moveScrub(e: PointerEvent): void {
-    if (scrubbing) seekTo(bandFraction(e));
-  }
-  function endScrub(e: PointerEvent): void {
-    if (!scrubbing) return;
-    scrubbing = false;
-    if (e.currentTarget instanceof HTMLElement && e.currentTarget.hasPointerCapture(e.pointerId))
-      e.currentTarget.releasePointerCapture(e.pointerId);
-  }
-  function onClipMetadata(): void {
-    const el = player;
-    if (!el) return;
-    if (pendingSeek !== null && el.duration && Number.isFinite(el.duration)) {
-      const fraction = pendingSeek;
-      pendingSeek = null;
-      el.currentTime = fraction * el.duration;
-      audioFraction = fraction;
-      audioElapsed = clock(el.currentTime);
-      return;
-    }
-    onPreviewTime();
-  }
   // Both sort choices are remembered per browser; a stored value this build does not know falls back to the default.
   const EPISODE_SORT_KEY = 'dubtitlerr_episode_sort';
   const LINE_SORT_KEY = 'dubtitlerr_line_sort';
@@ -194,11 +109,7 @@
   // The release the server is running, shown in the sidebar footer so a bug report can name it.
   // Read from /api/v1/system/status once a session exists; '' until then (and if the call fails).
   let appVersion = $state('');
-  let audioUrl = $state('');
-  let audioLoading = $state(false);
-  let audioError = $state('');
   let occurrence = $state(0);
-  let player = $state<HTMLAudioElement>();
   let correction = $state<HTMLTextAreaElement>();
   let reviewPanel = $state<HTMLElement>();
   let helpDialog = $state<HTMLDialogElement>();
@@ -215,7 +126,6 @@
     showHelp = false;
     void tick().then(restoreFocus);
   }
-  let audioRequest = 0;
   let lastEvidenceId = '';
   // Filters can change the active question without clicking Next. Never keep another line's clip on screen.
   $effect(() => {
@@ -348,18 +258,8 @@
     }
   }
   function stopAudio() {
-    audioRequest++;
-    stopFollowing();
-    scrubbing = false;
-    pendingSeek = null;
-    player?.pause();
-    if (audioUrl) URL.revokeObjectURL(audioUrl);
-    audioUrl = '';
-    audioError = '';
-    audioLoading = false;
+    preview.stop();
     occurrence = 0;
-    audioFraction = 0;
-    audioElapsed = '0:00';
   }
   // The glossary page reports unsaved add-form/edit-row text through bind:dirty.
   let glossaryDirty = $state(false);
@@ -642,49 +542,25 @@
   }
   // One fetch path for the Listen button and for a click on the wave: a seek before the clip exists
   // loads it and lands the seek on metadata instead of starting playback.
-  async function loadClip(): Promise<boolean> {
-    if (audioUrl) return true;
-    if (audioLoading || !current || !('index' in current) || !selected) return false;
-    audioLoading = true;
-    audioError = '';
-    const requestId = ++audioRequest;
-    try {
-      const params = new URLSearchParams({
-        stem: selected.stem,
-        index: String(current.index),
-        id: current.id,
-        occurrence: String(occurrence),
-      });
-      const res = await apiFetch('/api/audio?' + params);
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || 'Audio preview failed');
-      }
-      const blob = await res.blob();
-      if (requestId !== audioRequest) return false;
-      audioUrl = URL.createObjectURL(blob);
-      await tick();
-      return true;
-    } catch (exc) {
-      if (requestId === audioRequest) audioError = exc instanceof Error ? exc.message : 'Audio unavailable';
-      return false;
-    } finally {
-      if (requestId === audioRequest) audioLoading = false;
+  // The deck fetches its own state's clip; this is the one thing it needs from the workspace: which
+  // line is on screen. The request counter that keeps a superseded fetch from publishing its blob
+  // lives in lib/preview.svelte.ts, next to the URL it guards.
+  async function fetchClip(): Promise<Blob | null> {
+    if (!current || !('index' in current) || !selected) return null;
+    const params = new URLSearchParams({
+      stem: selected.stem,
+      index: String(current.index),
+      id: current.id,
+      occurrence: String(occurrence),
+    });
+    const res = await apiFetch('/api/audio?' + params);
+    if (!res.ok) {
+      const data = await res.json();
+      throw new Error(data.error || 'Audio preview failed');
     }
+    return res.blob();
   }
-  async function playClip() {
-    if (!current || !('index' in current) || !selected) return;
-    if (audioUrl && player) {
-      if (player.paused) {
-        // A resume keeps the position the operator scrubbed to; only a finished clip rewinds.
-        if (player.ended) player.currentTime = 0;
-        void player.play().catch(report);
-      } else player.pause();
-      return;
-    }
-    if (!(await loadClip())) return;
-    await player?.play().catch(report);
-  }
+  preview.use({ fetchClip, report });
   function keydown(e: KeyboardEvent) {
     // A modal owns the keyboard while it is open: no review shortcut and no Ctrl+S may fire behind
     // the help overlay or the Unsaved/Restart dialogs.
@@ -724,7 +600,7 @@
     if (key === 'escape') clearChoice();
     if (key === ' ') {
       e.preventDefault();
-      void playClip();
+      void preview.play();
     }
     if (key === '?') openHelp();
   }
@@ -1066,35 +942,43 @@
                         class="band-scrub"
                         data-testid="band-wave-seek"
                         aria-hidden="true"
-                        bind:this={band}
-                        onpointerdown={startScrub}
-                        onpointermove={moveScrub}
-                        onpointerup={endScrub}
-                        onpointercancel={endScrub}
+                        bind:this={preview.band}
+                        onpointerdown={(e) => preview.startScrub(e)}
+                        onpointermove={(e) => preview.moveScrub(e)}
+                        onpointerup={(e) => preview.endScrub(e)}
+                        onpointercancel={(e) => preview.endScrub(e)}
                       ></div>
-                      <div class="band-playhead" aria-hidden="true" style="left: {waveLeft(audioFraction)}">
+                      <div
+                        class="band-playhead"
+                        aria-hidden="true"
+                        style="left: {waveLeft(preview.fraction)}"
+                      >
                         <i class="band-line"></i><i class="band-handle"></i>
                       </div>
-                      <span class="band-timechip">{audioElapsed}</span>
+                      <span class="band-timechip">{preview.elapsed}</span>
                       <div class="band-ruler" aria-hidden="true"></div>
-                      <button class="listen listen-pill" onclick={playClip} disabled={audioLoading}
-                        >{#if audioLoading}<LoaderCircle size={15} class="spin" />{:else}<Play
+                      <button
+                        class="listen listen-pill"
+                        onclick={() => preview.play()}
+                        disabled={preview.loading}
+                        >{#if preview.loading}<LoaderCircle size={15} class="spin" />{:else}<Play
                             size={15}
-                          />{/if}{audioLoading ? 'Preparing clip…' : 'Listen to dub'}<kbd>Space</kbd></button
+                          />{/if}{preview.loading ? 'Preparing clip…' : 'Listen to dub'}<kbd>Space</kbd
+                        ></button
                       >
                       <div class="listen-row">
-                        {#if audioUrl}<audio
-                            bind:this={player}
-                            src={audioUrl}
+                        {#if preview.url}<audio
+                            bind:this={preview.player}
+                            src={preview.url}
                             controls
                             preload="metadata"
                             aria-label="English dub preview"
-                            onplay={followPlayhead}
-                            onpause={stopFollowing}
-                            onended={stopFollowing}
-                            ontimeupdate={onPreviewTime}
-                            onloadedmetadata={onClipMetadata}
-                            onseeked={onPreviewTime}
+                            onplay={() => preview.follow()}
+                            onpause={() => preview.stopFollowing()}
+                            onended={() => preview.stopFollowing()}
+                            ontimeupdate={() => preview.onTime()}
+                            onloadedmetadata={() => preview.onMetadata()}
+                            onseeked={() => preview.onTime()}
                           ></audio>{/if}<span class="timecode"
                           >{timecode(current.starts[occurrence] ?? current.starts[0])}</span
                         >{#if current.starts.length > 1}<select
@@ -1111,7 +995,7 @@
                       </div>
                     </section>
                   {/if}
-                  {#if audioError}<p class="inline-error" role="alert">{audioError}</p>{/if}
+                  {#if preview.error}<p class="inline-error" role="alert">{preview.error}</p>{/if}
                   {#if 'context' in current && current.context[occurrence]}<div class="context-line">
                       <span>Before</span>{current.context[occurrence].before.join(' ') || 'Start of episode'}
                     </div>{/if}
