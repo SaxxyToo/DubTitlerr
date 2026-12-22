@@ -345,10 +345,9 @@ def test_a_legacy_backend_prints_and_reports_nothing_extra(tmp_path, monkeypatch
     monkeypatch.setattr(gv, "llm_chat", lambda *a, **k: '{"canonical": "Roronoa Zoro", "confidence": "high", "dub_note": ""}')
     path = tmp_path / "g.json"
     path.write_text(json.dumps({"show": "S", "names": ["Zoro"], "phrases": [], "hard_fixes": {}, "initial_prompt": "P"}))
-    monkeypatch.setenv("VERIFY_QUEUE_NO_MATCH", "1")  # the default (0) adds a no_match count; the common-word guard a block
-    monkeypatch.setenv("VERIFY_SKIP_COMMON_WORDS", "0")
+    monkeypatch.setenv("VERIFY_QUEUE_NO_MATCH", "1")  # the default (0) adds a no_match count
     rep = gv.verify(str(path))
-    assert set(rep) == {"show", "wiki", "checked", "applied", "escalated", "flagged"}
+    assert set(rep) == {"show", "wiki", "checked", "applied", "escalated", "common_word", "flagged"}
     out = capsys.readouterr().out
     assert "decision backend" not in out and "sends" not in out
 

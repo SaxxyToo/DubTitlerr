@@ -231,9 +231,8 @@ guards off, the Jev decision backend wrote 87 expansions and 45% were right. Two
   `Rayleigh`), so real names are not caught.
 
 With both on, Jev wrote 29 expansions, 86% right, and sent 58 to the queue, of which 14 were
-right. That is the price: a person reads 58 items to find 14. `VERIFY_QUEUE_BLOCKED_EXPANSIONS=0`
-stops queuing those, and 9 correct fuller names are then never offered. Because the short form
-stays, the loss is small, which is why it is a setting and not a default.
+right. That is the price: a person reads 58 items to find 14. Not queuing
+them would mean 9 correct fuller names are never offered, so they are always queued.
 
 ### The repair queue: the guards were right
 

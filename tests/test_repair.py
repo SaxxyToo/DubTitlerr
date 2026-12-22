@@ -17,6 +17,7 @@ import store_seed
 from dubtitlerr.core import artifact_store, common, decisions, unanchored, unresolved
 from dubtitlerr.glossary import glossary
 from dubtitlerr.pipeline import reflow, repair, repair_common, repair_http, repair_runtime, repair_targets
+from dubtitlerr.pipeline.guards import chain as guard_chain
 
 
 def _repair_summary(stem):
@@ -675,8 +676,6 @@ def test_process_logs_chown_failure_instead_of_swallowing(tmp_path, monkeypatch,
 
 
 def test_process_counts_skipped_no_ref_and_never_calls_llm(tmp_path, monkeypatch):
-    # With the track-less path switched off: no reference anywhere means no repair.
-    monkeypatch.setenv("REPAIR_UNANCHORED_NO_TRACK", "0")
     stem = str(tmp_path / "ep_noref")
     conf_path = stem + repair.CONF_SUFFIX
     srt_path = stem + repair.SRT_SUFFIX
@@ -2318,26 +2317,6 @@ def test_an_empty_store_is_byte_identical_and_still_reaches_the_lookup(tmp_path,
     assert len([e for e in unresolved.items(stem) if e["stage"] == "repair_applied"]) == 1
 
 
-def test_decisions_apply_0_applies_no_verdict(tmp_path, monkeypatch):
-    """Suggestion-only: the review still records verdicts, repair stops acting on them.
-
-    Written AFTER the flag existed (it went in with the first consult), so it never went
-    red on its own -- it is held by the mutation check instead: deleting the DECISIONS_APPLY
-    guard makes the stored `reject` take effect and fails this.
-
-    Asserted on the APPLICATION, not the bytes. A stored `reject` would suppress the
-    repair_applied entry, so that entry's presence is what proves the verdict was never
-    consulted -- byte-identity alone would pass on a flag read after the verdict took
-    effect."""
-    store = _store("I saw spondum", "I saw Spandam", "reject")
-    monkeypatch.setattr(repair, "DECISIONS_APPLY", False)
-    srt, queued = _run_accept_case(tmp_path, monkeypatch, "ep_noapply", store)
-
-    assert "I saw Spandam" in srt, "the reject must NOT take effect"
-    assert len(queued) == 1, "the line is unsettled again, so it is queued -- the verdict was not read"
-    assert srt == "1\n00:00:00,000 --> 00:00:02,000\nI saw Spandam\n\n"
-
-
 def test_a_human_verdict_is_not_overridden_by_the_secondary_model(tmp_path, monkeypatch):
     """The secondary-model pass must not re-open a line a human has closed.
 
@@ -2486,9 +2465,10 @@ def test_a_changed_proposal_supersedes_the_pending_one_for_that_line(tmp_path, m
     a worklist that shrinks (`unresolved.resolve`'s docstring), and what the model proposed
     before is exactly the evidence for whether the gate is drifting."""
     stem, conf_path = _one_target(tmp_path, "ep_superseded")
-    # The test is about queue supersession; its second proposal ("Spandam there") is a contrived hard fix the name-part check
-    # (on by default since phase 27) would refuse, so the check is set back off here.
-    monkeypatch.setenv("REPAIR_KEEP_NAME_PARTS", "0")
+    # The test is about queue supersession; its second proposal ("Spandam there") is a contrived hard fix the name-part
+    # check would refuse, so that check is stubbed out here.
+    monkeypatch.setattr(guard_chain, "changes_name_parts", lambda *a: False)
+    monkeypatch.setattr(repair, "changes_name_parts", lambda *a: False)
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_superseded.mkv"))
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, 1.0, "the official sub")]))
     monkeypatch.setattr(decisions, "decisions_for", lambda *a, **k: ({}, "Show"))
@@ -4350,19 +4330,15 @@ def test_the_music_guard_cannot_exclude_anything_when_nsp_is_collapsed():
 # --- #339: an episode with no reference track at all is repaired from the glossary and transcript ---
 
 
-def test_with_no_track_unanchored_opens_only_a_track_less_episode(monkeypatch):
-    monkeypatch.delenv("REPAIR_UNANCHORED_NO_TRACK", raising=False)
+def test_with_no_track_unanchored_opens_only_a_track_less_episode():
     g = gl()
     assert repair.with_no_track_unanchored(g, [])["unanchored_repair"] is True
     assert repair.with_no_track_unanchored(g, [object()]) is g  # a track exists: unchanged
     assert repair.with_no_track_unanchored(g, None) is g  # classic pooled mode: unchanged
     assert not g.get("unanchored_repair")  # the caller's glossary is never mutated
-    monkeypatch.setenv("REPAIR_UNANCHORED_NO_TRACK", "0")
-    assert repair.with_no_track_unanchored(g, []) is g
 
 
 def test_a_track_less_episode_is_sent_to_the_model_by_default(tmp_path, monkeypatch):
-    monkeypatch.delenv("REPAIR_UNANCHORED_NO_TRACK", raising=False)
     stem = str(tmp_path / "ep_notrack")
     conf_path, srt_path = stem + repair.CONF_SUFFIX, stem + repair.SRT_SUFFIX
     _write_conf(

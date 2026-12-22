@@ -198,17 +198,6 @@ def test_rejected_run_events_are_bounded(monkeypatch):
     assert 0 < len(ev) <= punctuation.MAX_REJECT_EVENTS
 
 
-def test_disabled_by_env_makes_no_calls(monkeypatch):
-    words, segments = _words(["we have to go", "it is dangerous"])
-    before = [dict(w) for w in words]
-    calls = _stub(monkeypatch, "We have to go. It is dangerous.")
-    monkeypatch.setattr(punctuation, "RESTORE_PUNCTUATION", "0")
-    rec = qc.Recorder()
-    punctuation.restore(words, segments, rec)
-    assert calls == [] and words == before
-    assert rec.counters["restore_runs_sent"] == 0
-
-
 def test_no_words_is_a_no_op(monkeypatch):
     calls = _stub(monkeypatch, "anything")
     punctuation.restore([], [], qc.Recorder())

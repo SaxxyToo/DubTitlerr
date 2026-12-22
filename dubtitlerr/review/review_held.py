@@ -6,7 +6,7 @@ Glossary page's proposals. This module is the other half: every episode that is 
 
 An episode is held when either
 * gate_fix gave up on it and parked it (the ``parked`` store row, with gate_fix's one-line summary), or
-* the publish gate refused it and nothing parked it (``mux`` stage ``refused``, e.g. GATE_FIX=0).
+* the publish gate refused it and nothing parked it (``mux`` stage ``refused``).
 
 A held episode keeps whatever subtitle it already had: only the publish step writes the delivered
 file, and it never runs for a refused episode (merge_pass.sh). Read-only: nothing here changes a

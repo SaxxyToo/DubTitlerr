@@ -196,21 +196,14 @@ _wave('ASR_KEY_ENV', 'transcription', 'Endpoint key variable', 'Which environmen
 _wave('ASR_TIMEOUT', 'transcription', 'Endpoint timeout (s)', 'Per-request timeout for the endpoint transcription call.', 'int', 900, 'gen', 'next_show', min=30, max=7200)
 _wave('ENDPOINT_MAX_ATTEMPTS', 'transcription', 'Endpoint retry limit', 'Consecutive endpoint failures before an episode is marked no-speech and stops retrying.', 'int', 3, 'gen', 'next_show', min=1, max=20)
 _wave('ASR_REFERER', 'transcription', 'Endpoint referer', 'HTTP-Referer sent to OpenRouter only; other endpoints ignore it.', 'url', 'https://github.com/SaxxyToo/dubtitlerr', 'gen', 'next_show')
-_wave('ACQUIRE', 'glossary', 'Acquire missing names', 'Fill glossary names from the wiki for shows without an embedded fansub track.', 'bool', True, 'gen', 'next_show')
-_wave('ACQUIRE_APPLY', 'glossary', 'Apply acquired names', 'On: acquisition writes the names it finds. Off: it only logs proposals.', 'bool', True, 'gen', 'next_show')
 _wave('GLOSSARY_ARC_TAGS', 'glossary', 'Tag glossary arcs', "Fetch each season's story arc titles from the wiki and tag glossary names with them.", 'bool', False, 'gen', 'next_show')
 _wave('GLOSSARY_APPROVAL', 'glossary', 'Require glossary approval', "New names, spellings and fixes wait on the review page for a person to accept them; nothing learned automatically changes a glossary, and name decisions never expire.", 'bool', False, 'gen', 'next_show')
 _wave('VERIFY_ARC_GATE', 'glossary', 'Arc gate on verify', "Only accept glossary writes that match the show's stored arc titles.", 'bool', False, 'gen', 'next_show')
 _wave('MINE_MIN_COUNT', 'glossary', 'Mining repeat threshold', 'How many times a name must appear before mining adds it.', 'int', 3, 'gen', 'next_show', min=1, max=1000)
 _wave('ACQUIRE_MIN_SIM', 'glossary', 'Acquire similarity floor', 'Minimum similarity for an acquired name to count as a match.', 'float', 0.72, 'gen', 'next_show', advanced=True, min=0, max=1)
 _wave('VERIFY_DECISION_TAU', 'glossary', 'Decision confidence floor', 'Confidence a decision-model verdict needs before it is trusted.', 'float', 0.5, 'gen', 'next_show', advanced=True, min=0, max=1)
-_wave('DECISIONS_APPLY', 'repair', 'Apply stored decisions', 'Use the rulings you already made when repairing.', 'bool', True, 'merge', 'next_merge_pass')
 _wave('REPAIR_UNANCHORED', 'repair', 'Unanchored repair', 'Let repair fix lines that no glossary entry anchors; changes many more lines.', 'bool', False, 'merge', 'next_merge_pass')
-_wave('REPAIR_UNANCHORED_NO_TRACK', 'repair', 'Repair episodes with no subtitles', 'Repair an episode that has no English subtitle track at all from the glossary and transcript alone.', 'bool', True, 'merge', 'next_merge_pass')
-_wave('RESTORE_PUNCTUATION', 'repair', 'Restore punctuation', 'Run the pass that puts punctuation back into transcribed dialogue.', 'bool', True, ['gen', 'merge'], 'next_show')
 _wave('REPAIR_AUTO_DISMISS_WORDS', 'repair', 'Auto-dismiss word change', 'Word-change size above which a rejected repair or punctuation proposal is hidden from the review queue.', 'int', 6, ['gen', 'merge'], 'next_show', min=0, max=1000)
-_wave('REPAIR_TRANSLATION_NAMES', 'repair', 'Names from the translation track', 'Respell a near-miss name the way the translation subtitles spell it a few seconds away. No model call; dictionary words never change.', 'bool', True, 'merge', 'next_merge_pass')
-_wave('REPAIR_KEEP_NAME_PARTS', 'repair', 'Keep name parts', 'Stop repair from dropping part of a multi-word name the glossary knows.', 'bool', True, 'merge', 'next_merge_pass')
 _wave('REPAIR_EPISODE_DEADLINE', 'repair', 'Episode repair deadline (s)', 'Seconds repair may spend on one episode before giving up; 0 disables the limit.', 'int', 3600, 'merge', 'next_merge_pass', advanced=True, min=0, max=604800)
 _wave('SIGNS_MERGE', 'output', 'Merge signs and songs', 'Add the release\'s signs and song lyrics to the dub subtitles exactly as typeset. Off: they show as plain text at the top instead, without the release\'s fonts, positions and effects.', 'bool', False, 'merge', 'next_merge_pass')
 _wave('DUB_FANSUB_FONT', 'output', 'Match the fansub font', 'Reuse the font the original fansub track asked for on merged signs.', 'bool', True, 'merge', 'next_merge_pass')
@@ -218,11 +211,6 @@ _wave('SIGNS_CROSS_TRACK_DEDUP', 'output', 'Drop duplicate signs across tracks',
 _wave('REVIEW_GATE_SHOWS', 'output', 'Shows held for review', 'Colon-separated show folder names whose unreviewed repairs are held back before delivery; an episode with no applied repair is not held.', 'string', '', 'merge', 'next_merge_pass', pattern=r"[^,]{0,512}", pattern_help='use colon-separated show folder names')
 _wave('REVIEW_GATE_STALE_DAYS', 'output', 'Review gate stale after (days)', 'Days after which a held episode only gets a log line; it stays held.', 'float', 7.0, 'merge', 'next_merge_pass', min=0, max=3650)
 _wave('OUTPUT_MODE', 'output', 'Output mode', 'mux embeds the subtitle as a Dubtitles track and rewrites the video; sidecar leaves it beside the video and never rewrites the video.', 'enum', 'mux', ['gen', 'merge'], 'next_merge_pass', enum=['mux', 'sidecar'])
-_wave('PUBLISH_GATE', 'output', 'Publish gate', 'Refuse to deliver a subtitle that is not one: uncovered, unpunctuated, off-screen or misheard. Off publishes whatever the pipeline assembled.', 'bool', True, 'merge', 'next_merge_pass')
-_wave('GATE_FIX', 'output', 'Repair a gate refusal', 'On a publish-gate refusal, make one deterministic repair attempt (re-wrap, split, trim to the card\'s own speech) and re-gate before parking the episode. Off parks it as refused immediately.', 'bool', True, 'merge', 'next_merge_pass')
-_wave('PRESENTATION_REPASS', 'output', 'Re-pass card structure', 'Rebuild a delivered episode card structure and display timing from its word timestamps, once per presentation epoch, before repair and mux skip it. Off leaves delivered files untouched.', 'bool', True, 'merge', 'next_merge_pass')
-_wave('RESTORATION_REPASS', 'output', 'Restore card presentation', 'Restore punctuation, capitalisation, spacing and house style on a delivered episode once per restoration epoch, before repair and mux skip it. Off leaves delivered files untouched.', 'bool', True, 'merge', 'next_merge_pass')
-_wave('RESTORATION_PASS', 'output', 'Restore card text', 'Run the punctuation, capitalisation, spacing and house-style pass itself. Off leaves every card as the source produced it.', 'bool', True, 'merge', 'next_merge_pass')
 _wave('SIDECAR_SUFFIX', 'output', 'Sidecar filename suffix', 'Sidecar mode only: the text between the episode name and the subtitle extension, e.g. ".eng.dubtitles" gives Episode.eng.dubtitles.srt. The builder also reads it to park a delivered sidecar on a forced rebuild. A suffix ending in .dub.en is reserved for sourced dubtitles and is refused.', 'string', '.eng.dubtitles', ['gen', 'merge'], 'next_show', pattern=r"[.A-Za-z0-9_-]{0,64}", pattern_help='use a filename suffix such as .eng.dubtitles')
 _wave('MUX_KEEP_ALL_SUBS', 'output', 'Keep all subtitle tracks', 'Keep every embedded subtitle track when muxing; off applies the KEEP_LANGS whitelist, which can drop a mislabeled English track.', 'bool', False, 'merge', 'next_merge_pass')
 _wave('MERGE_INTERVAL', 'output', 'Merge interval (s)', 'Seconds between merge passes.', 'int', 600, 'container', 'restart', min=1, max=604800)
@@ -308,14 +296,12 @@ RUNTIME_DECISION_MODELS^general^string^""^server^restart^retired^Allowed decisio
 FFMPEG_TIMEOUT^transcription^int^1800^gen^next_show^-^ffmpeg timeout (s)^Wall-clock limit for one audio decode.
 FFPROBE_TIMEOUT^transcription^int^60^gen^next_show^-^ffprobe timeout (s)^Wall-clock limit for one probe.
 WHISPER_AUDIO_FILTER^transcription^string^"highpass=f=80,compand=attacks=0.001:decays=0.2:points=-80/-80|-30/-15|0/-3|20/-3"^gen^next_show^-^Audio filter^ffmpeg filter applied before transcription; empty disables it.
-WHISPER_DIALOGUE_CENTER^transcription^bool^true^gen^next_show^-^Dialogue channel^On surround audio, transcribe only the front-centre (dialogue) channel instead of a mono mix of all channels.
 SEASON_PRIORITY_FILE^transcription^string^""^gen^next_show^-^Season priority file^File ordering seasons within a show.
 SEASON_START^transcription^int^0^gen^next_show^-^First season^Season the sweep starts from.
 DUR_TOL^output^float^2^merge^next_merge_pass^-^Duration tolerance (s)^Largest length difference allowed between video and subtitles.
 DUB_SUFFIX^output^string^""^merge^next_merge_pass^retired^Sidecar suffix (retired)^Retired 2026-12-20 (#429): the signs merge reads the working subtitle (.eng.dubtitles.srt.work); the delivered name is set by SIDECAR_SUFFIX. The row stays so a stored value still validates.
 MINE_EXTRACT_TIMEOUT^glossary^float^600^gen^next_show^-^Mining extract timeout (s)^Limit for extracting one embedded track.
 MINE_EPISODE_TIMEOUT^glossary^float^180^gen^next_show^-^Mining episode timeout (s)^Abort one episode's mining after this long so a stuck file cannot wedge the sweep.
-SNAP_TO_CUTS^output^bool^true^gen^next_show^-^Snap to shot changes^Move a card boundary onto a scene cut when one is within a quarter second.
 MINE_MAX_LOWER_SHARE^glossary^float^0.6^gen^next_show^-^Mining lowercase share^Names mostly written in lowercase are dropped above this share.
 MINE_MIN_LOWER_EVIDENCE^glossary^int^3^gen^next_show^-^Mining lowercase evidence^Occurrences needed before the lowercase share applies.
 ACQUIRE_CONTEXT_LINES^glossary^int^4^gen^next_show^-^Acquire context lines^Transcript lines quoted per name.
@@ -338,13 +324,10 @@ VERIFY_DECISION_RETRIES^glossary^int^0^gen^next_show^-^Decision retries^Retries 
 VERIFY_DECISION_WORKERS^glossary^int^1^gen^next_show^-^Decision workers^Parallel decision requests.
 VERIFY_MAX_TOKENS^glossary^int^512^gen^next_show^-^Verify token budget^Largest reply the verify step asks for.
 VERIFY_NO_JOURNAL^glossary^bool^false^gen^next_show^-^Verify without journal^Any value turns the adjudication journal off.
-VERIFY_QUEUE_BLOCKED_EXPANSIONS^glossary^bool^true^gen^next_show^-^Queue blocked expansions^Send blocked name expansions to review.
 VERIFY_QUEUE_NO_MATCH^glossary^bool^false^gen^next_show^-^Queue unmatched names^Send names with no wiki match to review.
 VERIFY_REFUSE_EXIT^glossary^bool^false^gen^next_show^-^Fail on refusal^Exit non-zero when verify refuses to run.
-VERIFY_SKIP_COMMON_WORDS^glossary^bool^true^gen^next_show^-^Skip common words^Do not adjudicate ordinary words.
 VERIFY_TIMEOUT^glossary^int^1200^gen^next_show^-^Verify timeout (s)^Wall-clock limit for one show's verification.
 VERIFY_WORKERS^glossary^int^4^gen^next_show^-^Verify workers^Parallel adjudications.
-VERIFY_WRITE_WHOLE_WORD^glossary^bool^true^gen^next_show^-^Write whole words^Only write whole-word glossary changes.
 WIKI_ALLOW_HTTP^glossary^bool^false^gen^next_show^-^Allow plain-http wikis^Allow a wiki over http instead of https.
 WIKI_MIN_ARTICLES^glossary^int^50^gen^next_show^-^Smallest auto-picked wiki^A wiki found automatically must hold at least this many articles; a set wiki is used as given.
 WIKI_CACHE_DIR^glossary^string^"/config/wiki_cache"^gen^next_show^-^Wiki cache folder^Where fetched wiki indexes are cached.
@@ -359,8 +342,6 @@ MAX_REF_BORROW^repair^int^3^merge^next_merge_pass^-^Reference borrow limit^Most 
 NSP_MAX^repair^float^0.5^merge^next_merge_pass^-^No-speech ceiling^Highest no-speech probability still repaired.
 REPAIR_ACCEPT_PUNCT_CASE_ONLY^repair^bool^false^merge^next_merge_pass^-^Accept punctuation-only repairs^Accept repairs that only change punctuation or case.
 REPAIR_GUARD_TERMINAL_PUNCT^repair^bool^false^merge^next_merge_pass^-^Guard terminal punctuation^Reject repairs that change the final punctuation.
-REPAIR_GUARD_CUE_STYLE^repair^bool^true^merge^next_merge_pass^-^Guard cue-flow style^Reject repairs that break the cue-flow house style: a period where the next cue continues the sentence, a capital at a continuation, or an ASR '!'/'?' flattened to a period.
-REPAIR_GUARD_NEGATION^repair^bool^true^merge^next_merge_pass^-^Guard negation polarity^Reject repairs that add or drop negation: the line's truth conditions reversed, which no other check can see ('It's futile.' -> 'It's not futile.').
 REPAIR_GATE_DUB_VOUCHED_MAX_RATIO^repair^float^3.0^merge^next_merge_pass^-^Dub-vouched length cap^Longest repair ratio allowed when a native dub-caption reference attests every added word.
 REPAIR_MAX_CONSECUTIVE_UNREACHABLE^repair^int^5^merge^next_merge_pass^-^Unreachable streak limit^Consecutive unreachable calls before repair stops.
 REPAIR_MAX_TOKENS^repair^int^1024^merge^next_merge_pass^-^Repair token budget^Largest reply repair asks for.

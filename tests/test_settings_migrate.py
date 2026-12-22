@@ -40,7 +40,6 @@ def test_runtime_env_keys_become_stored_values_and_the_file_is_renamed(env, tmp_
     assert state.values == {
         "REPAIR_MODEL": "x",
         "REQUIRE_ENG": False,
-        "ACQUIRE_APPLY": True,
         "VERIFY_BACKEND": "openai",
         "VERIFY_DECISION_MODEL": "typesafe/jev",
     }
@@ -63,7 +62,7 @@ def test_a_rerun_after_a_crash_never_overwrites_a_value_saved_since(env, tmp_pat
     store.save(state, env)
     (tmp_path / "runtime.env").write_text("REQUIRE_ENG=1\nACQUIRE_APPLY=0\n")
     mig.migrate(env)
-    assert store.load(env).values == {"REQUIRE_ENG": False, "ACQUIRE_APPLY": False}
+    assert store.load(env).values == {"REQUIRE_ENG": False}
 
 
 def test_an_unreadable_runtime_file_or_a_corrupt_store_is_retried_not_marked_done(env, tmp_path):

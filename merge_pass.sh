@@ -34,17 +34,12 @@ heartbeat_note() {
 # first episode it touches: a missing $APP/dubtitlerr/pipeline/repair.py used to record {"repair": "crashed"}
 # against that stem, which then blocked every later pass until someone cleared the stage.
 _preflight="dubtitlerr/pipeline/repair.py dubtitlerr/pipeline/dub_signs_merge.py dubtitlerr/pipeline/mux.py"
-# publish_gate.py too, when the gate will run. The old check lived INSIDE the per-stem loop,
+# publish_gate.py too. The old check lived INSIDE the per-stem loop,
 # which is a pipe into `while` (a subshell): a missing file made that subshell exit 1 while
 # the pass carried on and printed "MERGE PASS COMPLETE" without delivering a single episode.
-if [ "${PUBLISH_GATE:-1}" != "0" ]; then
-	_preflight="$_preflight dubtitlerr/pipeline/publish_gate.py"
-	# gate_fix.py is the bounded deterministic remediation a refusal now triggers before
-	# the episode is parked, so a missing one must fail the pass up front (same reason).
-	if [ "${GATE_FIX:-1}" != "0" ]; then
-		_preflight="$_preflight dubtitlerr/pipeline/gate_fix.py"
-	fi
-fi
+# gate_fix.py is the bounded deterministic remediation a refusal now triggers before
+# the episode is parked, so a missing one must fail the pass up front (same reason).
+_preflight="$_preflight dubtitlerr/pipeline/publish_gate.py dubtitlerr/pipeline/gate_fix.py"
 for _f in $_preflight; do
 	if [ ! -f "$APP/$_f" ]; then
 		echo "FATAL: $_f not found under APP=$APP — set APP_DIR to the directory holding the pipeline scripts"
@@ -67,14 +62,11 @@ python3 -m dubtitlerr.core.notify subscribed --event episode.delivered >/dev/nul
 if [ -f "$APP/dubtitlerr/review/review_settings_write.py" ]; then
 	eval "$(python3 -m dubtitlerr.review.review_settings_write export --scope merge)" || true
 fi
-# Same once-per-pass question for the refusal event, asked after the settings export so an install
-# that turned PUBLISH_GATE off does not pay for a probe that can never fire. A parked episode is
+# Same once-per-pass question for the refusal event, asked after the settings export. A parked episode is
 # exactly the thing a human must see -- silently parked is the failure this pass used to have --
 # but only an install with a subscriber pays the per-episode CLI call.
 _notify_refused=0
-if [ "${PUBLISH_GATE:-1}" != "0" ]; then
-	python3 -m dubtitlerr.core.notify subscribed --event episode.refused >/dev/null 2>&1 && _notify_refused=1
-fi
+python3 -m dubtitlerr.core.notify subscribed --event episode.refused >/dev/null 2>&1 && _notify_refused=1
 # Report what THIS pass runs with, to its own file: the generate loop writes effective.env from an environment that never
 # applies the repair profile, so sharing one file would make the Settings page's "pending" flip as the two take turns.
 # Written on every pass (also after a reset), but only where a config directory exists.
@@ -222,23 +214,17 @@ before=$(done_count "$@")
 # running PRESENTATION_EPOCH. One in-app rebuild per episode per epoch: the stage reads
 # the episode's own stored words and subtitle, rewrites only the dialogue cards, re-gates,
 # and stamps the epoch. A no-op or a refused rebuild stamps too, so nothing churns; one
-# unreadable episode is reported and the pass carries on. PRESENTATION_REPASS=0 disables
-# just this pass.
+# unreadable episode is reported and the pass carries on.
 # sed -u: line-buffer the two-space indent. Without a tty sed buffers 4K blocks and flushes
 # them in one write(), which interleaves mid-line with the generate loop's output (#259).
-if [ "${PRESENTATION_REPASS:-1}" != "0" ]; then
-	python3 -m dubtitlerr.pipeline.presentation --sweep "$@" </dev/null 2>&1 | sed -u 's/^/  /' || true
-fi
+python3 -m dubtitlerr.pipeline.presentation --sweep "$@" </dev/null 2>&1 | sed -u 's/^/  /' || true
 # P31 presentation restoration: the P29 sweep fixes STRUCTURE; this pass fixes the TEXT
 # those sentence units show -- terminal punctuation, sentence-initial capitals, spacing and
 # the house style (…, curly quotes, (sound descriptions)). Same discipline: one in-app pass
 # per episode per RESTORATION_EPOCH, driven by the episode's own delivered file, no operator
 # step. It runs on the cards the presentation pass just wrote. An episode whose model was
 # unreachable is left unstamped and retried next pass; the sweep stops after two in a row.
-# RESTORATION_REPASS=0 disables just this pass.
-if [ "${RESTORATION_REPASS:-1}" != "0" ]; then
-	python3 -m dubtitlerr.pipeline.restoration --sweep "$@" </dev/null 2>&1 | sed -u 's/^/  /' || true
-fi
+python3 -m dubtitlerr.pipeline.restoration --sweep "$@" </dev/null 2>&1 | sed -u 's/^/  /' || true
 
 # episodes with a working subtitle (#429), or a delivered one (a pre-#429 working copy may
 # still sit at that name) -> dedup to the stem
@@ -320,29 +306,27 @@ find "$@" -type f \( -name "*.eng.dubtitles.srt.work" -o -name "*.eng.dubtitles.
 	# GATE_FIX_EPOCH), so an ordinary pass skips it and a deployed fix retries it exactly
 	# once. An explicit run request created after the park also retries it once. Saying
 	# "skip" here is what makes a parked episode visible without churning it.
-	if [ "${PUBLISH_GATE:-1}" != "0" ] && [ "${GATE_FIX:-1}" != "0" ]; then
-		_rel=${stem#"$ROOT_ABS"/}
-		_show=${_rel%%/*}
-		park_note=$(python3 -m dubtitlerr.pipeline.gate_fix --parked "$stem" --show "$_show" </dev/null 2>&1)
-		park_rc=$?
-		if [ "$park_rc" -eq 0 ]; then
-			echo "skip: parked $(basename "$stem") — $park_note"
-			continue
-		fi
-		# 3 = the parked RECORD itself is unusable (gate_fix could not trust its fields). That is
-		# not a stale verdict: keep the park, spend no attempt, and say so -- the census below
-		# counts it as a failure until someone fixes or clears the record.
-		if [ "$park_rc" -eq 3 ]; then
-			echo "error: parked $(basename "$stem") — $park_note"
-			continue
-		fi
-		# A note here means a parked verdict exists but no longer stands (stamp changed or a
-		# newer run request): drop it so THIS pass's outcome decides -- deliver, or re-park
-		# under the current stamp.
-		if [ -n "$park_note" ]; then
-			echo "retry: parked $(basename "$stem") — $park_note"
-			python3 -m dubtitlerr.pipeline.gate_fix --unpark "$stem" </dev/null >/dev/null 2>&1 || true
-		fi
+	_rel=${stem#"$ROOT_ABS"/}
+	_show=${_rel%%/*}
+	park_note=$(python3 -m dubtitlerr.pipeline.gate_fix --parked "$stem" --show "$_show" </dev/null 2>&1)
+	park_rc=$?
+	if [ "$park_rc" -eq 0 ]; then
+		echo "skip: parked $(basename "$stem") — $park_note"
+		continue
+	fi
+	# 3 = the parked RECORD itself is unusable (gate_fix could not trust its fields). That is
+	# not a stale verdict: keep the park, spend no attempt, and say so -- the census below
+	# counts it as a failure until someone fixes or clears the record.
+	if [ "$park_rc" -eq 3 ]; then
+		echo "error: parked $(basename "$stem") — $park_note"
+		continue
+	fi
+	# A note here means a parked verdict exists but no longer stands (stamp changed or a
+	# newer run request): drop it so THIS pass's outcome decides -- deliver, or re-park
+	# under the current stamp.
+	if [ -n "$park_note" ]; then
+		echo "retry: parked $(basename "$stem") — $park_note"
+		python3 -m dubtitlerr.pipeline.gate_fix --unpark "$stem" </dev/null >/dev/null 2>&1 || true
 	fi
 	if [ ! -f "$stem.eng.dubtitles.ass.work" ] && [ -f "$stem.eng.dubtitles.srt.work" ]; then
 		echo "### assemble $stem"
@@ -384,9 +368,7 @@ find "$@" -type f \( -name "*.eng.dubtitles.srt.work" -o -name "*.eng.dubtitles.
 	# sweep runs, so an episode assembled this pass gets its punctuation, capitals, spacing
 	# and house style before the gate reads it. The stamp makes it once per epoch; the gate
 	# below is still the authority on whether the result ships.
-	if [ "${RESTORATION_REPASS:-1}" != "0" ]; then
-		python3 -m dubtitlerr.pipeline.restoration "$stem" </dev/null 2>&1 | sed -u 's/^/  /' || true
-	fi
+	python3 -m dubtitlerr.pipeline.restoration "$stem" </dev/null 2>&1 | sed -u 's/^/  /' || true
 	if stop_requested; then
 		echo "skip mux: soft stop (the assembled sidecar waits for the next pass)"
 		continue
@@ -394,58 +376,45 @@ find "$@" -type f \( -name "*.eng.dubtitles.srt.work" -o -name "*.eng.dubtitles.
 	# Publish gate (sidecar only): refuse to publish a subtitle that is not one -- no
 	# punctuation, cards that run off the screen, a known mishear name, or a file that stops
 	# halfway through the episode. Inspects the subtitle text and the container duration;
-	# never touches the video. PUBLISH_GATE=0 is the escape hatch.
+	# never touches the video.
 	#
 	# A refusal is no longer a dead end: ONE bounded, deterministic remediation attempt
 	# (gate_fix -- no model, no word changes) runs before the episode is parked, and the
 	# gate is re-run on the file it wrote. Fixed -> delivery continues exactly as normal.
 	# Still refused -> park as before AND surface it (episode.refused) so an un-normalizable
-	# episode is never left silently. GATE_FIX=0 disables just the attempt.
-	if [ "${PUBLISH_GATE:-1}" != "0" ]; then
-		# A previous pass's remediation verdict must not stand in for this pass's (same rule
-		# the repair/signs records follow): clear it before the gate runs.
-		python3 -c "import sys; from dubtitlerr.core import common; common.clear_stage(sys.argv[1], 'gate_fix')" "$stem" </dev/null >/dev/null 2>&1 || true
-		if ! gate_revision=$(python3 -m dubtitlerr.pipeline.publish_gate --revision "$stem" </dev/null); then
-			# 3 = a new refusal worth escalating. gate_fix overwrites this with its own verdict
-			# (0 fixed, 1 already escalated, 3 new); with GATE_FIX=0 nothing has deduplicated it,
-			# so every pass parks loudly rather than entering the silent path this pass removed.
-			gf_rc=3
-			gf_note=""
-			if [ "${GATE_FIX:-1}" != "0" ]; then
-				# Exit 0 = the file now passes; 3 = still refused, escalate now; 1 = still
-				# refused and already escalated with this exact signature; 2 = cannot evaluate.
-				gf_note=$(python3 -m dubtitlerr.pipeline.gate_fix "$stem" </dev/null 2>&1)
-				gf_rc=$?
-				gf_note=$(printf '%s\n' "$gf_note" | tail -n 1)
-				[ -n "$gf_note" ] && echo "$gf_note"
+	# episode is never left silently.
+	# A previous pass's remediation verdict must not stand in for this pass's (same rule
+	# the repair/signs records follow): clear it before the gate runs.
+	python3 -c "import sys; from dubtitlerr.core import common; common.clear_stage(sys.argv[1], 'gate_fix')" "$stem" </dev/null >/dev/null 2>&1 || true
+	if ! gate_revision=$(python3 -m dubtitlerr.pipeline.publish_gate --revision "$stem" </dev/null); then
+		# Exit 0 = the file now passes; 3 = still refused, escalate now; 1 = still
+		# refused and already escalated with this exact signature; 2 = cannot evaluate.
+		gf_note=$(python3 -m dubtitlerr.pipeline.gate_fix "$stem" </dev/null 2>&1)
+		gf_rc=$?
+		gf_note=$(printf '%s\n' "$gf_note" | tail -n 1)
+		[ -n "$gf_note" ] && echo "$gf_note"
+		# Re-gate the file itself, not the fixer's own opinion of it.
+		if [ "$gf_rc" -eq 0 ] && gate_revision=$(python3 -m dubtitlerr.pipeline.publish_gate --revision "$stem" </dev/null); then
+			echo "gate: fail -> gate_fix normalized $(basename "$stem"), re-gate passed"
+		else
+			# Record the refusal on the mux stage: without it the census counts this stem as
+			# neither done nor failed and prints COMPLETE while an episode was refused.
+			python3 -c "import sys; from dubtitlerr.core import common; common.write_stage(sys.argv[1],'mux','refused','publish-gate')" "$stem" </dev/null >/dev/null 2>&1 || true
+			echo "skip mux: publish gate failed${gf_note:+ after gate_fix: $gf_note}"
+			# gf_rc 1 means this exact refusal was already escalated: keep the log line,
+			# skip the repeat notification. Anything else is new and goes out now.
+			if [ "$_notify_refused" -eq 1 ] && [ "$gf_rc" -ne 1 ]; then
+				[ -n "$gf_note" ] || gf_note="publish gate refused the file and gate_fix did not run"
+				notify_send --event episode.refused --summary "parked $(basename "$stem") — $gf_note" \
+					--loop merge --detail '{"stage":"publish-gate"}'
 			fi
-			# Re-gate the file itself, not the fixer's own opinion of it.
-			if [ "$gf_rc" -eq 0 ] && gate_revision=$(python3 -m dubtitlerr.pipeline.publish_gate --revision "$stem" </dev/null); then
-				echo "gate: fail -> gate_fix normalized $(basename "$stem"), re-gate passed"
-			else
-				# Record the refusal on the mux stage: without it the census counts this stem as
-				# neither done nor failed and prints COMPLETE while an episode was refused.
-				python3 -c "import sys; from dubtitlerr.core import common; common.write_stage(sys.argv[1],'mux','refused','publish-gate')" "$stem" </dev/null >/dev/null 2>&1 || true
-				echo "skip mux: publish gate failed${gf_note:+ after gate_fix: $gf_note}"
-				# gf_rc 1 means this exact refusal was already escalated: keep the log line,
-				# skip the repeat notification. Anything else is new and goes out now.
-				if [ "$_notify_refused" -eq 1 ] && [ "$gf_rc" -ne 1 ]; then
-					[ -n "$gf_note" ] || gf_note="publish gate refused the file and gate_fix did not run"
-					notify_send --event episode.refused --summary "parked $(basename "$stem") — $gf_note" \
-						--loop merge --detail '{"stage":"publish-gate"}'
-				fi
-				continue
-			fi
+			continue
 		fi
 	fi
 	for ext in mkv mp4 m4v; do # mux the video (root); embeds + stamps
 		[ -f "$stem.$ext" ] && {
 			python3 -c "import sys; from dubtitlerr.core import common; common.clear_stage(sys.argv[1], 'mux')" "$stem" </dev/null >/dev/null 2>&1 || true
-			if [ "${PUBLISH_GATE:-1}" != "0" ]; then
-				DT_GATE_REVISION="$gate_revision" python3 -m dubtitlerr.pipeline.mux --apply "$stem.$ext" </dev/null
-			else
-				python3 -m dubtitlerr.pipeline.mux --apply "$stem.$ext" </dev/null
-			fi
+			DT_GATE_REVISION="$gate_revision" python3 -m dubtitlerr.pipeline.mux --apply "$stem.$ext" </dev/null
 			rc=$?
 			if [ $rc -ne 0 ]; then
 				python3 -c "import sys; from dubtitlerr.core import common; s=sys.argv[1]; rc=sys.argv[2]; sys.exit(0 if 'mux' in common.read_stages(s) else common.write_stage(s, 'mux', 'crashed', 'rc='+rc) or 1)" "$stem" "$rc" </dev/null >/dev/null 2>&1 || true

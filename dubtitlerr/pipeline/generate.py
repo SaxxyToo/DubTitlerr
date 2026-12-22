@@ -451,9 +451,9 @@ CENTER_PAN = "pan=mono|c0=FC"
 
 
 def extract_wav(video, idx, wav):
-    """Decode stream ``idx`` to 16 kHz mono wav. Surround tracks give the front-centre (dialogue) channel
-    when WHISPER_DIALOGUE_CENTER is on; a layout with no centre channel falls back to the plain downmix."""
-    if gc.DIALOGUE_CENTER and stream_channels(video, idx) >= 3:
+    """Decode stream ``idx`` to 16 kHz mono wav. Surround tracks give the front-centre
+    (dialogue) channel; a layout with no centre channel falls back to the plain downmix."""
+    if stream_channels(video, idx) >= 3:
         if _extract_wav(video, idx, wav, CENTER_PAN):
             return True
         log("no front-centre channel in this layout; using the plain mono downmix")
@@ -807,7 +807,7 @@ def _text_stages(stem, words, segments, audio_duration, rec):
         # it. Runs here, on the STORED list, so a text-tier replay re-derives sidecars
         # from cached transcripts with no ASR. Later layers consume THIS cleaned list.
         words = word_span.sanitise(words, rec=rec)
-        cut_list = scene_cuts(_video_for(stem)) if _snap_enabled() else []
+        cut_list = scene_cuts(_video_for(stem))
         # Silence-anchored decomposition (spec A-D): measured dub-audio silence is the
         # authority on where pauses are. One hook, two inputs: the regions go to
         # reflow's gap policy (C) and through the pre-reflow normalization ((B)
@@ -1102,10 +1102,6 @@ def _video_for(stem):
         if os.path.exists(f"{stem}.{ext}"):
             return f"{stem}.{ext}"
     return None
-
-
-def _snap_enabled():
-    return os.environ.get("SNAP_TO_CUTS", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
 def scene_cuts(video):

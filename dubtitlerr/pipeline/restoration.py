@@ -94,7 +94,7 @@ every change to what this module does. A delivered episode carries a
 ``restoration`` store row recording the epoch, the outcome, the counters
 and the file's fingerprint; ``--sweep`` (run by ``merge_pass.sh`` after the
 presentation sweep) restores any delivered episode whose stamp is missing, older,
-or predates the file on disk. ``RESTORATION_REPASS=0`` disables it.
+or predates the file on disk.
 
 CLI
 ---
@@ -125,8 +125,6 @@ STAMP_KIND = "restoration"
 MAX_BATCH = 12  # cards per model call
 MAX_REJECT_EVENTS = 20
 ELLIPSIS = "\u2026"
-
-RESTORATION_PASS = os.environ.get("RESTORATION_PASS", "1")
 
 _TERM = ".!?\u2026"
 _CLAUSE = ",;:—–"
@@ -495,7 +493,7 @@ def _ask(prompt: str, n_words: int) -> str:
     Uses the punctuation pass's resolved backend/model (RESTORE_* -> REPAIR_*) so the
     same one-model policy serves both: this is the same text task, one stage later.
     """
-    if RESTORATION_PASS == "0" or punctuation.RESTORE_PROBLEM:
+    if punctuation.RESTORE_PROBLEM:
         return ""
     return punctuation._ask(prompt, n_words)
 
@@ -829,7 +827,7 @@ def _write_stamp(stem: str, path: str, report: dict, outcome: str) -> None:
 
 def apply_episode(stem: str, dry_run: bool = False, force: bool = False, ask=None) -> dict:
     """One in-app re-pass for a delivered episode: structure, restore, re-gate, stamp."""
-    if not dry_run and os.environ.get("PRESENTATION_REPASS", "1") != "0" and presentation.is_stale(stem):
+    if not dry_run and presentation.is_stale(stem):
         # The sentence units are this stage's input: make sure the file has its P29
         # pass before restoring text on top of it (also covers a new delivery that the
         # delivered-file sweep never saw).

@@ -56,34 +56,6 @@ def _setup_app(tmp_path, include_exporter=True):
     return app
 
 
-def _acquire_apply_flags(value):
-    """Run gen_loop.sh's own ACQ_FLAGS block with ACQUIRE_APPLY=value (None = unset) -> the resulting flags."""
-    src = (REPO / "gen_loop.sh").read_text()
-    start = src.index('ACQ_FLAGS=""')
-    end = src.index("# acquire_cache", start)
-    snippet = src[start:end]
-    script = f'{snippet}\nprintf "[%s]" "$ACQ_FLAGS"'
-    env = {k: v for k, v in os.environ.items() if k != "ACQUIRE_APPLY"}
-    if value is not None:
-        env["ACQUIRE_APPLY"] = value
-    return subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True, check=True).stdout
-
-
-def test_acquire_apply_off_values_do_not_enable_apply():
-    for off in ("0", "false", "False", "NO", "off", "Off", "dry-run", "DRY-RUN", " 0 ", "0 ", "\toff\n"):
-        assert _acquire_apply_flags(off) == "[]", f"ACQUIRE_APPLY={off!r} must mean dry-run"
-
-
-def test_acquire_apply_on_values_enable_apply():
-    for on in ("1", "true", "yes", "on", "anything"):
-        assert _acquire_apply_flags(on) == "[--apply]", f"ACQUIRE_APPLY={on!r} must mean apply"
-
-
-def test_acquire_apply_unset_or_empty_means_apply():
-    for unset_or_empty in (None, "", "  "):
-        assert _acquire_apply_flags(unset_or_empty) == "[--apply]", f"ACQUIRE_APPLY={unset_or_empty!r} must mean apply"
-
-
 # --- a drained run request runs the same per-show prep as the sweep -------------------------------------------------
 
 
@@ -197,19 +169,6 @@ elif show == 'Show2':
         "mine Show2",
         "generate Show2",
     ]
-
-
-def test_the_shell_and_the_registry_agree_on_every_off_spelling():
-    from dubtitlerr.settings import settings_registry as reg
-
-    def registry_applies(raw):
-        value, ok = reg.from_env("ACQUIRE_APPLY", raw)
-        return reg.REGISTRY["ACQUIRE_APPLY"]["default"] if value is None else (value if ok else True)
-
-    spellings = ("0", "false", "False", "NO", "off", "OFF", "dry-run", "Dry-Run", " dry-run ")
-    for spelling in spellings + ("1", "true", "yes", "on", "", "  ", "anything"):
-        assert (_acquire_apply_flags(spelling) == "[--apply]") == registry_applies(spelling), repr(spelling)
-    assert (_acquire_apply_flags(None) == "[--apply]") == registry_applies(None)
 
 
 def test_a_stop_already_set_when_a_request_is_claimed_requeues_it_instead_of_exiting(tmp_path):
@@ -459,11 +418,11 @@ def test_a_corrupt_store_keeps_the_container_value_and_logs_once_per_sweep(tmp_p
     assert proc.stderr.count("not valid JSON") == 1
 
 
-def test_a_stored_acquire_apply_false_makes_the_next_acquire_a_dry_run(tmp_path):
+def test_a_removed_setting_still_stored_on_an_install_is_ignored(tmp_path):
     env, log_file, _ = _prep_env(tmp_path, "Frieren\n", {"generate": "pathlib.Path(os.environ['STOP_FLAG']).touch()"})
     _store(Path(env["CONFIG_DIR"]), {"ACQUIRE_APPLY": False})
     _run_gen_loop(env)
-    assert "acquire Frieren dry" in log_file.read_text()
+    assert "acquire Frieren apply" in log_file.read_text()  # #505: acquire always applies
 
 
 def test_a_saved_acquire_apply_true_applies_and_an_empty_store_means_apply(tmp_path):

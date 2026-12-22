@@ -21,7 +21,6 @@ from dubtitlerr.pipeline.guards.content import (
     replaced_line,
 )
 from dubtitlerr.pipeline.guards.names import (
-    _keep_name_parts,
     changes_name_parts,
     dub_vouches,
     invents_name,
@@ -35,8 +34,6 @@ from dubtitlerr.pipeline.guards.style import (
     _accept_punct_case_only,
     _continuation_break,
     _continuation_cap,
-    _guard_cue_style,
-    _guard_negation,
     _guard_terminal_punct,
     _no_new_layout_fault,
     _tone_flattened,
@@ -194,8 +191,7 @@ def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=No
     ``unchanged`` ignores typographic glyph swaps: a proposal equal to the source after
     folding curly/straight quotes and apostrophes is not an edit (see ``fold_glyphs``).
 
-    The three ``style:`` labels are the cue-flow style guards (``REPAIR_GUARD_CUE_STYLE``,
-    default on; ``0`` turns them off). They refuse a proposal that looks well-formed but breaks
+    The three ``style:`` labels are the cue-flow style guards. They refuse a proposal that looks well-formed but breaks
     the delivered house style, which runs a sentence across cues with no trailing period and a
     lowercase continuation:
 
@@ -217,7 +213,7 @@ def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=No
     hallucinated 'not', and a refusal keeps the safe line. It fires whatever ``ref_role`` says,
     like ``terminal_punct``: a polarity change is not something a reference attests.
     Contraction expansions and spaced contractions keep the polarity and pass (see
-    ``flips_negation``); ``REPAIR_GUARD_NEGATION`` (default on; ``0`` turns it off).
+    ``flips_negation``).
 
     ``content_drop`` refuses a proposal that deletes a content word the reference does not
     carry (see ``dropped_content_words``); it is not applied when ``ref_role='dub'``, where
@@ -257,21 +253,20 @@ def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=No
     if punct_case_ok is None:
         punct_case_ok = _accept_punct_case_only()
     special = punct_case_ok and is_punct_case_only(orig, new, gloss, prev_text)
-    if _guard_cue_style() and _continuation_cap(orig, new, prev_text, gloss):
+    if _continuation_cap(orig, new, prev_text, gloss):
         return STYLE_CONTINUATION_CAP  # a capital at a continuation: a case-only edit, so this runs before "unchanged"
     if new.lower() == (orig or "").lower() and not special:
         return "unchanged"  # nothing changed
     if _guard_terminal_punct() and terminal_punct_changed(orig, new):
         return "terminal_punct"  # a question became a statement (or the reverse), or an ellipsis became '.'/'!'
-    if _guard_cue_style():
-        if _continuation_break(orig, new, next_text):
-            return STYLE_CONTINUATION_BREAK  # a period added before a lowercase continuation
-        if _tone_flattened(orig, new):
-            return STYLE_TONE_FLATTENED  # the ASR's '!'/'?' replaced by a period
+    if _continuation_break(orig, new, next_text):
+        return STYLE_CONTINUATION_BREAK  # a period added before a lowercase continuation
+    if _tone_flattened(orig, new):
+        return STYLE_TONE_FLATTENED  # the ASR's '!'/'?' replaced by a period
     vouched = dub_vouches(orig, new, ref, ref_role)
     if invents_name(orig, new, gloss, name_exemption(ref, ref_role)):
         return "invents_name"  # phonetic-name-guard: fabricated proper noun, not a real correction
-    if _keep_name_parts() and changes_name_parts(orig, new, gloss):
+    if changes_name_parts(orig, new, gloss):
         return "name_part"  # a name said alone stays alone, a full name stays full
     if not ref and substitutes_a_vouched_name(orig, new, gloss):
         return "vouched_name"  # S-14: no reference, so no standing to overrule a vouched name
@@ -297,7 +292,7 @@ def rejecting_guard(orig, new, ref, dur, gloss, punct_case_ok=None, prev_text=No
     # The safety net runs LAST: every refusal above is a more concrete diagnosis, and a
     # proposal they already refuse keeps its recorded label (the 'replaced' churn cases
     # included) -- this guard only speaks when nothing else did.
-    if _guard_negation() and flips_negation(orig, new):
+    if flips_negation(orig, new):
         return "negation_flip"  # the line's truth conditions were reversed
     if unsupported_edit(orig, new, ref, gloss):
         return "unsupported_edit"  # the model's own deletion or addition, with nothing behind it (#293)

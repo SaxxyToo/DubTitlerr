@@ -18,11 +18,6 @@ def gl():
     return glossary.load_dict({"names": NAMES, "phrases": PHRASES})
 
 
-@pytest.fixture
-def keep(monkeypatch):
-    monkeypatch.setenv("REPAIR_KEEP_NAME_PARTS", "1")
-
-
 def accept(orig, new, ref=""):
     return repair.accept_repair(orig, new, ref, dur=6.0, gloss=gl())
 
@@ -30,14 +25,14 @@ def accept(orig, new, ref=""):
 # ---- the prompt ---------------
 
 
-def test_the_prompt_tells_the_model_to_write_each_name_as_the_line_says_it(keep):
+def test_the_prompt_tells_the_model_to_write_each_name_as_the_line_says_it():
     p = repair.build_prompt("asr line", "", gl())
     assert "exactly as the line says it" in p
     assert "given name or surname said alone stays alone" in p and "a full name stays full" in p
     assert "never add or remove a name part" in p
 
 
-def test_the_instruction_sits_in_the_rules_before_the_asr_line(keep):
+def test_the_instruction_sits_in_the_rules_before_the_asr_line():
     p = repair.build_prompt("asr line", "the official sub", gl())
     assert p.index("exactly as the line says it") < p.index("Return ONLY") < p.index("ASR line: asr line")
     assert p.endswith("ASR line: asr line\nCorrected line:")  # nothing trails the ASR line
@@ -46,19 +41,19 @@ def test_the_instruction_sits_in_the_rules_before_the_asr_line(keep):
 # ---- the deterministic post-check ---------------
 
 
-def test_a_bare_given_name_stays_bare(keep):
+def test_a_bare_given_name_stays_bare():
     assert not accept("Momonosuke is going to Wano.", "Kouzuki Momonosuke is going to Wano.")
 
 
-def test_a_full_name_stays_full(keep):
+def test_a_full_name_stays_full():
     assert not accept("Kouzuki Momonosuke is going.", "Momonosuke is going.")
 
 
-def test_a_surname_alone_stays_alone(keep):
+def test_a_surname_alone_stays_alone():
     assert not accept("Kouzuki is very angry at the guards.", "Kouzuki Momonosuke is very angry at the guards.")
 
 
-def test_a_bare_name_can_not_gain_a_part_even_with_a_reference_that_has_it(keep):
+def test_a_bare_name_can_not_gain_a_part_even_with_a_reference_that_has_it():
     assert not accept("Zoro is very angry at the guards.", "Roronoa Zoro is very angry at the guards.", "Roronoa Zoro is angry.")
 
 
@@ -73,25 +68,19 @@ def test_a_bare_name_can_not_gain_a_part_even_with_a_reference_that_has_it(keep)
         ("Roronoa Soro is brave and strong.", "Roronoa Zoro is brave and strong."),
     ],
 )
-def test_a_misheard_single_token_is_still_fixed(keep, orig, new):
+def test_a_misheard_single_token_is_still_fixed(orig, new):
     assert accept(orig, new)
 
 
-def test_a_line_that_repeats_the_full_name_and_fixes_punctuation_is_fine(keep):
+def test_a_line_that_repeats_the_full_name_and_fixes_punctuation_is_fine():
     assert accept("kouzuki momonosuke is here", "Kouzuki Momonosuke is here.")
 
 
-def test_an_unrelated_edit_next_to_a_bare_name_is_fine(keep):
+def test_an_unrelated_edit_next_to_a_bare_name_is_fine():
     assert accept("Momonosuke is going to wano now", "Momonosuke is going to Wano now.")
 
 
-def test_with_the_flag_set_to_0_the_check_ships_what_it_did_before(monkeypatch):
-    """Legacy: REPAIR_KEEP_NAME_PARTS=0 (the check is on by default since phase 27) restores the old behaviour."""
-    monkeypatch.setenv("REPAIR_KEEP_NAME_PARTS", "0")
-    assert accept("Momonosuke is going to Wano.", "Kouzuki Momonosuke is going to Wano.")
-
-
-def test_the_check_is_exactly_the_helper(keep, monkeypatch):
+def test_the_check_is_exactly_the_helper(monkeypatch):
     """Mutation guard: if the helper stops firing, the accept path accepts the bare->full rewrite again."""
     assert repair.changes_name_parts("Momonosuke is here", "Kouzuki Momonosuke is here", gl())
     from dubtitlerr.pipeline.guards import chain as guard_chain
@@ -114,7 +103,7 @@ def _write_conf(conf_path, srt_path, segs):
     test_repair._write_conf(conf_path, srt_path, segs)
 
 
-def test_the_summary_counts_the_name_part_rejection_under_its_own_key(tmp_path, monkeypatch, keep):
+def test_the_summary_counts_the_name_part_rejection_under_its_own_key(tmp_path, monkeypatch):
     stem = str(tmp_path / "ep_parts")
     conf_path = stem + repair.CONF_SUFFIX
     _write_conf(
@@ -134,39 +123,10 @@ def test_the_summary_counts_the_name_part_rejection_under_its_own_key(tmp_path, 
     assert ("repair", "rejected_name_part") == recorded[0][:2]
 
 
-def test_without_the_flag_the_summary_key_is_zero(tmp_path, monkeypatch):
-    monkeypatch.delenv("REPAIR_KEEP_NAME_PARTS", raising=False)
-    from dubtitlerr.pipeline.guards import names as name_guards
-
-    monkeypatch.setattr(name_guards, "KEEP_NAME_PARTS_DEFAULT", "0")
-    stem = str(tmp_path / "ep_off")
-    conf_path = stem + repair.CONF_SUFFIX
-    _write_conf(
-        conf_path,
-        stem + repair.SRT_SUFFIX,
-        [{"start": 0.0, "end": 6.0, "text": "Momonosuke is going to Wano.", "avg_logprob": -0.6, "no_speech_prob": 0.1}],
-    )
-    monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_off.mkv"))
-    monkeypatch.setattr(repair, "glossary_for", lambda video: gl())
-    monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, 6.0, "Momonosuke is going to Wano.")]))
-    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: "Kouzuki Momonosuke is going to Wano.")
-    repair.process(conf_path)
-    summary = artifact_store.get_json(stem, "repair-summary")
-    assert summary["rejected_name_part"] == 0 and summary["repaired"] == 1
-
-
-def test_the_check_is_on_by_default_and_0_turns_it_off(monkeypatch):
-    monkeypatch.delenv("REPAIR_KEEP_NAME_PARTS", raising=False)
-    assert repair.KEEP_NAME_PARTS_DEFAULT == "1"
-    assert not accept("Momonosuke is going to Wano.", "Kouzuki Momonosuke is going to Wano.")  # the default refuses it
-    monkeypatch.setenv("REPAIR_KEEP_NAME_PARTS", "0")
-    assert accept("Momonosuke is going to Wano.", "Kouzuki Momonosuke is going to Wano.")
-
-
 # ---- review findings: phrases, grown replaces, possessives, unrelated names ----------------------------------------------------
 
 
-def test_the_check_works_on_phrases_the_shape_verify_writes(keep):
+def test_the_check_works_on_phrases_the_shape_verify_writes():
     g = glossary.load_dict({"names": ["Momonosuke"], "phrases": ["Kouzuki Momonosuke"]})
     assert repair.changes_name_parts("Momonosuke is here", "Kouzuki Momonosuke is here", g)
     assert not repair.changes_name_parts(
@@ -174,29 +134,29 @@ def test_the_check_works_on_phrases_the_shape_verify_writes(keep):
     )
 
 
-def test_a_fixed_and_grown_name_is_refused(keep):
+def test_a_fixed_and_grown_name_is_refused():
     assert repair.changes_name_parts("Zorro, behind you!", "Roronoa Zoro, behind you!", gl())
     assert repair.changes_name_parts("Kojuki is very angry today.", "Kouzuki Momonosuke is very angry today.", gl())
     assert not accept("Zorro, behind you, quickly!", "Roronoa Zoro, behind you, quickly!")
 
 
-def test_a_respacing_that_is_not_a_new_name_part_is_not_refused(keep):
+def test_a_respacing_that_is_not_a_new_name_part_is_not_refused():
     g = glossary.load_dict({"names": ["Grand", "Line"], "phrases": ["Grand Line"]})
     assert not repair.changes_name_parts("the Grandline is wide", "the Grand Line is wide", g)
 
 
-def test_a_same_length_replace_stays_unjudged(keep):
+def test_a_same_length_replace_stays_unjudged():
     assert not repair.changes_name_parts("Kojuki Momonosuke is here", "Kouzuki Momonosuke is here", gl())
     assert not repair.changes_name_parts("Odin is brave", "Oden is brave", gl())
 
 
-def test_possessives_are_judged_like_the_name(keep):
+def test_possessives_are_judged_like_the_name():
     assert repair.changes_name_parts("Kouzuki Momonosuke's sword!", "Momonosuke's sword!", gl())
     assert repair.changes_name_parts("Momonosuke's sword is here!", "Kouzuki Momonosuke's sword is here!", gl())
     assert not repair.changes_name_parts("Kouzuki Momonosuke's sword!", "Kouzuki Momonosuke's sword.", gl())
 
 
-def test_an_unrelated_full_name_with_no_kept_part_is_not_this_checks_business(keep):
+def test_an_unrelated_full_name_with_no_kept_part_is_not_this_checks_business():
     """Mutation guard for the kept-token requirement: inventing a name from nothing is invents_name's job."""
     assert not repair.changes_name_parts("I'm here.", "Nico Robin, I'm here.", gl())
     assert not repair.changes_name_parts("Nico Robin, I'm here.", "I'm here.", gl())
@@ -230,15 +190,5 @@ def test_a_name_part_refusal_is_recorded_and_can_be_forced(tmp_path):
     assert unresolved.pending(stem, primary_only=True) == []  # audit since the 2026-11-27 owner decision
 
 
-def test_the_prompt_rule_goes_with_the_check(monkeypatch):
-    """With REPAIR_KEEP_NAME_PARTS=0 a glossary prompt is byte-identical to the one before phase 9; unset (the default since
-    phase 27) it carries the rule, which is the ONLY difference. The rule and the check go on together."""
-    monkeypatch.setenv("REPAIR_KEEP_NAME_PARTS", "0")
-    off = repair.build_prompt("asr line", "", gl())
-    assert "exactly as the line says it" not in off
-    monkeypatch.delenv("REPAIR_KEEP_NAME_PARTS", raising=False)
-    on = repair.build_prompt("asr line", "", gl())
-    assert "exactly as the line says it" in on
-    rule = on.index("- Write each name exactly")
-    rule_end = on.index("- Do NOT turn")
-    assert on[:rule] + on[rule_end:] == off  # the rule is the ONLY difference
+def test_the_prompt_carries_the_name_part_rule_when_the_glossary_lists_names():
+    assert "exactly as the line says it" in repair.build_prompt("asr line", "", gl())

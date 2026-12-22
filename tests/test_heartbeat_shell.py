@@ -47,7 +47,13 @@ def _skeleton(tmp_path, with_heartbeat=True):
         shutil.copy(os.path.join(REPO, "dubtitlerr", mod), app / "dubtitlerr" / mod)
     if with_heartbeat:
         shutil.copy(os.path.join(REPO, "dubtitlerr", "core", "heartbeat.py"), app / "dubtitlerr" / "core" / "heartbeat.py")
-    for mod in ("pipeline/repair.py", "pipeline/dub_signs_merge.py", "pipeline/mux.py", "pipeline/publish_gate.py"):
+    for mod in (
+        "pipeline/repair.py",
+        "pipeline/dub_signs_merge.py",
+        "pipeline/mux.py",
+        "pipeline/publish_gate.py",
+        "pipeline/gate_fix.py",
+    ):
         (app / "dubtitlerr" / mod).write_text("")
     (app / "dubtitlerr" / "glossary" / "mine_glossary.py").write_text("")
     (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(_STUB_GENERATE)
@@ -176,7 +182,6 @@ def test_merge_pass_writes_its_own_fields_without_touching_the_sweep_fields(tmp_
         MERGE_ROOTS=str(root),
         CONFIG_DIR=str(config),
         HEARTBEAT_PATH=heartbeat_path,
-        PUBLISH_GATE="0",
         STOP_FLAG=str(tmp_path / "stop"),
     )
     proc = subprocess.run(

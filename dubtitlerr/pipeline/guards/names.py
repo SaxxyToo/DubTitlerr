@@ -54,12 +54,11 @@ NAME_FROM_TRANSLATION_DEFAULT = "1"
 PHONETIC_MIN = float(os.environ.get("REPAIR_PHONETIC_MIN", "0.75"))
 
 
-# ON by default (the maintainer's decision, 2026-10-09); REPAIR_KEEP_NAME_PARTS=0 turns the check and its prompt rule off.
+# The name-part check and its prompt rule always run (the maintainer's decision, 2026-10-09).
 # There is still no live measurement of it: the replay over the 728 Wano cues had no long forms in its cue context, so it
 # measured nothing either way, and the live glossary has no multi-word NAMES at all (verify writes long forms into phrases),
 # so the check also judges mined phrases like 'Grand Line' and 'Devil Fruit'. To measure: repair the Wano episodes with the
 # rebuilt glossary once on, once off, and judge the rejected_name_part cues.
-KEEP_NAME_PARTS_DEFAULT = "1"
 
 
 # A reply refused for its LINE can carry a correct glossary-name spelling fix down with it: the
@@ -239,11 +238,6 @@ def substitutes_a_vouched_name(orig, new, gloss):
         if best < PHONETIC_MIN:
             return True
     return False
-
-
-def _keep_name_parts():
-    """REPAIR_KEEP_NAME_PARTS=0 turns the name-part check off; unset: on (KEEP_NAME_PARTS_DEFAULT). Read per call."""
-    return os.environ.get("REPAIR_KEEP_NAME_PARTS", KEEP_NAME_PARTS_DEFAULT) != "0"
 
 
 def changes_name_parts(orig, new, gloss):

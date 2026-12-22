@@ -16,6 +16,7 @@ import stat
 import subprocess
 import sys
 
+import stage_stub
 import store_seed
 
 from dubtitlerr.core import artifact_store, common
@@ -43,9 +44,6 @@ def _run(tmp_path, root, extra_env=None):
     env["PATH"] = fakebin_mkvmerge + os.pathsep + fakebin_ffmpeg + os.pathsep + env["PATH"]
     env["MERGE_ROOTS"] = str(root)
     env["APP_DIR"] = os.path.dirname(MERGE_PASS)
-    # These tests drive stage mechanics with stub subtitles, not dubtitle quality: the publish
-    # gate has its own suite (tests/test_publish_gate.py) and a dedicated merge-pass test.
-    env["PUBLISH_GATE"] = "0"
     env.update(extra_env or {})
     return subprocess.run(
         ["/bin/sh", MERGE_PASS],
@@ -143,6 +141,8 @@ def test_apostrophe_stem_records_real_crash_fallback(tmp_path, monkeypatch):
         # cannot read fake bytes), exactly as test_gate_fix_merge's stub episodes do (#307
         # fails closed: an unclassifiable episode is skipped, never muxed).
         "  *dubtitlerr.pipeline.mux*--english-original*) echo dubbed; exit 1 ;;\n"
+        # The stub subtitle is empty, so the gate has to say yes for the pass to reach mux at all.
+        "  *dubtitlerr.pipeline.publish_gate*) echo stub; exit 0 ;;\n"
         "  *dubtitlerr.pipeline.mux*--apply*) exit 1 ;;\nesac\n"
         f'exec {shlex.quote(sys.executable)} "$@"\n'
     )
@@ -254,7 +254,8 @@ if __name__ == "__main__":
 """
 
 
-def _stub_app(tmp_path):
+def _stub_app(tmp_path, gate="pass"):
+    """gate="pass": the stub subtitles are not real dubtitles, so the gate says yes; "real" keeps it."""
     app = tmp_path / "app"
     app.mkdir()
     # The app owns a copy of the package (as the image does); overwrite the three stage
@@ -262,6 +263,8 @@ def _stub_app(tmp_path):
     shutil.copytree(os.path.join(_REPO, "dubtitlerr"), app / "dubtitlerr")
     for name, script in (("repair", "repair.py"), ("signs", "dub_signs_merge.py"), ("mux", "mux.py")):
         (app / "dubtitlerr" / "pipeline" / script).write_text(_STUB.format(repo=_REPO, name=name))
+    if gate == "pass":
+        stage_stub.pass_through(app, "publish_gate")
     (app / "shell").mkdir()  # the real helpers, as in the image (/app/shell/lib.sh)
     (app / "shell" / "lib.sh").write_text(open(os.path.join(_REPO, "shell", "lib.sh")).read())
     return app
@@ -285,9 +288,6 @@ def _gated_run(tmp_path, root, extra_env=None, **stub_modes):
     _fake_bin(tmp_path, "ffmpeg")
     env = dict(os.environ)
     env["PATH"] = bindir + os.pathsep + env["PATH"]
-    # Stub subtitles are not real dubtitles; the gate is exercised by its own suite and by
-    # test_publish_gate_blocks_mux_when_the_sidecar_cannot_be_validated (which sets it to 1).
-    env["PUBLISH_GATE"] = "0"
     env.update(MERGE_ROOTS=str(root), APP_DIR=str(app), PYTHONPATH=_REPO, CALLLOG=str(tmp_path / "calls.log"))
     for k, v in stub_modes.items():
         env["STUB_" + k.upper()] = v
@@ -698,7 +698,8 @@ def test_publish_gate_blocks_mux_when_the_sidecar_cannot_be_validated(tmp_path):
     and mux must not be called. (publish_gate has its own threshold suite; this asserts the
     wiring, which is the part a refactor silently drops.)"""
     root, stem = _episode(tmp_path)
-    res, calls = _gated_run(tmp_path, root, extra_env={"PUBLISH_GATE": "1"})
+    _stub_app(tmp_path, gate="real")
+    res, calls = _gated_run(tmp_path, root)
     output = res.stdout + res.stderr
     assert "publish gate failed" in output, output
     assert not any(c.startswith("mux ") for c in calls), calls
@@ -707,7 +708,7 @@ def test_publish_gate_blocks_mux_when_the_sidecar_cannot_be_validated(tmp_path):
 
 
 def test_a_missing_publish_gate_stops_the_pass_before_the_loop(tmp_path):
-    """1.1: with the gate enabled, an APP_DIR without publish_gate.py is a configuration error.
+    """1.1: an APP_DIR without publish_gate.py is a configuration error.
     The check used to live inside the per-stem loop -- a pipe into `while`, so a subshell --
     where its `exit 1` ended only that subshell: the pass printed "MERGE PASS COMPLETE" having
     delivered nothing (the misbuilt standalone image)."""
@@ -715,26 +716,13 @@ def test_a_missing_publish_gate_stops_the_pass_before_the_loop(tmp_path):
     app = _stub_app(tmp_path)
     (app / "dubtitlerr" / "pipeline" / "publish_gate.py").unlink()
 
-    res, calls = _gated_run(tmp_path, root, extra_env={"PUBLISH_GATE": "1"})
+    res, calls = _gated_run(tmp_path, root)
     output = res.stdout + res.stderr
 
     assert res.returncode != 0, output
     assert "publish_gate.py" in output, output
     assert "MERGE PASS COMPLETE" not in res.stdout, output
     assert calls == [], "the pass must stop before touching any stem"
-
-
-def test_the_missing_publish_gate_is_tolerated_when_the_gate_is_off(tmp_path):
-    """Guard for the conditional: with PUBLISH_GATE=0 the pass must not demand a file it will
-    never run."""
-    root, _ = _episode(tmp_path)
-    app = _stub_app(tmp_path)
-    (app / "dubtitlerr" / "pipeline" / "publish_gate.py").unlink()
-
-    res, calls = _gated_run(tmp_path, root, extra_env={"PUBLISH_GATE": "0"})
-
-    assert res.returncode == 0, res.stdout + res.stderr
-    assert calls == ["repair ep01", "signs ep01", "mux ep01"], (calls, res.stdout, res.stderr)
 
 
 # --- 2.1 a delivered episode is re-assembled on every pass --------------------------------
@@ -860,10 +848,12 @@ def test_presentation_repass_stamps_a_delivered_episode_once(tmp_path, monkeypat
         json.load(open(os.path.join(art, "toradora_s01e24_presentation.words.json"))),
     )
     artifact_store.put_json(stem, "done", {})
-    # Restoration is off: this is the presentation stamp's test. With no reachable model a
+    # Restoration is stubbed: this is the presentation stamp's test. With no reachable model a
     # restoration pass is partial and unstamped, and its next pass may settle one more card.
     # Before #429 the stem loop also restored this file (it read as work), which hid that.
-    env = {"RESTORATION_REPASS": "0"}
+    app = _stub_app(tmp_path)
+    stage_stub.pass_through(app, "restoration")
+    env = {"APP_DIR": str(app), "CALLLOG": str(tmp_path / "calls.log")}
 
     res = _run(tmp_path, root, extra_env=env)
     stamp = artifact_store.get_json(stem, "presentation")
@@ -877,21 +867,6 @@ def test_presentation_repass_stamps_a_delivered_episode_once(tmp_path, monkeypat
     _run(tmp_path, root, extra_env=env)
     assert open(stem + ".eng.dubtitles.ass", encoding="utf-8").read() == delivered
     assert artifact_store.get_json(stem, "presentation")["epoch"] == presentation.PRESENTATION_EPOCH
-
-
-def test_presentation_repass_is_off_when_disabled(tmp_path, monkeypatch):
-    art = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "artifacts")
-    monkeypatch.setattr(common, "OUTPUT_ROOT", "")
-    root = tmp_path / "library"
-    stem = str(root / "Show" / "ep01")
-    os.makedirs(os.path.dirname(stem), exist_ok=True)
-    shutil.copy(os.path.join(art, "toradora_s01e24_presentation.ass"), stem + ".eng.dubtitles.ass")
-    artifact_store.put_json(stem, "done", {})
-
-    before = open(stem + ".eng.dubtitles.ass", encoding="utf-8").read()
-    res = _run(tmp_path, root, extra_env={"PRESENTATION_REPASS": "0", "RESTORATION_REPASS": "0"})
-    assert not artifact_store.exists(stem, "presentation"), res.stdout + res.stderr
-    assert open(stem + ".eng.dubtitles.ass", encoding="utf-8").read() == before
 
 
 def _restoration_stem(tmp_path, monkeypatch):
@@ -913,13 +888,6 @@ def test_restoration_repass_runs_on_a_delivered_episode(tmp_path, monkeypatch):
     root, stem = _restoration_stem(tmp_path, monkeypatch)
     res = _run(tmp_path, root, extra_env={"RESTORE_BACKEND": "bogus"})
     assert "restoration: scanned=1" in res.stdout, res.stdout + res.stderr
-    assert not artifact_store.exists(stem, "restoration"), res.stdout
-
-
-def test_restoration_repass_is_off_when_disabled(tmp_path, monkeypatch):
-    root, stem = _restoration_stem(tmp_path, monkeypatch)
-    res = _run(tmp_path, root, extra_env={"RESTORATION_REPASS": "0", "RESTORE_BACKEND": "bogus"})
-    assert "restoration: scanned=" not in res.stdout, res.stdout + res.stderr
     assert not artifact_store.exists(stem, "restoration"), res.stdout
 
 

@@ -323,7 +323,7 @@ def test_a_gate_refusal_restores_the_original_bytes(tmp_path, monkeypatch):
     store_seed.words(stem + ".dubtitles.words.json", json.load(open(E86_WORDS)))
     original = open(stem + ".eng.dubtitles.ass", encoding="utf-8").read()
 
-    monkeypatch.setenv("PRESENTATION_REPASS", "0")
+    monkeypatch.setattr(restoration.presentation, "is_stale", lambda stem: False)  # this stage alone
     monkeypatch.setattr(restoration, "_ask", _fake_model)
     # ONLY the restored bytes refuse (the input was clean): a pass that makes the file
     # unpublishable must go back.
@@ -347,7 +347,7 @@ def test_a_refusal_the_input_already_carried_keeps_the_restoration(tmp_path, mon
     stem = _stem(tmp_path)
     shutil.copy(JJK_E12_ASS, stem + ".eng.dubtitles.ass")
     store_seed.words(stem + ".dubtitles.words.json", json.load(open(JJK_E12_WORDS)))
-    monkeypatch.setenv("PRESENTATION_REPASS", "0")
+    monkeypatch.setattr(restoration.presentation, "is_stale", lambda stem: False)  # this stage alone
     monkeypatch.setattr(restoration, "_ask", lambda prompt, n: "")
 
     fails_before = publish_gate.evaluate(publish_gate.load_cues(stem)[1])

@@ -32,8 +32,6 @@ FIRST_WAVE = {
         "ENDPOINT_MAX_ATTEMPTS",
     ],
     "glossary": [
-        "ACQUIRE",
-        "ACQUIRE_APPLY",
         "GLOSSARY_ARC_TAGS",
         "GLOSSARY_APPROVAL",
         "VERIFY_ARC_GATE",
@@ -42,12 +40,8 @@ FIRST_WAVE = {
         "VERIFY_DECISION_TAU",
     ],
     "repair": [
-        "DECISIONS_APPLY",
         "REPAIR_UNANCHORED",
-        "RESTORE_PUNCTUATION",
         "REPAIR_AUTO_DISMISS_WORDS",
-        "REPAIR_TRANSLATION_NAMES",
-        "REPAIR_KEEP_NAME_PARTS",
         "REPAIR_EPISODE_DEADLINE",
     ],
     "output": [
@@ -57,11 +51,6 @@ FIRST_WAVE = {
         "REVIEW_GATE_SHOWS",
         "REVIEW_GATE_STALE_DAYS",
         "OUTPUT_MODE",
-        "PUBLISH_GATE",
-        "GATE_FIX",
-        "PRESENTATION_REPASS",
-        "RESTORATION_REPASS",
-        "RESTORATION_PASS",
         "SIDECAR_SUFFIX",
         "MUX_KEEP_ALL_SUBS",
         "MERGE_INTERVAL",
@@ -245,7 +234,7 @@ def test_validate_accepts_canonical_values_and_rejects_the_rest():
 def test_environment_strings_round_trip_through_the_registry():
     assert reg.from_env("REQUIRE_ENG", "0") == (False, True)
     assert reg.from_env("REQUIRE_ENG", "banana") == ("banana", False)
-    assert reg.from_env("ACQUIRE_APPLY", "dry-run") == (False, True)
+    assert reg.from_env("LIBRARY_SWEEP", "dry-run") == (False, True)
     assert reg.from_env("WHISPER_BEAM_SIZE", "7") == (7, True)
     assert reg.from_env("WHISPER_BEAM_SIZE", "") == (None, True)
     assert reg.from_env("MIN_FREE_GB", "2.5") == (2.5, True)
@@ -381,3 +370,41 @@ def test_wiki_host_allow_is_retired_but_still_accepts_a_stored_value():
     assert entry.get("managed_by") == "retired"
     assert entry.get("editable") is False
     assert reg.validate("WIKI_HOST_ALLOW", "wiki.example.org") == "wiki.example.org"
+
+
+# #505: one pipeline (docs/PLAN.md rule 1). An on/off setting may describe the installation or a person's preference,
+# never subtitle quality. The second group is still to be removed; nothing may be added to it.
+ALLOWED_SWITCHES = {
+    "BUDGET_STRICT",
+    "LIBRARY_SWEEP",
+    "LOG_DETAIL",
+    "MUX_KEEP_ALL_SUBS",
+    "PUBLISH_APPLY",
+    "REQUIRE_ENG",
+    "REQUIRE_TOKEN",
+    "REVIEW_COOKIE_SECURE",
+    "SIGNS_MERGE",
+    "SKIP_IF_SRT",
+    "UND_AUDIO_AS_DUB",
+    "WIKI_ALLOW_HTTP",
+}
+SWITCHES_BEING_REMOVED = {
+    "ACQUIRE_NO_CACHE",
+    "DUB_FANSUB_FONT",
+    "GLOSSARY_APPROVAL",
+    "GLOSSARY_ARC_TAGS",
+    "REPAIR_ACCEPT_PUNCT_CASE_ONLY",
+    "REPAIR_GUARD_TERMINAL_PUNCT",
+    "REPAIR_UNANCHORED",
+    "SIGNS_CROSS_TRACK_DEDUP",
+    "VERIFY_ARC_GATE",
+    "VERIFY_COMMON_WORD_ARC_RESCUE",
+    "VERIFY_NO_JOURNAL",
+    "VERIFY_QUEUE_NO_MATCH",
+    "VERIFY_REFUSE_EXIT",
+}
+
+
+def test_no_new_on_off_setting_without_a_decision():
+    switches = {key for key, entry in reg.REGISTRY.items() if entry["type"] == "bool"}
+    assert switches == ALLOWED_SWITCHES | SWITCHES_BEING_REMOVED

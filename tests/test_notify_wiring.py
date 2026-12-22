@@ -15,6 +15,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import stage_stub
+
 from dubtitlerr.core import artifact_store
 
 REPO = Path(__file__).resolve().parent.parent
@@ -221,6 +223,7 @@ def _run_merge_pass(tmp_path, *, drop=None, **extra_env):
     shutil.copytree(REPO / "dubtitlerr", app / "dubtitlerr")
     for name, script in (("repair", "repair.py"), ("signs", "dub_signs_merge.py"), ("mux", "mux.py")):
         (app / "dubtitlerr" / "pipeline" / script).write_text(_STAGE_STUB.format(repo=str(REPO), name=name))
+    stage_stub.pass_through(app, "publish_gate")
     (app / "dubtitlerr" / "core" / "notify.py").write_text(_NOTIFY_STUB)
     (app / "shell").mkdir()
     (app / "shell" / "lib.sh").write_text((REPO / "shell" / "lib.sh").read_text())
@@ -240,7 +243,6 @@ def _run_merge_pass(tmp_path, *, drop=None, **extra_env):
         APP_DIR=str(app),
         PYTHONPATH=str(app),
         CONFIG_DIR=str(tmp_path / "config"),
-        PUBLISH_GATE="0",
         CALLLOG=str(tmp_path / "calls.log"),
         NOTIFYLOG=str(tmp_path / "notify.log"),
     )
@@ -273,11 +275,11 @@ def test_a_subscriber_gets_one_episode_delivered_event_per_delivery(tmp_path):
     assert delivered["loop"] == "merge"
 
 
-def test_an_unsubscribed_pass_asks_the_gate_exactly_once_and_never_per_episode(tmp_path):
+def test_an_unsubscribed_pass_asks_once_per_event_and_never_per_episode(tmp_path):
     res, log, _ = _run_merge_pass(tmp_path, NOTIFY_SUBSCRIBED="0")
     assert res.returncode == 0, res.stdout + res.stderr
     commands = [call["command"] for call in _notifications(log)]
-    assert commands.count("subscribed") == 1, commands
+    assert commands.count("subscribed") == 2, commands  # episode.delivered and episode.refused
 
 
 def test_a_fatal_preflight_reports_pass_failed_with_stage_context(tmp_path):

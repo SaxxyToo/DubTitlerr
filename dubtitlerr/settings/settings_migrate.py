@@ -1,7 +1,7 @@
 """One-time migration from the pre-0.3.0 runtime.env and REPAIR_PROFILES.
 
 On the first start with no `runtime.env.migrated` next to the old runtime file:
-  * the keys of an existing runtime.env become stored values (REQUIRE_ENG, ACQUIRE_APPLY, REPAIR_MODEL, VERIFY_BACKEND,
+  * the keys of an existing runtime.env become stored values (REQUIRE_ENG, REPAIR_MODEL, VERIFY_BACKEND,
     VERIFY_DECISION_MODEL) and runtime.env is renamed to runtime.env.migrated;
   * with no runtime.env, an empty runtime.env.migrated is written, so the migration runs exactly once;
   * every REPAIR_PROFILES entry becomes a Connection (with the key found in the environment variable its key_env named, if any;
@@ -23,7 +23,7 @@ from dubtitlerr.settings import settings_connections as conns
 from dubtitlerr.settings import settings_registry as reg
 from dubtitlerr.settings import settings_store as store
 
-OLD_KEYS = ("REPAIR_PROFILE", "REPAIR_MODEL", "VERIFY_BACKEND", "VERIFY_DECISION_MODEL", "REQUIRE_ENG", "ACQUIRE_APPLY")
+OLD_KEYS = ("REPAIR_PROFILE", "REPAIR_MODEL", "VERIFY_BACKEND", "VERIFY_DECISION_MODEL", "REQUIRE_ENG")
 VERIFY_BACKENDS = ("llamacpp", "ollama", "openai", "decision")  # what the 0.2.x exporter knew
 _LINE = re.compile(r"([A-Z][A-Z_]*)=(.*)")
 MAX_BYTES = 64 * 1024
@@ -132,7 +132,7 @@ def import_profiles(environ, notes):
 
 def _migrate_values(state, values, notes):
     imported = []
-    for key in ("REQUIRE_ENG", "ACQUIRE_APPLY"):
+    for key in ("REQUIRE_ENG",):
         if key in values and key not in state.values and _flag(values[key]) is not None:
             state.values[key] = _flag(values[key])
             imported.append(key)

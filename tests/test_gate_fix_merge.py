@@ -15,6 +15,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 
+import stage_stub  # noqa: E402
+
 from dubtitlerr.core import artifact_store  # noqa: E402
 
 _NOTIFY_STUB = """\
@@ -109,6 +111,9 @@ def _app(tmp_path):
                          ("mux", "mux.py")):
         (app / "dubtitlerr" / "pipeline" / script).write_text(
             _STAGE_STUB.format(repo=str(REPO), name=name))
+    # These tests supply deliberately unpresentable text and drive gate_fix: P31's restoration
+    # would repair the same defects first, so isolate it.
+    stage_stub.pass_through(app, "restoration")
     (app / "dubtitlerr" / "core" / "notify.py").write_text(_NOTIFY_STUB)
     (app / "shell").mkdir()
     (app / "shell" / "lib.sh").write_text((REPO / "shell" / "lib.sh").read_text())
@@ -142,10 +147,7 @@ def _run(tmp_path, cues, words=None, **extra_env):
     env["PATH"] = str(_fake_bin(tmp_path)) + os.pathsep + env["PATH"]
     env.update(MERGE_ROOTS=str(library), APP_DIR=str(app), PYTHONPATH=str(app),
                CONFIG_DIR=str(tmp_path / "config"),
-               ARTIFACT_STORE=str(tmp_path / "config" / "artifacts.db"), PUBLISH_GATE="1",
-               # These tests supply deliberately unpresentable text and drive gate_fix:
-               # P31's restoration would repair the same defects first, so isolate it.
-               RESTORATION_REPASS="0",
+               ARTIFACT_STORE=str(tmp_path / "config" / "artifacts.db"),
                CALLLOG=str(tmp_path / "calls.log"), NOTIFYLOG=str(tmp_path / "notify.log"))
     env.update(extra_env)
     res = subprocess.run(["/bin/sh", str(REPO / "merge_pass.sh")], env=env,
@@ -335,17 +337,6 @@ def test_a_passing_episode_never_reaches_gate_fix(tmp_path):
     assert not artifact_store.exists(stem, "gate-fix", path=_STORE["path"])
 
 
-def test_gate_fix_off_restores_the_old_park_behaviour(tmp_path):
-    res, calls, sent, stem = _run(tmp_path, _padded(SENTENCE), words=_words(SENTENCE),
-                                  GATE_FIX="0", NOTIFY_SUBSCRIBED="1")
-    assert calls == [], (calls, res.stdout)
-    assert "skip mux: publish gate failed" in res.stdout
-    assert _stages(stem)["mux"]["outcome"] == "refused"
-    assert not artifact_store.exists(stem, "gate-fix", path=_STORE["path"])
-    # With no fixer there is no signature to dedupe on, so the park still escalates.
-    assert len(_refusals(sent)) == 1, sent
-
-
 def test_a_missing_gate_fix_module_stops_the_pass_before_the_loop(tmp_path):
     app = _app(tmp_path)
     (app / "dubtitlerr" / "pipeline" / "gate_fix.py").unlink()
@@ -356,7 +347,7 @@ def test_a_missing_gate_fix_module_stops_the_pass_before_the_loop(tmp_path):
     env = dict(os.environ)
     env["PATH"] = str(_fake_bin(tmp_path)) + os.pathsep + env["PATH"]
     env.update(MERGE_ROOTS=str(library), APP_DIR=str(app), PYTHONPATH=str(app),
-               CONFIG_DIR=str(tmp_path / "config"), PUBLISH_GATE="1")
+               CONFIG_DIR=str(tmp_path / "config"))
     res = subprocess.run(["/bin/sh", str(REPO / "merge_pass.sh")], env=env,
                          cwd=str(library), capture_output=True, text=True, timeout=120)
     assert res.returncode != 0
