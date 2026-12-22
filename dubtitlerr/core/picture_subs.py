@@ -58,6 +58,7 @@ class PictureTrack:
 
 
 MAX_PIXELS = 4096 * 4096
+MAX_CODED = 16 * 1024 * 1024  # bytes of one picture before decoding
 LAST_MS = 3000  # how long the last caption shows when the file never takes it down
 
 
@@ -165,6 +166,8 @@ def decode(data):
                     current["new"] = True
             elif obj in objects:
                 objects[obj][2].extend(seg[4:])
+                if len(objects[obj][2]) > MAX_CODED:  # damaged data: no picture codes to more than this
+                    del objects[obj]
         elif kind == 0x80 and current:
             palette = palettes.get(current["palette"], {})
             strength = sum(luma * alpha for luma, alpha in palette.values())

@@ -87,6 +87,8 @@ def _sources() -> list[tuple[str, str]]:
         folder = os.path.abspath(os.environ.get(key) or os.path.join(config_dir(), sub))
         if not (folder + os.sep).startswith(config_dir() + os.sep):
             roots.append((folder, sub))
+    # The store may be kept in a folder of its own. It is copied by SQLite, never as a file.
+    store = {os.path.realpath(artifact_store.store_path()) + end for end in ("", "-wal", "-shm")}
     out = []
     for root, prefix in roots:
         for folder, subs, files in os.walk(root):
@@ -99,6 +101,7 @@ def _sources() -> list[tuple[str, str]]:
                     and not os.path.islink(path)
                     and not (top and _skipped(name))
                     and not name.endswith(".lock")
+                    and os.path.realpath(path) not in store
                 ):
                     out.append((path, os.path.normpath(os.path.join(prefix, os.path.relpath(path, root)))))
     return out
@@ -156,7 +159,7 @@ def _copy_file(path, dest) -> None:
 def _only_one():
     os.makedirs(_root(), mode=0o700, exist_ok=True)
     os.chmod(_root(), 0o700)
-    with open(os.path.join(_root(), ".lock"), "w") as f:
+    with open(os.path.join(_root(), ".lock"), "a") as f:
         try:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
@@ -222,9 +225,11 @@ def _reason(when) -> str:
 
 
 def _last_try() -> float:
+    """When the daily backup last tried. One asked for by hand that failed must not put the daily one off."""
     try:
         with open(os.path.join(_root(), STATUS), encoding="utf-8") as f:
-            return float(json.load(f)["at"])
+            doc = json.load(f)
+            return 0.0 if doc.get("asked") else float(doc["at"])
     except (OSError, ValueError, KeyError, TypeError):
         return 0.0
 
@@ -246,7 +251,7 @@ def run(when) -> bool:
 
         notify.emit("pass.failed", f"The config backup failed: {e}", loop="backup", detail={"stage": "backup"})
     with contextlib.suppress(OSError):
-        atomic_write_bytes(os.path.join(_root(), STATUS), json.dumps(status).encode(), mode=0o600)
+        atomic_write_bytes(os.path.join(_root(), STATUS), json.dumps({**status, "asked": when == "now"}).encode(), mode=0o600)
     return status["ok"]
 
 
@@ -275,7 +280,7 @@ def handle_now(_body=None) -> tuple:
 
 def network_filesystem(path, mounts="/proc/self/mounts") -> str:
     """The type of the network filesystem ``path`` is on, or ""."""
-    best = ("", "")
+    best, path = ("", ""), os.path.realpath(path)
     with contextlib.suppress(OSError), open(mounts, encoding="utf-8", errors="replace") as f:
         for line in f:
             parts = line.split()

@@ -207,3 +207,32 @@ def test_the_page_can_list_and_make_one_as_an_admin_only(config, monkeypatch):
     status, doc = rs.ADMIN_ROUTES[("POST", "/api/system/backup")]({})
     assert status == 500 and doc["error"] == "no room" and len(doc["backups"]) == 1
     assert cb.state()["last_error"] == "no room"
+
+
+def test_a_store_in_its_own_folder_is_copied_once_and_never_as_a_file(config, monkeypatch):
+    artifact_store.reset_connections()
+    monkeypatch.setenv("ARTIFACT_STORE", str(config / "db" / "mine.db"))
+    artifact_store.put("/m/ep9", "words", "nine")
+    snap = config / "backups" / cb.make("test")
+    assert _rows(snap / "artifacts.db") == {"/m/ep9"}
+    assert not [p.name for p in snap.rglob("mine.db*")]
+
+
+def test_a_failed_backup_by_hand_does_not_put_the_daily_one_off(config, clock, monkeypatch):
+    monkeypatch.setattr(notify, "emit", lambda *_a, **_k: None)
+    cb.run("now")
+    clock[0] += 25 * 3600
+    os.utime(config / "secrets.json", (clock[0], clock[0]))
+    with monkeypatch.context() as m:
+        m.setattr(cb, "make", lambda *_a, **_k: (_ for _ in ()).throw(cb.BackupError("no room")))
+        assert cb.run("now") is False
+    assert cb.run("due") and len(cb.names()) == 2
+
+
+def test_a_link_to_a_network_share_is_recognised(tmp_path):
+    share = tmp_path / "share"
+    share.mkdir()
+    (tmp_path / "config").symlink_to(share)
+    mounts = tmp_path / "mounts"
+    mounts.write_text(f"/dev/sda1 / ext4 rw\nnas:/x {share} nfs4 rw\n")
+    assert cb.network_filesystem(str(tmp_path / "config"), str(mounts)) == "nfs4"

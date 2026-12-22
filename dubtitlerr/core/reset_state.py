@@ -86,6 +86,13 @@ def stems_in_scope(show: str, season: int | None, path: str | None = None) -> li
     return out
 
 
+def stems_left_out(show: str, stems: list[str], path: str | None = None) -> int:
+    """Episodes with ``show`` in their path that the reset does not touch: in another subfolder ("OVA"), or because
+    ``show`` is a folder further up. Reported, so neither passes unseen."""
+    inside = set(stems)
+    return sum(show in s.split("/")[:-1] and s not in inside for s in artifact_store.stems(path=path))
+
+
 def plan_store(stems: list[str], transcripts: bool, path: str | None = None) -> dict:
     """{"delete": [(stem, kind)], "stale_stamp": [stem]} for the scope."""
     delete, stale = [], []
@@ -187,6 +194,7 @@ def run(args, path: str | None = None) -> dict:
     report = {
         "scope": {"show": args.show, "season": args.season},
         "episodes": len(stems),
+        "episodes_left_out": stems_left_out(args.show, stems_in_scope(args.show, None, path=path), path=path),
         "artifacts_to_delete": len(plan["delete"]),
         "stamps_marked_text_stale": len(plan["stale_stamp"]),
         "unfinished_subtitles_moved": len(unfinished),
@@ -263,7 +271,8 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.apply and not args.backup:
         ap.error("--apply needs --backup DIR")
-    if not re.search(r"\S", args.show) or "/" in args.show or args.show in (".", "..") or _SEASON.fullmatch(args.show):
+    unusable = not args.show.strip() or args.show in (".", "..") or _SEASON.fullmatch(args.show)
+    if unusable or re.search(r"[/\\]", args.show):
         ap.error("--show is one folder name")
     print(json.dumps(run(args), indent=2))
     return 0

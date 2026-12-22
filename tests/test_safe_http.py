@@ -67,3 +67,22 @@ def test_jimaku_checks_a_redirect_before_following_it():
     with pytest.raises(jimaku.JimakuError):
         handler.redirect_request(req, None, 302, "Found", {}, "https://example.com/x")
     assert handler.redirect_request(req, None, 302, "Found", {}, "https://jimaku.cc/y").full_url == "https://jimaku.cc/y"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "same"),
+    [
+        ("http://nas:32400/a", "http://nas:32400/b", True),
+        ("http://nas:32400/a", "http://nas:9999/b", False),
+        ("https://nas/a", "https://nas:443/b", True),
+        ("http://nas/a", "https://nas/a", True),
+        ("http://nas:8096/a", "https://nas:8096/a", True),
+        ("http://nas:8096/a", "https://nas:9999/a", False),
+        ("https://nas/a", "http://nas/a", False),
+        ("https://nas/a", "https://other/a", False),
+    ],
+)
+def test_another_port_is_another_server(old, new, same):
+    from urllib.parse import urlsplit
+
+    assert safe_http._same_server(urlsplit(old), urlsplit(new)) is same

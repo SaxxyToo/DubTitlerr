@@ -233,3 +233,10 @@ def test_a_picture_no_screen_could_hold_is_skipped_and_a_long_run_stops_at_the_e
         picture_subs.decode(_composition(1000, [(0, 0)]) + _palette(1000) + huge + _segment(0x80, 1000, b"") + _hide(3000)) == []
     )
     assert picture_subs._rows(b"\0\xff\xff\1" * 1000 + b"\0\0", 8, 1) == [b"\1" * 8]
+
+
+def test_a_picture_sent_in_endless_pieces_is_dropped(monkeypatch):
+    monkeypatch.setattr(picture_subs, "MAX_CODED", 1000)
+    more = _segment(0x15, 1000, struct.pack(">HBB", 0, 0, 0) + b"\1" * 600)
+    data = _composition(1000, [(0, 800)]) + _palette(1000) + _picture(1000) + more * 3 + _segment(0x80, 1000, b"") + _hide(3000)
+    assert picture_subs.decode(data) == []
