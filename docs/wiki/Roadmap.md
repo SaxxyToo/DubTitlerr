@@ -13,6 +13,11 @@ Last checked against `main` on 2026-12-21, after v0.7.3.
 - **Read-only Sonarr and Radarr link.** Both report each file's audio languages, which would show
   which episodes have a dub, give a coverage view, and let you set a show's wiki before its glossary
   exists. No writes. The data is only as fresh as the last scan.
+- **Anime movies, including inside a mixed movies folder**
+  ([#530](https://github.com/SaxxyToo/DubTitlerr/issues/530)). A movie in a mixed folder runs only when
+  its IMDb or TMDB ID is on a known anime list and its original language is not English, or when a
+  person approves it. Unsure ones, including anime made in English, are listed as "possible anime" for
+  a one-time yes or no. Planned for after the current work order.
 - **Run a show again from the Runs page.** A forced request already works. The page has no "this
   already ran, run it again?" step.
 - **Season ranges in run requests.** A request takes one season or the whole show.
