@@ -471,8 +471,8 @@ def main(argv=None):
         print("watch_queue: REFUSING TO WRITE -- 0 shows matched a library directory (see unmatched above)", file=sys.stderr)
         return 2
     try:
-        # 0600, unchanged: gen_loop.sh reads this as root inside the container.
-        atomic_write(a.out, lambda f: f.write("\n".join(order) + "\n"), mode=0o600)
+        # A list of show names, no secret: the default 0664, so it can be read and edited over a share.
+        atomic_write(a.out, lambda f: f.write("\n".join(order) + "\n"))
     except OSError as e:
         print(f"watch_queue: REFUSING TO WRITE -- {e}", file=sys.stderr)
         return 2

@@ -19,12 +19,15 @@ Who writes it, and when (all through ``dubtitlerr.core.heartbeat`` on the comman
 * ``merge_pass.sh``: ``merge-start`` when a pass starts, ``merge-end`` when it ends. Merge owns
   its own ``merge_*`` fields and never touches the sweep fields the readers judge.
 
-Staleness rule (one constant, shared with the readers): a heartbeat whose ``last_sweep_end`` is
-older than ``STALE_SWEEP_MULTIPLIER * RESCAN_INTERVAL`` is stale. ``RESCAN_INTERVAL`` is the
-loop's own idle period (default 21600 s), so three missed rescans is the point at which the same
-document turns ``/healthz`` into a 503 and ``loop.state`` into ``stalled``. A document with no
-``last_sweep_end`` at all (a container that has never completed a sweep) is unhealthy, not
-merely idle -- the reader's reason string is "stale: no sweep has completed yet".
+Health rule (``fault``, shared by every reader): the generate loop must have reported within
+``PROGRESS_STALE_SECONDS``. It reports (``last_progress``) at every step of a show, for every episode it
+mines or transcribes, and while it waits. So a first run over a big library, which takes days, reads as
+healthy while it moves, and one stuck episode does not. The merge pass never sets ``last_progress``: it
+runs beside a wedged generate loop and would hide it.
+
+A document with no ``last_progress`` was written before that field existed. It is judged by the old rule
+until the loop reports: ``last_sweep_end`` older than ``STALE_SWEEP_MULTIPLIER * RESCAN_INTERVAL``, or
+missing, is stale.
 
 Stdlib only, deliberately: this module is the one the shell loops call, and they run from a
 minimal app directory that has no pysubs2 (see atomic_file.py). The write is best-effort by
@@ -49,6 +52,10 @@ DEFAULT_PATH = "/config/heartbeat.json"
 # as healthy on one route and stalled on the other.
 STALE_SWEEP_MULTIPLIER = 3
 DEFAULT_RESCAN_INTERVAL = 21600
+
+# Longer than any single step of a working loop: the prep steps are stopped after 30 minutes at most by default, and an
+# episode takes minutes on a GPU and up to a couple of hours on a slow CPU.
+PROGRESS_STALE_SECONDS = 3 * 3600
 
 
 def heartbeat_path(explicit=None):
@@ -110,6 +117,42 @@ def stale_after_seconds(rescan_interval=None):
     return STALE_SWEEP_MULTIPLIER * rescan
 
 
+def _seconds(doc, key):
+    """A timestamp field, or None: a hand-edited or damaged document reads as not reported, never raises."""
+    try:
+        return None if doc.get(key) is None else float(doc[key])
+    except (TypeError, ValueError):
+        return None
+
+
+def fault(doc, now=None, rescan_interval=None):
+    """Why the generate loop counts as stuck, or "" when it does not. See the health rule in the module docstring."""
+    now = time.time() if now is None else now
+    progress, end = _seconds(doc, "last_progress"), _seconds(doc, "last_sweep_end")
+    if progress is not None:
+        age = now - progress
+        return f"stale: no progress for {age:.0f}s (threshold {PROGRESS_STALE_SECONDS}s)" if age > PROGRESS_STALE_SECONDS else ""
+    if end is None:
+        return "stale: no sweep has completed yet"
+    limit = stale_after_seconds(rescan_interval)
+    return f"stale: last sweep ended {now - end:.0f}s ago (threshold {limit}s)" if now - end > limit else ""
+
+
+_reported_at = None
+
+
+def progress(min_interval=60):
+    """Report that the generate loop is moving, from inside a long step. Called once per episode; writes at most once a
+    minute, because a pass over finished episodes takes milliseconds each. Best-effort, like every heartbeat write."""
+    global _reported_at
+    if _reported_at is not None and time.monotonic() - _reported_at < min_interval:
+        return
+    _reported_at = time.monotonic()
+    path = os.environ.get("HEARTBEAT_PATH") or os.path.join(os.environ.get("CONFIG_DIR") or "/config", "heartbeat.json")
+    now = round(time.time(), 3)
+    write(path, last_beat=now, last_progress=now, beat_by="generate")
+
+
 def _readable_dir(path):
     """True when ``path`` is a directory this process can list -- what a sweep needs."""
     return bool(path) and os.path.isdir(path) and os.access(path, os.R_OK | os.X_OK)
@@ -120,8 +163,11 @@ def _fields(args):
     now = round(time.time(), 3)
     loop = args.loop or ("merge" if args.event.startswith("merge-") else "generate")
     fields = {"last_beat": now, "beat_by": loop}
+    if loop == "generate":
+        fields["last_progress"] = now
     if args.event == "sweep-start":
         fields["last_sweep_start"] = now
+        fields["order_file_present"] = True  # a sweep starts only with an order file, or without needing one
         # A new sweep is not working on the previous sweep's show any more (the readers report
         # whatever current_show says until the first `show` event of this sweep).
         fields["current_show"] = args.show
@@ -129,6 +175,12 @@ def _fields(args):
             fields["roots_readable"] = _readable_dir(args.root)
     elif args.event == "show":
         fields["current_show"] = args.show
+    elif args.event == "ping":
+        # With --root/--order: the loop is alive but has nothing to work from, which is a fault of its own.
+        if args.root:
+            fields["roots_readable"] = _readable_dir(args.root)
+        if args.order:
+            fields["order_file_present"] = os.path.isfile(args.order)
     elif args.event == "sweep-end":
         fields["last_sweep_end"] = now
         fields["current_show"] = None
@@ -161,8 +213,8 @@ def _parser():
     )
     parser.add_argument("event", choices=["sweep-start", "show", "sweep-end", "merge-start", "merge-end", "ping"])
     parser.add_argument("--show", "--name", dest="show", help="sweep-start/show: the show this loop is working on")
-    parser.add_argument("--root", help="sweep-start/sweep-end: the media root, recorded as roots_readable")
-    parser.add_argument("--order", help="sweep-end: the order file the sweep read, recorded as order_file_present")
+    parser.add_argument("--root", help="sweep-start/sweep-end/ping: the media root, recorded as roots_readable")
+    parser.add_argument("--order", help="sweep-end/ping: the order file the sweep read, recorded as order_file_present")
     parser.add_argument("--shows", type=int, help="sweep-end: shows this sweep ran")
     parser.add_argument("--failed", type=int, help="sweep-end/merge-end: failures this pass recorded")
     parser.add_argument("--delivered", type=int, help="merge-end: episodes this pass delivered")

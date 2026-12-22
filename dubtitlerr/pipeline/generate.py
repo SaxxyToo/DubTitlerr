@@ -2065,6 +2065,7 @@ def main():
         if common.stop_requested():
             log("stop requested: not starting", os.path.basename(v))
             break
+        common.report_progress()
         log("→", os.path.basename(v), "(text)")
         no_glossary += _no_glossary_warning(show, os.path.basename(v))
         claim = claim_episode(v)
@@ -2091,6 +2092,7 @@ def main():
         if common.stop_requested():
             log("stop requested: not starting", os.path.basename(v))
             break
+        common.report_progress()
         log("→", os.path.basename(v))
         no_glossary += _no_glossary_warning(show, os.path.basename(v))
         claim = claim_episode(v)

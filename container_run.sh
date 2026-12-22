@@ -98,6 +98,9 @@ if [ -n "${ANIME_ROOT:-}" ]; then
 	export MERGE_ROOTS MUX_ROOTS
 fi
 # <<< stored settings
+# The show order and the glossaries belong to MEDIA_UID:MEDIA_GID, so they can be edited over a network share. Keys,
+# accounts, settings and the store stay root's.
+python3 -m dubtitlerr.core.appdata 2>/dev/null || true
 # One id per container start. /api/status reports it, so a page that asked for a restart can tell the new server from the old one
 # that is still answering while the builder finishes its episode. A crash-restarted review server keeps the id. (Not DT_BOOT_*:
 # that prefix belongs to the exporter's per-key copies.)
