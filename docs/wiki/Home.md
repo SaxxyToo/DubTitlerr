@@ -86,8 +86,7 @@ ASR at an endpoint, under 1 GB. There is no separate "fork overlay" image.
 ## Roadmap
 
 The [plan](../PLAN.md) sets the current direction, scoreboard and work order. The
-**[Roadmap](Roadmap.md)** lists feature ideas that are not scheduled, with the status of each
-upstream item in this fork.
+**[Roadmap](Roadmap.md)** shows the same direction in plain language: now, next and later.
 
 **This repository's `glossaries/` directory is a snapshot**, used by the tests and by the examples in
 these docs. The pipeline reads whatever is mounted at `GLOSSARY_DIR` and never the copy in its own

@@ -172,11 +172,20 @@ and the page then reads "Overrides the container value".
 
 ## Step 4 — Watch the first episode go through
 
+A new install starts **paused**, so nothing is processed yet. Open **http://localhost:8842/review/setup**
+and create your administrator account, then press **Start** in **Settings > General**.
+
+Choose where the subtitle goes with **Output mode** in **Settings > Output**. `sidecar` saves it beside
+the video and leaves the video unchanged. `mux` puts it inside the video file and is the default up to
+0.7.3. The rest of this lesson describes `mux`; with `sidecar`, look for a subtitle file beside the
+episode instead.
+
 In the log you will see, in order:
 
 1. **Mining** — proper nouns pulled out of the episode's existing subtitle track, building
    `~/dubtitlerr/glossaries/Show Name (Year).json`.
 2. **Verification** — those names checked against the show's Fandom wiki.
+   In versions after 0.7.3 the show then waits until you approve its names on the **Glossary** page.
 3. **Transcription** — Whisper on the English dub audio. This is the slow part.
 4. **Repair** — the low-confidence and name-suspect lines sent to your model, each anchored on
    one native subtitle track where the episode has one.
@@ -195,9 +204,9 @@ scene with dialogue.
 
 Open **http://localhost:8842**.
 
-On your first visit, the server opens the setup wizard at `/review/setup`. Create your administrator username and password here. You only need to do this once.
+Sign in with the account you created in Step 4.
 
-If you provided `REVIEW_USERNAME` and `REVIEW_PASSWORD` in your Compose environment, the setup page is skipped and you can sign in directly.
+If you set `REVIEW_USERNAME` and `REVIEW_PASSWORD` in your Compose environment, that account already exists and there is no setup page.
 
 After signing in, open your episode in the review workspace. You are looking at only the lines the pipeline was unsure about, not the whole episode. Each row shows what was transcribed, what the repair model proposed, the lines either side for context, and a chip naming what the repair was anchored on — **Dub-anchored**, **Translation-anchored**, **Unanchored** or **Unclassified**. Follow the dub audio, not the chip; the chip tells you how reliable the reference is.
 
