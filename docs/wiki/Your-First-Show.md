@@ -125,7 +125,6 @@ services:
       - "8842:8842"
     environment:
       # --- where things are ---
-      ANIME_ROOT: /data/media/anime-tv
       ANIME_ORDER: /config/anime_order.txt
       GLOSSARY_DIR: /config/glossaries
       DECISIONS_DIR: /config/decisions
@@ -147,13 +146,13 @@ services:
       MEDIA_UID: "99" # Unraid; TrueNAS apps use 568:568, elsewhere run `id`
       MEDIA_GID: "100"
     volumes:
-      - /mnt/user/data/media:/data/media
+      - /mnt/user/data/media/anime-tv:/data/media/anime-tv
       - ~/dubtitlerr:/config
     extra_hosts:
       - "host.docker.internal:host-gateway"
 ```
 
-Change the two `volumes` lines and `ANIME_ROOT` to match your library. Then:
+Change the left side of the two `volumes` lines to your own folders. Then:
 
 ```sh
 docker compose up -d
@@ -163,8 +162,8 @@ docker compose logs -f
 `docker compose up -d` builds the image from the tree you cloned (`Dockerfile`); no GPU runtime
 is needed, because transcription is an endpoint call.
 
-`ANIME_ROOT` is the only library path you need; the other two follow it. It is also a row in
-**Settings > General** (`#/settings/general`), where a stored value wins over the one in this file.
+The anime folder is the only library path you need. Change the left side to your folder and leave the right
+side alone: it is where DubTitlerr looks by default (**Anime library** in **Settings > General**).
 
 ---
 

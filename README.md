@@ -84,22 +84,23 @@ Pick your server. Each guide sets up the container and tries it on **one season*
      https://raw.githubusercontent.com/SaxxyToo/DubTitlerr/main/deploy/unraid/dubtitlerr.xml
    ```
 
-2. Go to **Docker > Add Container**, choose the **dubtitlerr** template, check the folders and the speech-to-text address, and press **Apply**.
+2. Go to **Docker > Add Container**, choose the **dubtitlerr** template, check the anime folder and the speech-to-text address, and press **Apply**.
 3. Open the **WebUI** and follow [the first run](docs/wiki/Installation.md#first-run). DubTitlerr starts paused, so nothing happens until you press **Start**.
 
 The template and these guides need a version after 0.7.3.
 
 ### Folders
 
-DubTitlerr follows the [TRaSH Guides](https://trash-guides.info/File-and-Folder-Structure/) layout and gets the same media folder as Jellyfin, Plex and Bazarr:
+You map two folders, following the [TRaSH Guides](https://trash-guides.info/File-and-Folder-Structure/) layout:
 
 | | On Unraid | Inside the container |
 | --- | --- | --- |
-| Media | `/mnt/user/data/media` | `/data/media` |
 | Anime | `/mnt/user/data/media/anime-tv` | `/data/media/anime-tv` |
 | Settings | `/mnt/user/appdata/dubtitlerr` | `/config` |
 
-You can use other folders. If you already run DubTitlerr, [keep the paths you have](docs/wiki/Installation.md#updating-from-073-or-earlier): changing them makes it process your library again.
+DubTitlerr sees only your anime folder, so it can never touch your other shows or movies. Keep only anime in it.
+
+Your folders can be somewhere else on the server. If you already run DubTitlerr, [keep the paths you have](docs/wiki/Installation.md#updating-from-073-or-earlier): changing them makes it process your library again.
 
 **Updating:** this is beta software, and an update can make DubTitlerr process episodes again. Use a fixed [release](https://github.com/SaxxyToo/DubTitlerr/releases) tag instead of `latest` to choose when you update, and read the release notes first.
 

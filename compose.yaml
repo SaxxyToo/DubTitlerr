@@ -42,7 +42,7 @@ services:
       # --- where things are ---
       # The library paths are rows in Settings > General, stored in the config volume, so none of them
       # requires a line here: a stored value wins over the environment, which wins over the built-in
-      # default. All three default to /data/media/anime-tv (the media volume below); they stay listed
+      # default. All three default to /data/media/anime-tv (the anime volume below); they stay listed
       # so a library elsewhere is set in one place. Edit them in the UI afterwards, or set them here.
       ANIME_ROOT: ${ANIME_ROOT:-/data/media/anime-tv}
       MERGE_ROOTS: ${ANIME_ROOT:-/data/media/anime-tv}
@@ -143,10 +143,12 @@ services:
       MEDIA_UID: ${MEDIA_UID:-99}
       MEDIA_GID: ${MEDIA_GID:-100}
     volumes:
-      # TRaSH Guides layout: the media folder at the same /data/media path Jellyfin, Plex and Bazarr use.
-      # An install made before that layout keeps its old mount: set MEDIA_MOUNT=/media in .env. The app
-      # identifies episodes by this path, so changing it processes the whole library again.
-      - ${MEDIA_ROOT:-/path/to/your/media}:${MEDIA_MOUNT:-/data/media}
+      # One library path: your anime folder, at the path it has in the TRaSH Guides layout. Nothing else in your
+      # media is visible to the container. ANIME_ROOT is both the mount point and the folder the app works in.
+      # An existing install keeps the ANIME_ROOT it has: the app identifies episodes by this path, so changing
+      # it processes the whole library again. ANIME_FOLDER has no default on purpose: an .env from before it
+      # stops here instead of mounting the wrong folder.
+      - ${ANIME_FOLDER:?set ANIME_FOLDER in .env to your anime folder on this server, see docs/wiki/Installation.md}:${ANIME_ROOT:-/data/media/anime-tv}
       - ${CONFIG_ROOT:-./dubtitlerr-config}:/config
     extra_hosts:
       - "host.docker.internal:host-gateway"

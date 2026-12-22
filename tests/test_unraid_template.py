@@ -24,7 +24,7 @@ def test_the_template_has_what_unraid_and_community_applications_need():
 
 def test_every_variable_is_a_setting_with_the_same_default():
     variables = {t: c for t, c in CONFIGS.items() if c.get("Type") == "Variable"}
-    assert "ANIME_ROOT" in variables
+    assert "ASR_URL" in variables
     for key, config in variables.items():
         assert config.get("Default") == str(reg.REGISTRY[key]["default"]), key
 
@@ -32,10 +32,14 @@ def test_every_variable_is_a_setting_with_the_same_default():
 def test_the_folders_match_compose():
     compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
     env = (ROOT / ".env.example").read_text(encoding="utf-8")
-    assert CONFIGS["/data/media"].text == re.search(r"(?m)^MEDIA_ROOT=(.+)$", env).group(1)
+    anime = reg.REGISTRY["ANIME_ROOT"]["default"]
+    assert CONFIGS[anime].text == re.search(r"(?m)^ANIME_FOLDER=(.+)$", env).group(1)
     assert CONFIGS["/config"].text == re.search(r"(?m)^CONFIG_ROOT=(.+)$", env).group(1)
-    assert "${MEDIA_MOUNT:-/data/media}" in compose
-    assert CONFIGS["ANIME_ROOT"].text.startswith("/data/media/")
+    assert re.search(r"(?m)^ +- \$\{ANIME_FOLDER:\?[^}]+\}:\$\{ANIME_ROOT:-" + re.escape(anime) + r"\}$", compose)
+
+
+def test_the_anime_folder_is_the_only_media_the_container_gets():
+    assert [t for t, c in CONFIGS.items() if c.get("Type") == "Path"] == [reg.REGISTRY["ANIME_ROOT"]["default"], "/config"]
 
 
 @pytest.mark.parametrize(

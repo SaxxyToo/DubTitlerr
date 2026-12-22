@@ -829,7 +829,7 @@ Every variable in this section is editable from **Settings** under its category,
 
 | Var              | Default                     | Meaning                                            |
 | ---------------- | --------------------------- | -------------------------------------------------- |
-| `MEDIA_ROOT`     | `/data/media`               | Media mount. `/media` when `ANIME_ROOT` is under `/media` |
+| `MEDIA_ROOT`     | `/data/media`               | Prefix that `OUTPUT_ROOT` replaces. `/media` when `ANIME_ROOT` is under `/media` |
 | `OUTPUT_ROOT`    | _(empty)_                   | Write sidecars elsewhere than beside the video     |
 | `ANIME_ROOT`     | `/data/media/anime-tv`      | Root the generate loop walks. Editable in Settings > General; requires a restart |
 | `MERGE_ROOTS`    | `/data/media/anime-tv`      | Roots the merge pass walks (colon-separated). Editable in Settings > General; requires a restart |
@@ -841,8 +841,8 @@ Every variable in this section is editable from **Settings** under its category,
 | `MODEL_DIR`      | `/subgen/models`            | Whisper model directory                            |
 
 > **Set `ANIME_ROOT` and the other two follow.** In the container, `MERGE_ROOTS` and `MUX_ROOTS` take
-> its value unless they are set themselves. The default is under `/data/media`, where `compose.yaml` and
-> the Unraid template mount the media folder ([TRaSH Guides layout](Installation.md#folders)). An install
+> its value unless they are set themselves. The default is where `compose.yaml` and
+> the Unraid template mount the anime folder ([TRaSH Guides layout](Installation.md#folders)). An install
 > from before these defaults that never set the paths or file owner gets its old values stored once, at
 > its first start after the update. Changing the path of a working install processes its library again,
 > because episodes are identified by path.

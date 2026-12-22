@@ -23,16 +23,22 @@ Jellyfin, Plex and Bazarr:
 data
 ├── torrents
 ├── usenet
-└── media          <- DubTitlerr gets this folder, as /data/media
-    ├── anime-tv   <- and works only in here
+└── media
+    ├── anime-tv   <- the only folder DubTitlerr gets
     ├── movies
     └── tv
 ```
 
-- **It gets only the media folder**, like Bazarr and Jellyfin. It never needs your downloads.
-- **`anime-tv` is our addition.** TRaSH Guides do not define an anime folder. Yours can have another name.
+You set **one** library path: your anime folder. On Unraid that is `/mnt/user/data/media/anime-tv`, and it
+appears in the container as `/data/media/anime-tv`.
+
+- **DubTitlerr cannot see the rest of your media**, so it can never touch your other shows or movies.
 - **The folder must hold only anime.** DubTitlerr treats everything in it as anime.
-- **Sonarr sees the same path.** If Sonarr has `/data` as in the guides, its webhook needs no path mapping.
+- **`anime-tv` is our addition.** TRaSH Guides do not define an anime folder. If yours has another name,
+  change only the server side of the mapping.
+- **Sonarr webhooks work as they are** when Sonarr also sees the folder as `/data/media/anime-tv`. With
+  another name, set [`REMOTE_PATH_MAPPINGS`](How-To-Guides.md), for example
+  `/data/media/anime=/data/media/anime-tv`.
 
 **Anime mixed in with your other shows?** Give it its own folder first. In Sonarr, add
 `/data/media/anime-tv` as a root folder, then change the root folder of your anime series and let Sonarr
@@ -57,8 +63,7 @@ DubTitlerr is not in Community Applications yet.
 
 | Field | Default | Change it when |
 | --- | --- | --- |
-| Media folder | `/mnt/user/data/media` | Your media is somewhere else on the server |
-| Anime folder | `/data/media/anime-tv` | Your anime folder has another name. Keep `/data/media` at the start |
+| Anime folder | `/mnt/user/data/media/anime-tv` | Yours is somewhere else or has another name |
 | Appdata | `/mnt/user/appdata/dubtitlerr` | You keep appdata elsewhere |
 | Speech-to-text address | A server on this Unraid machine, port 11434 | Your Whisper server has another address or port |
 
@@ -79,11 +84,11 @@ episode finish. Unraid's own Docker stop timeout can be shorter than an episode 
 
 For TrueNAS versions whose apps run on Docker.
 
-**1. Create the folders.** You need your media dataset and one for DubTitlerr's settings, such as
+**1. Create the folders.** You need your anime folder and one for DubTitlerr's settings, such as
 `/mnt/tank/apps/dubtitlerr`. Give the `apps` user (`568`) permission to change files in both.
 
 **2. Add the app.** Go to **Apps > Discover Apps**, open the menu (⋮), choose **Install via YAML**, name it
-`dubtitlerr` and paste this. Change the two `/mnt/tank/…` paths and `ASR_URL`:
+`dubtitlerr` and paste this. Change the two `/mnt/tank/…` paths on the left and `ASR_URL`:
 
 ```yaml
 services:
@@ -94,13 +99,12 @@ services:
     ports:
       - "8842:8842"
     environment:
-      ANIME_ROOT: /data/media/anime-tv
       ASR_URL: http://your-whisper-server:11434/v1/audio/transcriptions
       ASR_MODEL: whisper-large-v3-turbo
       MEDIA_UID: "568"
       MEDIA_GID: "568"
     volumes:
-      - /mnt/tank/data/media:/data/media
+      - /mnt/tank/data/media/anime-tv:/data/media/anime-tv
       - /mnt/tank/apps/dubtitlerr:/config
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -124,7 +128,7 @@ For models with Container Manager.
 
 | Setting | Synology value |
 | --- | --- |
-| Media volume | `/volume1/data/media:/data/media` |
+| Anime volume | `/volume1/data/media/anime-tv:/data/media/anime-tv` |
 | Settings volume | `/volume1/docker/appdata/dubtitlerr:/config` |
 | `MEDIA_UID`, `MEDIA_GID` | The numbers from step 1 |
 
@@ -145,8 +149,7 @@ Edit `.env`. It is filled in for Unraid, so change these:
 
 | Setting | What to enter |
 | --- | --- |
-| `MEDIA_ROOT` | Your media folder on the server, such as `/data/media` |
-| `ANIME_ROOT` | Your anime folder as the container sees it, such as `/data/media/anime-tv` |
+| `ANIME_FOLDER` | Your anime folder on the server, such as `/data/media/anime-tv` |
 | `CONFIG_ROOT` | Where to keep DubTitlerr's settings, such as `/docker/appdata/dubtitlerr` |
 | `MEDIA_UID`, `MEDIA_GID` | The owner of your media. Run `id` as that user to see the numbers |
 | `ASR_URL` | Your speech-to-text server's full address, ending in `/audio/transcriptions` |
@@ -163,8 +166,8 @@ docker compose pull && docker compose up -d
 ```sh
 docker run -d --name dubtitlerr --restart unless-stopped --stop-timeout 900 \
   -p 8842:8842 --add-host=host.docker.internal:host-gateway \
-  -v /data/media:/data/media -v /docker/appdata/dubtitlerr:/config \
-  -e ANIME_ROOT=/data/media/anime-tv \
+  -v /data/media/anime-tv:/data/media/anime-tv \
+  -v /docker/appdata/dubtitlerr:/config \
   -e MEDIA_UID=1000 -e MEDIA_GID=1000 \
   -e ASR_BACKEND=endpoint \
   -e ASR_URL=http://host.docker.internal:11434/v1/audio/transcriptions \
@@ -193,8 +196,9 @@ When it finishes, each episode has a new file beside it ending in `.eng.dubtitle
 `.eng.dubtitles.srt`. Rescan your library if your player does not show it. When you are happy with the
 result, turn the library sweep back on.
 
-**Show missing, or nothing happens?** Check **Anime library** in **Settings > General**. It must be the path
-inside the container, starting with `/data/media`.
+**Show missing, or nothing happens?** Check that the container's anime folder points at the
+right folder on your server. **Anime library** in **Settings > General** is the path inside the container;
+on a new install, leave it at `/data/media/anime-tv`.
 
 [Your first show](Your-First-Show.md) explains each step in more detail.
 
@@ -202,7 +206,7 @@ inside the container, starting with `/data/media`.
 
 ## Updating from 0.7.3 or earlier
 
-Later versions have new defaults: the `/data/media` layout, file owner `99:100`, and subtitles saved beside
+Later versions have new defaults: the `/data/media/anime-tv` folder, file owner `99:100`, and subtitles saved beside
 the video. **An existing install keeps the values it has.** Anything you never set is saved in **Settings**
 at the first start after the update.
 
@@ -212,4 +216,14 @@ path inside the container. With a new path, it would process your whole library 
 | How you run it | What to do |
 | --- | --- |
 | Your own container settings or Compose file | Nothing. Keep your current volumes and variables |
-| This repository's `compose.yaml` | Before updating the file, add `MEDIA_MOUNT=/media` to `.env`, and check that `ANIME_ROOT`, `CONFIG_ROOT`, `MEDIA_UID` and `MEDIA_GID` are set there |
+| This repository's `compose.yaml` | Before taking the new file, make the changes below |
+
+The new `compose.yaml` maps only your anime folder. In `.env`:
+
+1. Add `ANIME_FOLDER`: the anime folder **on your server**, such as `/mnt/user/media/Anime Library`. Until
+   you do, Compose stops with a message and starts nothing.
+2. Set `ANIME_ROOT` to the path you use now **inside the container**. It is **Anime library** in
+   **Settings > General**, and was `/media/Anime Library` by default.
+3. Check that `CONFIG_ROOT`, `MEDIA_UID` and `MEDIA_GID` are set to what you use now.
+
+`MEDIA_ROOT` is no longer used by `compose.yaml`. If you use several library folders, keep your own volumes.
