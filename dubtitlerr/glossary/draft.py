@@ -9,6 +9,9 @@ Until a person decides:
 * an entry from the wiki is in,
 * an undecided word is left alone: never changed, and never used to change another word,
 * a mishearing is not applied.
+
+Approving stores ``view`` with the approval, and the pipeline reads that copy (``glossary.read``). What a
+rebuild adds, or a later answer changes, is used once a person approves again.
 """
 
 from __future__ import annotations
@@ -18,7 +21,8 @@ import json
 import os
 
 from dubtitlerr.core.atomic_file import atomic_write_bytes
-from dubtitlerr.glossary.wiki_build import UNDECIDED, draft_path, fold
+from dubtitlerr.glossary import glossary
+from dubtitlerr.glossary.wiki_build import UNDECIDED, draft_path, fold, forms
 
 KEEP, DROP = "keep", "drop"
 
@@ -78,6 +82,37 @@ def decide(data: dict, keys: list[str], keep: bool | None) -> dict:
         else:
             decisions[key] = KEEP if keep else DROP
     return {**data, "decisions": decisions}
+
+
+def view(data: dict, person: dict | None = None) -> dict:
+    """The glossary this draft stands for: ``names``, ``phrases``, ``hard_fixes`` and ``protected``.
+
+    A one-word name that is an ordinary English word ("Light") goes with the phrases: the model and the guards
+    then know it, and no other word is ever changed to it. The plural of a name is protected, or "Elrics" would
+    become "Elric". ``person`` is what somebody decided in the show's earlier glossary; an answer here wins."""
+    said = data.get("decisions") or {}
+    entries = [e for e in data["entries"] if said.get(name_key(e["name"])) != DROP]
+    kept = [e for e in entries if e["kind"] != UNDECIDED or said.get(name_key(e["name"])) == KEEP]
+    protected = {e["name"] for e in entries if e["kind"] == UNDECIDED} - {e["name"] for e in kept}
+    person = person or {}
+    written = [f for e in kept for f in forms(e)]
+    written += [n for n in [*(person.get("names") or []), *(person.get("phrases") or [])] if said.get(name_key(n)) != DROP]
+    names, phrases = [], []
+    for f in dict.fromkeys(written):
+        (phrases if " " in f or glossary.is_english(fold(f)) else names).append(f)
+    protected |= {n + "s" for n in names if not n.endswith("s")} | {n[:-1] for n in names if n.endswith("s") and len(n) > 5}
+    fixes = {k: v for k, v in (person.get("hard_fixes") or {}).items() if said.get(heard_key(k, v)) != DROP}
+    for m in (m for e in kept for m in e.get("misheard_as", [])):
+        if said.get(heard_key(m["heard"], m["means"])) == KEEP:
+            fixes = {k: v for k, v in fixes.items() if fold(k) != fold(m["heard"])}
+            fixes[m["heard"]] = m["means"]
+    known = {fold(n) for n in names} | {fold(k) for k in fixes}
+    return {
+        "names": names,
+        "phrases": phrases,
+        "hard_fixes": fixes,
+        "protected": sorted(w for w in protected if fold(w) not in known),
+    }
 
 
 def left(data: dict) -> dict:

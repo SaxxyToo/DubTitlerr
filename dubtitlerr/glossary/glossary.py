@@ -143,6 +143,9 @@ def load_dict(cfg: dict) -> dict:
         "excluded": reg["excluded"],
         "token_fixes": token_fixes,
         "phrase_fixes": phrase_fixes,
+        # #537: words the subtitles use as names that nobody has ruled on. Never changed by a guess, and
+        # never the word another one is changed to.
+        "protected": frozenset(str(w).lower() for w in cfg.get("protected") or ()),
         "initial_prompt": cfg.get("initial_prompt") or "",
         # A2: whether this show's copies lack a fansub reference track, so repair may
         # run unanchored. Normalised here because load_dict drops every key it does not
@@ -159,11 +162,38 @@ def load_dict(cfg: dict) -> dict:
     }
 
 
+# What an approved wiki-built glossary (#537) replaces. The rest of the show's file still applies: above all
+# initial_prompt, because another prompt would mean transcribing every episode again (stale_tier).
+_SHOW_KEYS = ("show", "wiki", "initial_prompt", "unanchored_repair", "arc_tags", "episode_tags")
+
+
+def approved_view(path: str) -> dict | None:
+    """The names, phrases, fixes and protected words a person approved from the show's wiki-built glossary, or None.
+
+    It is the copy stored at approval, not the draft as it is now: a rebuild adds what new episodes bring,
+    and nothing a person has not seen may change a subtitle (#450)."""
+    folder, name = os.path.split(path)
+    try:
+        with open(os.path.join(folder, "drafts", name), encoding="utf-8") as f:
+            view = json.load(f)["approved"]["glossary"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return view if isinstance(view, dict) else None
+
+
+def read(path: str) -> dict:
+    """The raw glossary in use for a show: its approved wiki-built one, else its glossary file."""
+    with open(path, encoding="utf-8") as f:
+        cfg = json.load(f)
+    view = approved_view(path)
+    return cfg if view is None else {**{k: cfg[k] for k in _SHOW_KEYS if k in cfg}, **view}
+
+
 def load(path: str) -> dict:
-    """Load a glossary JSON file via load_dict. Missing/blank -> empty (no-op) glossary."""
+    """Load the glossary in use via load_dict. Missing/blank -> empty (no-op) glossary."""
     if path and os.path.exists(path):
         try:
-            return load_dict(json.load(open(path)))
+            return load_dict(read(path))
         except Exception as e:  # noqa: BLE001
             print("glossary load failed:", path, e, flush=True)
     return load_dict({})
@@ -372,7 +402,7 @@ def _one_edit(a: str, b: str) -> bool:
     return _one_indel(a, b)
 
 
-def _fix_token(tok: str, names: list[str], token_fixes: dict) -> tuple[str, int]:
+def _fix_token(tok: str, names: list[str], token_fixes: dict, protected: frozenset = frozenset()) -> tuple[str, int]:
     m = _TOKEN_RE.match(tok)
     pre, core, post = m.groups() if m else ("", "", "")
     low = core.lower()
@@ -389,12 +419,12 @@ def _fix_token(tok: str, names: list[str], token_fixes: dict) -> tuple[str, int]
         # Reuse the same English and known-name guards on a bare singular stem.
         # The stem contains no apostrophes, so this cannot recurse again.
         if suffix.endswith("s") and stem.isalpha() and stem[0].isupper():
-            candidate, changed = _fix_token(stem, names, {})
+            candidate, changed = _fix_token(stem, names, {}, protected)
             if changed:
                 return p_pre + candidate + suffix + p_post, 1
     if not m:
         return tok, 0
-    if any(low == nm.lower() for nm in names):  # already a correct name -> leave
+    if low in protected or any(low == nm.lower() for nm in names):  # already a correct name -> leave
         return tok, 0
     if len(core) < MIN_FUZZY_LEN or "'" in core or is_english(low):
         return tok, 0
@@ -514,7 +544,7 @@ def correct(text: str, gloss: dict) -> tuple[str, int]:
     n += c
     out = []
     for tok in text.split():
-        new, ch = _fix_token(tok, gloss["names"], gloss["token_fixes"])
+        new, ch = _fix_token(tok, gloss["names"], gloss["token_fixes"], gloss.get("protected") or frozenset())
         if not ch and gloss["token_fixes"]:
             new, ch = _fix_compound(tok, gloss["token_fixes"])
         out.append(new)

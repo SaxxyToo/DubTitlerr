@@ -203,7 +203,7 @@ prep_show() {
 			echo "  verify failed rc=$rc (continuing)"; }
 	fi
 	# Draft the show's glossary from its wiki's own lists (#537). A draft for a person to look at on the Glossary page:
-	# nothing in the pipeline reads it. Each video's subtitles are read once and kept, so a timeout loses nothing.
+	# the pipeline uses what was approved there, not this draft. Each video's subtitles are read once and kept, so a timeout loses nothing.
 	if [ -n "$_ps_gloss" ]; then
 		if stop_requested; then
 			echo "gen_loop: soft stop, not starting WIKI DRAFT on $_ps_show"

@@ -826,7 +826,7 @@ def correct_cues(cues, gloss):
     phrase_fixes = gloss.get("phrase_fixes") or {}
     if not (names or token_fixes or phrase_fixes):
         return cues, []
-    rules = {"names": names, "token_fixes": token_fixes, "phrase_fixes": phrase_fixes}
+    rules = {"names": names, "token_fixes": token_fixes, "phrase_fixes": phrase_fixes, "protected": gloss.get("protected")}
     song = song_spans.indexes(cues)
     out, corrections = [], []
     for index, (start, end, text) in enumerate(cues):
@@ -1103,6 +1103,8 @@ def _glossary_fingerprint(stem):
             "names": sorted(gloss.get("names") or []),
             "token": sorted((gloss.get("token_fixes") or {}).items()),
             "phrase": sorted((gloss.get("phrase_fixes") or {}).items()),
+            # only when there are any, so the stamp of every other show stays what it was
+            **({"protected": sorted(gloss["protected"])} if gloss.get("protected") else {}),
         },
         ensure_ascii=False,
         sort_keys=True,

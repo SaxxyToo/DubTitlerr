@@ -126,3 +126,102 @@ def test_the_routes_are_served_to_a_signed_in_user(gloss, tmp_path, monkeypatch)
     body = {"show": SHOW, "expected_version": out["version"], "decide": ["ubbel"], "keep": True}
     assert rs.route_full("POST", "/api/glossary/draft", body, None, headers=headers)[0] == 200
     assert rs.route_full("GET", "/api/glossary/draft", {"show": SHOW}, None, headers={})[0] == 401
+
+
+# --- What the pipeline reads once a person approved ----------------------------------------------------
+
+
+def in_use(path):
+    from dubtitlerr.glossary import glossary
+
+    return glossary.load(path)
+
+
+def test_nothing_is_in_use_until_a_person_approves_and_withdrawing_goes_back(gloss):
+    post(decide=["ubbel", "koren > korrin"], keep=True)
+    assert in_use(gloss)["names"] == ["Old"] and get()[1]["in_use"] is False
+    out = post(approve=True)[1]
+    assert out["in_use"] is True and out["changed"] is False and "glossary" not in out["approved"]
+    now = in_use(gloss)
+    assert now["names"] == ["Korrin", "Übbel"] and now["token_fixes"] == {"koren": "Korrin"}
+    post(approve=False)
+    assert in_use(gloss)["names"] == ["Old"]
+
+
+def test_a_rebuild_or_a_later_answer_is_used_only_after_approving_again(gloss):
+    post(approve=True)
+    new = {"name": "Dessa", "kind": "character", "wiki_page": "Dessa", "used": 5, "episodes": 1}
+    rebuilt = {"show": SHOW, "wiki": "https://x/api.php", "episodes": 3, "entries": [*ENTRIES, new]}
+    draft.save(gloss, {**rebuilt, **draft.carried(gloss)})
+    assert in_use(gloss)["names"] == ["Korrin"] and get()[1]["changed"] is True
+    post(decide=["ubbel"], keep=True)
+    assert in_use(gloss)["names"] == ["Korrin"]
+    assert post(approve=True)[1]["changed"] is False
+    assert in_use(gloss)["names"] == ["Korrin", "Übbel", "Dessa"]
+
+
+def test_an_approval_without_a_stored_glossary_changes_nothing(gloss):
+    raw, data = draft.load(gloss)
+    draft.save(gloss, {**data, "approved": {"at": "2026-12-22", "by": "sam"}})
+    assert in_use(gloss)["names"] == ["Old"] and get()[1]["in_use"] is False
+
+
+def test_the_prompt_stays_so_no_episode_is_transcribed_again(gloss):
+    from dubtitlerr.glossary import glossary
+
+    cfg = {"show": SHOW, "names": ["Old"], "initial_prompt": "Lantern Bay, a dub.", "unanchored_repair": True}
+    open(gloss, "w").write(json.dumps(cfg))
+    before = glossary.prompt_for(in_use(gloss), SHOW)
+    post(approve=True)
+    assert glossary.prompt_for(in_use(gloss), SHOW) == before and in_use(gloss)["unanchored_repair"] is True
+
+
+def test_what_a_person_decided_in_the_earlier_glossary_is_kept_and_guesses_are_not(gloss):
+    by_person = {"run": "review", "canonical": "Vessa"}
+    cfg = {
+        "show": SHOW,
+        "names": ["Guess", "Vessa"],
+        "hard_fixes": {"vesser": "Vessa", "gess": "Guess"},
+        "acquired": {"vesser": by_person, "gess": {"run": "2026", "canonical": "Guess"}},
+    }
+    open(gloss, "w").write(json.dumps(cfg))
+    post(approve=True)
+    assert in_use(gloss)["names"] == ["Korrin", "Vessa"] and in_use(gloss)["token_fixes"] == {"vesser": "Vessa"}
+
+
+def test_dropped_entries_take_their_mishearings_with_them():
+    out = draft.view({"entries": ENTRIES, "decisions": {"korrin": "drop", "koren > korrin": "keep"}})
+    assert out == {"names": [], "phrases": [], "hard_fixes": {}, "protected": ["Übbel"]}
+
+
+def test_an_english_word_name_is_known_but_never_pulls_another_word_to_it(monkeypatch):
+    monkeypatch.setattr(draft.glossary, "is_english", lambda w: w == "castle")
+    out = draft.view({"entries": [{"name": "Castle", "kind": "place", "used": 3, "episodes": 1}]})
+    assert out["names"] == [] and out["phrases"] == ["Castle"]
+
+
+def test_a_protected_word_is_left_alone_and_attracts_nothing():
+    from dubtitlerr.glossary import glossary
+
+    names = {"names": ["Elrick"]}
+    open_, shut = glossary.load_dict(names), glossary.load_dict({**names, "protected": ["Elricks", "Elrich"]})
+    assert glossary.correct("Elrich's here", open_)[1] == 1  # the guess this rule stops
+    assert glossary.correct("Elrich's here, Elricks, Elrich!", shut) == ("Elrich's here, Elricks, Elrich!", 0)
+    assert glossary.correct("Elrichh", glossary.load_dict({"names": [], "protected": ["Elrich"]})) == ("Elrichh", 0)
+
+
+def test_the_gate_the_fixer_and_the_hold_read_the_approved_glossary(gloss, monkeypatch):
+    from dubtitlerr.glossary import approval
+    from dubtitlerr.pipeline import gate_fix, publish_gate
+
+    open(gloss, "w").write(json.dumps({"show": SHOW, "hard_fixes": {"wrongly": "Guess"}}))
+    monkeypatch.setattr(publish_gate, "glossary_for", lambda *_a: gloss)
+    before = gate_fix._glossary_fingerprint("x")
+    assert publish_gate.glossary_mishears(gloss) == ["wrongly"] and approval.held(gloss)
+    post(decide=["koren > korrin"], keep=True)
+    post(approve=True)
+    assert {m.lower() for m in publish_gate.glossary_mishears(gloss)} == {"koren"} and approval.held(gloss) == ""
+    assert gate_fix._glossary_fingerprint("x") != before
+    assert review_glossary.approval_states([SHOW]) == {SHOW: "approved"}
+    fixed, _ = gate_fix.correct_cues([(0.0, 1.0, "Koren, Übbel?")], in_use(gloss))
+    assert fixed == [(0.0, 1.0, "Korrin, Übbel?")]

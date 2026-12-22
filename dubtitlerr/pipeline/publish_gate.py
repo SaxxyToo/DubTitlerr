@@ -162,14 +162,14 @@ def glossary_mishears(path):
     the token is already the right name and the fixer will case it. Only keys whose
     replacement is a different word (`oscar` -> `Asuka`) are evidence of an ASR error.
     """
+    from dubtitlerr.glossary.glossary import load, read
+
     try:
-        doc = json.load(open(path))  # noqa: SIM115
+        doc = read(path)
     except (OSError, ValueError):
         return []
     pairs = list((doc.get("hard_fixes") or {}).items())
     try:
-        from dubtitlerr.glossary.glossary import load
-
         g = load(path) or {}
         pairs += list((g.get("token_fixes") or {}).items())
         pairs += list((g.get("phrase_fixes") or {}).items())
