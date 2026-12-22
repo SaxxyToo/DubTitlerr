@@ -20,9 +20,6 @@ The aim is subtitles as good as official dub captions. Current scores and target
   [#517](https://github.com/SaxxyToo/DubTitlerr/issues/517),
   [#466](https://github.com/SaxxyToo/DubTitlerr/issues/466)). Names are the weakest score. Work covers
   names missing from a show's list and names the speech model mishears.
-- **Have a person approve every name change**
-  ([#524](https://github.com/SaxxyToo/DubTitlerr/pull/524)). DubTitlerr suggests; it no longer changes a
-  show's names by itself. This is the last part of removing settings that changed subtitle quality.
 - **Miss fewer words** ([#527](https://github.com/SaxxyToo/DubTitlerr/issues/527)). Test how the audio is
   prepared before transcription.
 - **Give the same result every time** ([#511](https://github.com/SaxxyToo/DubTitlerr/issues/511)).

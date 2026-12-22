@@ -98,7 +98,7 @@ docker compose pull && docker compose up -d
 - **Settings > Schedule:** turn off **Sweep the whole library**, so only what you ask for is processed.
 - **Settings > Connections:** add your language model, test it, and select it for the repair and punctuation stages.
 
-**6. Run one season.** Queue it on the **Runs** page, then press **Start** in **Settings > General**. If the show is waiting on the **Glossary** page, approve its names there to let it continue.
+**6. Run one season.** Queue it on the **Runs** page, then press **Start** in **Settings > General**. In versions after 0.7.3, each show then waits until you approve its list of names on the **Glossary** page.
 
 When it finishes, look for a file ending in `.eng.dubtitles.ass` or `.eng.dubtitles.srt` beside each episode, and choose that subtitle in your player. You may need to rescan your library first. When you are happy with the result, turn the library sweep back on.
 

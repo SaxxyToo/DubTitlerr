@@ -184,6 +184,7 @@ In the log you will see, in order:
 1. **Mining** — proper nouns pulled out of the episode's existing subtitle track, building
    `~/dubtitlerr/glossaries/Show Name (Year).json`.
 2. **Verification** — those names checked against the show's Fandom wiki.
+   In versions after 0.7.3 the show then waits until you approve its names on the **Glossary** page.
 3. **Transcription** — Whisper on the English dub audio. This is the slow part.
 4. **Repair** — the low-confidence and name-suspect lines sent to your model, each anchored on
    one native subtitle track where the episode has one.
