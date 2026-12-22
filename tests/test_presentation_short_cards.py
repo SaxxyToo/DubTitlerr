@@ -106,3 +106,12 @@ def test_an_unmapped_card_already_in_order_keeps_its_time():
     cards = [{"text": "Something else.", "start": 105.0, "end": 106.5, "speech_start": 105.0, "speech_end": 106.5}]
     assert presentation.order_speech(cards, [None], [None], words) == [None]
     assert cards[0]["speech_start"] == 105.0
+
+
+def test_a_gap_of_half_a_second_is_closed():
+    # 12 film frames are 0.5005 s; a limit of 0.50 left gaps of exactly half a second open
+    first = _card("We should go now.", 10.0, 11.5)
+    cards = [first, _card("Right behind you.", 11.5 + reflow.LINGER + 0.5 + presentation.LEAD_IN, 13.9)]
+    out, stats = presentation._time_cards(cards, None)
+    assert stats["gaps_chained"] == 1
+    assert out[1]["start"] - out[0]["end"] == pytest.approx(reflow.MIN_GAP)
