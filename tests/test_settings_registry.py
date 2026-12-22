@@ -146,6 +146,7 @@ def test_every_registry_entry_is_editable_except_the_held_back_and_managed_ones(
         "JELLYFIN_API_KEY",
         "WEBHOOK_TOKEN",
         "JIMAKU_API_KEY",
+        "BAZARR_API_KEY",
     }
 
 
@@ -162,6 +163,7 @@ def test_the_wave2_cleanup_keys_are_editable_store_rows():
         "JELLYFIN_API_KEY",
         "WEBHOOK_TOKEN",
         "JIMAKU_API_KEY",
+        "BAZARR_API_KEY",
     }
 
 

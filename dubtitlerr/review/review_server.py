@@ -578,6 +578,16 @@ def _dedupe_identical(entries: list) -> list:
     return out
 
 
+def handle_subtitle_sources(stem: str):
+    """#479's subtitle-sources panel: the episode's subtitles and which the pipeline uses. Read-only."""
+    from dubtitlerr.review import review_subtitles
+
+    ep = _resolve(stem)
+    if ep is None:
+        return 404, {"error": "unknown episode"}
+    return 200, review_subtitles.sources(ep, common.find_video(ep))
+
+
 def handle_episode(stem: str, all_reasons: bool = False) -> dict:
     """One episode's queue. Primary view by default; the full unresolved walk on request."""
     ep = _resolve(stem)
@@ -1182,6 +1192,8 @@ def _route(method: str, path: str, bare: str, body: dict, decision, client: str,
         return 200, {"shows": review_requests.list_shows(_anime_root())}
     if method == "GET" and path == "/api/episode":
         return 200, handle_episode(str(body.get("stem", "")), all_reasons=bool(body.get("all")))
+    if method == "GET" and path == "/api/episode/subtitles":
+        return handle_subtitle_sources(str(body.get("stem", "")))
     if method == "POST" and path == "/api/decide":
         # Two shapes on one route, so there is ONE authorised write path for a verdict
         # rather than two that could drift apart. The page sends the batch; is the

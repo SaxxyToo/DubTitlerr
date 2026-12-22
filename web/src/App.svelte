@@ -32,6 +32,7 @@
   import Settings from './pages/Settings.svelte';
   import UnsavedDialog from './lib/UnsavedDialog.svelte';
   import { ApiError } from './lib/api.js';
+  import SubtitleSources, { type SubtitleSourcesPayload } from './lib/SubtitleSources.svelte';
   import Login from './pages/Login.svelte';
   import Setup from './pages/Setup.svelte';
   import AccountMenu from './lib/AccountMenu.svelte';
@@ -958,6 +959,11 @@
               </h2>
               {#if view === 'inbox' && selected}<span class="badge neutral">{selected.season}</span>{/if}
             </div>
+            {#if view === 'inbox' && selected && !loading}<SubtitleSources
+                stem={selected.stem}
+                load={(stem) =>
+                  api<SubtitleSourcesPayload>('/api/episode/subtitles?stem=' + encodeURIComponent(stem))}
+              />{/if}
             {#if loading}<Loading
                 label="Loading review evidence…"
                 detail="Large media libraries can take a moment to discover."
