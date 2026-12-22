@@ -7,6 +7,8 @@ switching back to mux re-muxes instead of reading the sidecar stamp as already d
 """
 
 import os
+import subprocess
+import sys
 
 import pytest
 
@@ -560,3 +562,29 @@ def test_gate_revision_covers_raw_bytes_and_selected_format(tmp_path, monkeypatc
     ass.unlink()
     assert mux.process(v, True) == "sidecar"
     assert (tmp_path / "Show" / ("ep01" + mux.SIDECAR_SUFFIX + ".srt")).read_bytes() == raw
+
+
+@pytest.mark.parametrize(
+    "value, expected", [(None, "sidecar"), ("", "sidecar"), ("embed", "sidecar"), (" MUX ", "mux"), ("sidecar", "sidecar")]
+)
+def test_only_an_explicit_mux_rewrites_the_video(value, expected):
+    """#534: unset, blank or unusable never means "rewrite my files"."""
+    env = {k: v for k, v in os.environ.items() if k != "OUTPUT_MODE"}
+    if value is not None:
+        env["OUTPUT_MODE"] = value
+    res = subprocess.run(
+        [sys.executable, "-c", "from dubtitlerr.pipeline import mux; print(mux.OUTPUT_MODE)"],
+        env=env,
+        cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert res.returncode == 0, res.stderr
+    assert res.stdout.split()[-1] == expected
+
+
+def test_every_place_that_names_the_default_agrees():
+    from dubtitlerr.settings import settings_registry as reg
+
+    assert reg.REGISTRY["OUTPUT_MODE"]["default"] == common.DEFAULT_OUTPUT_MODE == "sidecar"

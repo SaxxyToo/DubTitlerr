@@ -19,6 +19,12 @@ def _dubbed_show(monkeypatch):
     monkeypatch.setattr(mux, "original_state", lambda stem, *, video=None: (media_select.ORIGINAL_DUBBED, ""))
 
 
+@pytest.fixture(autouse=True)
+def _mux_mode(monkeypatch):
+    """These tests embed the track. The default mode, sidecar, has its own suite in test_mux_sidecar.py."""
+    monkeypatch.setattr(mux, "OUTPUT_MODE", "mux")
+
+
 def sub(lang="", name=""):
     return {"type": "subtitles", "properties": {"language": lang, "track_name": name}}
 
