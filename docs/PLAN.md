@@ -3,7 +3,7 @@
 Approved by the owner on 2026-12-19. Rewritten on 2026-12-20 from a full interview with the owner
 (#388), where every earlier decision and rejection was looked at again. This is the **single source
 of direction** for everyone, human or agent, working on this fork. Read it before starting any
-work. It supersedes the "Now" and "Next" sections of [`wiki/Roadmap.md`](wiki/Roadmap.md), any
+work. It supersedes any
 older handoff and the earlier decisions, now kept in [`PLAN-HISTORY.md`](PLAN-HISTORY.md). If
 something conflicts with the owner, the owner wins: ask.
 
@@ -41,20 +41,22 @@ captions. Every number is reported show by show.
 
 | # | Measure | How it is scored against the hidden dub captions | Now | Next milestone | Target |
 |---|---|---|---|---|---|
-| 1 | **Words** | Word error rate (case- and punctuation-blind) | 7.2% | **5%** | ≤ 3% |
-| 2 | **Names** | Character and world names in the captions that our text spells exactly right | 70% | **80%** | ≥ 98% |
-| 3 | **Punctuation, grammar, capitalisation** | On aligned words: sentence ends (`.` `?` `!`), commas, capital letters | ends F1 88%, commas F1 77%, capitals 96% | ends 92%, commas 82%, capitals 97% | ends ≥ 95%, commas ≥ 90%, capitals ≥ 98% |
+| 1 | **Words** | Word error rate (case- and punctuation-blind) | 6.9% | **5%** | ≤ 3% |
+| 2 | **Names** | Character and world names in the captions that our text spells exactly right | 77% | **80%** | ≥ 98% |
+| 3 | **Punctuation, grammar, capitalisation** | On aligned words: sentence ends (`.` `?` `!`), commas, capital letters | ends F1 89%, commas F1 77%, capitals 96% | ends 92%, commas 82%, capitals 97% | ends ≥ 95%, commas ≥ 90%, capitals ≥ 98% |
 | 4 | **Presentation** | Netflix timed-text rules: ≤ 42 characters a line, ≤ 2 lines, 20 frames to 7 s, 2-frame gaps | 98% of cards (current `main`, not yet in the library) | **99%** | 100% |
 
-"Now" for measures 1–3 is the headline baseline of 2026-12-20 (#391): current `main` on 44
-episodes from 11 shows, after repair. Repair lowers word error by 0.39 points there and lifts names
-from 62% to 70%; with no translation track it changes nothing. The milestones stand against this
-baseline.
+"Now" for measures 1–3 is the headline run of 2026-12-21 (#479): `main` on 44 episodes from 11
+shows, after repair. Repair lowers word error there from 7.57% to 6.91% (95% interval −0.84 to −0.48
+points) and lifts names from 61.9% to 76.8%. The names pass (#488) is not in these numbers, because
+it is off by default. The run uses stored transcripts made before the current punctuation model, so it
+understates sentence ends. The milestones were set against the 2026-12-20 baseline (#391): 7.2% word
+error and 70% of names.
 
 ### Other rows
 
 - **No subtitles:** the same score with the translation track hidden too, for releases that have
-  none.
+  none. On 2026-12-21: 7.27% word error and 67.3% of names on the same 44 episodes (#479).
 - **English originals:** scored as their own row, never mixed into the headline.
 - **Non-gold signals:** on episodes without captions there is no answer key, so we watch signals
   that need none: ASR confidence, agreement with the translation track, measure 4, and fallback
@@ -88,54 +90,66 @@ scoreboard post a week shows whether we are getting closer.
 
 - **Caption lane removed** (#479: #480, #481, #482). Episodes already built from captions keep
   their files until the #450 clean re-run.
-- **Words.** On the headline score the whisper path is at 7.2% after repair (7.6% before; #391). About 40% of the remaining error is words the
+- **Words.** 6.9% after repair on the headline score. About 40% of the remaining error is words the
   transcription never wrote. Transcribing the front-centre channel of surround dubs helps (#344).
 - **Disagreement with the captions** sits where whisper is unsure: its confidence on disputed
   words is 29–51%, against 78–90% overall, and a second whisper model sides with the captions on
   17–42% of disputed caption words. This is the case for a second opinion.
-- **Names** are the weakest measure: 70% after repair, 62% before. Glossary coverage is the gap,
-  partly from a stub wiki picked instead of the real one (#349).
-- **Punctuation:** restoration lifts sentence ends 88.2% → 92.2% F1. Speaker-change, loudness
-  and prompt trials failed (#351); most missed ends are inside one transcript segment.
-- **Presentation:** 98% of cards pass on current `main` (#343, #348). Reading speed is still a
-  repair gate.
-- **Library files** were built by several text versions; they are legacy until the pilot re-run.
-- **The pipeline is stopped** for new episodes until the pilot passes.
+- **Names** are the weakest measure: 77% after repair, 62% before. The translation track now supplies
+  spellings (#398, #436), and stub wikis are skipped (#349). An optional second transcription, the
+  names pass (#488), took names from 76.9% to 79.7% and word error from 6.93% to 6.82% on the same
+  44 episodes. That was measured before a later fix for possessive names, and it is off by default.
+- **Punctuation:** on raw transcripts, the restore pass lifts sentence ends from 88.2% to 92.2% F1
+  (22 episodes, #351). Loudness, speaker changes, prompt changes and translation-track line ends
+  were all tried and did not help.
+- **Presentation:** 98% of cards pass on current `main` (#343, #348). Reading speed is reported and
+  no longer refuses a repair (#418).
+- **Signs and songs:** the full typeset merge is off by default (#425). Instead, lyrics and
+  translated on-screen text show at the top as plain text (#497, #501).
+- **Glossary:** it can require a person's approval before anything changes (#464, #471). Off by
+  default; the clean re-run uses it.
+- **Library files** were built by several text versions; they are legacy until the clean re-run
+  (#450).
+- **The library sweep is off** until the clean pilot passes (#450).
 
 ## 4. Work order
 
 In this order. Each step names the number it moves. Every trial ships only if it wins on the
 headline score under rule 3.
 
-1. **Headline score** (Claude; baseline done in #391, rows in #393 and to come). Scorer and harness run the whisper path with the dub captions
-   hidden and the translation track visible; add the no-subtitles, English-original and non-gold
-   rows. Baseline in the PR, then confirm or adjust the milestones.
-2. **Library pilot [owner]** (Hermes; alongside step 1). Back up the current output, deploy current
-   `main`, re-run a pilot, compare old against new (`tools/gold/compare_runs.py`), then re-run the
-   rest show by show as the owner approves. Restart the pipeline for new episodes on the same
-   configuration once the pilot passes.
-3. **ASR model comparison** (measure 1). Current whisper against newer GPU or OpenRouter speech
-   models on the gold set. Voice-activity detection may be retested inside it. Paid runs need the
-   owner.
-4. **A second opinion** (measures 1–2). Trial two things against one pass: automatic word-level
-   voting between two transcription passes, and showing a second pass to repair as evidence on
-   low-confidence lines.
-5. **Repair inputs** (measures 1–3). Same model (Qwen4 35B-A3B, under the price ceiling). Give it
-   better evidence: matching translation-track lines, the second opinion, word confidence and wider
-   context. Stop using reading speed as a repair gate; report fast cards instead.
-6. **Names** (measure 2). Trace every remaining name miss to its cause first. Then: names mined
-   from the translation track; finish the wrong-wiki problem (#349) and re-pick affected
-   glossaries; retest the glossary's `known` and `verified` terms with ordinary words filtered out;
-   retest short name prompts (main characters only, or only where a name is likely). A periodic
-   owner review of each show's name list **[owner]**.
-7. **Punctuation** (measure 3). Use translation-track line breaks and end marks as sentence-end
-   evidence, including inside one transcript segment (#351).
-8. **Presentation and delivery** (measure 4). Use translation-track cue timing as a check on our
-   card timing. On whisper episodes, carry the translation track's signs and song lyrics into the
-   dubtitle track as the release draws them.
-9. **English originals.** Published through the same pipeline: whisper and repair, with their own
-   English captions allowed as a repair reference. Scored as their own row. The probe that detects
-   them stays fail-closed for dubs.
+1. **Headline score. Done** (#390: #391, #393, #394; no-subtitles row #494). Still open: agreement
+   with the translation track as a non-gold signal.
+2. **Library pilot, now the clean re-run [owner]** (#450; Hermes, with Claude scoring). The issues
+   filed from the first pilot (#396) are closed. The clean re-run starts again with wiped
+   history and approved glossaries:
+   1. back up, then reset the pilot seasons (`reset_state`, #455);
+   2. the owner approves each pilot show's glossary;
+   3. re-transcribe, rebuild, and compare old against new (`tools/gold/compare_runs.py`);
+   4. go library-wide if every pilot show is no worse on words and names, and under 2% of episodes
+      are held.
+3. **ASR model comparison. Done** (#397). Local whisper-large-v3-turbo stays. Large-v3 tied with it
+   on words and was worse on punctuation; the paid audio models were worse on words.
+4. **A second opinion** (measures 1–2). The names pass (#488) is the first result: a second
+   transcription that lends only name spellings. Turning it on is an **[owner]** decision. Not
+   scored yet: voting word by word between two passes, and showing a second pass to repair on
+   low-confidence lines. Paid audio models are ruled out as a second opinion.
+5. **Repair inputs** (measures 1–3). Done: translation-track names (#398, #436), and reading speed is
+   no longer a gate (#418). Tried without a gain: neighbouring lines and doubtful words in the
+   prompt (#498). Open: batching lines that have no reference, for speed and cost only.
+6. **Names** (measure 2). Done: names from the translation track, stub wikis (#349), episodes with no
+   subtitles (#407). Tried and not shipped: a names prompt on the main transcription, which raised
+   word errors by about 1.5 points (#450). Open (#339): names whisper heard as another word or dropped,
+   and names no glossary lists. The owner reviews each show's names through glossary approval.
+7. **Punctuation** (measure 3; #351). **In progress:** the translation's text as context for the
+   punctuation pass. Its line-end timing was tried as a rule and failed, with about 13 wrong hints
+   for every right one.
+8. **Presentation and delivery** (measure 4). Done: lyrics and on-screen text at the top (#497,
+   #501). Open: translation-track cue timing as a check on our card timing, and signs that overlap
+   dialogue when the full merge is on (#454).
+9. **English originals. Published** through the same pipeline (#417) and scored as their own row.
+
+**Later, not in the order:** speech isolation before transcription (#465). A trial is running and has
+no result yet.
 
 Generate's repetition filter stays, and is included in the next measured audit of generate's
 filters on the headline score.
@@ -152,7 +166,10 @@ filters on the headline score.
 - **Presentation:** 20-frame minimum, short gaps closed, cleaned onsets, stretched-onset trim
   (#332, #343, #348); Dubtitles-only scoring (#350); run comparison tool (#355).
 - **Reliability:** crash resume, quality reports, ASR preflight, budget caps, storage and
-  publication hardening, quota day boundary (#287 and follow-ups). Not yet deployed.
+  publication hardening, quota day boundary (#287 and follow-ups); one swap to publish (#432), exact
+  publish check (#490, #491), worker locks and recovery of interrupted deliveries (#484, #489).
+- **Clean re-run tools:** history reset (#455), glossary approval (#464, #471), held episodes on the
+  review page (#477).
 - **Upstream** coordination continues in #199: contributions are ported PRs that follow
   upstream's `AGENTS.md`, not merges.
 
@@ -220,4 +237,8 @@ come from the owner's plan interview on 2026-12-20 (#388) unless dated otherwise
 | 2026-12-21 | **English originals:** their English captions may be a repair reference (the one exception). |
 | 2026-12-21 | **Scoring:** headline score plus a no-subtitles row; caption-lane rows dropped. Lane episodes already in the library are rebuilt by the #450 clean re-run. |
 | 2026-12-21 | **Bazarr panel** lists every subtitle, with dub captions marked "not used". |
+| 2026-12-20 | **Signs and songs are not a requirement.** The full merge is optional and off by default (#425). With it off, lyrics and translated on-screen text show at the top as plain text (#497, #501). |
+| 2026-12-20 | **Local whisper stays the speech model.** No paid audio model, as transcriber or as a second opinion (#397). |
+| 2026-12-21 | **Clean re-run (#450):** wipe derived outputs and glossary history, and re-transcribe the pilot seasons. The glossary is the source of truth, spelled as the wiki does, and the owner approves each show's once. Only held episodes and name decisions reach the owner. A failed final check keeps the previous subtitle. |
+| 2026-12-21 | **Local models:** in this project's own tests and deployment, the GPU runs whisper, and music removal ahead of it, but no language model. Every language-model stage uses a hosted endpoint. Other installs may still use local models. |
 | 2026-12-20 | **Carried forward:** the dub captions hold up as the answer key (#288); songs and signs stay as the release draws them and scorers read only our dialogue style (#299); fixtures are synthetic (#336); Jellyfin is the only player in the deployment; the owner merges. |

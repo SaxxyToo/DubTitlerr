@@ -234,8 +234,27 @@ Kaguya and One Piece episodes
   ([#402](https://github.com/SaxxyToo/DubTitlerr/issues/402)). Names are fixed after transcription,
   by the glossary and repair.
 
-What follows for this project: changing the transcription model is unlikely to pay off. Most of
-the remaining word and name errors are fixed, or missed, later in the pipeline.
+This project then ran its own comparison on the gold set, scoring raw transcripts against the hidden
+dub captions ([#397](https://github.com/SaxxyToo/DubTitlerr/issues/397), 26 episodes, 13 shows):
+
+| Model | Word errors | Names right | Sentence ends F1 | Commas F1 |
+| --- | ---: | ---: | ---: | ---: |
+| **`whisper-large-v3-turbo`** (local) | **7.82%** | 50.5% | 85.6% | 75.5% |
+| GPT Audio Mini, runaway chunks replaced by whisper | 8.89% | 58.7% | 93.0% | 77.1% |
+| Gemini 3.5 Flash Lite | 9.97% | 36.8% | 93.1% | 74.6% |
+
+`large-v3` on the same audio (22 episodes) tied with turbo on words, at +0.04 points, and was worse on
+sentence ends. The paid models punctuate better but lose words, so local whisper stays.
+
+**A names prompt helps names and hurts words.** On a server that repeats the prompt for every
+window, names rose from 54.2% to 62.0% and word errors from 7.54% to 9.09% (24 episodes,
+[#450](https://github.com/SaxxyToo/DubTitlerr/issues/450)). With `--max-context 0`, whisper.cpp ignores
+the prompt altogether. The optional **names pass** uses this safely: it transcribes the episode a second
+time with a names prompt and takes only name spellings from it. See `ASR_NAMES_URL` in the
+[Reference](Reference.md#asr-backend).
+
+What follows for this project: changing the transcription model is unlikely to pay off. About 40% of
+the remaining word errors are words the transcription never wrote, which no later step can recover.
 
 Since [#392](https://github.com/SaxxyToo/DubTitlerr/pull/392) the built-in transcription default
 is a local `whisper-large-v3-turbo` endpoint (the one the compose file sets up), not the hosted

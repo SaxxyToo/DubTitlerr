@@ -42,12 +42,13 @@ It runs as one container, per episode, incrementally.
    anchored on the existing subtitle track where you have one.
 4. **Gate** the result — drop hallucinated music and silence lines, collapse runaway
    repetition, and flag what it is unsure about for you to read.
-5. **Merge** the on-screen signs and song lyrics back in.
-6. **Mux** the finished track into the file with its original fonts, so signs render in their
-   real typeface.
+5. **Add** the release's song lyrics and translated on-screen text at the top, as plain text.
+   `SIGNS_MERGE=1` merges the original typeset signs instead.
+6. **Check and publish.** A subtitle that fails the final check is held, and the previous one
+   stays. A passing one is muxed into the file.
 
 The last step is a choice. By default the track is muxed into the episode; `OUTPUT_MODE=sidecar`
-writes `<episode><SIDECAR_SUFFIX>.ass` beside the video instead (default `.eng.dubtitles`) and never opens the video for writing, which
+writes `<episode><SIDECAR_SUFFIX>.ass` (or `.srt` when there is only dialogue) beside the video instead (default `.eng.dubtitles`) and never opens the video for writing, which
 is the safe mode for seeded or hardlinked files.
 
 Then it stops and waits for you. The lines it was unsure about are queued at
@@ -84,37 +85,12 @@ ASR at an endpoint, under 1 GB. There is no separate "fork overlay" image.
 
 ## Roadmap
 
-See **[Roadmap](Roadmap.md)** for the fork's detailed plan: what's in flight, a status
-line for every item below, the model/accuracy track and the watch items.
+The [plan](../PLAN.md) sets the current direction, scoreboard and work order. The
+**[Roadmap](Roadmap.md)** lists feature ideas that are not scheduled, with the status of each
+upstream item in this fork.
 
-- **Arr API and poster library view** - connect directly to Sonarr and Radarr APIs to present a poster grid with status bars, replacing filesystem walks and letting you set a show's wiki URL before its glossary exists.
-- **Run a show again from the Runs page** - a show that already ran is skipped. Queueing it again
-  will ask whether you want to run it again or cancel, so you don't redo one by mistake. Run again
-  redoes only that show and season. This helps after a new version changes the output.
-- **Season ranges in run requests** - a request on the Runs page targets one season or the whole
-  show. It should also take a range of seasons, so queueing a show's early arcs is one request
-  instead of one per season.
-- **Remove a queued request** - queued requests can be added but not withdrawn yet. The Runs page
-  should let you remove one before it starts.
-- **What the current run is doing** - a status section on the Runs page showing the show, episode
-  and stage being worked on right now.
-- **Wiki scope for more shows** - the scoped wiki lookup is built and tested live against Naruto,
-  Pokémon and two one-season shows. What is left is trying it on each show's real library and
-  writing the `wiki_scope` block for the shows people actually run.
-- **Reference lines from a published subtitle file** - repair anchors on the English subtitle track
-  embedded in the video. Dub re-cuts made from another release carry none, so repair works from the
-  glossary alone. The idea is to match each dub line, by its words, to a published English subtitle
-  file for the same scene, allowing the timing offset to change partway through an episode. A
-  first blind test on three episodes of one arc preferred the referenced output over the
-  glossary-only output on 34 of 65 contested lines, against 7 the other way. It needs a wider test
-  and a spot-check before it is built.
-- **Community glossary repo** - [XenaRathon/DubTitlerr-glossaries](https://github.com/XenaRathon/DubTitlerr-glossaries)
-  is the shared repository of per-show glossaries. Planned for v1.0.0 or a later 1.x release:
-  downloading glossaries from it and uploading yours back, from inside the app. Downloads will
-  never overwrite your own fixes or a wiki you set. Today it is a `git clone` into your
-  `GLOSSARY_DIR` and a `git pull` to update, which `dubtitlerr/core/decisions.py` already documents as the
-  intended flow.
-
-  **This repository's `glossaries/` directory is a snapshot**, used by the tests and by the
-  examples in these docs. The pipeline reads whatever is mounted at `GLOSSARY_DIR` and never
-  the copy in its own source tree, so the shared repository is the one to install.
+**This repository's `glossaries/` directory is a snapshot**, used by the tests and by the examples in
+these docs. The pipeline reads whatever is mounted at `GLOSSARY_DIR` and never the copy in its own
+source tree. Shared glossaries to install live in
+[XenaRathon/DubTitlerr-glossaries](https://github.com/XenaRathon/DubTitlerr-glossaries): `git clone`
+it into your `GLOSSARY_DIR`, and `git pull` to update.
