@@ -137,7 +137,8 @@ def pipeline_is_live() -> bool:
         # Compare basenames of the argv tokens, not a substring of the whole command
         # line: "pytest tests/test_generate.py" contains "generate.py" and would report
         # a live pipeline on any developer machine running the suite.
-        if any(os.path.basename(tok) in names for tok in cmd.split("\x00") if tok):
+        # `python3 -m dubtitlerr.pipeline.mux` names a module, not a file.
+        if any(os.path.basename(tok) in names or tok.startswith("dubtitlerr.pipeline.") for tok in cmd.split("\x00") if tok):
             return True
     return False
 

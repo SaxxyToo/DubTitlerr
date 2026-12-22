@@ -114,6 +114,8 @@ def _number_tag(text: str, tag: str, source_y: Decimal, target_y: Decimal, place
     pattern = re.compile(r"\\" + tag + r"(" + _NUMBER + r")(?=[}\\]|$)")
 
     def replace(match: re.Match[str]) -> str:
+        if not _is_number(match.group(1)):  # "12..3": left as the release wrote it
+            return match.group(0)
         return "\\" + tag + _fmt(_scale(source_y, target_y, match.group(1), places))
 
     return pattern.sub(replace, text)

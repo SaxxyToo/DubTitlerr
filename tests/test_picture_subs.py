@@ -220,3 +220,16 @@ def test_the_signs_merge_reads_a_picture_signs_track(video, stream):
 def test_a_text_signs_track_comes_first(video):
     video.streams[:] = [_stream(2, "Signs", codec="ass"), _stream(6, forced=1)]
     assert common._signs_plan(video.path, {"eng"}) == ([2], True, False)
+
+
+def test_the_last_caption_is_kept_when_the_file_never_takes_it_down():
+    pictures = picture_subs.decode(_show(1000) + _hide(3000) + _show(5000))
+    assert [(p.start, p.end) for p in pictures] == [(1000, 3000), (5000, 5000 + picture_subs.LAST_MS)]
+
+
+def test_a_picture_no_screen_could_hold_is_skipped_and_a_long_run_stops_at_the_edge():
+    huge = _segment(0x15, 1000, struct.pack(">HBB", 0, 0, 0xC0) + b"\0\0\0" + struct.pack(">HH", 65535, 65535) + b"\1")
+    assert (
+        picture_subs.decode(_composition(1000, [(0, 0)]) + _palette(1000) + huge + _segment(0x80, 1000, b"") + _hide(3000)) == []
+    )
+    assert picture_subs._rows(b"\0\xff\xff\1" * 1000 + b"\0\0", 8, 1) == [b"\1" * 8]

@@ -148,3 +148,44 @@ def test_a_damaged_store_fails_the_backup_and_keeps_older_snapshots(tmp_path):
     assert r.returncode == 1
     assert "FATAL: artifacts.db failed its integrity check" in r.stderr
     assert old.exists(), "a failed snapshot must not prune the older, good ones"
+
+
+def test_the_new_snapshot_survives_a_config_folder_nobody_touched_for_weeks(tmp_path):
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "settings.json").write_text("{}\n")
+    os.utime(config, (0, 0))
+    r = _run(config, tmp_path / "backups", tmp_path / "mirror")
+    assert r.returncode == 0, r.stderr
+    assert len(_snapshots(tmp_path / "backups")) == len(_snapshots(tmp_path / "mirror")) == 1
+
+
+def test_older_snapshots_stay_when_the_mirror_fails(tmp_path):
+    config = tmp_path / "config"
+    config.mkdir()
+    old = tmp_path / "backups" / "20200101-000000"
+    old.mkdir(parents=True)
+    os.utime(old, (0, 0))
+    (tmp_path / "file").write_text("")
+    r = _run(config, tmp_path / "backups", str(tmp_path / "file" / "x") + ":")  # rsync cannot reach this "host"
+    assert r.returncode != 0 and old.exists()
+
+
+def test_a_trailing_slash_does_not_hide_a_nested_backup(tmp_path):
+    config = tmp_path / "config"
+    config.mkdir()
+    assert "FATAL" in _run(f"{config}/", config / "backups").stderr
+
+
+@pytest.mark.skipif(shutil.which("sqlite3") is None, reason="needs the sqlite3 CLI")
+def test_a_quote_in_the_backup_path_is_only_a_character(tmp_path):
+    config = tmp_path / "config"
+    config.mkdir()
+    conn = sqlite3.connect(config / "artifacts.db")
+    conn.execute("CREATE TABLE artifacts (stem TEXT)")
+    conn.commit()
+    conn.close()
+    backup = tmp_path / "it's here"
+    r = _run(config, backup)
+    assert r.returncode == 0, r.stderr
+    assert (_snapshots(backup)[0] / "artifacts.db").exists()

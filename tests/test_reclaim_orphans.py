@@ -17,10 +17,28 @@ import pytest
 from dubtitlerr.core import artifact_store, common
 from tools import reclaim_orphans as ro
 
+_pipeline_is_live = ro.pipeline_is_live  # before the fixture below replaces it
+
 
 @pytest.fixture(autouse=True)
 def _idle_pipeline(monkeypatch):
     monkeypatch.setattr(ro, "pipeline_is_live", lambda: False)
+
+
+def test_a_stage_started_as_a_module_counts_as_live(monkeypatch):
+    import subprocess
+    import sys
+
+    sleep = [sys.executable, "-c", "import time; print(flush=True); time.sleep(30)"]
+    for argv, live in ((sleep, False), ([*sleep, "-m", "dubtitlerr.pipeline.mux"], True)):
+        proc = subprocess.Popen(argv, stdout=subprocess.PIPE)
+        proc.stdout.readline()  # it runs now
+        monkeypatch.setattr(ro.os, "listdir", lambda _path, pid=proc.pid: [str(pid)])  # not this machine's own work
+        try:
+            assert _pipeline_is_live() is live
+        finally:
+            proc.kill()
+            proc.communicate()
 
 
 def _video(path, payload):
