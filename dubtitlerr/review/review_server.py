@@ -67,6 +67,7 @@ from dubtitlerr.review import (
     review_glossary,
     review_held,
     review_requests,
+    review_safe_fix,
     review_status,
     review_webhooks,
 )
@@ -1230,6 +1231,12 @@ def _route(method: str, path: str, bare: str, body: dict, decision, client: str,
         return 200, handle_shared_decide(d if isinstance(d, list) else [])
     if method == "POST" and path == "/api/apply":
         return 200, handle_apply(str(body.get("stem", "")))
+    # #520: the safe-fix batch. A dry run is the preview; `apply` writes it, keeps one copy and
+    # re-opens the episode for mux. `/api/safe-fix/undo` is the single step back.
+    if method == "POST" and path == "/api/safe-fix":
+        return 200, review_safe_fix.handle(str(body.get("stem", "")), apply=bool(body.get("apply")))
+    if method == "POST" and path == "/api/safe-fix/undo":
+        return 200, review_safe_fix.undo(str(body.get("stem", "")))
     if method == "GET" and bare in ("/api/requests", "/api/schedule"):
         return review_requests.handle("GET", bare, body, anime_root=_anime_root())
     if bare in (

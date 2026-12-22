@@ -624,6 +624,8 @@ register_routes(
         ("GET", "/api/queues"): "user",
         ("GET", "/api/held"): "user",
         ("POST", "/api/apply"): "user",
+        ("POST", "/api/safe-fix"): "user",
+        ("POST", "/api/safe-fix/undo"): "user",
         ("GET", "/api/requests"): "user",
         ("GET", "/api/schedule"): "user",
         ("GET", "/api/settings"): "user",

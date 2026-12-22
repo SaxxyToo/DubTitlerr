@@ -1328,6 +1328,10 @@ def attempt(stem, duration=None, max_line=GATE_MAX_LINE, dry_run=False):
             if not dry_run:
                 _write_product(path, corrected_text)
                 _record(stem, result, parked=False, failures_before=before)
+            else:
+                # A dry run hands the caller the text it would write, so a review surface can
+                # show the exact before/after without re-implementing this module's decisions (#520).
+                result["product"] = corrected_text
             return result
 
     _layout, other = split_fails(after)
@@ -1389,6 +1393,8 @@ def attempt(stem, duration=None, max_line=GATE_MAX_LINE, dry_run=False):
     if not dry_run:
         _write_product(path, new_text)
         _record(stem, result, parked=False, failures_before=before)
+    else:
+        result["product"] = new_text  # see the corrected branch above (#520)
     return result
 
 
