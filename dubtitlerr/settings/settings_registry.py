@@ -236,6 +236,8 @@ _wave('WATCHSTATE_API_KEY', 'connect', 'WatchState API key', 'API key for WatchS
 _wave('JELLYFIN_URL', 'connect', 'Jellyfin URL', 'Address of your Jellyfin server; tokens belong in a secret field.', 'url', '', 'gen', 'next_show')
 _wave('JELLYFIN_API_KEY', 'connect', 'Jellyfin API key', 'API key the builder uses to read Jellyfin watch history.', 'secret', None, 'gen', 'next_show')
 _wave('JELLYFIN_USER', 'connect', 'Jellyfin user', 'User whose watch history counts; empty aggregates every user.', 'string', '', 'gen', 'next_show')
+_wave('BAZARR_URL', 'connect', 'Bazarr URL', 'Address of your Bazarr server. Optional: the review page then lists the subtitles Bazarr knows for an episode. Read-only; the pipeline never uses them.', 'url', '', 'server', 'restart')
+_wave('BAZARR_API_KEY', 'connect', 'Bazarr API key', 'API key for Bazarr (Settings, General). Only read by the review page.', 'secret', None, 'server', 'restart')
 _wave('WEBHOOK_TOKEN', 'connect', 'Webhook token', 'Secret in the Sonarr and Radarr webhook URL.', 'secret', None, 'server', 'restart')
 # Read-only: the sweep writes this file as root (see READ_ONLY_REASONS)
 _add(
