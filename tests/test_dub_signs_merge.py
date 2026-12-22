@@ -2122,3 +2122,109 @@ def test_with_signs_off_an_earlier_signs_ass_is_removed(tmp_path, monkeypatch):
     monkeypatch.setenv("SIGNS_MERGE", "off")
     assert dsm.process_one(srt) == "disabled"
     assert os.path.exists(srt) and not os.path.exists(ass)
+
+
+# --- #479: whisper's lines inside songs go even with signs off --------------------------
+
+
+def _song_case(tmp_path, monkeypatch, spoken, style="OP English"):
+    """A 4-card .srt whose cards 2 and 3 sit inside a song at 10-20 s."""
+    srt, stem, ass = _signs_setup(tmp_path, monkeypatch, lambda p: pytest.fail("build must not run"))
+    monkeypatch.setenv("SIGNS_MERGE", "0")
+    with open(srt, "w", encoding="utf-8") as f:
+        f.write(
+            "1\n00:00:01,000 --> 00:00:03,000\nBefore it.\n\n"
+            "2\n00:00:11,000 --> 00:00:13,000\nInvented lyric.\n\n"
+            "3\n00:00:15,000 --> 00:00:17,000\n- Two\n- speakers.\n\n"
+            "4\n00:00:30,000 --> 00:00:32,000\n<i>After it.</i>\n\n"
+        )
+
+    def extract(video, idx, out):
+        subs = pysubs2.SSAFile()
+        subs.styles[style] = pysubs2.SSAStyle()
+        subs.events = [pysubs2.SSAEvent(start=10000, end=20000, text="la la", style=style)]
+        subs.save(out)
+        return True
+
+    monkeypatch.setattr(dsm, "signs_sub_streams", lambda video, langs: [2])
+    monkeypatch.setattr(dsm, "signs_track_dedicated", lambda video, langs: True)
+    monkeypatch.setattr(dsm, "extract", extract)
+    monkeypatch.setattr(dsm, "_reference_dialogue_ms", lambda video: spoken)
+    return srt, ass
+
+
+def test_with_signs_off_song_cards_are_dropped_and_the_rest_is_untouched(tmp_path, monkeypatch):
+    srt, ass = _song_case(tmp_path, monkeypatch, spoken=[(1000, 3000), (15000, 17000)], style="OP Romaji")
+    assert dsm.process_one(srt) == "disabled"
+    assert open(srt, encoding="utf-8").read() == (
+        "1\n00:00:01,000 --> 00:00:03,000\nBefore it.\n\n"
+        "2\n00:00:15,000 --> 00:00:17,000\n- Two\n- speakers.\n\n"
+        "3\n00:00:30,000 --> 00:00:32,000\n<i>After it.</i>\n\n"
+    )
+    assert not os.path.exists(ass)
+    once = open(srt, "rb").read()
+    assert dsm.process_one(srt) == "disabled" and open(srt, "rb").read() == once
+
+
+def test_with_signs_off_english_lyrics_show_at_the_top(tmp_path, monkeypatch):
+    srt, ass = _song_case(tmp_path, monkeypatch, spoken=[(1000, 3000), (15000, 17000)])
+    assert dsm.process_one(srt) == "disabled"
+    assert os.path.exists(ass) and not os.path.exists(srt), "mux ships the .ass"
+    subs = pysubs2.load(ass)
+    lyric = [e for e in subs.events if e.style == "Lyrics"]
+    assert [(e.start, e.end, e.plaintext) for e in lyric] == [(10000, 20000, "la la")]
+    assert subs.styles["Lyrics"].alignment == pysubs2.Alignment.TOP_CENTER
+    assert [e.plaintext for e in subs.events if e.style == "Dubtitles"] == ["Before it.", "- Two\n- speakers.", "After it."]
+    from dubtitlerr.pipeline import episode_quality, publish_gate
+
+    assert len(publish_gate.parse_ass(open(ass, encoding="utf-8").read(), strict=True)) == 3, "lyrics are not dialogue"
+    assert episode_quality.ass_role("Lyrics", True) == "song"
+
+
+def _lyric(start, end, text, style="OP - English"):
+    return pysubs2.SSAEvent(start=start, end=end, text=text, style=style)
+
+
+def test_plain_lyrics_shows_each_line_once():
+    layers = [_lyric(0, 3000, "{\\bord3}One line here"), _lyric(0, 3000, "{\\clip(0,0,9,9)}One line here")]
+    again = [_lyric(60000, 63000, "One line here")]  # the chorus comes round again
+    frames = [_lyric(5000 + 40 * i, 5040 + 40 * i, "Frame by frame") for i in range(50)]
+    assert dsm.plain_lyrics(layers + again + frames) == [
+        (0, 3000, "One line here"),
+        (5000, 7000, "Frame by frame"),
+        (60000, 63000, "One line here"),
+    ]
+
+
+def test_plain_lyrics_keeps_only_english_text():
+    assert dsm.plain_lyrics([_lyric(0, 3000, "Sora wo miageru", "OP - Romaji"), _lyric(0, 3000, "\u7a7a", "OP - English")]) == []
+    assert dsm.plain_lyrics([_lyric(0, 3000, "{\\p1}m 0 0 l 9 9{\\p0}")]) == []
+
+
+def test_plain_lyrics_drops_words_animated_one_by_one():
+    words = [_lyric(300 * i, 300 * i + 900, w, "ED_ENG") for i, w in enumerate(["Look", "at", "that", "sky"])]
+    assert dsm.plain_lyrics(words) == []
+    assert dsm.plain_lyrics([*words, _lyric(0, 3000, "Look at that sky", "ED_ENG")]) == [(0, 3000, "Look at that sky")]
+
+
+def test_with_signs_off_no_reference_dialogue_leaves_song_cards_alone(tmp_path, monkeypatch):
+    srt, _ass = _song_case(tmp_path, monkeypatch, spoken=[])
+    before = open(srt, "rb").read()
+    assert dsm.process_one(srt) == "disabled" and open(srt, "rb").read() == before
+
+
+def test_with_signs_off_an_unmarked_song_changes_nothing(tmp_path, monkeypatch):
+    srt, _ass = _song_case(tmp_path, monkeypatch, spoken=[(1000, 3000)], style="Default")
+    before = open(srt, "rb").read()
+    assert dsm.process_one(srt) == "disabled" and open(srt, "rb").read() == before
+
+
+def test_with_signs_off_an_unreadable_track_does_not_hold_the_episode(tmp_path, monkeypatch):
+    srt, _ass = _song_case(tmp_path, monkeypatch, spoken=[(1000, 3000)])
+    before = open(srt, "rb").read()
+
+    def boom(video, idx, out):
+        raise OSError("ffmpeg")
+
+    monkeypatch.setattr(dsm, "extract", boom)
+    assert dsm.process_one(srt) == "disabled" and open(srt, "rb").read() == before
