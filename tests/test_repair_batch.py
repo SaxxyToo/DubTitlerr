@@ -13,9 +13,20 @@ ITEMS = [
 ]
 
 
-def test_size_off_by_default(monkeypatch):
-    monkeypatch.delenv("REPAIR_BATCH_SIZE", raising=False)
-    assert rbt.size() == 0
+def test_ten_lines_a_request_by_default(monkeypatch):
+    """The plan's decided size (#284, #498). It used to be off unless a hidden variable was set."""
+    monkeypatch.setattr(rh, "REPAIR_BACKEND", "openai")
+    for raw in (None, "", "  "):
+        monkeypatch.delenv("REPAIR_BATCH_SIZE", raising=False)
+        if raw is not None:
+            monkeypatch.setenv("REPAIR_BATCH_SIZE", raw)
+        assert rbt.size() == 10 and rbt.enabled() is True
+
+
+@pytest.mark.parametrize("raw", ["0", "1"])
+def test_zero_or_one_turns_batching_off(monkeypatch, raw):
+    monkeypatch.setattr(rh, "REPAIR_BACKEND", "openai")
+    monkeypatch.setenv("REPAIR_BATCH_SIZE", raw)
     assert rbt.enabled() is False
 
 
@@ -25,7 +36,7 @@ def test_size_clamps_and_parses(monkeypatch):
     monkeypatch.setenv("REPAIR_BATCH_SIZE", "999")
     assert rbt.size() == 20
     monkeypatch.setenv("REPAIR_BATCH_SIZE", "not a number")
-    assert rbt.size() == 0
+    assert rbt.size() == 10
 
 
 def test_enabled_needs_the_openai_backend(monkeypatch):
@@ -85,8 +96,9 @@ def test_propose_maps_group_positions_and_never_raises(monkeypatch):
     assert rbt.propose(ITEMS, "Denji") == {}
 
 
-def test_propose_is_off_without_the_setting(monkeypatch):
-    monkeypatch.delenv("REPAIR_BATCH_SIZE", raising=False)
+def test_propose_does_nothing_when_batching_is_off(monkeypatch):
+    monkeypatch.setattr(rh, "REPAIR_BACKEND", "openai")
+    monkeypatch.setenv("REPAIR_BATCH_SIZE", "0")
     called = []
     monkeypatch.setattr(rh, "llm_openai", lambda *a, **k: called.append(1) or "[]")
     assert rbt.propose(ITEMS, "Denji") == {}
