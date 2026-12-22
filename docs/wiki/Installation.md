@@ -4,7 +4,7 @@ Set up the container on your server, then follow [the first run](#first-run), wh
 
 **[Unraid](#unraid)** · **[TrueNAS](#truenas)** · **[Synology](#synology)** · **[Other Docker hosts](#other-docker-hosts)** · **[Updating from 0.7.3 or earlier](#updating-from-073-or-earlier)**
 
-> This page is for versions **after 0.7.3**. The Unraid template and the TrueNAS and Synology steps are
+> This page is for version **0.8.0 and later**. The Unraid template and the TrueNAS and Synology steps are
 > new and have not been tried on real servers yet. Please
 > [report](https://github.com/SaxxyToo/DubTitlerr/issues/new/choose) anything that does not match.
 
@@ -229,7 +229,7 @@ folder, so the three match.
 
 ## Updating from 0.7.3 or earlier
 
-Later versions have new defaults: the `/data/media/anime-tv` folder, file owner `99:100`, and subtitles saved beside
+Version 0.8.0 has new defaults: the `/data/media/anime-tv` folder, file owner `99:100`, and subtitles saved beside
 the video. **An existing install keeps the values it has.** Anything you never set is saved in **Settings**
 at the first start after the update.
 
@@ -250,3 +250,7 @@ The new `compose.yaml` maps only your anime folder. In `.env`:
 3. Check that `CONFIG_ROOT`, `MEDIA_UID` and `MEDIA_GID` are set to what you use now.
 
 `MEDIA_ROOT` is no longer used by `compose.yaml`. If you use several library folders, keep your own volumes.
+
+**After the update, approve each show on the Glossary page.** Until you do, none of its episodes are transcribed
+or rebuilt. Subtitles you already have stay. After the first sweep, the page can also offer a new glossary built
+from the show's wiki. Look at that one first: approving it is enough.
