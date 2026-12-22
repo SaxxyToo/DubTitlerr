@@ -204,6 +204,25 @@ on a new install, leave it at `/data/media/anime-tv`.
 
 ---
 
+## What is in appdata
+
+A new install starts with an empty appdata folder. DubTitlerr creates everything in it, and never adds
+glossaries, settings or keys from anyone else.
+
+| File or folder | What it is | Back it up? |
+| --- | --- | --- |
+| `artifacts.db` | The record of finished episodes and everything waiting for review | **Yes.** Without it every episode is processed again |
+| `glossaries/`, `decisions/` | Your names lists and review answers | **Yes** |
+| `settings.json`, `secrets.json`, `users.json`, `apikey` | Your settings, provider keys, accounts and API key | **Yes**, and keep the copy private |
+| `anime_order.txt`, `schedule.json`, `requests/`, `processing.json` | Show order, schedule, queue, and whether it is paused | Useful |
+| `wiki_cache/`, `heartbeat.json`, `effective.env` | Rebuilt when needed | No |
+| `*.lock`, `migrations.json`, `apikey.retired`, `review_token` | Internal. Leave them alone | With the rest |
+
+`artifacts.db-wal` and `artifacts.db-shm` belong to `artifacts.db`. Stop the container before copying the
+folder, so the three match.
+
+---
+
 ## Updating from 0.7.3 or earlier
 
 Later versions have new defaults: the `/data/media/anime-tv` folder, file owner `99:100`, and subtitles saved beside

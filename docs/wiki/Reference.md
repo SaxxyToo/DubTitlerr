@@ -1774,6 +1774,7 @@ periods (`STALE_SWEEP_MULTIPLIER × RESCAN_INTERVAL` — 18 hours by default). O
 | `last_sweep_end` within `3 × RESCAN_INTERVAL`                | `200`, `{"ok": true}`                              | `idle`       |
 | `last_sweep_end` older than that                             | `503`, reason `stale: last sweep ended Ns ago`     | `stalled`    |
 | `roots_readable` / `order_file_present` is false             | `503`, with that reason                            | reported in `loop` |
+| processing is paused or stopped                              | `200`, unless the row above applies: no sweep is expected | unchanged    |
 | the soft-stop flag exists                                    | unchanged                                          | `stopping`   |
 
 A container that has not yet **completed** a sweep is unhealthy on purpose: at this granularity an

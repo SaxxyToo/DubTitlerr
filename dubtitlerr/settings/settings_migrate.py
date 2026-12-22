@@ -6,13 +6,14 @@ On the first start with no `runtime.env.migrated` next to the old runtime file:
   * with no runtime.env, an empty runtime.env.migrated is written, so the migration runs exactly once;
   * every REPAIR_PROFILES entry becomes a Connection (with the key found in the environment variable its key_env named, if any;
     its model_secondary becomes the Connection's second model), and a REPAIR_PROFILE chosen in runtime.env becomes the repair
-    stage. This import has its own marker, CONFIG_DIR/profiles.migrated, so it does not depend on the runtime.env one; the
+    stage. This import has its own step in the record, so it does not depend on the runtime.env one; the
     REPAIR_PROFILE choice is read from runtime.env, or from runtime.env.migrated once the first step has renamed it.
 The old exporter applied VERIFY_BACKEND and VERIFY_DECISION_MODEL only when the operator had opted in through
 RUNTIME_VERIFY_BACKENDS (default llamacpp,ollama) and RUNTIME_DECISION_MODELS (default none), so the same filter runs here: a
 value it refused is skipped with a log note and never imported. After the migration those lists are never read again.
 
-Idempotent: the marker is written last, and a rerun after a crash imports only what the store does not already hold.
+Idempotent: each step is recorded last, in CONFIG_DIR/migrations.json,
+and a rerun after a crash imports only what the store does not already hold.
 
 Before that, pin_output_mode keeps an existing install on the delivery it already uses (#534), and pin_library_layout on
 the folders and file owner it already uses (#549)."""
@@ -191,6 +192,8 @@ def _existing_install(environ):
     return any(os.path.exists(p) for p in (old, old + ".migrated", artifacts))
 
 
+STEPS = ("output_mode", "library_layout", "runtime.env", "profiles")
+
 # What the code assumed before the Unraid and TRaSH Guides defaults (#549).
 OLD_LAYOUT = {
     "ANIME_ROOT": "/media/Anime Library",
@@ -201,14 +204,54 @@ OLD_LAYOUT = {
 }
 
 
-def _pin_once(environ, notes, marker_name, old_defaults, note):
+def _done(environ):
+    """The names of the finished steps, or None when the record cannot be read.
+
+    One file, migrations.json, so a new install does not start with an empty marker file per step. An install from before
+    it keeps its marker files, and each still counts. None stops the run: guessing "not done" would pin a new install to
+    the old defaults."""
+    done = {name for name in STEPS if os.path.exists(_marker_path(environ, name))}
+    try:
+        with open(_record_path(environ), encoding="utf-8") as f:
+            recorded = json.load(f)
+    except FileNotFoundError:
+        return done
+    except (OSError, ValueError):
+        return None
+    if not isinstance(recorded, dict) or not isinstance(recorded.get("done"), list):
+        return None
+    return done | {name for name in recorded["done"] if isinstance(name, str)}
+
+
+def _record_path(environ):
+    return os.path.join(store.config_dir(environ), "migrations.json")
+
+
+def _marker_path(environ, name):
+    """The marker file an older version wrote for this step. For runtime.env it is the renamed file itself."""
+    return (
+        runtime_path(environ) + ".migrated"
+        if name == "runtime.env"
+        else os.path.join(store.config_dir(environ), name + ".migrated")
+    )
+
+
+def _mark_done(environ, name):
+    """Add a step to the record. The caller holds the store lock."""
+    done = _done(environ)
+    if done is None:
+        raise OSError("migrations.json is unreadable")
+    store.atomic_write(_record_path(environ), json.dumps({"done": sorted(done | {name})}).encode() + b"\n", 0o664)
+
+
+def _pin_once(environ, notes, step, old_defaults, note):
     """Store ``old_defaults`` once, for an install that relied on them. True when done.
 
-    Runs before the runtime.env step, whose marker is the evidence _existing_install reads. Its own marker is written on a
-    new install too: the next start must not take it for an old one, and a value the operator resets later stays reset."""
-    marker = os.path.join(store.config_dir(environ), marker_name)
-    if os.path.exists(marker):
-        return True
+    Runs before the runtime.env step, whose marker is the evidence _existing_install reads. The step is recorded on a new
+    install too: the next start must not take it for an old one, and a value the operator resets later stays reset."""
+    done = _done(environ)
+    if done is None or step in done:
+        return done is not None
     try:
         with store.locked(environ) as got:
             if not got:
@@ -225,7 +268,7 @@ def _pin_once(environ, notes, marker_name, old_defaults, note):
                     store.save(state, environ)
                     store.audit("migration of changed defaults", list(pinned))
                     notes.append(note.format(keys=", ".join(pinned)))
-            store.atomic_write(marker, b"", 0o664)
+            _mark_done(environ, step)
     except OSError as e:
         notes.append(f"migration failed ({e.__class__.__name__}); retried at the next start")
         return False
@@ -240,7 +283,7 @@ def pin_output_mode(environ, notes):
     # An unusable value used to fall back to mux as well, so only a real choice counts as one.
     chosen = (environ.get("OUTPUT_MODE") or "").strip().lower() in ("mux", "sidecar")
     note = "OUTPUT_MODE now defaults to sidecar; kept this install on mux (change it in Settings > Output)"
-    return _pin_once(environ, notes, "output_mode.migrated", {} if chosen else {"OUTPUT_MODE": "mux"}, note)
+    return _pin_once(environ, notes, "output_mode", {} if chosen else {"OUTPUT_MODE": "mux"}, note)
 
 
 def pin_library_layout(environ, notes):
@@ -250,19 +293,23 @@ def pin_library_layout(environ, notes):
     read as all new and be transcribed again."""
     unset = {k: v for k, v in OLD_LAYOUT.items() if not (environ.get(k) or "").strip()}
     note = "the default folders and file owner changed; kept this install's own for {keys} (see Settings > General)"
-    return _pin_once(environ, notes, "library_layout.migrated", unset, note)
+    return _pin_once(environ, notes, "library_layout", unset, note)
 
 
 def migrate(environ=None):
     """Run the migrations. Returns the notes (empty when they did nothing or everything was clean). Never raises."""
     environ = os.environ if environ is None else environ
     notes = []
+    if _done(environ) is None:
+        return ["migrations.json is unreadable; no migration ran. Fix or restore it, then restart"]
     if not (pin_output_mode(environ, notes) and pin_library_layout(environ, notes)):
         return notes  # nothing below may leave its marker first: a new install would then read as an existing one
     old = runtime_path(environ)
     marker = old + ".migrated"
-    profiles_marker = os.path.join(store.config_dir(environ), "profiles.migrated")
-    runtime_done, profiles_done = os.path.exists(marker), os.path.exists(profiles_marker)
+    done = _done(environ)
+    if done is None:
+        return notes
+    runtime_done, profiles_done = "runtime.env" in done, "profiles" in done
     if runtime_done and profiles_done:
         return notes
     # The runtime values are imported once; the REPAIR_PROFILE choice is still read after the file was renamed.
@@ -290,10 +337,9 @@ def migrate(environ=None):
             if not runtime_done:
                 if os.path.exists(old):
                     os.replace(old, marker)
-                else:
-                    store.atomic_write(marker, b"", 0o664)
+                _mark_done(environ, "runtime.env")
             if not profiles_done and not defer_profiles:
-                store.atomic_write(profiles_marker, b"", 0o664)
+                _mark_done(environ, "profiles")
     except OSError as e:
         notes.append(f"migration failed ({e.__class__.__name__}); retried at the next start")
     return notes  # the caller logs them: review_settings_write.py prints each once

@@ -56,7 +56,7 @@ import threading
 import time
 from pathlib import Path
 
-from dubtitlerr.core import artifact_store, common, decisions, media_select, unresolved
+from dubtitlerr.core import artifact_store, common, decisions, media_select, processing_state, unresolved
 from dubtitlerr.core.common import log
 from dubtitlerr.core.decisions import show_for
 from dubtitlerr.review import (
@@ -1304,9 +1304,14 @@ def handle_healthz() -> tuple:
     """Return 200 OK or 503 Service Unavailable based on heartbeat conditions.
 
     Response shape: {"ok": True} on 200, {"ok": False, "reasons": [...]} on 503.
-    Never raises, never includes a filesystem path."""
+    Never raises, never includes a filesystem path. A paused or stopped app runs no sweep, so a missing or old one is
+    not a fault then: a new install starts paused and would otherwise read as unhealthy until its first sweep ends."""
     hb = common.read_heartbeat()
+    processing = processing_state.read()
+    idle = not processing["default"] and processing["state"] != "running"  # a missing or damaged file excuses nothing
     if hb is None:
+        if idle:
+            return 200, {"ok": True}
         return 503, {"ok": False, "reasons": ["no heartbeat yet"]}
 
     now = time.time()
@@ -1320,7 +1325,9 @@ def handle_healthz() -> tuple:
     stale_after = common.STALE_SWEEP_MULTIPLIER * rescan_interval
     reasons = []
 
-    if last_sweep_end is None:
+    if idle:
+        pass
+    elif last_sweep_end is None:
         reasons.append("stale: no sweep has completed yet")
     elif (now - last_sweep_end) > stale_after:
         reasons.append(f"stale: last sweep ended {now - last_sweep_end:.0f}s ago (threshold {stale_after}s)")

@@ -202,7 +202,7 @@ ROOTS_TAIL = 'echo "roots=${ANIME_ROOT-unset}|${MERGE_ROOTS-unset}|${MUX_ROOTS-u
 
 def run_roots(tmp_path, values, env):
     clean = {"ANIME_ROOT": "", "MERGE_ROOTS": "", "MUX_ROOTS": ""}
-    (tmp_path / "library_layout.migrated").write_bytes(b"")  # not an install the layout step has to keep
+    (tmp_path / "migrations.json").write_text('{"done": ["library_layout"]}')  # not an install the layout step has to keep
     return run_block(tmp_path, values, {**clean, **env}, tail=ROOTS_TAIL).stdout.splitlines()[-1]
 
 
