@@ -173,8 +173,8 @@ A new install starts **paused**, so nothing is processed yet. Open **http://loca
 and create your administrator account, then press **Start** in **Settings > General**.
 
 Choose where the subtitle goes with **Output mode** in **Settings > Output**. `sidecar` saves it beside
-the video and leaves the video unchanged. `mux` puts it inside the video file and is the default up to
-0.7.3. The rest of this lesson describes `mux`; with `sidecar`, look for a subtitle file beside the
+the video and leaves the video unchanged; it is the default since 0.8.0. `mux` puts it inside the video file.
+The rest of this lesson describes `mux`; with `sidecar`, look for a subtitle file beside the
 episode instead.
 
 In the log you will see, in order:
@@ -182,7 +182,7 @@ In the log you will see, in order:
 1. **Mining** — proper nouns pulled out of the episode's existing subtitle track, building
    `~/dubtitlerr/glossaries/Show Name (Year).json`.
 2. **Verification** — those names checked against the show's Fandom wiki.
-   In versions after 0.7.3 the show then waits until you approve its names on the **Glossary** page.
+   Since 0.8.0 the show then waits until you approve its names on the **Glossary** page.
 3. **Transcription** — Whisper on the English dub audio. This is the slow part.
 4. **Repair** — the low-confidence and name-suspect lines sent to your model, each anchored on
    one native subtitle track where the episode has one.

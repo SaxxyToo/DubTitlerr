@@ -4,7 +4,7 @@ What is being worked on, what comes next, and what is only an idea. There are no
 order can change. The [plan](../PLAN.md) is the source of truth for current work and has the
 measurements and decisions behind it.
 
-Last checked on 2026-12-21, after v0.7.3.
+Last checked on 2026-12-22, for v0.8.0.
 
 ---
 
@@ -22,8 +22,6 @@ The aim is subtitles as good as official dub captions. Current scores and target
   names missing from a show's list and names the speech model mishears.
 - **Miss fewer words** ([#527](https://github.com/SaxxyToo/DubTitlerr/issues/527)). Test how the audio is
   prepared before transcription.
-- **Give the same result every time** ([#511](https://github.com/SaxxyToo/DubTitlerr/issues/511)).
-  Repair can word a line slightly differently from one run to the next.
 - **Stop signs covering dialogue** ([#454](https://github.com/SaxxyToo/DubTitlerr/issues/454)) when the
   original typeset signs are merged.
 
