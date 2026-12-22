@@ -2249,6 +2249,23 @@ def test_with_signs_off_one_releases_signs_show_and_the_srt_goes(tmp_path, monke
     assert sum(e.style == "Dubtitles" for e in subs.events) == 4, "no reference dialogue: every card stays"
 
 
+def test_with_signs_off_one_bad_track_does_not_hide_the_others(tmp_path, monkeypatch):
+    srt, ass = _song_case(tmp_path, monkeypatch, spoken=[])
+
+    def extract(video, idx, out):
+        if idx == 2:
+            raise OSError("bad track")
+        subs = pysubs2.SSAFile()
+        subs.events = [_sign(5000, 8000, "Tokyo Station", "Default")]
+        subs.save(out)
+        return True
+
+    monkeypatch.setattr(dsm, "signs_sub_streams", lambda video, langs: [2, 3])
+    monkeypatch.setattr(dsm, "extract", extract)
+    assert dsm.process_one(srt) == "disabled"
+    assert [e.plaintext for e in pysubs2.load(ass).events if e.style == "Signs"] == ["Tokyo Station"]
+
+
 def test_plain_lyrics_drops_words_animated_one_by_one():
     words = [_lyric(300 * i, 300 * i + 900, w, "ED_ENG") for i, w in enumerate(["Look", "at", "that", "sky"])]
     assert dsm.plain_lyrics(words) == []

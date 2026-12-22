@@ -927,8 +927,11 @@ def _release_tracks(video):
     for idx in signs_sub_streams(video, SUB_LANGS):
         with tempfile.TemporaryDirectory() as td:
             ex = os.path.join(td, "s.ass")
-            if extract(video, idx, ex):
-                tracks.append([ev for ev in pysubs2.load(ex).events if keep_event(ev, not dedicated, dedicated)])
+            try:
+                if extract(video, idx, ex):
+                    tracks.append([ev for ev in pysubs2.load(ex).events if keep_event(ev, not dedicated, dedicated)])
+            except Exception as e:  # noqa: BLE001 - one bad track must not hide the others' signs
+                log(f"  WARNING: subtitle track {idx} not read ({type(e).__name__})")
     return tracks
 
 
