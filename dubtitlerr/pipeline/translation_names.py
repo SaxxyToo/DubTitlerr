@@ -71,11 +71,16 @@ def translation_names(tracks, ordinary) -> list[tuple[float, float, str]]:
     return out
 
 
-def snap_text(text: str, near: set[str], ordinary, glossary_names) -> tuple[str, int]:
-    """``text`` with near-miss names respelled from ``near``; returns (text, words changed)."""
+def snap_text(text: str, near, ordinary, glossary_names) -> tuple[str, int]:
+    """``text`` with near-miss names respelled from ``near``; returns (text, words changed).
+
+    ``near`` is ordered: between equally close names the earlier one wins. It must not be a set, whose
+    order changes from run to run (#511)."""
     if not near:
         return text, 0
-    by_lower = {n.lower(): n for n in near}
+    by_lower: dict[str, str] = {}
+    for n in near:
+        by_lower.setdefault(n.lower(), n)
     changed = 0
 
     def fix(m):
@@ -117,7 +122,9 @@ def apply(cards, tracks, glossary_names, ordinary) -> int:
         s, e = card.get("start"), card.get("end")
         if s is None or e is None:
             continue
-        near = {n for ns, ne, n in names if ns < e + WINDOW_S and ne > s - WINDOW_S}
+        mid = (s + e) / 2
+        close = [(abs((ns + ne) / 2 - mid), n) for ns, ne, n in names if ns < e + WINDOW_S and ne > s - WINDOW_S]
+        near = list(dict.fromkeys(n for _dist, n in sorted(close)))  # nearest line first: it wins a tie
         text, n = snap_text(str(card.get("text") or ""), near, ordinary, gnames)
         if n:
             card["text"] = text
