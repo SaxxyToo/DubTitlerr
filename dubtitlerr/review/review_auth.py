@@ -635,6 +635,7 @@ register_routes(
         ("PUT", "/api/me/password"): "user",
         ("POST", "/api/logout"): "user",
         ("POST", "/api/glossary/wiki-test"): "admin",
+        ("POST", "/api/glossary/wiki-find"): "admin",
         ("POST", "/api/requests"): "admin",
         ("PUT", "/api/schedule"): "admin",
         ("PUT", "/api/settings"): "admin",

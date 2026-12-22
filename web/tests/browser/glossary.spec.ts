@@ -312,6 +312,65 @@ test('an admin tests and saves the wiki override, and the page shows the saved v
   await expect(page.getByLabel('New term')).toHaveValue('Half typed'); // a wiki save keeps the term form
 });
 
+test('an admin finds wikis, sees the wrong one in use, and switches', async ({ page }) => {
+  let wiki = 'https://harbor.fandom.com';
+  const posted: Record<string, unknown>[] = [];
+  const row = (sub: string, sitename: string, articles: number, match: string, linked = false) => ({
+    api: `https://${sub}.fandom.com/api.php`,
+    site: `https://${sub}.fandom.com/wiki/Main_Page`,
+    sitename,
+    articles,
+    match,
+    linked,
+  });
+  await page.route(/\/api\/glossary\?show=/, (route) => {
+    const show = new URL(route.request().url()).searchParams.get('show');
+    return route.fulfill({ json: { show, version: 'v1', names: [], phrases: [], hard_fixes: {}, wiki } });
+  });
+  await page.route('**/api/glossary/wiki-find', (route) =>
+    route.fulfill({
+      json: {
+        ok: true,
+        show: route.request().postDataJSON().show,
+        saved: true,
+        in_use: 'https://harbor.fandom.com/api.php',
+        unreachable: null,
+        candidates: [
+          row('harbor', 'Boats Wiki', 4418, ''),
+          row('neonharbor', 'Neon Harbor Wiki', 229, 'exact', true),
+        ],
+      },
+    }),
+  );
+  await page.route('**/api/glossary', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    posted.push(route.request().postDataJSON());
+    wiki = String(posted[0].wiki);
+    await route.fulfill({ json: { ok: true, version: 'v2', reapply_hint: true } });
+  });
+  await openGlossary(page);
+  await page.getByRole('button', { name: 'Find wikis' }).click();
+  const list = page.getByRole('region', { name: 'Wikis found' });
+  const wrong = list.getByRole('listitem').filter({ hasText: 'Boats Wiki' });
+  await expect(wrong).toContainText('In use (saved)');
+  await expect(wrong).toContainText('does not match the show');
+  const right = list.getByRole('listitem').filter({ hasText: 'Neon Harbor Wiki' });
+  await expect(right).toContainText('229 articles. Listed for this show on Wikidata.');
+  await expect(right.getByRole('link')).toHaveAttribute(
+    'href',
+    'https://neonharbor.fandom.com/wiki/Main_Page',
+  );
+  await right.getByRole('button', { name: 'Use Neon Harbor Wiki' }).click();
+  await expect(right).toContainText('In use (saved)');
+  await expect(wrong.getByRole('button', { name: 'Use Boats Wiki' })).toBeVisible();
+  expect(posted).toEqual([
+    { show: 'Neon Harbor', expected_version: 'v1', wiki: 'https://neonharbor.fandom.com' },
+  ]);
+  await expect(page.getByLabel('Wiki', { exact: true })).toHaveValue('https://neonharbor.fandom.com');
+  await page.getByLabel('Show', { exact: true }).selectOption('Paper Moon'); // another show must not inherit the list
+  await expect(list).toHaveCount(0);
+});
+
 test('a non-admin sees the wiki as text with no Test or Save', async ({ page, request }) => {
   await reset(request);
   const made = await request.post('/api/users', {

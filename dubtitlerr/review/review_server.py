@@ -259,6 +259,7 @@ _JSON_REQUIRED = frozenset(
         ("POST", "/api/settings/reset"),
         ("POST", "/api/glossary"),
         ("POST", "/api/glossary/wiki-test"),
+        ("POST", "/api/glossary/wiki-find"),
         ("POST", "/api/users"),
         ("PUT", "/api/me/password"),
     )
@@ -278,6 +279,7 @@ ADMIN_ROUTES[("POST", "/api/requests")] = lambda body: review_requests.handle(
     "POST", "/api/requests", body, anime_root=_anime_root()
 )
 ADMIN_ROUTES[("POST", "/api/glossary/wiki-test")] = review_glossary.wiki_test
+ADMIN_ROUTES[("POST", "/api/glossary/wiki-find")] = review_glossary.wiki_find
 ADMIN_ROUTES[("PUT", "/api/schedule")] = lambda body: review_requests.handle(
     "PUT", "/api/schedule", body, anime_root=_anime_root()
 )

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  wikiNote,
+  wikiSite,
   buildOp,
   describeError,
   evidenceRows,
@@ -247,7 +249,13 @@ test('evidenceRows leads with the counts and never repeats the reason or canonic
 test('evidenceRows carries every extra evidence key the producer attached', () => {
   const labels = evidenceRows(ITEM).map((r) => r.label);
   for (const key of ['source', 'scope']) assert.ok(labels.includes(key), key);
-  const bare = evidenceRows({ term: 'Dwarfs', reason: 'low-confidence', canonical: '', bare: 'Dwarfs', possessive: "Dwarfs'" });
+  const bare = evidenceRows({
+    term: 'Dwarfs',
+    reason: 'low-confidence',
+    canonical: '',
+    bare: 'Dwarfs',
+    possessive: "Dwarfs'",
+  });
   assert.deepEqual(
     bare.filter((r) => r.label === 'bare' || r.label === 'possessive').map((r) => r.value),
     ['Dwarfs', "Dwarfs'"],
@@ -269,4 +277,15 @@ test('reviewNote warns only where accepting rewrites or adds something', () => {
   assert.match(reviewNote({ ...ITEM, effect: 'additive' }), /adds the canonical/i);
   assert.equal(reviewNote({ ...ITEM, effect: 'refused' }), '');
   assert.equal(reviewNote({ term: 'Frier', canonical: '', effect: 'none' }), '');
+});
+
+test('wikiSite saves the site address, and keeps an api path that is not at the root', () => {
+  assert.equal(wikiSite('https://a.fandom.com/api.php'), 'https://a.fandom.com');
+  assert.equal(wikiSite('https://en.wikipedia.org/w/api.php'), 'https://en.wikipedia.org/w/api.php');
+});
+
+test('wikiNote gives the size and says when Wikidata lists the wiki', () => {
+  assert.equal(wikiNote({ articles: 4418 }), '4,418 articles.');
+  assert.equal(wikiNote({ articles: 1, linked: true }), '1 article. Listed for this show on Wikidata.');
+  assert.equal(wikiNote({ articles: null }), 'Size unknown.');
 });

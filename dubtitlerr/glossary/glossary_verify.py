@@ -852,9 +852,20 @@ def resolve_wiki(title: str, override: str | None = None) -> str | None:
     """Resolve the show's Fandom MediaWiki API base (override wins; else probe candidates).
 
     An auto-resolved candidate must answer siteinfo, have a search hit for the title, and hold
-    at least WIKI_MIN_ARTICLES articles when it reports a count. An override is taken as given."""
+    at least WIKI_MIN_ARTICLES articles when it reports a count. An override is taken as given. When
+    no guess holds, wiki_discover looks the show up by its other titles."""
     if override:
         return normalize_api(override)  # None for a file:// / ftp:// / garbage value: no wiki
+    guess = _guess_wiki(title)
+    if guess:
+        return guess
+    from dubtitlerr.glossary import wiki_discover  # it imports this module
+
+    return wiki_discover.fallback(title)
+
+
+def _guess_wiki(title: str) -> str | None:
+    """The first subdomain guessed from the title that is the show's wiki, or None."""
     for api in wiki_candidates(title):
         try:
             q = _http_json(api + "?action=query&meta=siteinfo&siprop=general|statistics&format=json").get("query", {})

@@ -1023,6 +1023,18 @@ than "done, 12 delivered".
 | `WIKI_CACHE_TTL`     | `2592000`                          | 30 days, in seconds                                                                                      |
 | `WORDLIST_PATH`      | `/usr/share/dict/american-english` | The real-English-word gate                                                                               |
 
+#### How a show's wiki is found
+
+1. A wiki saved on the Glossary page is used as it is.
+2. Otherwise Fandom addresses are guessed from the folder title. A guess counts when the wiki
+   answers, has at least `WIKI_MIN_ARTICLES` articles (default 50) and finds the title in its search.
+3. If no guess holds, the show's other titles are looked up in [AniDB](https://anidb.net)'s title
+   list and on [Wikidata](https://www.wikidata.org), which can also name the wiki directly. A wiki
+   found this way is used only when its own name matches one of the show's titles.
+
+Only show titles are sent, to Fandom and Wikidata. The AniDB list is one file, kept in
+`WIKI_CACHE_DIR` and refreshed weekly. Neither service needs a key.
+
 ### Glossary write guards and the review queue
 
 Verify turns a model's pick into one of three outcomes: a name written to the glossary, a flag
@@ -1559,6 +1571,7 @@ Access is controlled by `ROUTE_ROLES`. Every route requires a specific role: `pu
 | PUT    | `/api/me/password`        | `user`    | Self-service password change for currently signed-in user                |
 | POST   | `/api/logout`             | `user`    | End session and revoke session token                                     |
 | POST   | `/api/glossary/wiki-test` | `admin`   | Probe MediaWiki siteinfo for a wiki URL override                         |
+| POST   | `/api/glossary/wiki-find` | `admin`   | List the wikis that could be a show's, with name, size and which one is in use |
 | POST   | `/api/requests`           | `admin`   | Enqueue a new run request                                                |
 | PUT    | `/api/schedule`           | `admin`   | Update schedule window settings                                          |
 | PUT    | `/api/settings`           | `admin`   | Save setting values, connections, and stage assignments                  |
