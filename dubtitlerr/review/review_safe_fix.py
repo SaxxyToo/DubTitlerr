@@ -18,6 +18,8 @@ most (once dry, once for real) and does exactly three things around it:
   `review_apply.apply_episode` uses).
 * **Undo** -- the kept copy is put back byte for byte and the hash is compared, so "undo" is a fact
   and not a hope. One batch, one undo step: the copy is replaced per batch, never accumulated.
+  Undo only ever reverses the batch itself: if the file is no longer the one the batch wrote (the
+  pipeline rebuilt the episode since), the older copy is discarded and nothing is restored.
 
 What it will not do: apply anything the gate would still refuse (`gate_fix` already refuses to
 write a partial fix, and this module never bypasses that), touch an episode whose artifact is
@@ -33,6 +35,7 @@ from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write_bytes
 from dubtitlerr.pipeline import gate_fix
 
 BACKUP_SUFFIX = ".safefix.bak"
+APPLIED_KIND = "safe-fix"  # store record: which file the last batch wrote, and its hash
 _DROP = ("drop-music",)
 
 
@@ -131,6 +134,7 @@ def apply(stem: str, duration: float | None = None) -> dict:
             "reason": result.get("summary") or result.get("outcome"),
             "outcome": result.get("outcome"),
         }
+    remembered = _remember(stem, path, after_sha)
     requeued = _drop_stamp(stem)
     return {
         "stem": stem,
@@ -141,21 +145,29 @@ def apply(stem: str, duration: float | None = None) -> dict:
         "sha_before": before_sha,
         "sha_after": after_sha,
         "requeued_for_mux": requeued,
-        "undo_available": True,
+        "undo_available": remembered,
     }
 
 
 def undo(stem: str) -> dict:
-    """Put the kept copy back, byte for byte, and prove it."""
+    """Put the kept copy back, byte for byte, and prove it. Refused once the file has moved on."""
     path = _artifact_path(stem)
     if not path:
         return {"stem": stem, "undone": False, "reason": "no subtitle artifact"}
     keep = path + BACKUP_SUFFIX
     if not os.path.exists(keep):
         return {"stem": stem, "undone": False, "reason": "nothing to undo for this episode"}
+    if not _still_ours(stem, path):
+        _forget(stem, keep)
+        return {
+            "stem": stem,
+            "undone": False,
+            "reason": "the subtitle has changed since this fix, so the older version was not put back",
+        }
     expected = _sha(keep)
     if not _restore(keep, path):
         return {"stem": stem, "undone": False, "reason": "restore failed"}
+    _forget(stem, keep)
     requeued = _drop_stamp(stem)
     return {
         "stem": stem,
@@ -175,6 +187,43 @@ def _restore(keep: str, path: str) -> bool:
         return True
     except OSError:
         return False
+
+
+def _remember(stem: str, path: str, sha: str | None) -> bool:
+    """Record what the batch wrote. False means no undo will be offered: without the record there is
+    no telling the batch's file from a newer one."""
+    from dubtitlerr.core import artifact_store
+
+    try:
+        artifact_store.put_json(stem, APPLIED_KIND, {"file": os.path.basename(path), "sha256": sha})
+        return bool(sha)
+    except Exception:  # noqa: BLE001 - the fix itself landed; only its undo is unavailable
+        return False
+
+
+def _still_ours(stem: str, path: str) -> bool:
+    from dubtitlerr.core import artifact_store
+
+    try:
+        doc = artifact_store.get_json(stem, APPLIED_KIND)
+    except Exception:  # noqa: BLE001 - unreadable reads as "cannot tell", and undo is refused
+        return False
+    now = _sha(path)
+    return isinstance(doc, dict) and doc.get("file") == os.path.basename(path) and now is not None and doc.get("sha256") == now
+
+
+def _forget(stem: str, keep: str) -> None:
+    """The undo step is spent, or can no longer apply: drop the copy and its record."""
+    from dubtitlerr.core import artifact_store
+
+    try:
+        os.remove(keep)
+    except OSError:
+        pass  # a leftover copy is harmless: without the record it can never be restored
+    try:
+        artifact_store.delete(stem, APPLIED_KIND)
+    except Exception:  # noqa: BLE001, S110 - a leftover record only matches the file it describes
+        pass
 
 
 def _artifact_path(stem: str) -> str | None:
