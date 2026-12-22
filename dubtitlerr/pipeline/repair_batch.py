@@ -35,6 +35,17 @@ Output one JSON array, one object per input line, in input order, nothing else:
 [{"i": 1, "line": "<corrected line>"}, {"i": 2, "line": "<corrected line>"}]
 """
 
+# Shown only when a line in the group has such a word (sound_alikes.py).
+PAIRS_RULE = """
+A ? line lists words on that line that may be misheard: "heard" / "sounds like" (from the REF). Decide by sense:
+write the second word when the line only makes sense with it, and keep the first when the line is fine as it is.
+Most of these are fine as they are.
+"""
+NAMES_RULE = """
+A N line gives names the REF has and the line does not. The dub often leaves a name out, so most lines are fine.
+Write the name only in place of a word on the line that is that name misheard. Never add it.
+"""
+
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.S)
 _ARRAY = re.compile(r"\[.*\]", re.S)
 
@@ -59,13 +70,19 @@ def enabled():
 
 
 def prompt(items, names):
-    """The request body text for one group. ``items`` are {text, ref, prev, next}."""
-    head = RULES + f"\nCorrect spellings (verification only, not a list to insert): {names}.\n\n"
+    """The request body text for one group. ``items`` are {text, ref, prev, next, pairs, absent}."""
+    rules = RULES + (PAIRS_RULE if any(it.get("pairs") for it in items) else "")
+    rules += NAMES_RULE if any(it.get("absent") for it in items) else ""
+    head = rules + f"\nCorrect spellings (verification only, not a list to insert): {names}.\n\n"
     body = ["LINES (format: <n> | line, <n>R| reference):"]
     for n, it in enumerate(items, 1):
         body.append(f"{n} | {it['text']}")
         if it.get("ref"):
             body.append(f"{n}R| {it['ref']}")
+        if it.get("absent"):
+            body.append(f"{n}N| " + ", ".join(it["absent"]))
+        if it.get("pairs"):
+            body.append(f"{n}?| " + "; ".join(f'"{heard}" / "{other}"' for heard, other in it["pairs"]))
     return head + "\n".join(body) + "\n"
 
 
