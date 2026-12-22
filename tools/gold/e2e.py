@@ -136,9 +136,14 @@ def validate_lineage(summaries, arms, subset):
     for stem in subset:
         fps = {}
         for arm in arms:
-            fp = (summaries[arm].get(stem) or {}).get("refs_fp")
+            rec = summaries[arm].get(stem) or {}
+            fp = rec.get("refs_fp")
             if not fp:
                 raise SystemExit(f"missing reference identity for arm {arm}")
+            if rec.get("no_subtitles"):  # #479's no-subtitles row: by design it saw no track at all
+                if rec.get("refs"):
+                    raise SystemExit(f"arm {arm}: ran with --no-subtitles but recorded reference tracks")
+                continue
             fps.setdefault(fp, []).append(arm)
         if len(fps) > 1:
             raise SystemExit("reference identity differs across arms for an episode")
@@ -306,6 +311,19 @@ def cmd_subset(a):
     return 0
 
 
+def _fixed_references(tracks):
+    """Stand-in for ``reftracks.references`` that returns this episode's chosen tracks.
+
+    It takes any arguments, so a new keyword in the pipeline's call (``include_captions``, #481)
+    cannot turn into an exception that repair catches as "unanchored".
+    """
+
+    def references(video, *args, **kwargs):
+        return list(tracks)
+
+    return references
+
+
 def cmd_run(a):
     validate_arm(a.arm)
     sb_root = prepare_arm_dir(a.workdir, a.arm)
@@ -360,13 +378,16 @@ def cmd_run(a):
         with open(sb + repair.SRT_SUFFIX, "w", encoding="utf-8") as f:
             for i, c in enumerate(conf, 1):
                 f.write(f"{i}\n{common.ts_srt(c['start'])} --> {common.ts_srt(c['end'])}\n{c['text']}\n\n")
-        tracks = translation_tracks(reftracks, pysubs2, a.cache, stem, " ".join(c["text"] for c in conf))
+        # --no-subtitles (#479): the release offers repair no subtitle track at all.
+        tracks = (
+            [] if a.no_subtitles else translation_tracks(reftracks, pysubs2, a.cache, stem, " ".join(c["text"] for c in conf))
+        )
         refs_fp = refs_fingerprint(tracks)
         gold = _gold_for(reftracks, pysubs2, a.cache, src, stem)
         isolation_check(tracks, gold)
         repair.find_video = lambda s, v=video_of[stem]: v
         repair.glossary_for = lambda v, gl=gl: gl
-        reftracks.references = lambda v, sample_text=None, sub_langs=None, t=tracks: list(t)
+        reftracks.references = _fixed_references(tracks)
         t0 = time.time()
         outcome = repair.process(sb)
         summ = artifact_store.get_json(sb, "repair-summary") or {}
@@ -391,6 +412,7 @@ def cmd_run(a):
             "outcome": outcome,
             "secs": round(time.time() - t0, 1),
             "refs": len(tracks),
+            "no_subtitles": bool(a.no_subtitles),
             "refs_fp": refs_fp,
             "gold_index": gold["index"],
             "arm": a.arm,
@@ -559,6 +581,14 @@ def _show_metrics(eps, keys):
             )
 
 
+def arm_has_no_subtitles(summaries, arm):
+    """True when ``arm`` ran with --no-subtitles. Mixed runs of one arm are refused."""
+    flags = {bool(r.get("no_subtitles")) for r in summaries.get(arm, {}).values() if isinstance(r, dict)}
+    if len(flags) > 1:
+        raise SystemExit(f"arm {arm}: some episodes ran with --no-subtitles and some without; rerun it")
+    return flags == {True}
+
+
 def _score_group(title, eps, arms, summaries):
     print(f"\n==== {title}: {len(eps)} episodes, {len({g.show_of(e['stem']) for e in eps})} shows")
     keys = ("before", *arms)
@@ -573,7 +603,8 @@ def _score_group(title, eps, arms, summaries):
     }
     print(f"  {'arm':24} {'pooled':>8} {'equal-wt':>8}")
     for k in keys:
-        print(f"  {k:24} {100 * g.wer(pooled[k]):7.2f}% {100 * stats.equal_weighted(per_show[k]):7.2f}%")
+        note = "  (no subtitles)" if k != "before" and arm_has_no_subtitles(summaries, k) else ""
+        print(f"  {k:24} {100 * g.wer(pooled[k]):7.2f}% {100 * stats.equal_weighted(per_show[k]):7.2f}%{note}")
     print("  paired change in word error (shows resampled, 95% CI):")
     pairs = [("before", arm) for arm in arms] + [(arms[0], arm) for arm in arms[1:]]
     for x, y in pairs:
@@ -651,6 +682,11 @@ def main(argv=None):
             p.add_argument("--config", required=True, help="config snapshot holding glossaries/")
             p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="environment for the arm")
             p.add_argument("--regenerate-glossary", action="store_true", help="re-run the glossary pass on stored text")
+            p.add_argument(
+                "--no-subtitles",
+                action="store_true",
+                help="give repair no subtitle track at all (#479's no-subtitles row); score it beside a normal arm",
+            )
             p.add_argument("--limit", type=int, default=0)
         else:
             p.add_argument("--arms", required=True, help="comma-separated arm names")

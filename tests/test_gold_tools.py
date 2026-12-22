@@ -663,3 +663,54 @@ def test_replay_detects_replaced_text_or_reference_with_the_same_index():
     for changed in [dict(out, texts=["Changed"]), dict(out, times=[[0, 2]])]:
         assert fp != e2e.replay_fingerprint(gold, changed)
     assert fp != e2e.replay_fingerprint(dict(gold, events=[Event(0, 1, "Different")]), out)
+
+
+def test_e2e_no_subtitles_arm_is_labelled_and_mixed_runs_refused():
+    """#479: the no-subtitles row is an arm run with --no-subtitles, scored beside a normal arm."""
+    from tools.gold import e2e
+
+    summaries = {
+        "main": {"a": {"refs": 2}, "b": {"refs": 1}},
+        "nosubs": {"a": {"refs": 0, "no_subtitles": True}, "b": {"refs": 0, "no_subtitles": True}},
+        "mixed": {"a": {"refs": 0, "no_subtitles": True}, "b": {"refs": 1, "no_subtitles": False}},
+    }
+    assert e2e.arm_has_no_subtitles(summaries, "nosubs") is True
+    assert e2e.arm_has_no_subtitles(summaries, "main") is False
+    with pytest.raises(SystemExit, match="no-subtitles"):
+        e2e.arm_has_no_subtitles(summaries, "mixed")
+
+
+def test_e2e_run_parser_accepts_no_subtitles(monkeypatch, tmp_path):
+    from tools.gold import e2e
+
+    parsed = []
+    monkeypatch.setattr(e2e, "cmd_run", lambda a: parsed.append(a.no_subtitles) or 0)
+    args = ["run", "--workdir", str(tmp_path), "--subset", "s", "--cache", "c", "--db", "d"]
+    args += ["--arm", "nosubs", "--candidates", "x", "--config", "y"]
+    e2e.main([*args, "--no-subtitles"])
+    e2e.main(args)
+    assert parsed == [True, False]
+
+
+def test_e2e_lineage_lets_a_no_subtitles_arm_differ_but_not_carry_tracks():
+    from tools.gold import e2e
+
+    main = {"s": {"refs": 1, "refs_fp": "abc"}}
+    nosubs = {"s": {"refs": 0, "refs_fp": "empty", "no_subtitles": True}}
+    e2e.validate_lineage({"main": main, "nosubs": nosubs}, ["main", "nosubs"], ["s"])
+    bad = {"s": {"refs": 2, "refs_fp": "empty", "no_subtitles": True}}
+    with pytest.raises(SystemExit, match="recorded reference tracks"):
+        e2e.validate_lineage({"main": main, "bad": bad}, ["main", "bad"], ["s"])
+
+
+def test_e2e_reference_stand_in_accepts_the_pipeline_call():
+    """#481 added include_captions; a stand-in that rejects it made every episode unanchored."""
+    import inspect
+
+    from dubtitlerr.core import reftracks
+    from tools.gold import e2e
+
+    stand_in = e2e._fixed_references(["t"])
+    kwargs = {p: None for p in inspect.signature(reftracks.references).parameters if p != "video"}
+    assert stand_in("video.mkv", **kwargs) == ["t"]
+    assert stand_in("video.mkv", sample_text="x", include_captions=True) == ["t"]

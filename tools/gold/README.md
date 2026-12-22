@@ -151,6 +151,12 @@ lines each arm helped, hurt or broke. It also gives net errors removed per attem
 arms with different budgets compare fairly, and the worst episodes. An arm that changed the card
 count is scored at episode level only and listed separately.
 
+**No-subtitles row (#479).** Run an extra arm with `--no-subtitles`: repair gets no subtitle
+track at all, as for a release that carries none. Score it beside a normal arm on the same
+subset. It appears in the headline block marked `(no subtitles)`, so the two rows compare the
+same episodes with and without the translation track. The reference-identity check skips such
+arms, and refuses one that recorded a track.
+
 **Run lineage.** `run` stamps a lineage record (`run_id`, `episode`, `stage` repair over
 `parent_stage` conf, `text_version`, `at`) into every episode's `out.json` and the arm summary,
 under one run id exported as `GOLD_RUN_ID` (generated when unset; `--set GOLD_RUN_ID=...` pins
