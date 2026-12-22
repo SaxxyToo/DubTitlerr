@@ -16,7 +16,7 @@ import store_seed
 
 from dubtitlerr.core import artifact_store, common, decisions, unanchored, unresolved
 from dubtitlerr.glossary import glossary
-from dubtitlerr.pipeline import reflow, repair, repair_common, repair_http, repair_runtime
+from dubtitlerr.pipeline import presentation, reflow, repair, repair_common, repair_http, repair_runtime, restoration
 from dubtitlerr.pipeline.guards import chain as guard_chain
 
 
@@ -625,6 +625,27 @@ def test_process_writes_repair_summary_json(tmp_path, monkeypatch):
     assert summary["repaired_lines"] == [
         {"orig": "garbled line", "repaired": "fixed line", "ref": "the official sub", "latency_ms": summary["mean_latency_ms"]}
     ]
+
+
+def test_rewriting_the_srt_marks_the_layout_and_text_tidy_ups_undone(tmp_path, monkeypatch):
+    """#450: the sweeps at the start of a merge pass stamp the episode, then repair rewrites the srt
+    from the rough cards. With the stamps left in place the rough cards were delivered."""
+    stem = str(tmp_path / "ep_stamps")
+    conf_path = stem + repair.CONF_SUFFIX
+    row = {"start": 0.0, "end": 1.0, "text": "garbled line", "avg_logprob": -0.6, "no_speech_prob": 0.1}
+    _write_conf(conf_path, stem + repair.SRT_SUFFIX, [row])
+    artifact_store.put_json(stem, "presentation", {"epoch": presentation.PRESENTATION_EPOCH, "at": 9e12})
+    # as after a signs merge: the working srt this stamp fingerprinted is gone
+    gone = {"epoch": restoration.RESTORATION_EPOCH, "path": stem + ".gone", "sha256": "x"}
+    artifact_store.put_json(stem, "restoration", gone)
+    assert not presentation.is_stale(stem) and not restoration.is_stale(stem)
+    g = gl()
+    monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_stamps.mkv"))
+    monkeypatch.setattr(repair, "glossary_for", lambda video: g)
+    monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, 1.0, "the official sub")]))
+    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: "fixed line")
+    assert repair.process(conf_path) == "repaired"
+    assert presentation.is_stale(stem) and restoration.is_stale(stem)
 
 
 def _unchanged_episode(tmp_path, monkeypatch, stem_name):

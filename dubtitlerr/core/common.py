@@ -476,6 +476,19 @@ def write_conf(stem, rows):
     artifact_store.put_json(stem, "text-build", {"text_version": TEXT_VERSION, "at": round(time.time(), 3)})
 
 
+def mark_unpresented(stem):
+    """Forget that this episode's layout and text tidy-ups ran: its working srt was just rewritten.
+
+    The stored cards are the rough ones, so writing the srt from them undoes both passes. The
+    sweeps at the start of a merge pass run before repair and stamp the episode, and neither
+    stage can see from its own stamp that the file changed afterwards: presentation compares only
+    the cards' build time, and restoration's fingerprint names a working srt that the signs merge
+    then removes. Without this the rough cards were delivered (#450).
+    """
+    for kind in ("presentation", "restoration"):
+        artifact_store.delete(stem, kind)
+
+
 _PROCESS_BOOT_ID = uuid.uuid4().hex
 
 

@@ -41,7 +41,7 @@ import json
 import os
 
 from dubtitlerr.core import artifact_store, decisions, names
-from dubtitlerr.core.common import MEDIA_GID, MEDIA_UID, atomic_write, log, read_conf, read_words, ts_srt
+from dubtitlerr.core.common import MEDIA_GID, MEDIA_UID, atomic_write, log, mark_unpresented, read_conf, read_words, ts_srt
 from dubtitlerr.pipeline import card_split, reflow
 
 # The SAME fits_card repair.py applies, imported rather than reimplemented. Two writers of
@@ -137,6 +137,7 @@ def apply_episode(stem: str, store: dict, apply: bool = False) -> dict:
     if not changed or not apply:
         return res
 
+    mark_unpresented(stem)
     _write_srt(stem + SRT_SUFFIX, rows, texts)
     # The stale .ass must go, or mux embeds it and ignores the srt just written -- and
     # merge_pass skips repair.py, so the verdict never reaches the video. Silent, because

@@ -32,7 +32,8 @@ follows the newest release, never `main`. A locally date-suffixed tag
 `dubtitlerr.glossary.glossary_acquire` → `dubtitlerr.glossary.glossary_verify` → `dubtitlerr.pipeline.generate`
 
 **Stage order within `merge_pass.sh`:** `dubtitlerr.pipeline.repair` → `dubtitlerr.pipeline.dub_signs_merge` →
-`dubtitlerr.pipeline.mux` → `dubtitlerr.pipeline.plex_refresh`
+`dubtitlerr.pipeline.restoration` (which first runs `dubtitlerr.pipeline.presentation` when the layout is out of
+date, as it is after every repair) → `dubtitlerr.pipeline.mux` → `dubtitlerr.pipeline.plex_refresh`
 
 Script stems are shorthand for the pipeline package: `generate.py` is `dubtitlerr/pipeline/generate.py`,
 `common.py` is `dubtitlerr/core/common.py`, `glossary_*` live in `dubtitlerr/glossary/`, `review_*` in
