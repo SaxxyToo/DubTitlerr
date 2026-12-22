@@ -2,9 +2,8 @@
 
 compose.yaml mounts ``${CONFIG_ROOT:-./dubtitlerr-config}`` as /config, so a checkout where the
 operator ran ``docker compose up -d`` holds secrets.json, users.json, apikey and artifacts.db at
-that path. The README's build path is ``docker compose up -d --build`` and the Dockerfile runs
-``COPY . /app/``, so without an ignore rule those files are baked into the image -- and
-``git add -A`` would commit them.
+that path. ``git add -A`` would commit them. The Dockerfile names what it copies, so the image does not take them; the
+ignore rule keeps them out of the build context too, should that ever change.
 
 An ignore rule is invisible by construction, which is exactly how one gets removed during a
 cleanup. This is the tripwire.
@@ -30,8 +29,8 @@ def test_the_checkout_local_config_folder_is_gitignored():
 
 def test_the_checkout_local_config_folder_is_dockerignored():
     assert CONFIG_DIR_NAME in _rules(".dockerignore"), (
-        "COPY . /app/ bakes the checkout into the image; the local config volume must be excluded or "
-        "`docker compose up -d --build` ships the operator's credentials inside the image."
+        "the local config volume must stay out of the build context: a careless COPY would ship "
+        "the operator's credentials inside the image."
     )
 
 

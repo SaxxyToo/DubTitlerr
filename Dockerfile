@@ -86,7 +86,13 @@ HEALTHCHECK --interval=5m --timeout=10s --start-period=10m --retries=3 CMD pytho
 
 WORKDIR /app
 ENV PYTHONPATH=/app
-COPY . /app/
+# Named one by one: `COPY . /app/` would also bake in whatever else lies in the checkout, a config folder with keys
+# included. tools/ is here because the subtitle publishing service and hand repairs run it from the image.
+COPY container_run.sh gen_loop.sh merge_pass.sh LICENSE /app/
+COPY shell/ /app/shell/
+COPY data/ /app/data/
+COPY tools/ /app/tools/
+COPY dubtitlerr/ /app/dubtitlerr/
 COPY --from=review-ui /ui/dist/ /app/web/dist/
 
 # NO `USER` ON PURPOSE. This image runs as root, and that is a requirement, not an oversight:
