@@ -547,6 +547,12 @@ def _run_together(heard: str, name: str) -> bool:
     return abs(len(heard) - len(run)) <= 1 and _sounds_like(heard.replace("-", ""), run)
 
 
+def _spelled(ways: collections.Counter, key: str) -> str:
+    """How the transcript mostly writes the word ``key`` stands for, with a capital."""
+    word = ways.most_common(1)[0][0] if ways else key
+    return word[:1].upper() + word[1:]
+
+
 def _mishearings(entries: list[dict], pages: dict, usage: _Usage, eps: list[Episode]) -> dict:
     """{heard: (name, confirmed, times)}: words the transcript has where the subtitle has a name.
 
@@ -565,9 +571,12 @@ def _mishearings(entries: list[dict], pages: dict, usage: _Usage, eps: list[Epis
     listed = {fold(base(w)) for page, meta in pages.items() for t in [page, *meta.get("also", [])] for w in WORD.findall(t)}
     pairs: dict = collections.defaultdict(collections.Counter)
     times: collections.Counter = collections.Counter()
+    as_heard: dict = collections.defaultdict(collections.Counter)  # an accent in it must match when it is applied
     for ep in eps:
         words = [(start, base(re.sub(r"^\W+|\W+$", "", text))) for start, _end, text in ep.words]
         times.update(fold(w) for _s, w in words)
+        for _s, w in words:
+            as_heard[fold(w)][w] += 1
         for start, end, text in ep.cues:
             written = {fold(base(w)): w for w in WORD.findall(text)}
             named = {k for k, w in written.items() if k in targets and (w[:1].isupper() or targets[k].islower())}
@@ -591,7 +600,7 @@ def _mishearings(entries: list[dict], pages: dict, usage: _Usage, eps: list[Epis
         name, n = names.most_common(1)[0]
         proof = SHORT_NAME_PROOF if min(len(name), len(heard)) < 4 else 2
         if n >= proof and n >= 0.7 * sum(names.values()):
-            out[heard] = (targets.get(name) or joined[name], n, times[heard])
+            out[_spelled(as_heard[heard], heard)] = (targets.get(name) or joined[name], n, times[heard])
     return out
 
 
@@ -675,7 +684,9 @@ def build_heard(pages: dict, eps: list[Episode]) -> list[dict]:
         )
         if form != t["name"] and form not in forms(entry):
             entry.setdefault("short_names" if form in t["parts"] else "also_called", []).append(form)
-        entry.setdefault("misheard_as", []).append({"heard": heard.capitalize(), "means": form, "times": times, "confirmed": 0})
+        entry.setdefault("misheard_as", []).append(
+            {"heard": _spelled(usage.written[heard], heard), "means": form, "times": times, "confirmed": 0}
+        )
     return _in_order([*entries.values(), *left])
 
 
@@ -761,7 +772,7 @@ def build(pages: dict, eps: list[Episode], said: list[Episode] | None = None) ->
         for e in entries:  # a surname two characters share is filed under the first, most used one
             if e["kind"] != UNDECIDED and fold(name) in map(fold, forms(e)):
                 row = {
-                    "heard": heard if name.islower() else heard.capitalize(),
+                    "heard": heard[0].lower() + heard[1:] if name.islower() else heard,
                     "means": name,
                     "times": times,
                     "confirmed": confirmed,

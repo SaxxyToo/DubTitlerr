@@ -570,3 +570,13 @@ def test_a_draft_made_with_subtitles_is_not_replaced_by_one_without(show, monkey
         wiki_build, "episodes", lambda show_, folder, transcripts: transcripts.append(heard("I saw Korrin.")) or []
     )
     assert "none can be read" in wiki_build.run(gloss, media)["note"]
+
+
+@pytest.mark.parametrize("word", ["Kórren", "McKorin"])
+def test_a_mishearing_is_listed_as_the_transcript_writes_it(word):
+    """An accent or an inner capital must survive, or the correction never finds the word again."""
+    name = "Korrin" if word == "Kórren" else "McKorrin"
+    subs = episode(f"I saw {name}.", f"Then {name} went.", heard=[(0, word), (1, word)])
+    assert [m["heard"] for m in named(build({name: page("character")}, [subs]))[name]["misheard_as"]] == [word]
+    out = named(wiki_build.build_heard({name: page("character")}, wiki_build.spoken([heard(*[f"I saw {word} today."] * 5)])))
+    assert [m["heard"] for m in out[name]["misheard_as"]] == [word]
