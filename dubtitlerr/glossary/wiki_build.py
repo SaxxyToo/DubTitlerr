@@ -39,7 +39,7 @@ import jellyfish
 from dubtitlerr.core import artifact_store, reftracks
 from dubtitlerr.core.atomic_file import atomic_write_bytes
 from dubtitlerr.core.common import log, stop_requested
-from dubtitlerr.glossary import glossary, glossary_verify, mine_glossary, wiki_discover
+from dubtitlerr.glossary import glossary, glossary_lock, glossary_verify, mine_glossary, wiki_discover
 
 DRAFT_VERSION = 1
 KINDS = ("character", "place", "group", "term")
@@ -491,7 +491,13 @@ def run(gloss_path: str, show_dir: str) -> dict:
     doubt = wiki_doubt(entries, show, api)
     if doubt:
         log(f"wiki build: {show}: most names in the subtitles are not on {api}; better: {doubt['better_wiki'] or 'none found'}")
-    _write(draft_path(gloss_path), {"show": show, "wiki": api, "episodes": len(eps), **doubt, "entries": entries})
+    from dubtitlerr.glossary import draft  # it imports this module
+
+    with glossary_lock.locked(gloss_path, "wiki-build") as got:  # a person may be deciding on the page right now
+        if not got:
+            return {"show": show, "wiki": api, "note": "glossary busy"}
+        made = {"version": DRAFT_VERSION, "show": show, "wiki": api, "episodes": len(eps), **doubt, "entries": entries}
+        draft.save(gloss_path, {**made, **draft.carried(gloss_path)})
     counts = collections.Counter(e["kind"] for e in entries)
     heard = sum(len(e.get("misheard_as", [])) for e in entries)
     return {"show": show, "wiki": api, "pages": len(pages), "episodes": len(eps), **counts, "misheard": heard, **doubt}

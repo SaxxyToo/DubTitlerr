@@ -550,3 +550,113 @@ test.describe('glossary approval', () => {
     await expectNoAxeViolations(page);
   });
 });
+
+test.describe('new glossary from the wiki', () => {
+  const row = (heard: string, means: string, times: number) => ({ heard, means, times, confirmed: 2 });
+  const entries = [
+    {
+      name: 'Misa Amara',
+      kind: 'character',
+      wiki_page: 'Misa Amara',
+      used: 454,
+      episodes: 26,
+      short_names: ['Misa'],
+      also_called: ['Second Vessa'],
+      misheard_as: [row('Nisa', 'Misa', 2), row('Meesa', 'Misa', 9)],
+    },
+    { name: 'Tessaly', kind: 'place', wiki_page: 'Port Tessaly', used: 1, episodes: 1 },
+    { name: 'Gehhen', kind: 'undecided', used: 7, episodes: 2 },
+  ];
+
+  async function withDraft(page: Page, extra: object = {}) {
+    const decisions: Record<string, string> = {};
+    const posted: Record<string, unknown>[] = [];
+    let approved: object | undefined;
+    const answer = () => ({
+      draft: true,
+      show: 'Neon Harbor',
+      version: `v${posted.length}`,
+      wiki: 'https://neon.fandom.com/api.php',
+      episodes: 26,
+      entries,
+      decisions,
+      left: {
+        names: decisions.gehhen ? 0 : 1,
+        misheard: ['nisa > misa', 'meesa > misa'].filter((k) => !decisions[k]).length,
+      },
+      ...(approved ? { approved } : {}),
+      ...extra,
+    });
+    await page.route(/\/api\/glossary\/draft/, (route) => {
+      if (route.request().method() === 'POST') {
+        const body = route.request().postDataJSON();
+        posted.push(body);
+        for (const key of body.decide ?? []) {
+          if (body.keep === null) delete decisions[key];
+          else decisions[key] = body.keep ? 'keep' : 'drop';
+        }
+        if ('approve' in body)
+          approved = body.approve ? { at: '2026-12-22T00:00:00+00:00', by: 'sam' } : undefined;
+      }
+      return route.fulfill({ json: answer() });
+    });
+    await openGlossary(page);
+    await page.getByRole('button', { name: 'Open new glossary' }).click();
+    return posted;
+  }
+
+  test('shows what each entry is, and takes the answers', async ({ page }) => {
+    const posted = await withDraft(page);
+    const view = page.getByRole('region', { name: 'New glossary' });
+    await expect(page.getByLabel('New term')).toHaveCount(0); // the glossary in use steps aside
+    const misa = view.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Misa Amara' }) });
+    await expect(misa).toContainText('Misa, Second Vessa');
+    await expect(misa).toContainText('454 times in 26 episodes');
+    await expect(misa.getByRole('link')).toHaveAttribute('href', 'https://neon.fandom.com/wiki/Misa_Amara');
+
+    const word = view.getByRole('group', { name: 'Gehhen' });
+    await word.getByRole('button', { name: 'Keep' }).click();
+    await expect(word.getByRole('button', { name: 'Keep' })).toHaveAttribute('aria-pressed', 'true');
+    await view.getByRole('group', { name: 'Nisa to Misa' }).getByRole('button', { name: 'Drop' }).click();
+    await expect(view.getByText('1 not answered', { exact: false })).toBeVisible();
+    await word.getByRole('button', { name: 'Keep' }).click(); // pressing an answer again takes it back
+    await expect(word.getByRole('button', { name: 'Keep' })).toHaveAttribute('aria-pressed', 'false');
+    await view.getByRole('button', { name: 'Drop Misa Amara' }).click();
+    await expect(view.getByRole('button', { name: 'Put back Misa Amara' })).toBeVisible();
+    expect(posted.map((p) => [p.decide, p.keep, p.expected_version])).toEqual([
+      [['gehhen'], true, 'v0'],
+      [['nisa > misa'], false, 'v1'],
+      [['gehhen'], null, 'v2'],
+      [['misa amara'], false, 'v3'],
+    ]);
+    await page.getByRole('button', { name: 'Back to the glossary in use' }).click();
+    await expect(page.getByLabel('New term')).toBeVisible();
+  });
+
+  test('keeps the remaining mishearings at once, filters, and is approved', async ({ page }) => {
+    const posted = await withDraft(page);
+    const view = page.getByRole('region', { name: 'New glossary' });
+    await view.getByRole('button', { name: 'Keep the other 2' }).click();
+    await expect(view.getByRole('button', { name: /Keep the other/ })).toHaveCount(0);
+    expect(posted[0].decide).toEqual(['meesa > misa', 'nisa > misa']);
+    await view.getByLabel('Filter the new glossary').fill('tess');
+    await expect(view.getByRole('link', { name: 'Tessaly' })).toBeVisible();
+    await expect(view.getByRole('link', { name: 'Misa Amara' })).toHaveCount(0);
+    await view.getByRole('button', { name: 'Approve new glossary' }).click();
+    await expect(view.getByText('Approved by sam on 2026-12-22.')).toBeVisible();
+    await view.getByRole('button', { name: 'Withdraw approval' }).click();
+    await expect(view.getByRole('button', { name: 'Approve new glossary' })).toBeVisible();
+  });
+
+  test('says when the wiki is probably the wrong one', async ({ page }) => {
+    await withDraft(page, { better_wiki: 'https://neonharbor.fandom.com/api.php' });
+    await expect(page.getByRole('alert')).toContainText('A better match is https://neonharbor.fandom.com.');
+  });
+
+  test('fits the screen and has no accessibility violations', async ({ page }) => {
+    await withDraft(page);
+    const sideways = () => document.documentElement.scrollWidth - document.documentElement.clientWidth;
+    expect(await page.evaluate(sideways)).toBe(0);
+    await expectNoAxeViolations(page);
+  });
+});

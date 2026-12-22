@@ -633,6 +633,8 @@ register_routes(
         ("GET", "/api/status"): "user",
         ("GET", "/api/glossary"): "user",
         ("POST", "/api/glossary"): "user",
+        ("GET", "/api/glossary/draft"): "user",
+        ("POST", "/api/glossary/draft"): "user",
         ("GET", "/api/me"): "user",
         ("PUT", "/api/me/password"): "user",
         ("POST", "/api/logout"): "user",

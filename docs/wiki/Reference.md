@@ -1023,6 +1023,17 @@ than "done, 12 delivered".
 | `WIKI_CACHE_TTL`     | `2592000`                          | 30 days, in seconds                                                                                      |
 | `WORDLIST_PATH`      | `/usr/share/dict/american-english` | The real-English-word gate                                                                               |
 
+#### The new glossary, drafted from the wiki
+
+After verify, each sweep drafts a second glossary from the wiki's own lists of characters, places,
+groups and terms (`glossary/wiki_build.py`). It keeps the pages the translation subtitles mention, and
+adds two kinds of question: names the wiki does not list, and words the speech model may have misheard.
+The **Glossary** page shows it under **Open new glossary**.
+
+The draft is in `drafts/` inside `GLOSSARY_DIR`. **Nothing in the pipeline reads it yet**; the glossary
+in use does not change. Answers and the approval are kept when the draft is made again. The first sweep
+reads every video's subtitles once, so it takes longer.
+
 #### How a show's wiki is found
 
 1. A wiki saved on the Glossary page is used as it is.
@@ -1578,6 +1589,8 @@ Access is controlled by `ROUTE_ROLES`. Every route requires a specific role: `pu
 | POST   | `/api/logout`             | `user`    | End session and revoke session token                                     |
 | POST   | `/api/glossary/wiki-test` | `admin`   | Probe MediaWiki siteinfo for a wiki URL override                         |
 | POST   | `/api/glossary/wiki-find` | `admin`   | List the wikis that could be a show's, with name, size and which one is in use |
+| GET    | `/api/glossary/draft?show=` | `user` | The glossary drafted from the show's wiki, with the answers given so far. `draft: false` when there is none |
+| POST   | `/api/glossary/draft`   | `user`    | `decide` (a list of names) with `keep` true, false or null; or, for an admin, `approve` true or false. Changes only the draft |
 | POST   | `/api/requests`           | `admin`   | Enqueue a new run request                                                |
 | PUT    | `/api/schedule`           | `admin`   | Update schedule window settings                                          |
 | PUT    | `/api/settings`           | `admin`   | Save setting values, connections, and stage assignments                  |
