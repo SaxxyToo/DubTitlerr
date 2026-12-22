@@ -43,6 +43,7 @@
   import { formatCount } from './lib/format.js';
   import { preview } from './lib/preview.svelte';
   import { client } from './lib/client.svelte';
+  import { review } from './lib/reviewQueue.svelte';
   import { rememberFocus, restoreFocus } from './lib/focus.js';
   import { isSaveShortcut } from './lib/settingsModel.js';
   import { EPISODE_SORTS, LINE_SORTS, readSortPref, sortEpisodes, writeSortPref } from './lib/episodeSort.js';
@@ -64,6 +65,7 @@
   let view = $state<View>(initialView);
   // The client's 401 wording depends on which view is on screen; it asks through this getter.
   client.useView(() => view);
+  review.useView(() => view);
   // The settings category page ('' is the card grid); it rides in the hash as #/settings/<category>.
   let settingsCategory = $state(parseSettingsCategory(typeof location === 'undefined' ? '' : location.hash));
   let settingsDirty = $state(false); // Settings.svelte reports unsaved edits through bind:dirty
@@ -72,34 +74,11 @@
   let unsavedGo = $state<(() => void) | null>(null);
   let loading = $state(false);
   let saving = $state(false);
-  let episodes = $state<Episode[]>([]);
-  let selected = $state<Episode | null>(null);
-  let entries = $state<Entry[]>([]);
-  let shared = $state<Shared[]>([]);
-  let drafts = $state<Record<string, Draft>>({});
-  let activeId = $state('');
-  let query = $state('');
-  let lineQuery = $state('');
-  let show = $state('all');
-  let showRefused = $state(false);
-  let risk = $state('all');
-  // R5: which reference role the reviewer wants to look at. 'all' is the default because the
-  // existing backlog is almost entirely unclassified, and hiding it behind a filter on first
-  // open would read as work lost.
-  let refFilter = $state('all');
   // Audio Deck: the band's trace is generated deterministically (the same generator as the
   // accepted comp build); the playhead follows the real preview element and the wave is a seek
   // surface. `preview.fraction` is 0..1 through the clip, so the playhead and a click share one
   // coordinate system (lib/waveform.js owns the geometry of the trace's inset span).
   const bandWave = waveTrace(925, 290, 330);
-  // Both sort choices are remembered per browser; a stored value this build does not know falls back to the default.
-  const EPISODE_SORT_KEY = 'dubtitlerr_episode_sort';
-  const LINE_SORT_KEY = 'dubtitlerr_line_sort';
-  const storage = () => (typeof localStorage === 'undefined' ? undefined : localStorage);
-  const storedLineSort = () => readSortPref(storage(), LINE_SORT_KEY, LINE_SORTS, 'risk');
-  // A deep link into the shared view has no Time option, so it opens on risk as before.
-  let order = $state<string>(initialView === 'shared' ? 'risk' : storedLineSort());
-  let episodeOrder = $state<string>(readSortPref(storage(), EPISODE_SORT_KEY, EPISODE_SORTS, 'default'));
   let showHelp = $state(false);
   let mobileNav = $state(false);
   let occurrence = $state(0);
@@ -122,67 +101,23 @@
   let lastEvidenceId = '';
   // Filters can change the active question without clicking Next. Never keep another line's clip on screen.
   $effect(() => {
-    const id = current?.id ?? '';
+    const id = review.current?.id ?? '';
     if (id !== lastEvidenceId) {
       untrack(stopAudio);
       lastEvidenceId = id;
     }
   });
 
-  const staged = $derived(Object.keys(drafts).length);
-  const pendingTotal = $derived(episodes.reduce((n, ep) => n + ep.pending, 0));
-  const refused = $derived(episodes.reduce((n, ep) => n + ep.refused, 0));
-  const shows = $derived([...new Set(episodes.map((ep) => ep.show))].sort());
-  // Episodes with at least one line only a person can settle: the number the sidebar badge and the inbox agree on.
-  const toReview = $derived(episodes.filter((ep) => ep.pending > 0).length);
   const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
   // The muted status line under the page title.
   const queueSummary = $derived(
     view === 'shared'
-      ? `${plural(shared.length, 'repeated change')} across episodes. One verdict settles every copy.`
-      : `${plural(pendingTotal, 'repair')} in ${plural(toReview, 'episode')} need a decision.` +
-          (refused
-            ? ` ${plural(refused, 'other repair')} turned down by the safety check kept the original text.`
+      ? `${plural(review.shared.length, 'repeated change')} across episodes. One verdict settles every copy.`
+      : `${plural(review.pendingTotal, 'repair')} in ${plural(review.toReview, 'episode')} need a decision.` +
+          (review.refused
+            ? ` ${plural(review.refused, 'other repair')} turned down by the safety check kept the original text.`
             : ''),
   );
-  const filteredEpisodes = $derived(
-    sortEpisodes(
-      episodes.filter(
-        (ep) =>
-          // The default list is the work: episodes with settle-only rows. The toggle adds the
-          // refusal-only audit episodes back; a shipped repair never lists an episode on its own.
-          (ep.pending > 0 || (showRefused && ep.admitted === 0 && ep.refused > 0)) &&
-          (show === 'all' || ep.show === show) &&
-          `${ep.show} ${ep.name} ${ep.season}`.toLowerCase().includes(query.toLowerCase()),
-      ),
-      episodeOrder,
-    ),
-  );
-  const visible = $derived.by(() => {
-    const rows: (Entry | Shared)[] = view === 'shared' ? shared : entries;
-    return rows
-      .filter(
-        (e) =>
-          (risk === 'all' || e.risk === risk) &&
-          // A shared pair whose episodes disagree carries no class; it belongs to "All
-          // anchors" only, where it is honestly shown without a chip.
-          (refFilter === 'all' || e.ref_class === refFilter) &&
-          `${e.original_text} ${e.proposed_text}`.toLowerCase().includes(lineQuery.toLowerCase()),
-      )
-      .slice()
-      .sort((a, b) => {
-        if (order === 'time' && 'starts' in a && 'starts' in b)
-          return (a.starts[0] ?? Infinity) - (b.starts[0] ?? Infinity);
-        if (order === 'repeated' && 'episodes' in a && 'episodes' in b) return b.episodes - a.episodes;
-        const stage = (e: Entry | Shared) => ('stage' in e && e.stage !== 'repair_applied' ? 1 : 0);
-        const ranks = { words: 0, substitution: 1, punctuation: 2 };
-        return stage(a) - stage(b) || ranks[a.risk] - ranks[b.risk];
-      });
-  });
-  const current = $derived(visible.find((e) => e.id === activeId) ?? visible[0]);
-  const activeIndex = $derived(current ? visible.findIndex((e) => e.id === current.id) : -1);
-  const draft = $derived(current ? drafts[current.id] : undefined);
-  const remaining = $derived(visible.filter((e) => !drafts[e.id]).length);
 
   // `extra` carries per-call headers; they go in the request headers, never in the JSON body.
   // `method` defaults to POST with a body and GET without; PUT and body-less POST (reset) name theirs.
@@ -201,7 +136,7 @@
     options?: { method?: string; body?: object; headers?: Record<string, string> },
   ) => api<any>(path, options?.body, options?.headers, options?.method);
   async function loadIndex() {
-    episodes = (await api<{ episodes: Episode[] }>('/api/episodes')).episodes;
+    review.episodes = (await api<{ episodes: Episode[] }>('/api/episodes')).episodes;
   }
   // Called once a session exists (a restored one on page load, or a fresh sign-in or setup).
   async function enter(user: { username: string; role: string }) {
@@ -223,8 +158,8 @@
       } catch {
         client.appVersion = '';
       }
-      if (view === 'shared') shared = (await api<{ pairs: Shared[] }>('/api/shared')).pairs;
-      else if (selected) await loadEpisode(selected);
+      if (view === 'shared') review.shared = (await api<{ pairs: Shared[] }>('/api/shared')).pairs;
+      else if (review.selected) await loadEpisode(review.selected);
     } catch (exc) {
       report(exc);
     }
@@ -238,7 +173,9 @@
   function discardOK() {
     if (view === 'glossary' && glossaryDirty)
       return window.confirm('Discard your unsaved glossary edits? Nothing has been saved yet.');
-    return !staged || window.confirm('Discard your unsaved review choices? Nothing has been saved yet.');
+    return (
+      !review.staged || window.confirm('Discard your unsaved review choices? Nothing has been saved yet.')
+    );
   }
   // Sidebar clicks go through the hash so the browser history records them; onhashchange does the switch. The discard
   // prompt comes BEFORE the hash changes, so declining leaves no history entry behind; `agreedHash` tells onHashChange
@@ -328,33 +265,33 @@
     }
     glossaryDirty = false; // the glossary page is about to unmount; the caller already confirmed the discard
     settingsDirty = false; // likewise the settings page
-    drafts = {};
+    review.drafts = {};
     stopAudio();
     view = next;
     void focusHeading();
-    activeId = '';
-    lineQuery = '';
-    risk = 'all';
-    refFilter = 'all';
+    review.activeId = '';
+    review.lineQuery = '';
+    review.risk = 'all';
+    review.refFilter = 'all';
     mobileNav = false;
     client.message = '';
     client.error = '';
     if (next === 'shared') {
       loading = true;
       try {
-        shared = (await api<{ pairs: Shared[] }>('/api/shared')).pairs;
-        order = 'repeated';
+        review.shared = (await api<{ pairs: Shared[] }>('/api/shared')).pairs;
+        review.order = 'repeated';
       } catch (exc) {
         report(exc);
       } finally {
         loading = false;
       }
     } else if (next === 'inbox') {
-      order = storedLineSort();
+      review.restoreOrder();
       loading = true;
       try {
         await loadIndex();
-        if (selected) await loadEpisode(selected);
+        if (review.selected) await loadEpisode(review.selected);
       } catch (exc) {
         report(exc);
       } finally {
@@ -366,9 +303,9 @@
     const data = await api<{ entries: Entry[]; name: string }>(
       '/api/episode?stem=' + encodeURIComponent(ep.stem),
     );
-    entries = data.entries;
-    selected = ep;
-    activeId = entries[0]?.id ?? '';
+    review.entries = data.entries;
+    review.selected = ep;
+    review.activeId = review.entries[0]?.id ?? '';
   }
   // Single-column layout (same breakpoint as app.css): the editor sits below the list, so bring it into view.
   async function revealReviewPanel() {
@@ -384,14 +321,14 @@
     loading = true;
     client.error = '';
     client.message = '';
-    drafts = {};
+    review.drafts = {};
     stopAudio();
     try {
       await loadEpisode(ep);
-      order = storedLineSort();
-      lineQuery = '';
-      risk = 'all';
-      refFilter = 'all';
+      review.restoreOrder();
+      review.lineQuery = '';
+      review.risk = 'all';
+      review.refFilter = 'all';
       void revealReviewPanel();
     } catch (exc) {
       report(exc);
@@ -400,43 +337,46 @@
     }
   }
   function activate(id: string) {
-    if (id !== current?.id) stopAudio();
-    activeId = id;
+    if (id !== review.current?.id) stopAudio();
+    review.activeId = id;
   }
   function move(delta: number) {
-    if (visible.length) activate(visible[(activeIndex + delta + visible.length) % visible.length].id);
+    if (review.visible.length)
+      activate(
+        review.visible[(review.activeIndex + delta + review.visible.length) % review.visible.length].id,
+      );
   }
   function choose(verdict: Verdict) {
-    if (!current || saving || !current.offered.includes(verdict)) return;
-    drafts[current.id] = {
+    if (!review.current || saving || !review.current.offered.includes(verdict)) return;
+    review.drafts[review.current.id] = {
       verdict,
-      text: drafts[current.id]?.text ?? current.proposed_text ?? '',
-      note: drafts[current.id]?.note ?? '',
+      text: review.drafts[review.current.id]?.text ?? review.current.proposed_text ?? '',
+      note: review.drafts[review.current.id]?.note ?? '',
     };
     if (verdict === 'correct') void tick().then(() => correction?.focus());
     else {
-      // Triage flow: a staged verdict moves on to the next line with no choice yet. Stays put at the end.
-      const ids = visible.map((e) => e.id);
-      const next = nextOpenIndex(ids, (id) => !!drafts[id], activeIndex);
-      if (next !== activeIndex) activate(ids[next]);
+      // Triage flow: a review.staged verdict moves on to the next line with no choice yet. Stays put at the end.
+      const ids = review.visible.map((e) => e.id);
+      const next = nextOpenIndex(ids, (id) => !!review.drafts[id], review.activeIndex);
+      if (next !== review.activeIndex) activate(ids[next]);
     }
   }
   function editDraft(field: 'text' | 'note', value: string) {
-    if (current && drafts[current.id]) drafts[current.id][field] = value;
+    if (review.current && review.drafts[review.current.id]) review.drafts[review.current.id][field] = value;
   }
   function clearChoice() {
-    if (current && !saving) delete drafts[current.id];
+    if (review.current && !saving) delete review.drafts[review.current.id];
   }
   async function save() {
-    if (!staged || saving || loading) return;
-    const rows = view === 'shared' ? shared : entries;
-    const wanted = rows.filter((e) => drafts[e.id]);
-    if (wanted.some((e) => drafts[e.id].verdict === 'correct' && blank(drafts[e.id].text))) {
+    if (!review.staged || saving || loading) return;
+    const rows = view === 'shared' ? review.shared : review.entries;
+    const wanted = rows.filter((e) => review.drafts[e.id]);
+    if (wanted.some((e) => review.drafts[e.id].verdict === 'correct' && blank(review.drafts[e.id].text))) {
       client.error = 'A correction needs visible text. Fill it in or clear that choice.';
       return;
     }
     if (
-      wanted.some((e) => drafts[e.id].verdict === 'force') &&
+      wanted.some((e) => review.drafts[e.id].verdict === 'force') &&
       !window.confirm(
         'Override the safety check for the selected lines? Listen to the audio before saving an override.',
       )
@@ -447,19 +387,19 @@
     client.message = '';
     try {
       const decisions = wanted.map((e) => ({
-        ...drafts[e.id],
+        ...review.drafts[e.id],
         id: e.id,
         ...('index' in e ? { index: e.index } : {}),
       }));
       const result = await api<SaveResult>(
         view === 'shared' ? '/api/shared' : '/api/decide',
-        view === 'shared' ? { decisions } : { stem: selected?.stem, decisions },
+        view === 'shared' ? { decisions } : { stem: review.selected?.stem, decisions },
       );
-      // Refresh from the authoritative store. On partial success, only questions that disappeared lose their drafts.
-      if (view === 'shared') shared = (await api<{ pairs: Shared[] }>('/api/shared')).pairs;
-      else if (selected) await loadEpisode(selected);
-      const live = new Set((view === 'shared' ? shared : entries).map((e) => e.id));
-      for (const id of Object.keys(drafts)) if (!live.has(id)) delete drafts[id];
+      // Refresh from the authoritative store. On partial success, only questions that disappeared lose their review.drafts.
+      if (view === 'shared') review.shared = (await api<{ pairs: Shared[] }>('/api/shared')).pairs;
+      else if (review.selected) await loadEpisode(review.selected);
+      const live = new Set((view === 'shared' ? review.shared : review.entries).map((e) => e.id));
+      for (const id of Object.keys(review.drafts)) if (!live.has(id)) delete review.drafts[id];
       client.message = `${result.saved} choice${result.saved === 1 ? '' : 's'} saved. ${result.warning ?? 'Apply is a separate step; media was not rewritten.'}`;
       if (result.errors?.length) client.error = result.errors.map((e) => e.error).join(' · ');
       stopAudio();
@@ -472,14 +412,14 @@
   }
   async function refresh() {
     if (saving || loading || !discardOK()) return;
-    drafts = {};
+    review.drafts = {};
     loading = true;
     client.error = '';
     stopAudio();
     try {
       await loadIndex();
-      if (view === 'shared') shared = (await api<{ pairs: Shared[] }>('/api/shared')).pairs;
-      else if (selected) await loadEpisode(selected);
+      if (view === 'shared') review.shared = (await api<{ pairs: Shared[] }>('/api/shared')).pairs;
+      else if (review.selected) await loadEpisode(review.selected);
       client.message = 'Review data refreshed. New episodes appear after server discovery completes.';
     } catch (exc) {
       report(exc);
@@ -488,8 +428,8 @@
     }
   }
   async function apply() {
-    if (!selected || saving || loading) return;
-    if (staged) {
+    if (!review.selected || saving || loading) return;
+    if (review.staged) {
       client.error = 'Save or clear your staged choices before applying saved decisions.';
       return;
     }
@@ -502,7 +442,7 @@
     saving = true;
     client.error = '';
     try {
-      const result = await api<{ changed: number }>('/api/apply', { stem: selected.stem });
+      const result = await api<{ changed: number }>('/api/apply', { stem: review.selected.stem });
       client.message = result.changed
         ? `${result.changed} matching card(s); subtitles rebuilt and remux queued.`
         : 'No matching saved decisions to apply.';
@@ -518,11 +458,11 @@
   // line is on screen. The request counter that keeps a superseded fetch from publishing its blob
   // lives in lib/preview.svelte.ts, next to the URL it guards.
   async function fetchClip(): Promise<Blob | null> {
-    if (!current || !('index' in current) || !selected) return null;
+    if (!review.current || !('index' in review.current) || !review.selected) return null;
     const params = new URLSearchParams({
-      stem: selected.stem,
-      index: String(current.index),
-      id: current.id,
+      stem: review.selected.stem,
+      index: String(review.current.index),
+      id: review.current.id,
       occurrence: String(occurrence),
     });
     const res = await apiFetch('/api/audio?' + params);
@@ -577,7 +517,7 @@
     if (key === '?') openHelp();
   }
   function beforeUnload(e: BeforeUnloadEvent) {
-    if (staged || (view === 'glossary' && glossaryDirty) || (view === 'settings' && settingsDirty)) {
+    if (review.staged || (view === 'glossary' && glossaryDirty) || (view === 'settings' && settingsDirty)) {
       e.preventDefault();
       e.returnValue = '';
     }
@@ -596,11 +536,11 @@
     }
     glossaryDirty = false;
     stopAudio();
-    drafts = {};
-    entries = [];
-    shared = [];
-    episodes = [];
-    selected = null;
+    review.drafts = {};
+    review.entries = [];
+    review.shared = [];
+    review.episodes = [];
+    review.selected = null;
     client.signedOut();
     // The account menu that started this unmounts with the session; without this, focus falls to
     // <body>. Land it on the page content, which is now the sign-in panel.
@@ -644,7 +584,7 @@
     {view}
     authenticated={client.authenticated}
     busy={saving || loading}
-    count={toReview}
+    count={review.toReview}
     open={mobileNav}
     {narrow}
     {settingsCategory}
@@ -707,7 +647,7 @@
       {:else if view === 'dashboard'}
         <Dashboard {api} />
       {:else if view === 'audit'}
-        <Audit {api} pending={toReview} onopeninbox={() => navigate('inbox')} />
+        <Audit {api} pending={review.toReview} onopeninbox={() => navigate('inbox')} />
       {:else if view === 'runs'}
         <Runs api={optionsApi} role={client.account.role} />
       {:else if view === 'settings'}
@@ -725,7 +665,9 @@
             ><RefreshCw size={16} class={loading ? 'spin' : ''} />Refresh queue</button
           >
         </header>
-        <p class="page-sub">{loading && !episodes.length ? 'Loading the review inbox…' : queueSummary}</p>
+        <p class="page-sub">
+          {loading && !review.episodes.length ? 'Loading the review inbox…' : queueSummary}
+        </p>
         {#if client.message}<div class="notice success" role="status">
             <Check size={18} /><span>{client.message}</span><button
               class="icon-button"
@@ -746,36 +688,36 @@
             <section class="episode-panel" aria-label="Episode inbox">
               <div class="panel-title">
                 <h2>Episodes</h2>
-                <span class="badge neutral">{filteredEpisodes.length}</span>
+                <span class="badge neutral">{review.filteredEpisodes.length}</span>
               </div>
               <label class="search-field"
                 ><Search size={16} /><input
                   aria-label="Search episodes"
-                  bind:value={query}
+                  bind:value={review.query}
                   placeholder="Search shows or episodes…"
                 /></label
-              ><select class="show-select" aria-label="Filter by show" bind:value={show}
-                ><option value="all">All shows</option>{#each shows as name (name)}<option value={name}
+              ><select class="show-select" aria-label="Filter by show" bind:value={review.show}
+                ><option value="all">All shows</option>{#each review.shows as name (name)}<option value={name}
                     >{name}</option
                   >{/each}</select
               ><select
                 class="show-select"
                 aria-label="Sort episodes"
-                bind:value={episodeOrder}
-                onchange={() => writeSortPref(storage(), EPISODE_SORT_KEY, episodeOrder)}
+                bind:value={review.episodeOrder}
+                onchange={() => review.rememberEpisodeOrder()}
                 ><option value="default">Default order</option><option value="episode">Episode order</option
                 ><option value="pending">Most repairs to check</option><option value="oldest"
                   >Oldest pending first</option
                 ></select
               ><label class="toggle"
-                ><input type="checkbox" bind:checked={showRefused} /><span
+                ><input type="checkbox" bind:checked={review.showRefused} /><span
                   >Include episodes where every repair was turned down</span
                 ></label
               >
               <div class="episode-list">
-                {#each filteredEpisodes as ep (ep.stem)}<button
+                {#each review.filteredEpisodes as ep (ep.stem)}<button
                     class="episode"
-                    class:selected={selected?.stem === ep.stem}
+                    class:selected={review.selected?.stem === ep.stem}
                     onclick={() => selectEpisode(ep)}
                     disabled={saving || loading}
                     ><span class="episode-copy"
@@ -800,12 +742,14 @@
           <section class="review-panel" aria-label="Review editor" tabindex="-1" bind:this={reviewPanel}>
             <div class="review-title">
               <h2>
-                {view === 'shared' ? 'Repeated changes' : (selected?.name ?? 'Choose an episode')}
+                {view === 'shared' ? 'Repeated changes' : (review.selected?.name ?? 'Choose an episode')}
               </h2>
-              {#if view === 'inbox' && selected}<span class="badge neutral">{selected.season}</span>{/if}
+              {#if view === 'inbox' && review.selected}<span class="badge neutral"
+                  >{review.selected.season}</span
+                >{/if}
             </div>
-            {#if view === 'inbox' && selected && !loading}<SubtitleSources
-                stem={selected.stem}
+            {#if view === 'inbox' && review.selected && !loading}<SubtitleSources
+                stem={review.selected.stem}
                 load={(stem) =>
                   api<SubtitleSourcesPayload>('/api/episode/subtitles?stem=' + encodeURIComponent(stem))}
               />{/if}
@@ -813,7 +757,7 @@
                 label="Loading review evidence…"
                 detail="Large media libraries can take a moment to discover."
               />
-            {:else if view === 'inbox' && !selected}<Empty
+            {:else if view === 'inbox' && !review.selected}<Empty
                 icon={GitCompareArrows}
                 title="No episode open"
                 detail="Pick an episode from the list to compare its repairs with the original transcript, hear the dub, and stage your verdicts."
@@ -823,11 +767,11 @@
                 <label class="search-field"
                   ><Search size={15} /><input
                     aria-label="Search review lines"
-                    bind:value={lineQuery}
+                    bind:value={review.lineQuery}
                     placeholder="Find a line…"
                   /></label
                 ><label class="filter-control"
-                  ><Filter size={14} /><select aria-label="Filter by risk" bind:value={risk}
+                  ><Filter size={14} /><select aria-label="Filter by risk" bind:value={review.risk}
                     ><option value="all">All changes</option><option value="words"
                       >Added / dropped words</option
                     ><option value="substitution">Substitutions</option><option value="punctuation"
@@ -837,7 +781,7 @@
                 ><label class="filter-control"
                   ><BookOpen size={14} /><select
                     aria-label="Filter by reference anchor"
-                    bind:value={refFilter}
+                    bind:value={review.refFilter}
                     ><option value="all">All anchors</option><option value="dub">Dub-anchored</option><option
                       value="translation">Translation-anchored</option
                     ><option value="unanchored">Unanchored</option><option value="unclassified"
@@ -846,57 +790,61 @@
                   ></label
                 ><select
                   aria-label="Sort review lines"
-                  bind:value={order}
+                  bind:value={review.order}
                   onchange={() => {
                     // The shared view's order is its own; only the inbox choice is remembered.
-                    if (view === 'inbox') writeSortPref(storage(), LINE_SORT_KEY, order);
+                    if (view === 'inbox') review.rememberOrder();
                   }}
                   ><option value="risk">Risk first</option>{#if view === 'shared'}<option value="repeated"
                       >Most repeated</option
                     >{:else}<option value="time">Time order</option>{/if}</select
                 >
               </div>
-              {#if current}
+              {#if review.current}
                 <div class="line-strip" role="group" aria-label="Review lines">
-                  {#each visible as e, i (e.id)}<button
-                      class:active={current.id === e.id}
-                      class:decided={!!drafts[e.id]}
+                  {#each review.visible as e, i (e.id)}<button
+                      class:active={review.current.id === e.id}
+                      class:decided={!!review.drafts[e.id]}
                       onclick={() => activate(e.id)}
-                      aria-label={`Review line ${i + 1}${drafts[e.id] ? ', staged' : ''}`}
-                      aria-pressed={current.id === e.id}
-                      >{#if drafts[e.id]}<Check size={13} />{:else}{i + 1}{/if}</button
+                      aria-label={`Review line ${i + 1}${review.drafts[e.id] ? ', staged' : ''}`}
+                      aria-pressed={review.current.id === e.id}
+                      >{#if review.drafts[e.id]}<Check size={13} />{:else}{i + 1}{/if}</button
                     >{/each}
                 </div>
                 <div class="evidence" data-testid="evidence">
                   <div class="card-meta">
                     <div>
-                      <span class="badge neutral">{riskLabels[current.risk]}</span>{#if 'stage' in current}
+                      <span class="badge neutral">{riskLabels[review.current.risk]}</span
+                      >{#if 'stage' in review.current}
                         <!-- An admitted repair waits for a verdict; a settle-only row is the
                              reviewer's own decision come back refused; a turned-down one already
                              kept the original text. -->
-                        {#if current.stage === 'repair_applied'}<StatusBadge
+                        {#if review.current.stage === 'repair_applied'}<StatusBadge
                             status="pending"
                             label="Repair to check"
-                          />{:else if current.reason === 'decision_unfittable'}<StatusBadge
+                          />{:else if review.current.reason === 'decision_unfittable'}<StatusBadge
                             status="pending"
                             label="Verdict to settle"
                           />{:else}<StatusBadge
                             status="stale"
                             label="Turned down, original kept"
-                          />{/if}{:else}<span class="badge neutral">{current.episodes} episodes</span>{/if}
+                          />{/if}{:else}<span class="badge neutral">{review.current.episodes} episodes</span
+                        >{/if}
                       <!-- R5: what this repair was anchored on. A shared pair carries a class
                            only when every episode holding it agrees; otherwise no chip. -->
-                      {#if 'stage' in current || current.ref_class}{@const anchor = refChip(current)}<span
+                      {#if 'stage' in review.current || review.current.ref_class}{@const anchor = refChip(
+                          review.current,
+                        )}<span
                           class="badge"
                           data-tone={anchor.tone}
                           data-ref-class={anchor.kind}
                           title={anchor.title}>{anchor.label}</span
                         >{/if}
                     </div>
-                    <span class="muted">Line {activeIndex + 1} of {visible.length}</span>
+                    <span class="muted">Line {review.activeIndex + 1} of {review.visible.length}</span>
                   </div>
-                  {#if 'show' in current}<div class="shared-show">{current.show}</div>{/if}
-                  {#if 'starts' in current && current.starts.length}
+                  {#if 'show' in review.current}<div class="shared-show">{review.current.show}</div>{/if}
+                  {#if 'starts' in review.current && review.current.starts.length}
                     <section class="audio-band" aria-label="Dub audio for the active line">
                       <div class="band-grid" aria-hidden="true"></div>
                       <svg
@@ -949,15 +897,15 @@
                             onloadedmetadata={() => preview.onMetadata()}
                             onseeked={() => preview.onTime()}
                           ></audio>{/if}<span class="timecode"
-                          >{timecode(current.starts[occurrence] ?? current.starts[0])}</span
-                        >{#if current.starts.length > 1}<select
+                          >{timecode(review.current.starts[occurrence] ?? review.current.starts[0])}</span
+                        >{#if review.current.starts.length > 1}<select
                             aria-label="Audio occurrence"
                             value={occurrence}
                             onchange={(e) => {
                               stopAudio();
                               occurrence = Number(e.currentTarget.value);
                             }}
-                            >{#each current.starts as start, i}<option value={i}
+                            >{#each review.current.starts as start, i}<option value={i}
                                 >Occurrence {i + 1} · {timecode(start)}</option
                               >{/each}</select
                           >{/if}<small>Up to 20s · English track</small>
@@ -965,14 +913,17 @@
                     </section>
                   {/if}
                   {#if preview.error}<p class="inline-error" role="alert">{preview.error}</p>{/if}
-                  {#if 'context' in current && current.context[occurrence]}<div class="context-line">
-                      <span>Before</span>{current.context[occurrence].before.join(' ') || 'Start of episode'}
+                  {#if 'context' in review.current && review.current.context[occurrence]}<div
+                      class="context-line"
+                    >
+                      <span>Before</span>{review.current.context[occurrence].before.join(' ') ||
+                        'Start of episode'}
                     </div>{/if}
                   <section class="deck-card" aria-label="Line under review">
                     <div class="deck-orig">
                       <div class="diff-label"><span class="tiny-dot"></span>Original transcript</div>
                       <p>
-                        {#each diffParts(current.original_text, current.proposed_text, 'original') as part}{#if part.removed}<del
+                        {#each diffParts(review.current.original_text, review.current.proposed_text, 'original') as part}{#if part.removed}<del
                               >{part.value}</del
                             >{:else}{part.value}{/if}{/each}
                       </p>
@@ -981,23 +932,26 @@
                     <div class="deck-repair">
                       <div class="diff-label"><Sparkles size={13} />Proposed repair</div>
                       <p>
-                        {#each diffParts(current.original_text, current.proposed_text, 'proposed') as part}{#if part.added}<ins
+                        {#each diffParts(review.current.original_text, review.current.proposed_text, 'proposed') as part}{#if part.added}<ins
                               >{part.value}</ins
                             >{:else}{part.value}{/if}{/each}
                       </p>
                     </div>
                   </section>
-                  {#if 'context' in current && current.context[occurrence]}<div class="context-line">
-                      <span>After</span>{current.context[occurrence].after.join(' ') || 'End of episode'}
+                  {#if 'context' in review.current && review.current.context[occurrence]}<div
+                      class="context-line"
+                    >
+                      <span>After</span>{review.current.context[occurrence].after.join(' ') ||
+                        'End of episode'}
                     </div>{/if}
-                  {#if current.reference}<div class="reference">
+                  {#if review.current.reference}<div class="reference">
                       <BookOpen size={16} />
                       <div>
                         <strong>Subtitle reference</strong>
-                        <p>{current.reference}</p>
-                        <small>{refNote(current)}</small>
+                        <p>{review.current.reference}</p>
+                        <small>{refNote(review.current)}</small>
                       </div>
-                    </div>{:else if 'permanent' in current && current.permanent}<div
+                    </div>{:else if 'permanent' in review.current && review.current.permanent}<div
                       class="reference no-reference"
                     >
                       <ShieldCheck size={17} />
@@ -1008,17 +962,20 @@
                     </div>{/if}
                   <div class="decision-heading">
                     <h3>Your verdict</h3>
-                    <span>{draft ? 'Choice staged, not saved' : 'Nothing selected yet'}</span>
+                    <span>{review.draft ? 'Choice staged, not saved' : 'Nothing selected yet'}</span>
                   </div>
                   <div class="transport" role="group" aria-label="Review decisions">
-                    <button class="secondary deck-nav" onclick={() => move(-1)} disabled={visible.length < 2}
+                    <button
+                      class="secondary deck-nav"
+                      onclick={() => move(-1)}
+                      disabled={review.visible.length < 2}
                       ><ChevronLeft size={16} />Previous<kbd>K</kbd></button
-                    >{#each current.offered as verdict (verdict)}<button
-                        class:chosen={draft?.verdict === verdict}
+                    >{#each review.current.offered as verdict (verdict)}<button
+                        class:chosen={review.draft?.verdict === verdict}
                         class="verdict {verdict}"
                         onclick={() => choose(verdict)}
                         disabled={saving}
-                        aria-pressed={draft?.verdict === verdict}
+                        aria-pressed={review.draft?.verdict === verdict}
                         >{#if verdict === 'accept'}<Check
                             size={17}
                           />{:else if verdict === 'reject'}<ShieldCheck
@@ -1032,23 +989,24 @@
                       >{/each}<button
                       class="secondary deck-nav"
                       onclick={() => move(1)}
-                      disabled={visible.length < 2}>Next line<kbd>J</kbd><ChevronRight size={16} /></button
-                    ><span class="transport-remaining">{remaining} still to decide</span>
+                      disabled={review.visible.length < 2}
+                      >Next line<kbd>J</kbd><ChevronRight size={16} /></button
+                    ><span class="transport-remaining">{review.remaining} still to decide</span>
                   </div>
-                  {#if draft?.verdict === 'correct'}<label class="correction-label" for="correction"
+                  {#if review.draft?.verdict === 'correct'}<label class="correction-label" for="correction"
                       >Corrected subtitle</label
                     ><textarea
                       id="correction"
                       bind:this={correction}
-                      value={draft.text}
+                      value={review.draft.text}
                       oninput={(e) => editDraft('text', e.currentTarget.value)}
                       rows="3"
                       disabled={saving}
                       placeholder="Write what the dub actually says…"></textarea>{/if}
-                  {#if draft}<div class="draft-tools">
+                  {#if review.draft}<div class="draft-tools">
                       {#if view === 'inbox'}<input
                           aria-label="Review note"
-                          value={draft.note}
+                          value={review.draft.note}
                           oninput={(e) => editDraft('note', e.currentTarget.value)}
                           placeholder="Optional note for the audit trail"
                           disabled={saving}
@@ -1060,12 +1018,12 @@
               {:else}<div class="empty-state">
                   <Check size={32} aria-hidden="true" />
                   <h3>
-                    {lineQuery || risk !== 'all' || refFilter !== 'all'
+                    {review.lineQuery || review.risk !== 'all' || review.refFilter !== 'all'
                       ? 'No matching changes'
                       : 'This queue is clear.'}
                   </h3>
                   <p>
-                    {lineQuery || risk !== 'all' || refFilter !== 'all'
+                    {review.lineQuery || review.risk !== 'all' || review.refFilter !== 'all'
                       ? 'Try another search, risk filter or anchor.'
                       : 'No undecided repairs remain in this view.'}
                   </p>
@@ -1073,7 +1031,7 @@
             {/if}
             <footer class="save-bar">
               <div>
-                <span class="save-count">{staged}</span>
+                <span class="save-count">{review.staged}</span>
                 <div>
                   <strong>choices staged</strong><small
                     >Saving records verdicts. Applying queues a remux.</small
@@ -1081,15 +1039,15 @@
                 </div>
               </div>
               <div>
-                {#if view === 'inbox' && selected}<button
+                {#if view === 'inbox' && review.selected}<button
                     class="secondary apply-button"
                     onclick={apply}
                     disabled={saving || loading}>Apply saved decisions</button
-                  >{/if}<button class="primary" onclick={save} disabled={!staged || saving || loading}
+                  >{/if}<button class="primary" onclick={save} disabled={!review.staged || saving || loading}
                   >{#if saving}<LoaderCircle size={16} class="spin" />{:else}<Save size={16} />{/if}{saving
                     ? 'Working…'
-                    : staged
-                      ? `Save ${staged} choice${staged === 1 ? '' : 's'}`
+                    : review.staged
+                      ? `Save ${review.staged} choice${review.staged === 1 ? '' : 's'}`
                       : 'Save choices'}<kbd>⌘ / Ctrl S</kbd></button
                 >
               </div>
