@@ -175,9 +175,10 @@ and the page then reads "Overrides the container value".
 A new install starts **paused**, so nothing is processed yet. Open **http://localhost:8842/review/setup**
 and create your administrator account, then press **Start** in **Settings > General**.
 
-To keep your video files unchanged, first set **Output mode** to `sidecar` in **Settings > Output**.
-The subtitle is then saved beside the video instead of inside it. The rest of this lesson describes the
-default, `mux`.
+Choose where the subtitle goes with **Output mode** in **Settings > Output**. `sidecar` saves it beside
+the video and leaves the video unchanged. `mux` puts it inside the video file and is the default up to
+0.7.3. The rest of this lesson describes `mux`; with `sidecar`, look for a subtitle file beside the
+episode instead.
 
 In the log you will see, in order:
 

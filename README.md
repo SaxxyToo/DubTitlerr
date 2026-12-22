@@ -94,7 +94,7 @@ docker compose pull && docker compose up -d
 
 **5. Choose safe settings for a first try.** DubTitlerr starts paused, so nothing is processed yet.
 
-- **Settings > Output:** set **Output mode** to `sidecar`. Subtitles are then saved beside the video. The default, `mux`, rewrites the video file to put them inside it.
+- **Settings > Output:** make sure **Output mode** is `sidecar`, so subtitles are saved beside the video. The other choice, `mux`, rewrites the video file to put them inside it, and is the default up to 0.7.3.
 - **Settings > Schedule:** turn off **Sweep the whole library**, so only what you ask for is processed.
 - **Settings > Connections:** add your language model, test it, and select it for the repair and punctuation stages.
 
