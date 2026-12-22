@@ -175,3 +175,22 @@ def test_an_all_exhausted_chain_skips_the_call_fast(tmp_path, monkeypatch):
     quota_ledger.mark_exhausted("TEST_REPAIR_KEY", model=repair_http.MODEL)
     assert repair.llm_openai("P", None) == repair.LLM_UNREACHABLE
     assert calls == []
+
+
+def test_two_processes_never_lose_each_others_counts(tmp_path):
+    """The generate and merge loops write one file (#562)."""
+    import json
+    import subprocess
+    import sys
+
+    path = tmp_path / "quota.json"
+    code = """
+import sys
+from dubtitlerr.pipeline import quota_ledger
+for _ in range(60):
+    quota_ledger._update(sys.argv[2], lambda e: e.update(count=e.get("count", 0) + 1), path=sys.argv[1], day="d")
+"""
+    procs = [subprocess.Popen([sys.executable, "-c", code, str(path), key]) for key in ("A", "B", "A")]
+    assert [p.wait() for p in procs] == [0, 0, 0]
+    keys = json.loads(path.read_text())["keys"]
+    assert (keys["A"]["count"], keys["B"]["count"]) == (120, 60)

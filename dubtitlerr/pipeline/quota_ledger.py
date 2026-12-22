@@ -31,7 +31,9 @@ Rules:
    day rollover; day-long legacy flags with no expiry do not.
 """
 
+import contextlib
 import datetime
+import fcntl
 import json
 import os
 import threading
@@ -106,11 +108,29 @@ def _write(path, day, keys):
         print(f"WARNING: quota ledger not saved ({type(exc).__name__})", flush=True)
 
 
+@contextlib.contextmanager
+def _ledger_lock(path):
+    """One writer at a time, threads and processes: both loops keep their counts in this file. A folder that cannot
+    hold a lock file costs the lock, never the call."""
+    with _LOCK:
+        try:
+            fd = os.open(path + ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+        except OSError:
+            yield
+            return
+        try:
+            with contextlib.suppress(OSError):
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)  # and with it the lock
+
+
 def _update(key_env, mutate, path=None, day=None, now=None):
     path = path or ledger_path()
     day = day or utc_day()
     # Name the bucket outside the ledger lock: aliases are resolved once against os.environ.
-    with _LOCK:
+    with _ledger_lock(path):
         keys = load(path, day, now=now)
         entry = keys.get(key_env)
         entry = dict(entry) if isinstance(entry, dict) else {}

@@ -182,3 +182,36 @@ def test_a_reset_keeps_what_a_person_accepted_and_refused():
     assert glossary.correct("Corin is here.", glossary.load_dict(new))[0] == "Korrin is here."
     assert set(new["review_rulings"]) == {"corin", "bolick"}, "a refused name is not asked about again"
     assert "auto" not in new["acquired"]
+
+
+def test_the_library_folder_or_a_season_never_counts_as_a_show(tmp_path):
+    _seed(_ep(tmp_path, SHOW, 1, 1))
+    _seed(_ep(tmp_path, "Other", 1, 1))
+    _seed(str(tmp_path / "media" / SHOW / "movie"))
+    _seed(str(tmp_path / "media" / SHOW / "Specials" / "s1"))
+    assert len(reset_state.stems_in_scope(SHOW, None)) == 3
+    assert reset_state.stems_in_scope("media", None) == []
+    assert reset_state.stems_in_scope(tmp_path.name, None) == []
+    for name in ("Season 01", "Specials", "..", "."):
+        with pytest.raises(SystemExit):
+            reset_state.main(["--show", name])
+
+
+def test_a_show_whose_name_starts_the_same_keeps_its_files(tmp_path):
+    names = ("Show.json", "Show.lastrun.json", "Show.json.bak-1", "Show.2.json", "Show.2.lastrun.json", "Show.json.lock")
+    for name in names:
+        (tmp_path / name).write_text("{}")
+    beside = [os.path.basename(f) for f in reset_state.glossary_files(str(tmp_path), "Show")[1]]
+    assert beside == ["Show.json.bak-1", "Show.lastrun.json"]
+
+
+def test_a_glossary_in_use_is_not_reset(tmp_path, monkeypatch):
+    monkeypatch.setenv("GLOSSARY_LOCK_WAIT", "0")
+    _seed(_ep(tmp_path, SHOW, 1, 1))
+    main = tmp_path / "gloss" / f"{SHOW}.json"
+    main.parent.mkdir()
+    main.write_text('{"show": "x", "names": ["A"]}')
+    with reset_state.glossary_lock.locked(str(main), "webui"), pytest.raises(SystemExit):
+        reset_state.run(_args(tmp_path, glossary=True, apply=True))
+    assert json.loads(main.read_text())["names"] == ["A"]
+    assert store.exists(_ep(tmp_path, SHOW, 1, 1), "conf")

@@ -45,6 +45,9 @@ import sqlite3
 import sys
 
 from dubtitlerr.core import artifact_store
+from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write_bytes
+from dubtitlerr.glossary import glossary_lock
+from dubtitlerr.glossary.review_policy import SIDECAR
 
 AUDIO_KINDS = ("words", "silence", "cuts")  # made from the audio; kept unless --transcripts
 STAMP_KIND = "done"
@@ -52,18 +55,26 @@ GLOSSARY_KEEP = ("show", "wiki", "anilist_id", "verified")  # verified = names t
 HUMAN_MARKS = ("review", "human", "operator")  # record_decision signs entries "review" and rulings "operator"
 
 
+_SEASON = re.compile(r"(?i)season\b.*|specials?|s\d+")
+
+
 def season_dir(season: int) -> str:
     return f"Season {season:02d}"
 
 
 def stems_in_scope(show: str, season: int | None, path: str | None = None) -> list[str]:
-    """Stored stems under ``<root>/<show>/[Season NN/]``, matched on whole path segments."""
+    """Stored stems under ``<root>/<show>/[Season NN/]``, matched on whole path segments.
+
+    The show folder holds the episode or its season folder. A folder further up (the library itself) matches
+    nothing, or its name would reset every show in it."""
     out = []
     for stem in artifact_store.stems(path=path):
         parts = stem.split("/")
         if show not in parts:
             continue
-        i = parts.index(show)
+        i = len(parts) - 1 - parts[::-1].index(show)
+        if len(parts) > i + 2 and not _SEASON.fullmatch(parts[i + 1]):
+            continue
         if season is not None and (len(parts) < i + 3 or parts[i + 1] != season_dir(season)):
             continue
         out.append(stem)
@@ -127,10 +138,10 @@ def clean_glossary(doc: dict) -> tuple[dict, dict]:
 def glossary_files(glossary_dir: str, show: str) -> tuple[str, list[str]]:
     """(the glossary file, the files beside it that belong to this show)."""
     main = os.path.join(glossary_dir, show + ".json")
-    beside = []
-    for f in glob.glob(os.path.join(glob.escape(glossary_dir), glob.escape(show) + ".*")):
-        if f != main and not f.endswith(".lock"):
-            beside.append(f)
+    found = [f for f in glob.glob(os.path.join(glob.escape(glossary_dir), glob.escape(show) + ".*")) if f != main]
+    # "Show.2.json" is the glossary of a show called "Show.2", not a file of "Show".
+    others = tuple(f[: -len("json")] for f in found if f.endswith(".json") and not SIDECAR.search(os.path.basename(f)))
+    beside = [f for f in found if not f.endswith(".lock") and not f.startswith(others)]
     return main, sorted(beside)
 
 
@@ -196,14 +207,15 @@ def run(args, path: str | None = None) -> dict:
         gdir = os.path.join(args.backup, "glossaries")
         os.makedirs(gdir, exist_ok=True)
         main, beside = glossary_files(args.glossary_dir, args.show)
-        shutil.copy2(main, gdir)
-        for f in beside:
-            shutil.move(f, os.path.join(gdir, os.path.basename(f)))
-        new, _ = clean_glossary(json.load(open(main)))  # noqa: SIM115
-        tmp = main + ".reset-tmp"
-        with open(tmp, "w") as fh:
-            json.dump(new, fh, indent=2, ensure_ascii=False)
-        os.replace(tmp, main)
+        with glossary_lock.locked(main, "reset") as got:
+            if not got:
+                raise SystemExit("the glossary is in use; nothing was reset. Pause processing, then use a new --backup folder")
+            shutil.copy2(main, gdir)
+            for f in beside:
+                shutil.move(f, os.path.join(gdir, os.path.basename(f)))
+            with open(main, encoding="utf-8") as fh:
+                new, _ = clean_glossary(json.load(fh))
+            atomic_write_bytes(main, json.dumps(new, indent=2, ensure_ascii=False).encode("utf-8"), mode=MODE_KEEP)
 
     for stem, kind in plan["delete"]:
         artifact_store.delete(stem, kind, path=path)
@@ -227,7 +239,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.apply and not args.backup:
         ap.error("--apply needs --backup DIR")
-    if not re.search(r"\S", args.show) or "/" in args.show:
+    if not re.search(r"\S", args.show) or "/" in args.show or args.show in (".", "..") or _SEASON.fullmatch(args.show):
         ap.error("--show is one folder name")
     print(json.dumps(run(args), indent=2))
     return 0

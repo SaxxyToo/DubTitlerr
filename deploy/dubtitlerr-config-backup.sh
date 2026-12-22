@@ -25,6 +25,13 @@ set -eu
 : "${RETAIN_DAYS:=14}"
 COPY_TO=${COPY_TO:-}
 
+# Absolute and without a trailing slash, or the nesting check below can be walked around.
+CONFIG_DIR=$(cd "$CONFIG_DIR" && pwd)
+case "$BACKUP_DIR" in
+/*) : ;;
+*) BACKUP_DIR="$PWD/$BACKUP_DIR" ;;
+esac
+
 STAMP=$(date +%Y%m%d-%H%M%S)
 OUT="$BACKUP_DIR/$STAMP"
 
@@ -63,7 +70,8 @@ if [ -f "$CONFIG_DIR/artifacts.db" ]; then
         echo "FATAL: sqlite3 is required to snapshot $CONFIG_DIR/artifacts.db consistently" >&2
         exit 1
     fi
-    sqlite3 "$CONFIG_DIR/artifacts.db" ".backup '$OUT/artifacts.db'"
+    # From inside $OUT: a quote in the folder's name would otherwise end sqlite3's own quoting.
+    (cd "$OUT" && sqlite3 "$CONFIG_DIR/artifacts.db" ".backup 'artifacts.db'")
     chmod 600 "$OUT/artifacts.db" 2>/dev/null || true
     # .backup copies pages without validating them, so a damaged store would be snapshotted
     # "successfully" every night until retention had replaced every good copy. Check the
@@ -84,6 +92,15 @@ fi
 rsync -a \
     --exclude 'artifacts.db' --exclude 'artifacts.db-wal' --exclude 'artifacts.db-shm' \
     "$CONFIG_DIR/" "$OUT/"
+# rsync gave $OUT the config folder's date. After an idle stretch that is past the retention below, and the
+# snapshot just made would be the first one pruned.
+touch "$OUT"
+
+# The mirror first: older local snapshots go only once the new one is safe in both places.
+if [ -n "$COPY_TO" ]; then
+    rsync -a "$OUT/" "$COPY_TO/$STAMP/"
+    echo "mirrored to $COPY_TO/$STAMP/"
+fi
 
 # Retention: only the dated directories this script writes, never anything else in BACKUP_DIR.
 old_snapshots=$(find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -name '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-*' -mtime +"$RETAIN_DAYS")
@@ -93,10 +110,5 @@ if [ -n "$old_snapshots" ]; then
     done
 fi
 printf 'pruned: %s snapshot(s) older than %sd\n' "$(printf '%s' "$old_snapshots" | grep -c . || true)" "$RETAIN_DAYS"
-
-if [ -n "$COPY_TO" ]; then
-    rsync -a "$OUT/" "$COPY_TO/$STAMP/"
-    echo "mirrored to $COPY_TO/$STAMP/"
-fi
 
 echo "backup complete: $OUT"

@@ -271,3 +271,8 @@ def test_real_file_survives_a_round_trip():
         assert len(first) == len(second)
         for was, now in zip(first, second):
             assert abs(now - was) <= max(0.01 * abs(was), 0.01), (old, new)
+
+
+def test_a_malformed_number_is_left_alone_and_the_rest_still_scales():
+    text = r"{\fs12..3\blur1+2\fs20}hi"
+    assert r.resample_font_tags(text, (640, 360), (1920, 1080)) == r"{\fs12..3\blur1+2\fs60}hi"

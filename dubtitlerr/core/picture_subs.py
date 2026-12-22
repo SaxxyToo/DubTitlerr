@@ -57,6 +57,10 @@ class PictureTrack:
     lines: tuple | None
 
 
+MAX_PIXELS = 4096 * 4096
+LAST_MS = 3000  # how long the last caption shows when the file never takes it down
+
+
 @dataclass
 class _Picture:
     start: int
@@ -104,7 +108,7 @@ def _rows(data, width, height):
                     break
                 color = data[i]
                 i += 1
-        row += bytes((color,)) * run
+        row += bytes((color,)) * min(run, width - len(row))  # nothing past the edge is shown
     return rows
 
 
@@ -153,6 +157,9 @@ def decode(data):
             obj = seg[0] << 8 | seg[1]
             if seg[3] & 0x80 and len(seg) >= 11:
                 width, height = struct.unpack(">HH", seg[7:11])
+                if width * height > MAX_PIXELS:  # no real screen: damaged data
+                    objects.pop(obj, None)
+                    continue
                 objects[obj] = (width, height, bytearray(seg[11:]))
                 if current:
                     current["new"] = True
@@ -179,6 +186,8 @@ def decode(data):
                 close(current["ms"])
             shown = {**current, "strength": strength, "pictures": pictures} if pictures else None
             current = None
+    if shown:  # the file ends while a caption is on screen
+        close(shown["ms"] + LAST_MS)
     return [p for p in out if p.end - p.start >= MIN_MS]
 
 
