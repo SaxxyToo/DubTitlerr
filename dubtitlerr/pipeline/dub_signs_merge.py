@@ -45,6 +45,7 @@ from collections import Counter
 import pysubs2
 
 from dubtitlerr.core import names
+from dubtitlerr.core import song_spans as song_spans_core
 from dubtitlerr.core.atomic_file import atomic_write_bytes
 from dubtitlerr.core.common import (
     KARAOKE,
@@ -798,98 +799,186 @@ def _dubtitles_style(play_y, fontname):
 
 
 LYRICS_STYLE = "Lyrics"
-LYRIC_MIN_MS = 500  # shorter events are animation frames, not a line anyone reads
-LYRIC_REPEAT_GAP_MS = 500  # the same text again this soon is another layer or frame of one line
+SIGNS_STYLE = "Signs"
+TOP_MIN_MS = 500  # shorter events are animation frames, not a line anyone reads
+TOP_REPEAT_GAP_MS = 500  # the same text again this soon is another layer or frame of one line
+SIGN_TOGETHER_MS = 300  # pieces that appear this close together are one sign, typeset in parts
+SIGN_MAX_AT_ONCE = 2  # blocks at the top at one time; more would cover the picture
+SIGN_MAX_CHARS = 600  # Attack on Titan's info cards run to 460; a longer block is a page of props
+SIGN_LONG_CHARS = 120  # from here the block is set smaller, so an info card stays a few lines
+# A signs track has a line under few dub cards; one under this share of them is full dialogue
+# with a misleading title (Demon Slayer: one "signs" track holds 537 lines).
+SIGN_DIALOGUE_SHARE = 0.4
+_ENGLISH_LYRIC = re.compile(r"(?:^|[^a-z])(?:tl|tlt)(?=$|[^a-z])|(?:op|ed)\d*tlt?(?=$|[^a-z])", re.I)  # "Op TL", "EDTL"
+_PLACE_Y = re.compile(r"\\(?:pos|move)\(\s*[-\d.]+\s*,\s*([-\d.]+)")
+
+
+def _merge_repeats(rows):
+    """``[start, end, text, y]`` rows with one entry per showing: layers and frames of a text join."""
+    out, last = [], {}
+    for start, end, text, y in sorted(rows, key=lambda r: r[:3]):
+        seen = last.get(text)
+        if seen and start <= seen[1] + TOP_REPEAT_GAP_MS:
+            seen[1] = max(seen[1], end)
+        else:
+            last[text] = [start, end, text, y]
+            out.append(last[text])
+    return [r for r in out if r[1] - r[0] >= TOP_MIN_MS]
+
+
+def _visible(ev):
+    """The event's readable text on one line, or "" for a drawing, a comment or no Latin text."""
+    text = " ".join(ev.plaintext.split())
+    return text if not ev.is_drawing and not ev.is_comment and _is_latin(text) else ""
+
+
+def _sign_lines(ev):
+    """The event's readable lines. A line of one or two repeated letters is a texture drawn with a
+    symbol font ("bbbbbbbb" under Attack on Titan's info cards), not text."""
+    lines = [" ".join(ln.split()) for ln in ev.plaintext.split("\n")]
+    return [ln for ln in lines if ln and not (len(ln) >= 5 and len({c for c in ln.lower() if c.isalnum()}) <= 2)]
+
+
+def _flow(lines):
+    """Join a sign's typeset lines into sentences, so a paragraph wraps to the screen. A line with
+    no closing mark before a capital or a digit is a heading, and keeps its own line."""
+    out = []
+    for ln in lines:
+        if out and (out[-1][-1] in ".,;:!?-\u2026\u2014" or ln[0].islower()):
+            out[-1] += " " + ln
+        else:
+            out.append(ln)
+    return out
+
+
+def _english_lyric_style(style):
+    return _song_lang_hint(style) == "english" or bool(_ENGLISH_LYRIC.search(style or ""))
 
 
 def plain_lyrics(events):
-    """``[(start, end, text)]``: the release's English lyric lines, each once, in time order.
+    """``[(start, end, text)]``: one track's English lyric lines, each once, in time order.
 
-    Only styles the release itself labels English ("ED01 Eng", "OP - English") count. A lyric is
-    drawn as many events -- outline layers, clipped colour bands, frames -- so repeats of one text
-    merge into one line, and drawings go. A style that is mostly single words is a song animated
-    word by word: only its whole lines are kept. A piece of a longer line on screen at the same
-    time is dropped."""
+    Only styles the release itself labels English ("ED01 Eng", "OP - English", "Op TL") count. A
+    lyric is drawn as many events -- outline layers, clipped colour bands, frames -- so repeats of
+    one text merge into one line, and drawings go. A style that is mostly single words is a song
+    animated word by word: only its whole lines are kept. A piece of a longer line on screen at the
+    same time is dropped."""
     by_style = {}
     for ev in events:
-        text = " ".join(ev.plaintext.split())
-        if text and not ev.is_drawing and not ev.is_comment and _song_lang_hint(ev.style) == "english" and _is_latin(text):
-            by_style.setdefault(ev.style, []).append((int(ev.start), int(ev.end), text))
+        text = _visible(ev)
+        if text and SONG_FAMILY_STYLE.search(ev.style or "") and _english_lyric_style(ev.style):
+            by_style.setdefault(ev.style, []).append((int(ev.start), int(ev.end), text, 0))
     lines = []
     for rows in by_style.values():
-        texts = {t for _a, _b, t in rows}
+        texts = {r[2] for r in rows}
         word_by_word = sum(" " not in t for t in texts) * 2 > len(texts)
-        open_line = {}
-        for start, end, text in sorted(rows):
-            if word_by_word and " " not in text:
-                continue
-            last = open_line.get(text)
-            if last and start <= last[1] + LYRIC_REPEAT_GAP_MS:
-                last[1] = max(last[1], end)
-            else:
-                open_line[text] = [start, end, text]
-                lines.append(open_line[text])
-    lines = [ln for ln in lines if ln[1] - ln[0] >= LYRIC_MIN_MS]
-    out = []
+        lines += _merge_repeats([r for r in rows if " " in r[2] or not word_by_word])
+    out = set()
     for a in lines:
-        piece = any(b is not a and a[2] in b[2] and len(a[2]) < len(b[2]) and a[0] < b[1] and b[0] < a[1] for b in lines)
-        if not piece and tuple(a) not in out:
-            out.append(tuple(a))
+        if not any(a[2] in b[2] and len(a[2]) < len(b[2]) and a[0] < b[1] and b[0] < a[1] for b in lines):
+            out.add((a[0], a[1], a[2]))
     return sorted(out)
 
 
-def _release_songs(video):
-    """Every song-family event in the tracks the signs merge would read (dub-titled ones skipped)."""
-    songs = []
+def plain_signs(events, cards):
+    """``[(start, end, text)]``: one track's translated on-screen text, as plain blocks.
+
+    Signs, letters, titles, info cards. Pieces that appear together are one sign typeset in parts,
+    so they join, top to bottom. ``cards`` are the dub's: a track with a line under too many of
+    them is dialogue whatever its title says, and gives nothing."""
+    rows = []
+    for ev in events:
+        text = "\n".join(_sign_lines(ev)) if _visible(ev) else ""
+        if len(text) < 2 or SONG_FAMILY_STYLE.search(ev.style or "") or _song_lang_hint(ev.style) in ("romaji", "kanji"):
+            continue
+        if (
+            KARAOKE.search(ev.text)
+            or song_spans_core.is_lyric_shaped(text)
+            and re.search(r"song|lyric|karaoke", ev.style or "", re.I)
+        ):
+            continue  # sung romaji in a style just called "Song"
+        y = _PLACE_Y.search(ev.text)
+        rows.append((int(ev.start), int(ev.end), text, float(y[1]) if y else 0.0))
+    pieces = _merge_repeats(rows)
+    spans = [(r[0], r[1]) for r in pieces]
+    if cards and sum(_overlaps_any(c.start, c.end, spans) for c in cards) > SIGN_DIALOGUE_SHARE * len(cards):
+        return []
+    blocks = []
+    for piece in pieces:
+        if blocks and piece[0] - blocks[-1][0][0] <= SIGN_TOGETHER_MS:
+            blocks[-1].append(piece)
+        else:
+            blocks.append([piece])
+    out = []
+    for block in blocks:
+        parts = [r[2] for r in sorted(block, key=lambda r: r[3])]
+        parts = [t for t in parts if not any(t != u and t in u for u in parts)]
+        text = "\\N".join(_flow([ln for t in dict.fromkeys(parts) for ln in t.split("\n")]))
+        start, end = block[0][0], max(r[1] for r in block)
+        if len(text) <= SIGN_MAX_CHARS and sum(b > start for _a, b, _t in out) < SIGN_MAX_AT_ONCE:
+            out.append((start, end, text))
+    return out
+
+
+def _release_tracks(video):
+    """The kept events of each track the signs merge would read (dub-titled ones are skipped)."""
+    tracks = []
     dedicated = signs_track_dedicated(video, SUB_LANGS)
     for idx in signs_sub_streams(video, SUB_LANGS):
         with tempfile.TemporaryDirectory() as td:
             ex = os.path.join(td, "s.ass")
             if extract(video, idx, ex):
-                songs += [ev for ev in pysubs2.load(ex).events if keep_event(ev, not dedicated, dedicated)]
-    return [ev for ev in songs if SONG_FAMILY_STYLE.search(ev.style or "")]
+                tracks.append([ev for ev in pysubs2.load(ex).events if keep_event(ev, not dedicated, dedicated)])
+    return tracks
 
 
-def apply_songs(video, srt, out_ass):
-    """Songs with SIGNS_MERGE off (#479). Returns ``(dropped cards, lyric lines)``.
+def _fullest(options):
+    """The option with the most text. A video can hold six releases' versions of the same signs
+    (Attack on Titan): one is shown, never all of them on top of each other."""
+    return max(options, key=lambda lines: sum(len(t) for _a, _b, t in lines), default=[])
 
-    Whisper's lines inside a song go, and the release's plain English lyrics show at the top in
-    their place. The merge has always done both, but it is off by default (#425), so by default
-    neither happened. The same rule decides which cards go, with one stricter condition: a release
-    with no reference dialogue is left alone, because nothing there tells a spoken line from a lyric.
 
-    An episode with lyrics becomes a small .ass (``Dubtitles`` + ``Lyrics``), because every later
-    stage reads each line of an .srt as dialogue. Any other keeps its .srt, whose remaining blocks
-    are only renumbered. No kept card's text or timing changes."""
-    songs = _release_songs(video)
-    spans = _song_spans(songs)
-    if not spans:
-        return 0, 0
+def apply_songs_and_signs(video, srt, out_ass):
+    """Songs and on-screen text with SIGNS_MERGE off (#479). ``(dropped cards, lyrics, signs)``.
+
+    Whisper's lines inside a song go. The release's plain English lyrics and its translated
+    on-screen text show at the top, without the typesetting that made the full merge a problem
+    (#425: 8,000-14,000 events an episode). Cards are only dropped when the release has reference
+    dialogue: without it, nothing tells a spoken line from a lyric.
+
+    An episode with anything at the top becomes a small .ass (``Dubtitles``, ``Lyrics``,
+    ``Signs``), because every later stage reads each line of an .srt as dialogue. Any other keeps
+    its .srt, whose remaining blocks are only renumbered. No kept card's text or timing changes."""
+    tracks = _release_tracks(video)
+    cards = [ev for ev in pysubs2.load(srt) if not ev.is_comment]
+    signs = _fullest([plain_signs(t, cards) for t in tracks])
+    spans = _song_spans([ev for t in tracks for ev in t])
+    keep, lyrics = [True] * len(cards), []
+    spoken = _reference_dialogue_ms(video) if spans else []
+    if spoken:
+        keep, _in_song = _song_card_keep(cards, spans, spoken)
+        if not any(keep):
+            keep = [True] * len(cards)
+        else:
+            lyrics = _fullest([plain_lyrics(t) for t in tracks])
+    elif spans:
+        log("  song cards left alone: no reference dialogue to tell a line from a lyric")
+    dropped = keep.count(False)
+    if lyrics or signs:
+        _write_top_ass(video, [ev for ev, k in zip(cards, keep) if k], lyrics, signs, out_ass)
+        os.remove(srt)
+        return dropped, len(lyrics), len(signs)
+    if not dropped:
+        return 0, 0, 0
     with open(srt, encoding="utf-8") as f:
         blocks = re.split(r"\n\s*\n", f.read().strip())
-    cards = [ev for ev in pysubs2.load(srt) if not ev.is_comment]
-    spoken = _reference_dialogue_ms(video)
-    if not spoken:
-        log("  songs left alone: no reference dialogue to tell a line from a lyric")
-        return 0, 0
-    keep, _in_song = _song_card_keep(cards, spans, spoken)
-    dropped = keep.count(False)
-    if dropped == len(cards):
-        return 0, 0
-    lyrics = plain_lyrics(songs)
-    if lyrics:
-        _write_lyrics_ass(video, [ev for ev, k in zip(cards, keep) if k], lyrics, out_ass)
-        os.remove(srt)
-        return dropped, len(lyrics)
-    if not dropped:
-        return 0, 0
     if len(blocks) != len(cards):
         log("  song cards left in place: the .srt does not split into one block per card")
-        return 0, 0
+        return 0, 0, 0
     kept = [b.split("\n", 1)[1] for b, k in zip(blocks, keep) if k]
     atomic_write_bytes(srt, "".join(f"{n}\n{b}\n\n" for n, b in enumerate(kept, 1)))
     _own(srt)
-    return dropped, 0
+    return dropped, 0, 0
 
 
 def _own(path):
@@ -899,8 +988,8 @@ def _own(path):
         log(f"chown failed for {path}: {e}")
 
 
-def _write_lyrics_ass(video, cards, lyrics, out_ass):
-    """The dub cards at the bottom and the lyric lines at the top, in the video's own space."""
+def _write_top_ass(video, cards, lyrics, signs, out_ass):
+    """The dub cards at the bottom, lyrics and on-screen text at the top, in the video's own space."""
     width, height = video_size(video) or (1920, 1080)
     subs = pysubs2.SSAFile()
     subs.info.update({"PlayResX": str(width), "PlayResY": str(height), "WrapStyle": "0", "ScaledBorderAndShadow": "yes"})
@@ -909,12 +998,16 @@ def _write_lyrics_ass(video, cards, lyrics, out_ass):
     top = dub.copy()
     top.alignment, top.italic, top.bold = pysubs2.Alignment.TOP_CENTER, True, False
     top.fontsize = int(dub.fontsize * 0.85)
-    subs.styles["Dubtitles"], subs.styles[LYRICS_STYLE] = dub, top
+    subs.styles["Dubtitles"], subs.styles[LYRICS_STYLE], subs.styles[SIGNS_STYLE] = dub, top, top.copy()
     for ev in cards:
         ev.style, ev.layer = "Dubtitles", 0
         subs.events.append(ev)
     for start, end, text in lyrics:
         subs.events.append(pysubs2.SSAEvent(start=start, end=end, text=text, style=LYRICS_STYLE, layer=1))
+    for start, end, text in signs:
+        if len(text) > SIGN_LONG_CHARS:
+            text = f"{{\\fs{int(top.fontsize * 0.75)}}}{text}"
+        subs.events.append(pysubs2.SSAEvent(start=start, end=end, text=text, style=SIGNS_STYLE, layer=1))
     subs.sort()
     atomic_write_bytes(out_ass, subs.to_string("ass"))
     _own(out_ass)
@@ -1161,11 +1254,11 @@ def process_one(srt):
                 write_stage(stem, "signs", "build-error", "stale-ass")
                 return "build-error"
         try:
-            dropped, lyrics = apply_songs(video, srt, out_ass)
-            if dropped or lyrics:
-                log(f"  songs: dropped {dropped} whisper card(s), showing {lyrics} lyric line(s)")
+            dropped, lyrics, signs = apply_songs_and_signs(video, srt, out_ass)
+            if dropped or lyrics or signs:
+                log(f"  dropped {dropped} whisper card(s) inside songs; at the top: {lyrics} lyric line(s), {signs} sign(s)")
         except Exception as e:  # noqa: BLE001 - an unreadable track must not hold back the dialogue
-            log(f"WARNING: songs not checked ({type(e).__name__})")
+            log(f"WARNING: songs and signs not checked ({type(e).__name__})")
         write_stage(stem, "signs", "ok", "disabled")
         return "disabled"
     part = out_ass + ".part"
