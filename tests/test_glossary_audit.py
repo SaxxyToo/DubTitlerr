@@ -294,7 +294,7 @@ def test_the_nightly_sweep_runs_the_audit():
     text = open(os.path.join(root, "gen_loop.sh"), encoding="utf-8").read()
     assert "#### GLOSSARY AUDIT" in text
     assert "dubtitlerr.glossary.glossary_audit" in text
-    assert 'glossary_audit "$_ps_gloss" --fix' in text, "the sweep ACTS (P24), it does not just report"
+    assert 'glossary_audit "$_ps_gloss" </dev/null' in text, "the sweep reports; only a person removes an entry (#450)"
     assert text.index("#### VERIFY") < text.index("#### GLOSSARY AUDIT")
 
 

@@ -17,6 +17,12 @@ import pytest
 from dubtitlerr.core import common
 
 
+@pytest.fixture(autouse=True)
+def approved_glossary(monkeypatch):
+    """These runs have no glossary file; the approval hold (#450) has its own tests."""
+    monkeypatch.setattr(generate.approval, "held", lambda path: "")
+
+
 def _stub_faster_whisper():
     """generate.py imports faster_whisper at module scope; it only exists in the CUDA image."""
     if "faster_whisper" in sys.modules:

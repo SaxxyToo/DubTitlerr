@@ -58,6 +58,9 @@ GLOSSARIES = {
     },
     "Paper Moon": {"show": "Paper Moon"},
 }
+# Approved, so a page test sees no banner unless it asks for one through /__test/approval.
+for _cfg in GLOSSARIES.values():
+    _cfg["approval"] = {"state": "approved", "at": "2026-12-01T00:00:00+00:00", "by": "user:fixture"}
 
 
 def main():
@@ -276,20 +279,18 @@ def main():
                     (base / "schedule.json").unlink(missing_ok=True)
                     for show in ("Neon Harbor", "Paper Moon"):
                         (glossary_dir / f"{show}.json").write_text(json.dumps(GLOSSARIES[show]))
-                    os.environ.pop("GLOSSARY_APPROVAL", None)
                     return self._send(200, {"ok": True})
                 if self.path == "/__test/approval" and self.headers.get("X-Api-Key") == "browser-fixture-token":
-                    # #450: approval on, and Paper Moon gets two names the wiki and a person agree on plus
+                    # #450: an unapproved Paper Moon with two names the wiki and a person agree on plus
                     # one learned proposal, so the page has a banner, source tags and something to accept.
                     from dubtitlerr.glossary import glossary as gl
 
-                    os.environ["GLOSSARY_APPROVAL"] = "1"
                     cfg = {
                         "show": "Paper Moon",
                         "names": ["Mira", "Toma"],
                         "phrases": [],
                         "verified": ["Mira"],
-                        "hard_fixes": {},
+                        "hard_fixes": {"Kestral Harbour": "Kestrel Harbor"},
                         "flagged": {"Kestrel": gl.proposal("Kestrel")},
                     }
                     (glossary_dir / "Paper Moon.json").write_text(json.dumps(cfg))

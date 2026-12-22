@@ -162,7 +162,7 @@ def test_generate_only_re_digimon_names_with_brackets_and_spaces(tmp_path, monke
 
 
 def test_an_unapproved_glossary_holds_every_episode(tmp_path, monkeypatch, capsys):
-    """#450: with GLOSSARY_APPROVAL on, generate touches nothing until the show's glossary is approved."""
+    """#450: generate touches nothing until the show's glossary is approved."""
     from dubtitlerr.glossary import approval
 
     _create_episodes(tmp_path, 3)

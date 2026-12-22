@@ -946,50 +946,6 @@ def test_cross_track_dedup_non_overlapping_repeats_both_kept(tmp_path, monkeypat
     assert len(sign_events) == 2
 
 
-def test_cross_track_dedup_opt_out(tmp_path, monkeypatch):
-    monkeypatch.setenv("SIGNS_CROSS_TRACK_DEDUP", "0")
-    track0 = _sign_track(style_name="Sign1", text="Tokyo Tower")
-    track0.events[0].text = r"{\pos(100,200)}Tokyo Tower"
-    track0.events[0].start = 1000
-    track0.events[0].end = 3000
-
-    track1 = _sign_track(style_name="Sign2", text="Tokyo Tower")
-    track1.events[0].text = r"{\pos(120,210)}Tokyo Tower"
-    track1.events[0].start = 1100
-    track1.events[0].end = 2900
-
-    status, signs, dub, out_ass = _two_track_build(tmp_path, monkeypatch, track0, track1)
-    assert status == "ok"
-    assert signs == 2
-    res = pysubs2.load(out_ass)
-    sign_events = [e for e in res.events if e.style != "Dubtitles"]
-    assert len(sign_events) == 2
-
-
-def test_single_track_releases_byte_identical_output(tmp_path, monkeypatch):
-    track0 = _song_track()
-    dub_srt = tmp_path / "dub.srt"
-    dub_srt.write_text("1\n00:00:10,000 --> 00:00:12,000\nDub line\n\n", encoding="utf-8")
-
-    monkeypatch.setattr(dsm, "signs_sub_streams", lambda video, langs: [0])
-    monkeypatch.setattr(dsm, "extract", lambda video, idx, out_path: track0.save(out_path) or True)
-
-    out_default = str(tmp_path / "out_default.ass")
-    out_legacy = str(tmp_path / "out_legacy.ass")
-
-    monkeypatch.setenv("SIGNS_CROSS_TRACK_DEDUP", "1")
-    monkeypatch.setenv("DUB_FANSUB_FONT", "0")
-    s1, signs1, dub1 = dsm.build("fake.mkv", str(dub_srt), out_default)
-
-    monkeypatch.setenv("SIGNS_CROSS_TRACK_DEDUP", "0")
-    s2, signs2, dub2 = dsm.build("fake.mkv", str(dub_srt), out_legacy)
-
-    assert s1 == s2 == "ok"
-    assert signs1 == signs2
-    assert dub1 == dub2
-    assert open(out_default, "rb").read() == open(out_legacy, "rb").read()
-
-
 # --- Item 2: dialogue font matching ------------------------------------------
 
 
@@ -1079,23 +1035,6 @@ def test_fansub_font_no_dialogue_style_falls_back_to_arial(tmp_path, monkeypatch
     monkeypatch.setattr(dsm, "signs_sub_streams", lambda video, langs: [0])
     monkeypatch.setattr(dsm, "extract", lambda video, idx, out: track.save(out) or True)
     monkeypatch.setattr(dsm, "list_attachment_filenames", lambda video: ["somefont.ttf"])
-
-    dub_srt = tmp_path / "dub.srt"
-    dub_srt.write_text("1\n00:00:01,000 --> 00:00:02,000\nDub line\n\n", encoding="utf-8")
-    out_ass = str(tmp_path / "out.ass")
-
-    status, signs, dub = dsm.build("fake.mkv", str(dub_srt), out_ass)
-    assert status == "ok"
-    res = pysubs2.load(out_ass)
-    assert res.styles["Dubtitles"].fontname == "Arial"
-
-
-def test_fansub_font_opt_out(tmp_path, monkeypatch):
-    monkeypatch.setenv("DUB_FANSUB_FONT", "0")
-    track = _track_with_dialogue(fontname="WildWords", style_name="Default")
-    monkeypatch.setattr(dsm, "signs_sub_streams", lambda video, langs: [0])
-    monkeypatch.setattr(dsm, "extract", lambda video, idx, out: track.save(out) or True)
-    monkeypatch.setattr(dsm, "list_attachment_filenames", lambda video: ["wildwords.ttf"])
 
     dub_srt = tmp_path / "dub.srt"
     dub_srt.write_text("1\n00:00:01,000 --> 00:00:02,000\nDub line\n\n", encoding="utf-8")

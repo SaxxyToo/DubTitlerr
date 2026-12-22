@@ -350,26 +350,34 @@ def test_propose_flags_an_ordinary_english_word(monkeypatch):
     assert by["Name"]["bound"] == 0.0
 
 
-def test_apply_proposals_writes_hard_fixes_and_provenance():
+def test_apply_proposals_queues_a_fix_for_a_person():
     gloss = {"show": "One Pace", "names": ["Luffy"], "hard_fixes": {"zolo": "Zoro"}}
-    props = [
-        {
-            "variant": "Syrahose",
-            "canonical": "Shirahoshi",
-            "variant_count": 2,
-            "canonical_count": 56,
-            "score": 0.755,
-            "verdict": "apply",
-            "reason": "dominant",
-            "bound": 0.883,
-        }
-    ]
-    g = ga.apply_proposals(gloss, props, run_id="run1")
-    assert g["hard_fixes"]["Syrahose"] == "Shirahoshi"
-    assert g["hard_fixes"]["zolo"] == "Zoro"  # curated entries preserved
-    assert g["acquired"]["Syrahose"]["canonical"] == "Shirahoshi"
-    assert g["acquired"]["Syrahose"]["run"] == "run1"
-    assert gloss.get("acquired") is None  # input not mutated
+    g = ga.apply_proposals(gloss, [_prop("Syrahose", "Shirahoshi", "apply")], run_id="run1")
+    assert g["hard_fixes"] == {"zolo": "Zoro"} and not g.get("acquired")  # curated entries preserved, nothing written
+    assert g["flagged"]["Syrahose"]["reason"] == "awaiting-approval"
+    assert g["flagged"]["Syrahose"]["canonical"] == "Shirahoshi"
+    assert "flagged" not in gloss  # input not mutated
+
+
+def _approved(**extra):
+    return {"show": "S", "approval": {"state": "approved", "at": "t", "by": "user:owner"}, **extra}
+
+
+@pytest.mark.parametrize("verdict", ["apply", "flag", "known"])
+def test_an_approved_glossary_keeps_every_fix_it_was_approved_with(verdict):
+    """Approving covers the fixes an earlier run wrote. The next run must not take one out and ask again."""
+    acq = {"himel": {"canonical": "Himmel", "run": "run1"}}
+    gloss = _approved(hard_fixes={"himel": "Himmel"}, acquired=acq)
+    g = ga.apply_proposals(gloss, [_prop("himel", "Himmel", verdict)], run_id="run2")
+    assert g["hard_fixes"] == {"himel": "Himmel"} and g["acquired"] == acq
+    assert "flagged" not in g and "known" not in g
+
+
+def test_a_run_that_disagrees_with_an_approved_fix_asks_and_leaves_it():
+    gloss = _approved(hard_fixes={"himel": "Himmel"}, acquired={"himel": {"canonical": "Himmel", "run": "run1"}})
+    g = ga.apply_proposals(gloss, [_prop("himel", "Himeru", "apply")], run_id="run2")
+    assert g["hard_fixes"] == {"himel": "Himmel"}
+    assert g["flagged"]["himel"]["reason"] == ga.CONFLICTS_WITH_CURATED
 
 
 def test_apply_proposals_tags_episodes_keyed_on_canonical():
@@ -697,7 +705,7 @@ def test_acquire_write_failure_leaves_original_glossary_intact(tmp_path, monkeyp
     assert not (tmp_path / "One Pace.json.tmp").exists()
 
 
-def test_acquire_run_id_differs_when_title_content_differs(tmp_path, monkeypatch):
+def test_the_proposal_follows_the_wikis_spelling(tmp_path, monkeypatch):
     # "Kinemon" alone (never harvested as "Kin'emon"/"Kin-emon") hits the canonical-unseen
     # escape clause via the orthographic bar (reduce_form equal either way -- an apostrophe
     # vs a hyphen), so both runs still apply -- only the matched canonical spelling differs
@@ -723,9 +731,8 @@ def test_acquire_run_id_differs_when_title_content_differs(tmp_path, monkeypatch
     ga.acquire(str(gp_a), str(dir_a), apply=True)
     monkeypatch.setattr(ga.glossary_verify, "fetch_titles", lambda *a, **k: ["Kin-emon"])
     ga.acquire(str(gp_b), str(dir_b), apply=True)
-    run_a = json.loads(gp_a.read_text())["acquired"]["Kinemon"]["run"]
-    run_b = json.loads(gp_b.read_text())["acquired"]["Kinemon"]["run"]
-    assert run_a != run_b
+    kin = [json.loads(p.read_text())["flagged"]["Kinemon"]["canonical"] for p in (gp_a, gp_b)]
+    assert kin == ["Kin" + chr(0x27) + "emon", "Kin-emon"]
 
 
 def test_unmatched_lists_frequent_tokens_with_no_title_match():
@@ -1119,7 +1126,7 @@ def test_c2_acquire_never_reapplies_a_hard_fix_a_human_rejected(tmp_path, monkey
     assert g.get("known") == ["Smokey"]
 
 
-def test_c2_apply_proposals_clears_a_stale_known_when_verdict_flips_to_apply():
+def test_c2_accepting_a_proposal_clears_a_stale_known():
     gloss = {"known": ["Syrahose"]}
     props = [
         {
@@ -1134,8 +1141,8 @@ def test_c2_apply_proposals_clears_a_stale_known_when_verdict_flips_to_apply():
         }
     ]
     g = ga.apply_proposals(gloss, props, run_id="run2")
-    assert g["hard_fixes"]["Syrahose"] == "Shirahoshi"
-    assert "Syrahose" not in g.get("known", [])
+    assert g["flagged"]["Syrahose"]["reason"] == "awaiting-approval" and not g.get("hard_fixes")
+    assert ga.record_decision(g, "Syrahose", accept=True).get("known") is None  # accepting it clears the old "no"
 
 
 def test_c2_apply_proposals_clears_a_stale_hard_fix_when_verdict_flips_to_flag():
@@ -1600,13 +1607,13 @@ def test_end_to_end_admission_tagging_and_repair_weighting(tmp_path, monkeypatch
     on_disk_before = json.loads(gp.read_text())
     assert "episode_tags" not in on_disk_before and "hard_fixes" not in on_disk_before
 
-    # Apply run: writes hard_fixes, acquired (with admission_method), and episode_tags.
+    # Apply run: queues the fix (with admission_method) and writes episode_tags.
     applied = ga.acquire(str(gp), str(tmp_path), apply=True)
     assert applied["applied"] == 1
     assert set(applied["fallback_episodes"]) == {"S31E03"}  # S31E01 is partial, not fallback
     on_disk = json.loads(gp.read_text())
-    assert on_disk["hard_fixes"]["Hazzard"] == "Hazard"
-    assert on_disk["acquired"]["Hazzard"]["admission_method"] == "mixed"
+    assert on_disk["flagged"]["Hazzard"]["reason"] == "awaiting-approval" and not on_disk.get("hard_fixes")
+    assert on_disk["flagged"]["Hazzard"]["admission_method"] == "mixed"
     assert set(on_disk["episode_tags"]["hazard"]) == {"S31E01", "S31E02", "S31E03"}
 
     # Reload through the REAL glossary.load() path and confirm repair._glossary_terms
@@ -1722,7 +1729,7 @@ def test_acquire_sends_a_new_transcript_term_to_review_with_its_evidence(tmp_pat
     assert "Whitestrom" not in g.get("hard_fixes", {})
 
 
-def test_acquire_auto_applies_a_near_miss_of_a_name_from_an_independent_source(tmp_path, monkeypatch):
+def test_acquire_proposes_a_near_miss_of_a_name_from_an_independent_source(tmp_path, monkeypatch):
     gp = tmp_path / "One Pace.json"
     gp.write_text(json.dumps({"show": "One Pace", "names": ["Hazard"]}))
     _write_conf(tmp_path, "Ep01", ["We reached Hazzard at dawn.", "Then Hazzard burned."])
@@ -1731,9 +1738,9 @@ def test_acquire_auto_applies_a_near_miss_of_a_name_from_an_independent_source(t
     rep = ga.acquire(str(gp), str(tmp_path), apply=True)
     assert rep["applied"] == 1 and rep["scope"] == 1
     g = json.loads(gp.read_text())
-    assert g["hard_fixes"]["Hazzard"] == "Hazard"
-    assert g["acquired"]["Hazzard"]["settled_target"] == "Hazard"
-    assert g["acquired"]["Hazzard"]["scope"] == 1
+    flag = g["flagged"]["Hazzard"]
+    assert flag["reason"] == "awaiting-approval" and flag["canonical"] == flag["settled_target"] == "Hazard"
+    assert flag["scope"] == 1
 
 
 def test_review_items_carries_the_possessive_crossing_evidence():
@@ -1816,12 +1823,12 @@ def test_an_apply_verdict_agreeing_with_a_curated_fix_changes_nothing():
     assert not g.get("flagged")
 
 
-def test_acquire_written_fixes_are_still_replaced_and_removed():  # guard: unchanged behaviour
+def test_before_approval_an_old_automatic_fix_is_re_evaluated_not_kept():
     acq = {"A": {"canonical": "Old"}, "B": {"canonical": "Bee"}}
     gloss = {"show": "S", "hard_fixes": {"A": "Old", "B": "Bee"}, "acquired": acq}
     g = ga.apply_proposals(gloss, [_prop("A", "New", "apply"), _prop("B", "Bee", "flag", "share-too-close")], run_id="r2")
-    assert g["hard_fixes"] == {"A": "New"}
-    assert "B" not in g["acquired"] and g["flagged"]["B"]["reason"] == "share-too-close"
+    assert not g["hard_fixes"] and not g["acquired"]
+    assert g["flagged"]["A"]["canonical"] == "New" and g["flagged"]["B"]["reason"] == "share-too-close"
 
 
 def test_rejecting_a_flag_keeps_a_curated_hard_fix_and_does_not_mark_it_known():
@@ -1892,13 +1899,6 @@ def test_a_flag_verdict_keeps_a_case_variant_curated_key():
     g = ga.apply_proposals(gloss, [_prop("Zolo", "Devimon", "flag", "share-too-close")], run_id="r1")
     assert g["hard_fixes"] == {"zolo": "Zoro"}
     assert g["flagged"]["Zolo"]["reason"] == "conflicts-with-curated-fix"
-
-
-def test_replacing_an_acquire_written_fix_never_leaves_two_case_variants():
-    gloss = {"show": "S", "hard_fixes": {"zolo": "Old"}, "acquired": {"zolo": {"canonical": "Old", "run": "r0"}}}
-    g = ga.apply_proposals(gloss, [_prop("Zolo", "New", "apply")], run_id="r1")
-    assert g["hard_fixes"] == {"Zolo": "New"}
-    assert list(g["acquired"]) == ["Zolo"]
 
 
 def test_human_approved_fixes_are_protected_like_curated_ones():
@@ -1996,11 +1996,6 @@ def test_a_review_decision_finds_a_flag_whose_case_differs():
 # --- round 4: known is case-insensitive, null fields, settled records, stored-key case ---
 
 
-def test_an_apply_verdict_clears_a_case_variant_known_entry():
-    g = ga.apply_proposals({"show": "S", "known": ["edimon"]}, [_prop("Edimon", "Devimon", "apply")], run_id="r1")
-    assert "known" not in g and g["hard_fixes"] == {"Edimon": "Devimon"}
-
-
 def test_a_known_verdict_does_not_duplicate_a_case_variant():
     g = ga.apply_proposals({"show": "S", "known": ["edimon"]}, [_prop("Edimon", "Devimon", "known", "short-form")], run_id="r1")
     assert g["known"] == ["edimon"]
@@ -2022,7 +2017,8 @@ NULLS = {"known": None, "acquired": None, "flagged": None, "hard_fixes": None}
 
 def test_explicit_null_fields_do_not_crash_any_reader():
     assert ga._settled(dict(NULLS)) == set()
-    assert ga.apply_proposals(dict(NULLS), [_prop("Zolo", "Zoro", "apply")], run_id="r1")["hard_fixes"] == {"Zolo": "Zoro"}
+    out = ga.apply_proposals(dict(NULLS), [_prop("Zolo", "Zoro", "apply")], run_id="r1")
+    assert out["flagged"]["Zolo"]["canonical"] == "Zoro"
     ga.revert(dict(NULLS))  # must not raise
     g = {**NULLS, "flagged": {"Zolo": {"reason": "x", "canonical": "Zoro"}}}
     assert ga.record_decision(g, "Zolo", accept=True)["hard_fixes"] == {"Zolo": "Zoro"}

@@ -290,8 +290,8 @@ def test_main_appends_a_term_that_qualifies_on_bare_count_alone(tmp_path, monkey
         "I saw Brownbeard come.\nI saw Brownbeard leave.\nI saw Brownbeard sing.\nI saw Brownbeard's crew flee.",
         monkeypatch,
     )
-    assert out["names"] == ["Brownbeard"]
-    assert not out.get("flagged")
+    assert not out["names"] and list(out["flagged"]) == ["Brownbeard"]
+    assert out["flagged"]["Brownbeard"]["reason"] == "awaiting-approval"
 
 
 def test_main_never_clobbers_a_stronger_flagged_entry(tmp_path, monkeypatch):
@@ -668,7 +668,7 @@ def test_review_queue_lane_is_gated_too():
 def test_main_passes_lowercase_counts_through_and_reports_the_drop(tmp_path, monkeypatch, capsys):
     text = _cap("Charm") + "\n" + "a charm here\n" * 12 + _cap("Brownbeard")
     out = _run_main(tmp_path, text, monkeypatch)
-    assert out["names"] == ["Brownbeard"]
+    assert list(out["flagged"]) == ["Brownbeard"]
     assert "Charm" in capsys.readouterr().out, "the maintainer must be able to see what the gate removed"
 
 
@@ -832,7 +832,7 @@ def test_bootstrap_mines_delivered_episodes_when_no_glossary_exists(tmp_path, mo
 
     assert mine_glossary.main() == 0
     assert sorted(read) == ["Some Show - S01E01.mkv", "Some Show - S01E02.mkv"], "delivered episodes are mined"
-    assert json.loads(gpath.read_text())["names"] == ["Brownbeard"]
+    assert list(json.loads(gpath.read_text())["flagged"]) == ["Brownbeard"]
 
 
 # --- issue #319: the DEFAULT path auto-bootstraps a fileless show ------------------------
@@ -855,7 +855,7 @@ def test_the_default_path_creates_a_first_glossary_for_a_delivered_show(tmp_path
     assert sorted(read) == ["Some Show - S01E01.mkv", "Some Show - S01E02.mkv"], (
         "delivered episodes are mined when the show has no glossary"
     )
-    assert json.loads(gpath.read_text())["names"] == ["Brownbeard"], "the first glossary file exists"
+    assert list(json.loads(gpath.read_text())["flagged"]) == ["Brownbeard"], "the first glossary file exists"
     out = capsys.readouterr().out
     assert "probed 2 / mineable 2" in out
 
@@ -875,7 +875,8 @@ def test_the_default_path_keeps_the_new_episodes_only_window_once_a_glossary_exi
     assert sorted(read) == ["Some Show - S01E02.mkv", "Some Show - S01E03.mkv"], (
         "the delivered episode is skipped; only new episodes are mined"
     )
-    assert json.loads(gpath.read_text())["names"] == ["Zoro", "Brownbeard"], "additive only: the curated name survives"
+    doc = json.loads(gpath.read_text())
+    assert doc["names"] == ["Zoro"] and list(doc["flagged"]) == ["Brownbeard"], "the curated name survives; the new one waits"
 
 
 def test_a_zero_mineable_default_sweep_writes_nothing_and_logs_the_probe_count(tmp_path, monkeypatch, capsys):
@@ -1107,3 +1108,13 @@ def test_eng_sub_text_raises_missing_tool_when_the_binary_vanishes(monkeypatch):
     monkeypatch.setattr(mine_glossary.subprocess, "run", no_binary)
     with pytest.raises(mine_glossary.MissingTool):
         mine_glossary.eng_sub_text("/media/Some Show/Some Show - S01E01.mkv")
+
+
+def test_an_empty_starter_glossary_does_not_end_the_bootstrap(tmp_path, monkeypatch):
+    """approval.ensure gives a show without subtitles an empty file. It holds nothing to protect, so a later
+    release that does carry subtitles is still mined from the delivered episodes, until a person approves it."""
+    cfg = {"show": "Some Show", "initial_prompt": "", "names": [], "phrases": [], "hard_fixes": {}}
+    show, gpath, read = _bootstrap_tree(tmp_path, monkeypatch, episodes=2, glossary=cfg)
+    monkeypatch.setattr(sys, "argv", ["mine_glossary.py", str(show)])
+    assert mine_glossary.main() == 0
+    assert len(read) == 2 and list(json.loads(gpath.read_text())["flagged"]) == ["Brownbeard"]

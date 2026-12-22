@@ -193,7 +193,7 @@ def test_two_overlapping_verify_runs_do_not_lose_the_first_ones_updates(tmp_path
     a.join(10)
     assert second["note"] == "glossary busy: verify skipped"
     saved = json.load(open(path))
-    assert "Roronoa Zoro" in saved["phrases"] + saved["names"] and saved["verified"]
+    assert saved["flagged"]["Zoro"]["canonical"] == "Roronoa Zoro" and saved["verified"]
 
 
 def test_review_writes_its_decisions_onto_the_fresh_file(tmp_path, monkeypatch):

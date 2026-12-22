@@ -241,7 +241,7 @@ def test_a_show_with_no_wiki_is_checked_against_anilist_and_a_person_decides(acq
 def test_a_show_with_a_wiki_never_asks_anilist(acquire):
     _rep, cfg, seen = acquire(wiki="https://x.fandom.com/api.php", anilist_id=7)
     assert "asked" not in seen and seen["titles"] == ["Korrin", "Wiki Page"]
-    assert cfg["hard_fixes"] == {"Korin": "Korrin"}
+    assert cfg["flagged"]["Korin"]["canonical"] == "Korrin" and not cfg.get("hard_fixes")  # a person's call either way (#450)
 
 
 def test_neither_a_wiki_nor_anilist_changes_nothing_and_says_why(acquire):

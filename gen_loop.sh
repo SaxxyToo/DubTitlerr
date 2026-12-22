@@ -148,9 +148,12 @@ prep_show() {
 	# $2: a request's episode filter, so MINE reads only the episodes the run is about (empty in
 	# the library sweep, which mines every new episode).
 	GLOSSARY_DIR="$GLOSS_DIR" GENERATE_ONLY_RE="${2:-}" python3 -m dubtitlerr.glossary.mine_glossary "$ANIME/$_ps_show" </dev/null 2>&1 || echo "  mine failed (continuing)"
+	# A release with no English subtitles gives the miner nothing, and a show with no glossary would be
+	# held with nothing to approve (#450): give it an empty one.
+	[ -f "$GLOSS_DIR/$_ps_show.json" ] || python3 -m dubtitlerr.glossary.approval ensure "$GLOSS_DIR/$_ps_show.json" </dev/null 2>&1 || true
 	# Acquire names the miner cannot reach: releases with no embedded fansub track leave the
 	# glossary empty for that stretch of the show. Wiki-owned canonicals only. It always
-	# runs and applies what it finds (glossary approval decides what waits for a person).
+	# runs; what it finds waits for a person (#450).
 	# Failure-swallowed so it can never stall a sweep.
 	if [ -f "$GLOSS_DIR/$_ps_show.json" ]; then
 		if stop_requested; then
@@ -199,11 +202,9 @@ prep_show() {
 			echo "  verify TIMED OUT after ${VERIFY_TIMEOUT:-1200}s (continuing; terms stay unverified)" ||
 			echo "  verify failed rc=$rc (continuing)"; }
 	fi
-	# Names-hygiene act (P24): cross-references names x flagged x the wiki cache just refreshed by VERIFY above and
-	# REMOVES names the audit deterministically classifies as junk (guard-classified, or a capitalised ordinary word
-	# with no exact wiki page) -- the exact-title check protects real cast, and with no cached wiki nothing is removed.
-	# The removal is logged to <glossary>.cleanup.json. Failure-swallowed like every prep step; exit 1 means junk was
-	# reported that could NOT be removed (no wiki to decide on), not that the stage broke.
+	# Names-hygiene report (P24): names x flagged x the wiki cache VERIFY just refreshed. It lists names that look like
+	# junk (guard-classified, or a capitalised ordinary word with no exact wiki page) and changes nothing: only a person
+	# removes an entry (#450). `glossary_audit --fix` by hand still removes them. Failure-swallowed like every prep step.
 	if [ -n "$_ps_gloss" ]; then
 		if stop_requested; then
 			echo "gen_loop: soft stop, not starting GLOSSARY AUDIT on $_ps_show"
@@ -212,19 +213,18 @@ prep_show() {
 		fi
 		echo "#### GLOSSARY AUDIT $_ps_show $(date)"
 		audit_rc=0
-		timeout "${AUDIT_TIMEOUT:-300}" python3 -m dubtitlerr.glossary.glossary_audit "$_ps_gloss" --fix </dev/null 2>&1 || audit_rc=$?
+		timeout "${AUDIT_TIMEOUT:-300}" python3 -m dubtitlerr.glossary.glossary_audit "$_ps_gloss" </dev/null 2>&1 || audit_rc=$?
 		if [ "$audit_rc" -eq 0 ]; then
-			echo "  names hygiene: clean (junk removed above, logged to .cleanup.json)"
+			echo "  names hygiene: clean"
 		elif [ "$audit_rc" -eq 1 ]; then
-			echo "  names hygiene: junk reported above, not removed (no cached wiki titles to protect real names)"
+			echo "  names hygiene: likely junk listed above; delete it on the Glossary page"
 		elif [ "$audit_rc" -eq 124 ]; then
 			echo "  audit TIMED OUT after ${AUDIT_TIMEOUT:-300}s (continuing)"
 		else
 			echo "  audit failed rc=$audit_rc (continuing)"
 		fi
 	fi
-	# #450: tell the owner when this prep left new names waiting for approval (a no-op when
-	# GLOSSARY_APPROVAL is off). Counted from before MINE, so one notice covers the whole prep.
+	# #450: tell the owner when this prep left new names waiting for approval. Counted from before MINE, so one notice covers the whole prep.
 	if [ -f "$GLOSS_DIR/$_ps_show.json" ]; then
 		python3 -m dubtitlerr.glossary.approval notify "$GLOSS_DIR/$_ps_show.json" "${_ps_props_before:-0}" </dev/null 2>&1 || true
 	fi
@@ -480,6 +480,8 @@ while :; do
 	else
 		heartbeat_note sweep-end --root "$ANIME" --shows "$sweep_shows" --failed "$sweep_failed"
 	fi
+	# One notice for every show that still waits for its first approval; each show is announced once.
+	python3 -m dubtitlerr.glossary.approval waiting "$GLOSS_DIR" </dev/null 2>&1 || true
 	echo "==== SWEEP COMPLETE — idle ${RESCAN_INTERVAL:-21600}s $(date) ===="
 	notify_send --event sweep.completed --loop generate \
 		--summary "sweep complete: $sweep_shows show(s), $sweep_failed failed, $sweep_review_pending review item(s) pending" \

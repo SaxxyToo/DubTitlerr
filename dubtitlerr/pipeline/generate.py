@@ -2023,7 +2023,7 @@ def main():
     )
     hold = approval.held(os.environ.get("GLOSSARY_FILE", ""))
     if todo and hold:
-        # #450: with GLOSSARY_APPROVAL on, a show is transcribed only once a person approved its
+        # #450: a show is transcribed only once a person approved its
         # glossary. Nothing is touched; the episodes stay stale and are picked up after approval.
         log(f"held: {len(todo)} episode(s) wait because {hold}")
         todo, transcribe_todo, text_todo = [], [], []

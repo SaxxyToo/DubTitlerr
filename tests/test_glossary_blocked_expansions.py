@@ -60,9 +60,9 @@ def test_a_real_respelling_is_always_queued(guards, monkeypatch):
     assert out["flagged"]["Raftel"] == {"reason": "respelling-needs-review", "canonical": "Ratel"}
 
 
-def test_a_written_expansion_is_unaffected(guards, monkeypatch):
+def test_an_expansion_no_guard_blocks_is_a_proposal(guards):
     out = apply({"Zoro": "Roronoa Zoro"})
-    assert "Roronoa Zoro" in out["phrases"] and "flagged" not in out
+    assert out["flagged"] == {"Zoro": glossary.proposal("Roronoa Zoro")}
 
 
 def test_low_confidence_and_no_match_are_not_this_flags_business(guards, monkeypatch):

@@ -10,8 +10,7 @@ as expiry decisions in the audit.
 
 What it does per queue:
 
-  glossary  stamp a flag's first sighting; dismiss flags older than the window; cap the queue;
-            write one P32-shaped audit record per dismissal to ``<glossary>.review-audit.jsonl``
+  glossary  count what waits. A name decision is a person's and never expires (#450)
   episodes  expire/cap each episode's ``unresolved`` artifact through ``unresolved.enforce``
             (which writes its own bounded audit and counters) and finds stems through the store
 
@@ -37,13 +36,8 @@ DEFAULT_MEDIA_ROOT = "/media"
 SIDECAR = review_policy.SIDECAR
 
 
-def _approving() -> bool:
-    from dubtitlerr.glossary import glossary  # at call time, like review_policy does
-
-    return glossary.approval_required()
-
-
-def sweep_glossaries(directory: str, now, days: float, limit: int, dry_run: bool) -> dict:
+def sweep_glossaries(directory: str) -> dict:
+    """Count the open name decisions; nothing here changes a glossary."""
     out = {"files": 0, "queued": 0, "expired": 0, "bounded": 0, "by_class": {}, "errors": []}
     try:
         names = sorted(os.listdir(directory))
@@ -64,42 +58,7 @@ def sweep_glossaries(directory: str, now, days: float, limit: int, dry_run: bool
             out["errors"].append(f"{name}: not a JSON object")
             continue
         out["files"] += 1
-        if _approving():
-            # #450: with glossary approval on, a name decision waits for a person; it never expires.
-            out["queued"] += len(doc.get("flagged") or {})
-            continue
-        rep = review_policy.expire_flags(doc, None if dry_run else path, now=now, days=days, limit=limit)
-        out["queued"] += rep["queued"]
-        # ``rep["expired"]`` holds the age-expired AND the cap-dropped entries (``bounded`` is a
-        # subset), so counting both as-is would report 500 items twice. The digest speaks in
-        # actions: age expiry and cap-bound are different ones.
-        out["expired"] += len(rep["expired"]) - len(rep["bounded"])
-        out["bounded"] += len(rep["bounded"])
-        for rec in rep["expired"]:
-            reason = str(rec.get("reason") or "")
-            out["by_class"][reason] = out["by_class"].get(reason, 0) + 1
-        if rep["expired"] and not dry_run:
-            try:
-                review_policy._write(path, doc)
-            except OSError as e:
-                out["errors"].append(f"{name}: write-failed: {e}")
-                continue
-            review_policy._append_audit(
-                path,
-                [
-                    review_policy.decision_record(
-                        rec.get("term"),
-                        rec.get("reason"),
-                        "dismiss",
-                        "queue-expiry",
-                        now,
-                        str(doc.get("show") or ""),
-                        expired_days=rec.get("expired_days"),
-                    )
-                    for rec in rep["expired"]
-                ],
-            )
-    out["by_class"] = dict(sorted(out["by_class"].items()))
+        out["queued"] += len(doc.get("flagged") or {})
     return out
 
 
@@ -151,7 +110,7 @@ def run(
     dry_run: bool = False,
 ) -> dict:
     now = now or __import__("time").time()
-    gloss = sweep_glossaries(glossary_dir, now, days, limit, dry_run)
+    gloss = sweep_glossaries(glossary_dir)
     episodes = {"files": 0, "expired": 0, "bounded": 0, "by_class": {}, "errors": []}
     for root in media_roots:
         rep = sweep_episodes(root, now, days, limit, dry_run)

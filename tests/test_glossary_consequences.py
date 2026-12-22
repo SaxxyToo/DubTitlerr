@@ -96,7 +96,7 @@ def test_the_classification_agrees_with_what_production_does(item, pick, adjudic
     flagged = new.get("flagged", {}).get(item["term"])
     outcome = gc.classify(item, pick)
     if outcome in ("good_write", "wrong_write"):
-        assert written == [pick.title] and flagged is None
+        assert not written and flagged == {"reason": "awaiting-approval", "canonical": pick.title}
     elif outcome == "flag_respelling":
         assert not written and flagged["reason"] == "respelling-needs-review"
     elif outcome == "flag_low":

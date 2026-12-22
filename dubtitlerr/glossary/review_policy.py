@@ -12,13 +12,10 @@ Tiers (fail-closed: an unlisted reason or an unmet guardrail is QUEUED, never re
           GUARDRAIL: only when the variant matches no wiki title, no glossary cast term
           (names/phrases/known/acquired), no hard_fix -- and only when wiki titles are known.
           Fern/Stark/Aura are ordinary words AND wiki pages, so they stay in the queue.
-  tier 2  apply, else surface     respelling-needs-review, possessive_floor_crossing
-          A correction is auto-applied only when the flag carries a canonical, the canonical is
-          already a glossary canonical (corroboration -- a bare model-high spelling is the class
-          that measured >50% wrong), the effect is a spelling hard_fix, and no curated fix
-          disagrees. Everything else is surfaced.
-  tier 3  queue                   unseen-needs-evidence, conflicts-with-curated-fix,
-                                  no-wiki-match, and every unknown reason.
+  tier 3  queue                   respelling-needs-review, possessive_floor_crossing,
+                                  unseen-needs-evidence, conflicts-with-curated-fix, no-wiki-match,
+                                  awaiting-approval, and every unknown reason. Nothing is applied
+                                  without a person (#450).
 
 `no-match` / `common-word` keep their P24 behaviour: archived as counts, no human decision to make.
 
@@ -64,15 +61,14 @@ APPLY = "apply"
 QUEUE = "queue"
 
 TIER1 = 1
-TIER2 = 2
 TIER3 = 3
 
 REASON_TIERS = {
     "english-word": (TIER1, DISMISS),
     "below-floor": (TIER1, DISMISS),
     "sentence-initial-only": (TIER1, DISMISS),
-    "respelling-needs-review": (TIER2, APPLY),
-    "possessive_floor_crossing": (TIER2, APPLY),
+    "respelling-needs-review": (TIER3, QUEUE),  # #450: a respelling is a person's call
+    "possessive_floor_crossing": (TIER3, QUEUE),
     "unseen-needs-evidence": (TIER3, QUEUE),
     "conflicts-with-curated-fix": (TIER3, QUEUE),
     "no-wiki-match": (TIER3, QUEUE),
@@ -196,32 +192,6 @@ def _distinct_term(term: str, canon: str, title_keys=None):
 _INFLECTIONS = frozenset({"s", "es", "'s", "n", "an", "ans", "ns", "ian", "ians", "ese", "ic"})
 
 
-def _tier2(term: str, meta: dict, gloss: dict, title_keys=None):
-    """(action, applied, guard) for one tier-2 entry. Never invents a correction."""
-    canon = str(meta.get("canonical") or "").strip()
-    if canon:
-        curated = _curated_value(gloss, term)
-        if curated is not None:
-            if _fold(curated) == _fold(canon):
-                return APPLY, None, "already-curated"  # already what the person wants: drop the flag
-            return QUEUE, None, "curated-conflict"
-        if _fold(canon) not in _known_canonicals(gloss):
-            return QUEUE, None, "uncorroborated-canonical"
-        why = _distinct_term(term, canon, title_keys)
-        if why:
-            return QUEUE, None, why
-        # Call time: glossary_acquire imports this module transitively through verify.
-        from dubtitlerr.glossary.glossary_acquire import accept_effect
-
-        if accept_effect(term, meta) != "hard_fix":
-            return QUEUE, None, "not-a-spelling-fix"
-        return APPLY, "hard_fix", None
-    # A crossing with no candidate: only safe when the term is already on the roster.
-    if protection(term, gloss, None):
-        return DISMISS, None, "already-known"
-    return QUEUE, None, "no-canonical"
-
-
 def _apply_hard_fix(gloss: dict, term: str, canon: str, meta: dict) -> None:
     """Write the correction the way record_decision's human hard_fix branch does, marked auto."""
     key = _fold(term)
@@ -299,9 +269,6 @@ def apply_policy(gloss: dict, gloss_path: str | None = None, titles=None, now=No
     (guard "no-wiki-cache"), because the exact-title exemption cannot be applied.
     """
     now = time.time() if now is None else now
-    from dubtitlerr.glossary import glossary  # at call time: glossary imports are heavy here
-
-    approving = glossary.approval_required()
     show = str(gloss.get("show") or "")
     raw_flagged = gloss.get("flagged")
     if raw_flagged is not None and not isinstance(raw_flagged, dict):
@@ -312,7 +279,6 @@ def apply_policy(gloss: dict, gloss_path: str | None = None, titles=None, now=No
             "flagged": 0,
             "tiers": {
                 "dismiss": {"dismissed": 0, "protected": 0},
-                "apply": {"applied": 0, "queued": 0},
                 "queue": {"queued": 0},
                 "ruled": 0,
                 "collapsed": 0,
@@ -329,7 +295,6 @@ def apply_policy(gloss: dict, gloss_path: str | None = None, titles=None, now=No
     archived, counts, decisions, queued = [], {}, [], []
     tiers = {
         "dismiss": {"dismissed": 0, "protected": 0},
-        "apply": {"applied": 0, "queued": 0},
         "queue": {"queued": 0},
         "ruled": 0,
         "collapsed": 0,
@@ -343,7 +308,7 @@ def apply_policy(gloss: dict, gloss_path: str | None = None, titles=None, now=No
         key = _fold(term)
 
         prior = rulings.get(key)
-        if approving and isinstance(prior, dict) and prior.get("decision") == APPLY and prior.get("by") != "human":
+        if isinstance(prior, dict) and prior.get("decision") == APPLY and prior.get("by") == "auto":
             # #450: an automatic apply ruling is not a person's approval; the term waits in the queue.
             tiers["queue"]["queued"] += 1
             queued.append({"term": term, "reason": reason, "why": "awaiting-approval"})
@@ -371,6 +336,19 @@ def apply_policy(gloss: dict, gloss_path: str | None = None, titles=None, now=No
             tiers["collapsed"] += 1
             continue
 
+        # Nothing left to decide: the fix a person owns already says this, or the word is on the roster.
+        curated = _curated_value(gloss, term)
+        moot = _fold(curated) == _fold(canon) if canon and curated is not None else False
+        if moot or (reason == "possessive_floor_crossing" and not canon and protection(term, gloss, None)):
+            rulings[key] = _ruling(reason, DISMISS, canon, now)
+            counts[reason] = counts.get(reason, 0) + 1
+            archived.append({**record, "term": term, "reason": reason})
+            flagged.pop(term, None)
+            guard = "already-curated" if moot else "already-known"
+            decisions.append(_record(term, reason, DISMISS, TIER3, canon, None, guard, now, show))
+            tiers["dismiss"]["dismissed"] += 1
+            continue
+
         action = classify(reason)
         if action == QUEUE:
             tiers["queue"]["queued"] += 1
@@ -392,32 +370,6 @@ def apply_policy(gloss: dict, gloss_path: str | None = None, titles=None, now=No
             decisions.append(_record(term, reason, DISMISS, TIER1, canon, None, None, now, show))
             tiers["dismiss"]["dismissed"] += 1
             continue
-
-        # tier 2
-        if approving:
-            # #450: tier 2 would apply a fix without a person; with approval on it is queued instead.
-            tiers["apply"]["queued"] += 1
-            queued.append({"term": term, "reason": reason, "why": "awaiting-approval"})
-            continue
-        outcome, applied, guard = _tier2(term, record, gloss, title_keys)
-        if outcome == DISMISS:
-            rulings[key] = _ruling(reason, DISMISS, canon, now)
-            counts[reason] = counts.get(reason, 0) + 1
-            archived.append({**record, "term": term, "reason": reason})
-            flagged.pop(term, None)
-            decisions.append(_record(term, reason, DISMISS, TIER2, canon, None, guard, now, show))
-            tiers["dismiss"]["dismissed"] += 1
-            continue
-        if outcome != APPLY:
-            tiers["apply"]["queued"] += 1
-            queued.append({"term": term, "reason": reason, "why": guard})
-            continue
-        if applied == "hard_fix":
-            _apply_hard_fix(gloss, term, canon, record)
-        rulings[key] = _ruling(reason, APPLY, canon, now)
-        flagged.pop(term, None)
-        decisions.append(_record(term, reason, APPLY, TIER2, canon, applied, guard, now, show))
-        tiers["apply"]["applied"] += 1
 
     if decisions or archived:
         # P33 reads the last per-tier counts here; only written when something was decided so a
@@ -506,7 +458,7 @@ def sweep(paths: list, titles=None, dry_run=False) -> dict:
             continue
         show_titles = titles if titles is not None else cached_titles(doc, path)
         rep = apply_policy(doc, None if dry_run else path, titles=show_titles)
-        changed = bool(rep["archived"] or rep["tiers"]["apply"]["applied"] or rep["tiers"]["ruled"])
+        changed = bool(rep["archived"] or rep["tiers"]["ruled"])
         if changed and not dry_run:
             # One undo copy before a bulk rewrite: the archive log and per-term --undo are the
             # fine-grained history, this is the "put the file back" escape hatch.
@@ -605,118 +557,6 @@ if __name__ == "__main__":
 # --- P33: the glossary queue obeys the same foreign policy as every other queue -------------
 # P32 resolved noise at generation; this drains what is already queued. Both use the same
 # decision-record shape, so one audit feed and one undo path serve the whole system.
-
-EXPIRY_DAYS = 14
-MAX_FLAGS = 200
-UNDO_WINDOW = 50  # dismissed entries kept in-document for undo; the JSONL holds the rest
-
-
-def _flag_meta(meta) -> dict:
-    """The stored flagged entry as a dict, keeping a legacy bare-string reason."""
-    if isinstance(meta, dict):
-        return dict(meta)
-    return {"reason": str(meta or "")}
-
-
-def _first_seen(rec: dict, now: float) -> float:
-    """Epoch seconds of a flag's first sighting; restamps ``now`` when absent or unparseable.
-
-    Tolerated on purpose: ``first_seen`` is stored data and can be a hand-edited ISO string.
-    A sweep that raised on one such glossary would leave every later queue unbounded, which is
-    exactly the failure this sweep exists to prevent. An unreadable age is restamped rather
-    than trusted, so it costs one window instead of deciding the question.
-    """
-    value = rec.get("first_seen")
-    if isinstance(value, (int, float)) and value > 0:
-        return float(value)
-    parsed = queue_policy.parse_time(value)
-    if parsed is None:
-        parsed = now
-        rec["first_seen"] = now
-    return parsed
-
-
-def expire_flags(gloss: dict, gloss_path: str | None = None, now=None, days: float = EXPIRY_DAYS, limit: int = MAX_FLAGS) -> dict:
-    """Stamp unknown-age flags, dismiss the stale, and cap the queue. Mutates ``gloss``.
-
-    A flagged entry carries no timestamp, so the first sweep that sees it stamps ``first_seen``
-    and keeps it; only a later sweep can expire it. That is deliberate: an unknown age must
-    cost one window, never the question. Dismissed entries move to ``archived_flags`` with
-    their evidence and can be restored by ``undo_flag``.
-    """
-    now = time.time() if now is None else float(now)
-    flagged = gloss.get("flagged")
-    if not isinstance(flagged, dict):
-        return {"expired": [], "bounded": [], "queued": len(flagged or {}) if isinstance(flagged, list) else 0}
-    expired, kept = [], {}
-    for term, meta in flagged.items():
-        rec = _flag_meta(meta)
-        if not rec.get("first_seen"):
-            rec["first_seen"] = now
-            kept[term] = rec
-            continue
-        age_days = (now - _first_seen(rec, now)) / 86400.0
-        if age_days > days:
-            rec.update(expired=True, expired_at=now, expired_days=int(age_days), reversible=True)
-            expired.append({"term": term, **rec})
-        else:
-            kept[term] = rec
-    bounded = []
-    if len(kept) > limit:
-        oldest = sorted(kept.items(), key=lambda kv: _first_seen(kv[1], now))[: len(kept) - limit]
-        for term, rec in oldest:
-            rec.update(expired=True, expired_at=now, expired_days=int((now - _first_seen(rec, now)) / 86400.0))
-            rec["expired_reason"] = "queue-bound"
-            expired.append({"term": term, **rec})
-            bounded.append({"term": term, "reason": rec.get("reason")})
-            kept.pop(term, None)
-    if kept:
-        gloss["flagged"] = kept
-    else:
-        gloss.pop("flagged", None)
-    if expired:
-        arch = gloss.get("archived_flags") if isinstance(gloss.get("archived_flags"), dict) else {}
-        counts = dict(arch.get("counts") or {})
-        for rec in expired:
-            reason = str(rec.get("reason") or "")
-            counts[reason] = int(counts.get(reason) or 0) + 1
-        # `recent` is the bounded undo window, not a history: the full evidence goes to the
-        # archived JSONL (the audit trail), so this list cannot become the next growing pile.
-        recent = [r for r in (arch.get("recent") or []) if isinstance(r, dict)] + expired
-        gloss["archived_flags"] = {
-            "counts": dict(sorted(counts.items())),
-            "total": int(arch.get("total") or 0) + len(expired),
-            "expired": int(arch.get("expired") or 0) + len(expired),
-            "at": round(now, 3),
-            "recent": recent[-UNDO_WINDOW:],
-        }
-        gloss["queue_policy"] = {
-            "version": "p33-v1",
-            "at": round(now, 3),
-            "days": days,
-            "limit": limit,
-            "queued": len(kept),
-        }
-        if gloss_path:
-            # Full evidence to the archive log; `recent` above is only the bounded undo window.
-            try:
-                from dubtitlerr.glossary import glossary_verify
-
-                glossary_verify._append_archived(
-                    gloss_path + ".archived.jsonl",
-                    [
-                        {
-                            "term": r.get("term"),
-                            "reason": r.get("reason"),
-                            **{k: v for k, v in r.items() if k not in ("term", "reason")},
-                        }
-                        for r in expired
-                    ],
-                )
-            except OSError:
-                # Archive evidence is advisory: a failed append leaves the ruling itself in the glossary.
-                pass
-    return {"expired": expired, "bounded": bounded, "queued": len(kept)}
 
 
 def undo_flag(gloss: dict, term: str) -> dict | None:

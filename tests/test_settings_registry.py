@@ -32,7 +32,6 @@ FIRST_WAVE = {
         "ENDPOINT_MAX_ATTEMPTS",
     ],
     "glossary": [
-        "GLOSSARY_APPROVAL",
         "MINE_MIN_COUNT",
         "ACQUIRE_MIN_SIM",
         "VERIFY_DECISION_TAU",
@@ -43,8 +42,6 @@ FIRST_WAVE = {
     ],
     "output": [
         "SIGNS_MERGE",
-        "DUB_FANSUB_FONT",
-        "SIGNS_CROSS_TRACK_DEDUP",
         "REVIEW_GATE_SHOWS",
         "REVIEW_GATE_STALE_DAYS",
         "OUTPUT_MODE",
@@ -368,7 +365,7 @@ def test_wiki_host_allow_is_retired_but_still_accepts_a_stored_value():
 
 
 # #505: one pipeline (docs/PLAN.md rule 1). An on/off setting may describe the installation or a person's preference,
-# never subtitle quality. The second group is still to be removed; nothing may be added to it.
+# never subtitle quality. Nothing is added here without the owner's decision.
 ALLOWED_SWITCHES = {
     "BUDGET_STRICT",
     "LIBRARY_SWEEP",
@@ -383,13 +380,8 @@ ALLOWED_SWITCHES = {
     "UND_AUDIO_AS_DUB",
     "WIKI_ALLOW_HTTP",
 }
-SWITCHES_BEING_REMOVED = {
-    "DUB_FANSUB_FONT",
-    "GLOSSARY_APPROVAL",
-    "SIGNS_CROSS_TRACK_DEDUP",
-}
 
 
 def test_no_new_on_off_setting_without_a_decision():
     switches = {key for key, entry in reg.REGISTRY.items() if entry["type"] == "bool"}
-    assert switches == ALLOWED_SWITCHES | SWITCHES_BEING_REMOVED
+    assert switches == ALLOWED_SWITCHES

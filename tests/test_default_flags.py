@@ -41,6 +41,6 @@ def test_the_default_on_common_word_guard_survives_a_missing_word_list_and_says_
     out = gv.apply_results(
         g, {"Nami": {"canonical": "Nami Two", "confidence": "high"}, "Zoro": {"canonical": "Roronoa Zoro", "confidence": "high"}}
     )
-    assert "Roronoa Zoro" in out["phrases"]
+    assert out["flagged"]["Zoro"] == glossary.proposal("Roronoa Zoro")
     assert gv._common_word_block(0) == {"blocked": 0, "wordlist": "missing"}
     assert capsys.readouterr().out.count("unreadable") == 1

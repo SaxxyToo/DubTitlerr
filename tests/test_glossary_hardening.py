@@ -38,7 +38,7 @@ def test_a_malformed_adjudication_is_a_no_match_and_never_a_write_or_a_crash(adj
 
 def test_a_well_formed_adjudication_is_untouched():
     out = gv.apply_results(base(), {"Zoro": {"canonical": "Roronoa Zoro", "confidence": "high", "dub_note": ""}})
-    assert "Roronoa Zoro" in out["phrases"] and "flagged" not in out
+    assert out["flagged"]["Zoro"] == {"reason": "awaiting-approval", "canonical": "Roronoa Zoro"}
 
 
 def test_clean_adjudication_reports_what_it_repaired():

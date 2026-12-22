@@ -86,9 +86,8 @@
     {},
   );
   let unanchoredRepair = $state(false);
-  // #450 show-level approval: present only when the deployment runs with GLOSSARY_APPROVAL on.
+  // #450 show-level approval.
   type Approval = { state?: string; at?: string; by?: string } | null;
-  let approvalRequired = $state(false);
   let approvalRec = $state<Approval>(null);
   let proposals = $state(0);
   let sources = $state<{
@@ -147,21 +146,18 @@
         flagged_total?: number;
         unanchored?: { episodes?: number; targets?: number; last_episode?: string; last_at?: string };
         unanchored_repair?: boolean;
-        approval_required?: boolean;
         approval?: Approval;
         proposals?: number;
         sources?: typeof sources;
       };
       if (seq !== loadSeq) return;
-      approvalRequired = data.approval_required ?? false;
       approvalRec = data.approval ?? null;
       proposals = data.proposals ?? 0;
       sources = data.sources ?? {};
-      if (approvalRequired)
-        showStates = {
-          ...showStates,
-          [requested]: approvalRec?.state === 'approved' ? 'approved' : 'awaiting',
-        };
+      showStates = {
+        ...showStates,
+        [requested]: approvalRec?.state === 'approved' ? 'approved' : 'awaiting',
+      };
       version = data.version;
       names = data.names;
       phrases = data.phrases;
@@ -468,6 +464,10 @@
   });
 </script>
 
+{#snippet source(kind: 'names' | 'phrases' | 'hard_fixes', term: string)}
+  {#if sourceOf(kind, term)}<span class="source-tag">{sourceOf(kind, term)}</span>{/if}
+{/snippet}
+
 <section aria-label="Glossary editor">
   <header class="page-header">
     <h1 tabindex="-1">Glossary</h1>
@@ -520,12 +520,12 @@
       >
     </div>
 
-    {#if show && !loading && approvalRequired}
+    {#if show && !loading}
       {#if approvalRec?.state === 'approved'}
         <p class="page-sub approval-done">
-          Approved{#if approvalRec.by}
-            by {approvalRec.by}{/if}{#if approvalRec.at}
-            on {approvalRec.at.slice(0, 10)}{/if}.
+          Approved{approvalRec.by ? ` by ${approvalRec.by}` : ''}{approvalRec.at
+            ? ` on ${approvalRec.at.slice(0, 10)}`
+            : ''}.
           {#if proposals}{proposals} new {proposals === 1 ? 'entry waits' : 'entries wait'} under Flagged terms.{:else}New
             names will wait under Flagged terms.{/if}
           {#if isAdmin(role)}<button
@@ -539,9 +539,9 @@
         <div class="notice info-notice approval-needed" role="status">
           <span>
             <strong>This glossary needs your approval.</strong> Its episodes are not transcribed until it is
-            approved. Check the names, phrases and hard fixes (each shows where it came from){#if proposals}
-              and the {proposals} proposed {proposals === 1 ? 'entry' : 'entries'} under Flagged terms{/if}.
-            Delete or reject anything wrong; Approve accepts the proposals still pending.
+            approved. Check the names, phrases and hard fixes (each shows where it came from){proposals
+              ? ` and the ${proposals} proposed ${proposals === 1 ? 'entry' : 'entries'} under Flagged terms`
+              : ''}. Delete or reject anything wrong; Approve accepts the proposals still pending.
           </span>
           {#if isAdmin(role)}<button
               class="primary"
@@ -749,10 +749,7 @@
       {:else if tab === 'hard_fixes'}
         <table class="data-table glossary-table">
           <thead
-            ><tr
-              ><th scope="col">Misheard</th><th scope="col">Replacement</th>{#if approvalRequired}<th
-                  scope="col">Source</th
-                >{/if}<th scope="col">Actions</th></tr
+            ><tr><th scope="col">Misheard</th><th scope="col">Replacement</th><th scope="col">Actions</th></tr
             ></thead
           >
           <tbody>
@@ -770,7 +767,6 @@
                       spellcheck="false"
                     />
                   </td>
-                  {#if approvalRequired}<td></td>{/if}
                   <td>
                     <button class="primary" type="button" disabled={saving} onclick={() => void saveEdit()}
                       >Save</button
@@ -783,13 +779,8 @@
                     >
                   </td>
                 {:else}
-                  <td>{term}</td>
+                  <td>{term}{@render source('hard_fixes', term)}</td>
                   <td>{value}</td>
-                  {#if approvalRequired}<td
-                      >{#if sourceOf('hard_fixes', term)}<span class="source-tag"
-                          >{sourceOf('hard_fixes', term)}</span
-                        >{/if}</td
-                    >{/if}
                   <td>
                     <button class="secondary" type="button" disabled={saving} onclick={() => startEdit(term)}
                       >Edit</button
@@ -810,13 +801,7 @@
         </table>
       {:else}
         <table class="data-table glossary-table">
-          <thead
-            ><tr
-              ><th scope="col">Term</th>{#if approvalRequired}<th scope="col">Source</th>{/if}<th scope="col"
-                >Actions</th
-              ></tr
-            ></thead
-          >
+          <thead><tr><th scope="col">Term</th><th scope="col">Actions</th></tr></thead>
           <tbody>
             {#each textRows as term, i (i + ':' + term)}
               <tr>
@@ -831,7 +816,6 @@
                       spellcheck="false"
                     />
                   </td>
-                  {#if approvalRequired}<td></td>{/if}
                   <td>
                     <button class="primary" type="button" disabled={saving} onclick={() => void saveEdit()}
                       >Save</button
@@ -844,12 +828,7 @@
                     >
                   </td>
                 {:else}
-                  <td>{term}</td>
-                  {#if approvalRequired}<td
-                      >{#if sourceOf(tab === 'phrases' ? 'phrases' : 'names', term)}<span class="source-tag"
-                          >{sourceOf(tab === 'phrases' ? 'phrases' : 'names', term)}</span
-                        >{/if}</td
-                    >{/if}
+                  <td>{term}{@render source(tab === 'phrases' ? 'phrases' : 'names', term)}</td>
                   <td>
                     <button class="secondary" type="button" disabled={saving} onclick={() => startEdit(term)}
                       >Edit</button
@@ -875,8 +854,11 @@
 
 <style>
   .source-tag {
-    margin-left: 8px;
+    display: block;
+    width: fit-content;
+    margin-top: 2px;
     padding: 0 6px;
+    white-space: nowrap;
     border: 1px solid var(--border);
     border-radius: 999px;
     color: var(--muted);

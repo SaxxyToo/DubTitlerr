@@ -53,8 +53,8 @@ def test_apply_adds_an_expansion_alongside_routed_by_shape():
     and multi-word so it belongs in `phrases` -- `names` feeds a per-TOKEN matcher."""
     g = gl(names=["Doflamingo"])
     out = gv.apply_results(g, {"Doflamingo": {"canonical": "Donquixote Doflamingo", "confidence": "high", "dub_note": ""}})
-    assert out["names"] == ["Doflamingo"]
-    assert out["phrases"] == ["Donquixote Doflamingo"]
+    assert out["names"] == ["Doflamingo"] and out["phrases"] == []
+    assert out["flagged"]["Doflamingo"] == {"reason": "awaiting-approval", "canonical": "Donquixote Doflamingo"}
 
 
 def test_apply_flags_a_respelling_instead_of_applying_it():
@@ -73,9 +73,9 @@ def test_apply_is_idempotent_on_a_second_run():
     g = gl(names=["Doflamingo"])
     res = {"Doflamingo": {"canonical": "Donquixote Doflamingo", "confidence": "high"}}
     once = gv.apply_results(g, res)
-    twice = gv.apply_results(once, res)
-    assert twice["phrases"] == ["Donquixote Doflamingo"]  # not appended again
-    assert twice["names"] == ["Doflamingo"]
+    assert gv.apply_results(once, res) == once
+    have = gl(names=["Doflamingo"], phrases=["Donquixote Doflamingo"])
+    assert not gv.apply_results(have, res).get("flagged")  # already there: nothing to propose
 
 
 def test_apply_flags_low_and_records_no_match_without_changing():

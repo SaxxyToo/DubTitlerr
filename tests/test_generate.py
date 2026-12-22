@@ -37,6 +37,12 @@ _STORE_SIDECAR_NAMES = {
 }
 
 
+@pytest.fixture(autouse=True)
+def approved_glossary(monkeypatch):
+    """These runs have no glossary file; the approval hold (#450) has its own tests."""
+    monkeypatch.setattr(generate.approval, "held", lambda path: "")
+
+
 def _stub_faster_whisper():
     """generate.py does `from faster_whisper import WhisperModel` at module scope --
     that package (~2GB with torch+ctranslate2) is intentionally not installed in this

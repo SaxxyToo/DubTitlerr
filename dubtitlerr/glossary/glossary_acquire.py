@@ -31,7 +31,7 @@ import jellyfish
 
 from dubtitlerr.core import acquire_cache, adjudication_journal, artifact_store
 from dubtitlerr.core.common import MODE_KEEP, atomic_write, find_video, llm_chat, log, read_conf, stop_requested
-from dubtitlerr.glossary import anilist_titles, glossary, glossary_verify, mine_glossary, wiki_discover
+from dubtitlerr.glossary import anilist_titles, approval, glossary, glossary_verify, mine_glossary, wiki_discover
 from dubtitlerr.pipeline import ordering
 
 _DISAMBIG_RE = re.compile(r"\s*\([^)]*\)\s*$")
@@ -773,13 +773,16 @@ def _is_curated(g: dict, term: str) -> bool:
 
     Curated = no `acquired` record (hand-written), OR run == "review" (a human approved it through
     record_decision / decisions.promote, the same marker revert() honours), OR its value no longer
-    matches the canonical acquire recorded (hand-edited since, as revert() also leaves alone).
+    matches the canonical acquire recorded (hand-edited since, as revert() also leaves alone), OR the
+    whole glossary is approved: that approval covered every fix it held (#450).
     Debt: a fix an OLDER acquire wrote without an `acquired` record counts as curated forever; there
     is no way to tell it from a hand-written one."""
     fixes = g.get("hard_fixes") or {}
     fk = _key(fixes, term)
     if fk is None:
         return False
+    if approval.is_approved(g):
+        return True
     acquired = g.get("acquired") or {}
     ak = _key(acquired, term)
     if ak is None:
@@ -855,13 +858,8 @@ def _settled(gloss: dict) -> set:
     return out
 
 
-def apply_proposals(
-    gloss: dict, proposals: list, run_id: str, scope: int = 0, episode_keys_by_stem: dict | None = None, ask: bool = False
-) -> dict:
-    """Write applied proposals into hard_fixes + acquired; record the rest in flagged.
-
-    ``ask`` queues every fix for a person instead of applying it, as GLOSSARY_APPROVAL does: used when the
-    names come from AniList, whose spelling need not be the dub's.
+def apply_proposals(gloss: dict, proposals: list, run_id: str, scope: int = 0, episode_keys_by_stem: dict | None = None) -> dict:
+    """Queue every proposal that needs a person; nothing is written into hard_fixes (#450).
 
     Pure: deep-copies its input the way glossary_verify.apply_results does, so curated
     hard_fixes, names and initial_prompt survive untouched. A hard_fix is CURATED (see _is_curated:
@@ -892,12 +890,12 @@ def apply_proposals(
             # A person owns this fix: keep it AND its record, never mark it known too (both-states), and
             # if the proposal disagrees say so in the review queue instead of acting on it.
             mine = fixes[_key(fixes, term)]
-            if p["verdict"] == "apply" and p["canonical"] == mine:
+            if p["canonical"] == mine and (p["verdict"] == "apply" or approval.is_approved(g)):
                 continue
             if p["verdict"] == "known":
                 continue
             ak = _key(acquired, term)
-            if ak is not None and (acquired[ak] or {}).get("run") != "review":
+            if ak is not None and (acquired[ak] or {}).get("run") != "review" and (acquired[ak] or {}).get("canonical") != mine:
                 acquired.pop(ak)  # hand-edited since acquire wrote it: drop only our provenance, as revert() does
             reason = CONFLICTS_WITH_CURATED if p["canonical"] != mine else p["reason"]
             flagged[term] = {**_flag_entry(p, scope), "reason": reason}
@@ -911,30 +909,12 @@ def apply_proposals(
             _drop(acquired, term)
             flagged[term] = _flag_entry(p, scope)
             continue
-        if ask or glossary.approval_required():
-            # #450: a person approves every fix; until then it waits in the queue, unapplied.
-            _drop(fixes, term)
-            _drop(acquired, term)
-            flagged[term] = {**_flag_entry(p, scope), "reason": glossary.APPROVAL_REASON}
-            continue
-        known = _ldrop(known, term)  # C2: an apply verdict wins over a stale known
-        _drop(fixes, term)  # replacing our own fix: never leave a second spelling that differs only by case
+        # #450: a person approves every fix; until then it waits in the queue, unapplied.
+        _drop(fixes, term)
         _drop(acquired, term)
-        fixes[term] = p["canonical"]
-        acquired[term] = {
-            "canonical": p["canonical"],
-            "count": p["variant_count"],
-            "canonical_count": p["canonical_count"],
-            "score": p["score"],
-            "bound": round(p.get("bound", 0.0), 3),
-            "reason": p["reason"],
-            "run": run_id,
-            **_provenance(p, scope),
-        }
-        # [S-9]: keyed on the CANONICAL, not the variant -- repair._glossary_terms
-        # iterates token_fixes/phrase_fixes VALUES (the split form of hard_fixes,
-        # which is keyed on variant with canonical as the value), so tagging the
-        # variant would write a key _glossary_terms never looks up.
+        flagged[term] = {**_flag_entry(p, scope), "reason": glossary.APPROVAL_REASON}
+        # [S-9]: keyed on the CANONICAL, not the variant -- repair._glossary_terms weights the names an
+        # episode is known to use, and the canonical is a name whether or not this fix is accepted.
         if episode_keys_by_stem:
             stems = p.get("contributing_stems", ())
             keys = {episode_keys_by_stem[s] for s in stems if s in episode_keys_by_stem}
@@ -1461,7 +1441,7 @@ def _acquire(gloss_path: str, show_dir: str, apply: bool = False, override: str 
                 if k:
                     episode_keys_by_stem[s] = k
         try:
-            out = apply_proposals(gloss, proposals, run_id, files, episode_keys_by_stem, ask=not api)
+            out = apply_proposals(gloss, proposals, run_id, files, episode_keys_by_stem)
             if tier_b:
                 tctx = context_lines(show_dir, list(tier_b))
                 flagged = out.setdefault("flagged", {})
@@ -1500,7 +1480,7 @@ def _acquire(gloss_path: str, show_dir: str, apply: bool = False, override: str 
         **({"archived_flags": archived["counts"]} if archived["archived"] else {}),
         **(
             {"review_policy": archived["tiers"]}
-            if archived.get("tiers") and (archived["archived"] or archived["tiers"]["apply"]["applied"])
+            if archived.get("tiers") and archived["archived"]
             else {}
         ),
         "dry_run": not apply,

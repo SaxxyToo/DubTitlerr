@@ -81,7 +81,10 @@ def test_list_returns_sorted_stems_without_sidecars(gdir):
     status, payload = review_glossary.handle("GET", "/api/glossary", {})
 
     assert status == 200
-    assert payload == {"shows": ["Cowboy Bebop (1998) {tvdb-76885}", "One Pace", "Trigun"]}
+    assert payload == {
+        "shows": ["Cowboy Bebop (1998) {tvdb-76885}", "One Pace", "Trigun"],
+        "approval": dict.fromkeys(("Cowboy Bebop (1998) {tvdb-76885}", "One Pace", "Trigun"), "awaiting"),
+    }
 
 
 def test_detail_round_trip_has_editable_keys_and_sha256_version(gdir):
@@ -110,6 +113,13 @@ def test_detail_round_trip_has_editable_keys_and_sha256_version(gdir):
             }
         ],
         "flagged_total": 1,
+        "approval": None,
+        "proposals": 0,
+        "sources": {
+            "names": {"Luffy": "wiki", "Zoro": "no-record"},
+            "phrases": {"Straw Hat Pirates": "no-record"},
+            "hard_fixes": {"lufi": "no-record", "straw hat": "no-record"},
+        },
         "unanchored_repair": True,
         "unanchored": {},
     }
@@ -296,7 +306,7 @@ def test_no_temp_files_left_and_listing_unchanged(gdir):
     _post(gdir, p)
     left = sorted(f.name for f in gdir.iterdir() if ".bak-" not in f.name)
     assert left == [f"{SHOW}.json", f"{SHOW}.json.lock"] or left == [f"{SHOW}.json"]
-    assert review_glossary.handle("GET", "/api/glossary", {})[1] == {"shows": [SHOW]}
+    assert review_glossary.handle("GET", "/api/glossary", {})[1] == {"shows": [SHOW], "approval": {SHOW: "awaiting"}}
 
 
 def test_only_newest_20_backups_are_kept(gdir):
@@ -579,7 +589,7 @@ def test_routes_are_token_gated_and_delegate(gdir, tmp_path, monkeypatch):
 
     assert review_server.route("GET", "/api/glossary", {}, None)[0] == 401
     assert review_server.route("POST", "/api/glossary", {}, "nope")[0] == 401
-    assert review_server.route("GET", "/api/glossary", {}, tok) == (200, {"shows": [SHOW]})
+    assert review_server.route("GET", "/api/glossary", {}, tok) == (200, {"shows": [SHOW], "approval": {SHOW: "awaiting"}})
     status, payload = review_server.route(
         "POST",
         "/api/glossary",
@@ -694,7 +704,7 @@ def test_a_symlinked_json_is_not_a_glossary(gdir, tmp_path):
     inside.symlink_to(gdir / f"{SHOW}.json")
     (gdir / "dir.json").mkdir()
 
-    assert review_glossary.handle("GET", "/api/glossary", {})[1] == {"shows": [SHOW]}
+    assert review_glossary.handle("GET", "/api/glossary", {})[1] == {"shows": [SHOW], "approval": {SHOW: "awaiting"}}
     for name in ("secret", "alias", "dir"):
         assert review_glossary.handle("GET", "/api/glossary", {"show": name}) == (404, {"error": "no such glossary"})
         assert _post(gdir, gdir / f"{SHOW}.json", show=name)[0] == 404
@@ -716,7 +726,7 @@ def test_a_glossary_swapped_for_a_symlink_after_listing_is_not_read(gdir, tmp_pa
 def test_sidecar_json_files_are_not_glossaries(gdir, junk):
     _put(gdir)
     (gdir / junk).write_text("{}")
-    assert review_glossary.handle("GET", "/api/glossary", {})[1] == {"shows": [SHOW]}
+    assert review_glossary.handle("GET", "/api/glossary", {})[1] == {"shows": [SHOW], "approval": {SHOW: "awaiting"}}
     assert review_glossary.handle("GET", "/api/glossary", {"show": junk[:-5]})[0] == 404
 
 
