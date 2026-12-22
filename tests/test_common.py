@@ -947,7 +947,7 @@ def test_llm_chat_ollama_keeps_its_original_request_shape(monkeypatch):
         "prompt": "PROMPT",
         "stream": False,
         "think": False,
-        "options": {"temperature": 0},
+        "options": {"temperature": 0, "num_predict": 1024},
     }
     assert out == "Answer"
 

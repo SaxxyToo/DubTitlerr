@@ -817,7 +817,7 @@ test('a spending limit without prices says it does not apply yet', async ({ page
   const cap = page.getByLabel('Daily budget cap', { exact: true });
   const notice = page
     .getByRole('alert')
-    .filter({ hasText: 'Your spending limit does not apply to repair yet' });
+    .filter({ hasText: 'Your spending limit does not apply to language models yet' });
   await expect(cap).toBeVisible();
   await expect(notice).toHaveCount(0);
   await cap.fill('3');

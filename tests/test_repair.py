@@ -229,7 +229,7 @@ def test_llm_ollama_request_shape_and_response_parsing(monkeypatch):
         "prompt": "the prompt",
         "stream": False,
         "think": False,
-        "options": {"temperature": 0},
+        "options": {"temperature": 0, "num_predict": 1024},
     }
     assert out == "fixed line"
 

@@ -290,14 +290,16 @@ export function capNotice(read) {
   if (!['EPISODE', 'DAY', 'MONTH'].some((k) => text(`BUDGET_CAP_${k}`))) return '';
   const priced = text('REPAIR_PRICE_IN_PER_MTOK') && text('REPAIR_PRICE_OUT_PER_MTOK');
   if (read('BUDGET_STRICT') === true) {
-    const held = [!priced && 'repair', !text('ASR_PRICE_PER_MINUTE') && 'transcription'].filter(Boolean);
+    const held = [!priced && 'language-model calls', !text('ASR_PRICE_PER_MINUTE') && 'transcription'].filter(
+      Boolean,
+    );
     return held.length
       ? `Strict budget holds is on and there is no price for ${held.join(' or ')}, so that work will wait. Set the prices; use 0 for your own server.`
       : '';
   }
   return priced
     ? ''
-    : 'Your spending limit does not apply to repair yet. Fill in the repair input and output prices under Settings > Repair, so the cost can be counted.';
+    : 'Your spending limit does not apply to language models yet. Fill in the model input and output prices under Settings > Repair, so the cost can be counted.';
 }
 
 // --- Connections (S-8) ------------------------------------------------------------------------------------------------------

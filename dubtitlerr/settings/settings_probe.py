@@ -60,7 +60,7 @@ def _body(kind, model, prompt, max_tokens, extra):
     if kind == "llamacpp":
         return llm_transport.llamacpp_body(prompt, model=model, max_tokens=max_tokens)
     if kind == "ollama":
-        return llm_transport.ollama_body(prompt, model=model)
+        return llm_transport.ollama_body(prompt, model=model, max_tokens=max_tokens)
     return llm_transport.chat_body(prompt, model=model, max_tokens=max_tokens, extra=extra)
 
 
