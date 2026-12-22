@@ -249,6 +249,38 @@ def translation_tracks(rt, pysubs2, cache, stem, sample_text):
     return out
 
 
+def respell_cards(conf, other_words, names):
+    """#466: the names pass applied to stored cards (the pipeline applies it to the word list
+    before cards exist; the cards hold the same words). Each whitespace-separated token is one
+    word with its card's times. Returns how many words were respelled; ``conf`` changes in place."""
+    from dubtitlerr.pipeline import names_pass
+
+    cards, words = [], []
+    for c in conf:
+        parts = re.split(r"(\s+)", c["text"])
+        cards.append(parts)
+        for pi in range(0, len(parts), 2):
+            if parts[pi]:
+                words.append({"text": parts[pi], "start": c["start"], "end": c["end"], "_at": (len(cards) - 1, pi)})
+    every = list(words)
+    n = names_pass.respell(words, other_words, names)
+    kept = {id(w) for w in words}
+    for w in every:
+        ci, pi = w["_at"]
+        parts = cards[ci]
+        if id(w) in kept:
+            parts[pi] = w["text"]
+        else:  # merged into the word before it: drop the token and the space that led to it
+            parts[pi] = ""
+            if pi:
+                parts[pi - 1] = ""
+            elif pi + 1 < len(parts):
+                parts[pi + 1] = ""
+    for c, parts in zip(conf, cards):
+        c["text"] = "".join(parts)
+    return n
+
+
 def _words(events):
     return [x for e in events for x in g.norm_words(e.text)]
 
@@ -370,6 +402,11 @@ def cmd_run(a):
         conf_fp = conf_fingerprint(conf)
         gp = os.path.join(sb_root, "glossaries", g.show_of(stem) + ".json")
         gl = glossary.load(gp) if os.path.exists(gp) else glossary.load_dict({})
+        respelled = None
+        if a.names_pass:  # #466: name spellings from a second transcription (sha1-named words files)
+            npf = os.path.join(a.names_pass, _h(stem) + ".json")
+            if os.path.exists(npf):
+                respelled = respell_cards(conf, _load(npf).get("words") or [], gl.get("names") or [])
         if a.regenerate_glossary:  # generate's glossary pass, under this checkout's rules, on the stored text
             for c in conf:
                 c["text"] = glossary.correct(c["text"], gl)[0]
@@ -418,6 +455,7 @@ def cmd_run(a):
             "arm": a.arm,
             "conf_fp": conf_fp,
             "lineage": lin,
+            "names_respelled": respelled,
             **{k: summ.get(k) for k in SUMMARY_KEYS},
         }
         print(
@@ -687,6 +725,7 @@ def main(argv=None):
                 action="store_true",
                 help="give repair no subtitle track at all (#479's no-subtitles row); score it beside a normal arm",
             )
+            p.add_argument("--names-pass", help="dir of names-pass transcripts (<sha1(stem)[:16]>.json) to respell cards from")
             p.add_argument("--limit", type=int, default=0)
         else:
             p.add_argument("--arms", required=True, help="comma-separated arm names")

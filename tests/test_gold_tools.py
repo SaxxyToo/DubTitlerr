@@ -714,3 +714,34 @@ def test_e2e_reference_stand_in_accepts_the_pipeline_call():
     kwargs = {p: None for p in inspect.signature(reftracks.references).parameters if p != "video"}
     assert stand_in("video.mkv", **kwargs) == ["t"]
     assert stand_in("video.mkv", sample_text="x", include_captions=True) == ["t"]
+
+
+# --- #466: names pass applied to stored cards -------------------------------------------------
+
+
+def test_respell_cards_takes_a_name_spelling_and_keeps_card_layout():
+    from tools.gold import e2e
+
+    conf = [
+        {"start": 0.0, "end": 2.0, "text": "Where is Corin,\nanyway?"},
+        {"start": 2.0, "end": 4.0, "text": "I saw him yesterday."},
+    ]
+    other = [
+        {"text": " " + t, "start": i * 0.5, "end": i * 0.5 + 0.4}
+        for i, t in enumerate("Where is Korrin, anyway? I saw him yesterday.".split())
+    ]
+    assert e2e.respell_cards(conf, other, ["Korrin"]) == 1
+    assert conf[0]["text"] == "Where is Korrin,\nanyway?"
+    assert conf[1]["text"] == "I saw him yesterday."
+
+
+def test_respell_cards_merges_a_name_heard_as_two_words():
+    from tools.gold import e2e
+
+    conf = [{"start": 0.0, "end": 3.0, "text": "Tell Ves sa to wait for us there."}]
+    other = [
+        {"text": " " + t, "start": i * 0.5, "end": i * 0.5 + 0.4}
+        for i, t in enumerate("Tell Vessa to wait for us there.".split())
+    ]
+    assert e2e.respell_cards(conf, other, ["Vessa"]) == 1
+    assert conf[0]["text"] == "Tell Vessa to wait for us there."
