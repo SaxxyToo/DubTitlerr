@@ -26,6 +26,9 @@ export interface Entry {
   ref_track_title?: string | null;
   ref_class?: 'dub' | 'translation' | 'unanchored' | 'unclassified' | null;
   starts: number[];
+  // The card's own (start, end) per occurrence, in the same order as `starts`, so the page can
+  // show a reading speed beside the seek target. Absent on legacy payloads.
+  spans?: [number, number][] | null;
   context: { before: string[]; after: string[] }[];
   offered: Verdict[];
   permanent: boolean;

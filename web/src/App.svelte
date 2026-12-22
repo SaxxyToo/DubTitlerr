@@ -21,6 +21,9 @@
     Sparkles,
     X,
   } from '@lucide/svelte';
+  import { spanOf } from './lib/cardMetrics.js';
+  import CpsChip from './lib/CpsChip.svelte';
+  import SafeFixDialog from './lib/SafeFixDialog.svelte';
   import Sidebar from './lib/Sidebar.svelte';
   import StatusBadge from './lib/StatusBadge.svelte';
   import Loading from './lib/Loading.svelte';
@@ -80,6 +83,7 @@
   // coordinate system (lib/waveform.js owns the geometry of the trace's inset span).
   const bandWave = waveTrace(925, 290, 330);
   let showHelp = $state(false);
+  let safeFixOpen = $state(false);
   let mobileNav = $state(false);
   let occurrence = $state(0);
   let correction = $state<HTMLTextAreaElement>();
@@ -898,7 +902,7 @@
                             onseeked={() => preview.onTime()}
                           ></audio>{/if}<span class="timecode"
                           >{timecode(review.current.starts[occurrence] ?? review.current.starts[0])}</span
-                        >{#if review.current.starts.length > 1}<select
+                        ><CpsChip text={review.current.proposed_text} span={spanOf(review.current, occurrence)} />{#if review.current.starts.length > 1}<select
                             aria-label="Audio occurrence"
                             value={occurrence}
                             onchange={(e) => {
@@ -1043,6 +1047,10 @@
                     class="secondary apply-button"
                     onclick={apply}
                     disabled={saving || loading}>Apply saved decisions</button
+                  ><button
+                    class="secondary"
+                    disabled={saving || loading}
+                    onclick={() => (safeFixOpen = true)}>Fix layout defects</button
                   >{/if}<button class="primary" onclick={save} disabled={!review.staged || saving || loading}
                   >{#if saving}<LoaderCircle size={16} class="spin" />{:else}<Save size={16} />{/if}{saving
                     ? 'Working…'
@@ -1064,6 +1072,13 @@
     </main>
   </div>
 </div>
+
+{#if safeFixOpen && review.selected}<SafeFixDialog
+    stem={review.selected.stem}
+    request={api}
+    onapplied={refresh}
+    onclose={() => (safeFixOpen = false)}
+  />{/if}
 
 {#if showHelp}<dialog
     bind:this={helpDialog}
