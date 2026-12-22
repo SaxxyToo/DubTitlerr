@@ -341,3 +341,61 @@ def test_song_lyrics_are_no_terms():
     out = named(build(pages, [episode(*romaji, "Sing the banzoo song", *spoken) for _ in range(6)]))
     assert "sekai" not in out and "hikari" not in out, "romaji"
     assert "banzoo" not in out, "the same line in every episode"
+
+
+# --- questions nobody needs to answer ---
+
+
+@pytest.mark.parametrize(
+    ("word", "asked"),
+    [
+        ("Kyoujurou", False),  # the wiki's Kyojuro with its long vowels written out
+        ("Kyojuro-san", False),
+        ("K-Kyojuro", False),
+        ("K-King", False),  # an ordinary word, stuttered
+        ("King-sama", False),
+        ("GIYUsTOMIOKA", False),
+        ("IbaraKi", False),
+        ("JOoY", False),
+        ("BooTuber", True),
+        ("BDs", True),
+        ("Mechamaru", True),
+        ("Kin-chan", True),
+    ],
+)
+def test_what_a_person_is_asked_about(word, asked):
+    lines = ["I saw Kyojuro.", f"I saw {word} there.", f"Then {word} went."]
+    out = named(build({"Kyojuro": page("character")}, [episode(*lines)]))
+    assert (word in out) is asked
+
+
+# --- names several pages have ---
+
+
+@pytest.fixture
+def lucy(monkeypatch, tmp_path):
+    word_list(monkeypatch, tmp_path, "Lucy", "Rebecca", "saw", "went")
+    return episode("I saw Lucy.", "Is Lucy here?", "Then Lucy went.", "Rebecca!", "Rebecca?", "Go to Rebecca.")
+
+
+def test_the_page_the_wiki_sends_a_name_to_owns_it(lucy):
+    pages = {"Lucyna Kushi": page("character", "Lucy"), "Lucy Thack": page("character")}
+    out = named(build(pages, [lucy]))
+    assert out["Lucyna Kushi"]["also_called"] == ["Lucy"] and out["Lucyna Kushi"]["used"] == 3
+    assert "Lucy Thack" not in out
+
+
+def test_a_name_nobody_owns_is_a_question_not_a_gap(lucy):
+    pages = {"Lucy Thack": page("character"), "Lucy Kushi": page("character")}
+    assert named(build(pages, [lucy]))["Lucy"]["kind"] == UNDECIDED
+
+
+def test_a_character_page_of_exactly_that_name_needs_less_proof(lucy):
+    assert "Rebecca" in named(build({"Rebecca": page("character")}, [lucy]))
+    assert "Rebecca" not in named(build({"Rebecca": page("place")}, [lucy]))
+    lower = episode("Such a rebecca.")
+    assert "Rebecca" not in named(build({"Rebecca": page("character")}, [lucy, lower]))
+
+
+def test_a_page_that_lists_characters_is_not_one():
+    assert "Minor Characters" not in named(build({"Minor Characters": page("character")}, [episode("The Minor Characters.")]))

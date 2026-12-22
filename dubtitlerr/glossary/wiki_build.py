@@ -300,11 +300,14 @@ class _Usage:
 
         return WORD.sub(one, name)
 
-    def is_name(self, word: str) -> bool:
-        """Used as a name: an English word must be written with a capital inside sentences, and mostly so."""
+    def is_name(self, word: str, character: bool = False) -> bool:
+        """Used as a name: an English word must be written with a capital inside sentences, and mostly so. A
+        ``character`` whose own page has exactly this title ("Rebecca") needs less, if it is never in lowercase."""
         key = fold(word)
         if not glossary.is_english(key):
             return self.capital[key] >= 1
+        if character and self.capital[key] >= 3 and self.inside[key] and not self.lower[key]:
+            return True
         return self.inside[key] >= 3 and self.lower[key] <= 0.25 * (self.capital[key] + self.lower[key])
 
     def phrase(self, name: str) -> tuple[int, set]:
@@ -333,7 +336,12 @@ def _things(pages: dict, usage: _Usage) -> list[dict]:
     for page, meta in pages.items():
         name = usage.spelling(_untitled(page))
         possessive = re.search(r"['’]s ", name)  # "Light's watch", "Kira's Kingdom": about a thing, not its name
-        if not name or name.casefold() in _HEADINGS or (possessive and meta["kind"] != "place"):
+        if (
+            not name
+            or name.casefold() in _HEADINGS
+            or name.casefold().endswith(" characters")
+            or (possessive and meta["kind"] != "place")
+        ):
             continue
         also = []
         for other in meta.get("also", []):
@@ -356,14 +364,28 @@ def _things(pages: dict, usage: _Usage) -> list[dict]:
     return list(out.values())
 
 
+def _owners(things: list[dict]) -> dict:
+    """{form: names of the things it stands for}. A page or redirect of exactly that name comes before a page
+    that only has it as a given name: "Lucy" is who the wiki sends you to, not every Lucy it has."""
+    out: dict = {}
+    for level in ("name", "also", "parts"):
+        found: dict = collections.defaultdict(set)
+        for t in things:
+            for form in [t["name"]] if level == "name" else t[level]:
+                found[fold(form)].add(t["name"])
+        for form, names in found.items():
+            out.setdefault(form, names)
+    return collections.defaultdict(set, out)
+
+
 def _used(thing: dict, usage: _Usage, owners: dict) -> dict | None:
     """The thing's entry when the subtitles use it, else None. A surname two characters share is no evidence
     for either."""
     said, count, where = [], 0, set()
     for form in dict.fromkeys([thing["name"], *thing["also"], *thing["parts"]]):
-        own = form == thing["name"] or len(owners[fold(form)]) == 1
+        own = form == thing["name"] or owners[fold(form)] == {thing["name"]}
         if _single(form):
-            if usage.is_name(form):
+            if usage.is_name(form, thing["kind"] == "character" and form == thing["name"]):
                 said.append(form)
                 if own:
                     count += usage.capital[fold(form)]
@@ -374,7 +396,7 @@ def _used(thing: dict, usage: _Usage, owners: dict) -> dict | None:
                 said.append(form)
                 count += n
                 where |= eps
-    if not any(not _single(f) or f == thing["name"] or len(owners[fold(f)]) == 1 for f in said):
+    if not any(not _single(f) or f == thing["name"] or owners[fold(f)] == {thing["name"]} for f in said):
         return None
     entry = {"name": thing["name"], "kind": thing["kind"], "wiki_page": thing["page"], "used": count, "episodes": len(where)}
     short = [f for f in said if f in thing["parts"]]
@@ -387,16 +409,42 @@ def forms(entry: dict) -> list[str]:
     return [entry["name"], *entry.get("short_names", []), *entry.get("also_called", [])]
 
 
-def _undecided(entries: list[dict], usage: _Usage) -> list[dict]:
-    """Words the subtitles use as names and the wiki's lists do not have."""
+# "BooTuber" and "BDs" are words; "GIYUsTOMIOKA" and "IbaraKi" are two lines run together or a misread picture.
+_WELL_FORMED = re.compile(r"(?:[A-Z]?[^\WA-Z\d_]+|(?:[A-Z][^\WA-Z\d_]{2,})+|[A-Z]{2,5}s?)")
+_STUTTER = re.compile(r"^(?:(\w{1,4})-)+(?=\1)")
+
+
+def _short_vowels(word: str) -> str:
+    """'kyoujurou' and 'kyojuro' are one name: a long vowel is written either way."""
+    return re.sub(r"ou|oo|oh(?![aeiou])", "o", word).replace("uu", "u")
+
+
+def _same_word(key: str, taken: set, short: set) -> bool:
+    """The word is a known name or an ordinary word in other clothes: an honorific, a stutter, a plural, a
+    long vowel written out."""
+    bare = _HONORIFIC.sub("", key)
+    stem = _STUTTER.sub("", bare)
+    if (bare != key or stem != bare) and glossary.is_ordinary_word(stem):
+        return True
+    variants = {bare, stem, key + "s", key[:-1] if key.endswith("s") else key, key}
+    return bool(variants & taken) or bool({_short_vowels(v) for v in variants} & short)
+
+
+def _undecided(entries: list[dict], usage: _Usage, shared: set = frozenset()) -> list[dict]:
+    """Words the subtitles use as names and the wiki's lists do not have, or have for several people
+    (``shared``) with nothing to say which one is meant."""
     taken = {fold(w) for e in entries for f in forms(e) for w in f.split()}
+    short = {_short_vowels(w) for w in taken}
     out = []
     for key, n in usage.capital.items():
         word = usage.written[key].most_common(1)[0][0].strip("-")
-        variants = {_HONORIFIC.sub("", key), key + "s", key[:-1] if key.endswith("s") else key, fold(word), key}
-        if n < 2 or len(key) < 3 or not usage.inside[key] or usage.lower[key] > 0.25 * n or variants & taken:
+        if n < 2 or len(key) < 3 or not usage.inside[key] or usage.lower[key] > 0.25 * n:
             continue
-        if "'" in key or key.endswith("-") or word.isupper() or glossary.is_english(key):
+        if _same_word(fold(word), taken, short) or not all(_WELL_FORMED.fullmatch(p) for p in re.split(r"[-'’]", word) if p):
+            continue
+        if "'" in key or key.endswith("-") or word.isupper():
+            continue
+        if glossary.is_english(key) and not (key in shared and usage.is_name(key)):
             continue
         out.append({"name": word, "kind": UNDECIDED, "used": n, "episodes": len(usage.where[key])})
     return out
@@ -493,13 +541,10 @@ def build(pages: dict, eps: list[Episode]) -> list[dict]:
     """The show's entries: by kind, then most used first."""
     usage = _Usage(eps)
     things = _things(pages, usage)
-    owners: dict = collections.defaultdict(set)
-    for t in things:
-        for form in {fold(f) for f in [t["name"], *t["also"], *t["parts"]]}:
-            owners[form].add(t["name"])
+    owners = _owners(things)
     entries = [e for e in (_used(t, usage, owners) for t in things) if e]
     entries += _terms(entries, usage)
-    entries += _undecided(entries, usage)
+    entries += _undecided(entries, usage, {f for f, names in owners.items() if len(names) > 1})
     for heard, (name, confirmed, times) in _mishearings(entries, pages, usage, eps).items():
         for e in entries:  # a surname two characters share is filed under the first, most used one
             if e["kind"] != UNDECIDED and fold(name) in map(fold, forms(e)):
