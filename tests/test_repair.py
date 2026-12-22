@@ -1439,7 +1439,7 @@ def test_ref_classic_restores_the_legacy_merged_pool(tmp_path, monkeypatch):
     monkeypatch.setattr(
         repair,
         "legacy_pool",
-        lambda video, captions=False: [(0.0, 2.0, "translation wording"), (0.0, 2.0, "second translation wording")],
+        lambda video, conf=None, captions=False: [(0.0, 2.0, "translation wording"), (0.0, 2.0, "second translation wording")],
     )
     monkeypatch.setattr(
         repair, "reference_tracks", lambda *a, **k: (_ for _ in ()).throw(AssertionError("classifier must not run"))

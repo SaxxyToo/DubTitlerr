@@ -483,14 +483,16 @@ def _overlap_ms(start, end, spans):
     return max((min(end, b) - max(start, a) for a, b in spans), default=0)
 
 
-def _reference_dialogue_ms(video):
+def _reference_dialogue_ms(video, cards):
     """(start_ms, end_ms) of every reference dialogue line: the release's English subtitles for the
-    Japanese audio, signs/songs/lyrics excluded. Dub-titled tracks are skipped (#479). [] when there
-    is none or it cannot be read -- the caller then drops the whole song span."""
+    Japanese audio, signs/songs/lyrics excluded. Dub captions are skipped, by title or by comparing words
+    with the dub's ``cards`` (#479). [] when there is none or it cannot be read -- the caller then drops the
+    whole song span."""
     from dubtitlerr.core import reftracks
 
     try:
-        indices = [t.index for t in reftracks.references(video)]
+        sample = " ".join(c.plaintext for c in cards)
+        indices = [t.index for t in reftracks.references(video, sample_text=sample)]
         return [(int(a * 1000), int(b * 1000)) for a, b, _t in dialogue_intervals(video, indices)]
     except Exception as e:  # noqa: BLE001 - a reference that cannot be read must not fail the merge
         log(f"  reference dialogue unreadable ({e}); song spans drop every dub card")
@@ -1061,7 +1063,7 @@ def apply_songs_and_signs(video, srt, out_ass):
     tracks += dialogue
     spans = _song_spans([ev for t in tracks for ev in t])
     keep, lyrics = [True] * len(cards), []
-    spoken = _reference_dialogue_ms(video) if spans else []
+    spoken = _reference_dialogue_ms(video, cards) if spans else []
     if spoken:
         keep, _in_song = _song_card_keep(cards, spans, spoken)
         if not any(keep):
@@ -1280,7 +1282,7 @@ def build(video, dub_srt, out_ass):
     added = dropped_song = spared_song = 0
     cards = [ev for ev in dub if not ev.is_comment]
     if any(_overlaps_any(ev.start, ev.end, song_spans) for ev in cards):
-        keep, in_song = _song_card_keep(cards, song_spans, _reference_dialogue_ms(video))
+        keep, in_song = _song_card_keep(cards, song_spans, _reference_dialogue_ms(video, cards))
         spared_song = sum(1 for i, s_ in enumerate(in_song) if s_ and keep[i])
         dropped_song = sum(1 for i, s_ in enumerate(in_song) if s_ and not keep[i])
         cards = [ev for ev, k in zip(cards, keep) if k]

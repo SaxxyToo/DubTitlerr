@@ -112,11 +112,16 @@ def captions_allowed(video):
         return False
 
 
-def legacy_pool(video, include_captions=False):
-    """REPAIR_REF_CLASSIC's merged reference pool, from the same tracks :func:`reference_tracks` may use."""
+def legacy_pool(video, conf=None, include_captions=False):
+    """REPAIR_REF_CLASSIC's merged reference pool, from the same tracks :func:`reference_tracks` may use.
+
+    ``conf`` is the episode's cards: without their words an untitled dub-caption track cannot be told apart
+    and would be used (#479)."""
     from dubtitlerr.core.common import dialogue_intervals
 
-    return dialogue_intervals(video, [t.index for t in reftracks.references(video, include_captions=include_captions)])
+    sample = " ".join(str(c.get("text") or "") for c in (conf or ()))
+    tracks = reftracks.references(video, sample_text=sample, include_captions=include_captions)
+    return dialogue_intervals(video, [t.index for t in tracks])
 
 
 def _synced(track, conf):
