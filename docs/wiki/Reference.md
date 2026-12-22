@@ -1039,6 +1039,21 @@ than "done, 12 delivered".
 Only show titles are sent, to Fandom, Wikidata and AniList. The AniDB list is one file, kept in
 `WIKI_CACHE_DIR` and refreshed weekly. None of these needs a key.
 
+#### Names suggested from the wiki
+
+After verify, `glossary/wiki_names.py` looks for names the glossary simply lacks. A word is suggested
+when it is a word of one of the show's wiki page titles, the translation subtitles write it at least
+twice (once or more inside a sentence), and it is not an English word. Each suggestion waits under
+**Flagged terms** with the reason `awaiting-approval`; nothing enters the glossary until a person
+accepts it, and a rejected name is not suggested again.
+
+Reading subtitles means reading the whole video file, so the word counts of each episode are kept in
+`WIKI_CACHE_DIR` and an episode is read once. The step stops after 30 minutes and the next sweep
+continues where it left off. It needs the word list (`WORDLIST_PATH`) and a wiki.
+
+Measured on 11 shows: 109 suggestions, 105 of them names the dub uses. Accepting them all takes the
+share of name uses the glossary knows from 78% to 87%.
+
 ### Glossary write guards and the review queue
 
 Verify turns a model's pick into one of three outcomes: a proposal to add the name, a flag for a

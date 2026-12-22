@@ -755,6 +755,24 @@ If `users.json` is unreadable or corrupt, the tool moves the file aside as `user
 
 ---
 
+## Approve suggested names
+
+**Problem:** a show's glossary misses names, so they stay misheard.
+
+**1. Open the Glossary page**, pick the show and open **Flagged terms**.
+
+**2. Click New names.** Each entry shows how often the subtitles use the name and the wiki page it
+comes from. The filter appears when the list also holds other kinds of entry.
+
+**3. Click Add as name or Reject.** A rejected name does not come back. On a show you
+have not approved yet, **Approve glossary** accepts every suggestion still waiting, so reject the
+wrong ones first.
+
+If the names look like they belong to something else, the show is on the wrong wiki: see
+[Point a show at its wiki](#point-a-show-at-its-wiki).
+
+---
+
 ## Run only what you queue
 
 **Problem:** you want DubTitlerr to process only episodes you explicitly queue, instead of sweeping your entire media library continuously.

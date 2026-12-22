@@ -157,8 +157,18 @@ def _count(path: str) -> int:
 
 
 def is_starter(cfg: dict) -> bool:
-    """An empty glossary nobody has approved: what ``ensure`` writes, before anything was found or decided."""
-    return not is_approved(cfg) and not any(cfg.get(k) for k in ("names", "phrases", "hard_fixes", "flagged", "known"))
+    """A glossary nobody has approved that holds nothing but the wiki's or acquire's own proposals: what
+    ``ensure`` writes, before the miner found anything or a person decided anything.
+
+    Those proposals name their ``source`` and the miner's do not. They come from the wiki or the transcript,
+    so they say nothing about whether the subtitles were mined: a show that gains subtitles later still is."""
+    if is_approved(cfg) or any(cfg.get(k) for k in ("names", "phrases", "hard_fixes", "known")):
+        return False
+    flagged = cfg.get("flagged") or {}
+    return isinstance(flagged, dict) and all(
+        isinstance(m, dict) and _reason(m) == glossary.APPROVAL_REASON and m.get("source") in ("wiki", "transcript")
+        for m in flagged.values()
+    )
 
 
 def ensure(path: str) -> bool:

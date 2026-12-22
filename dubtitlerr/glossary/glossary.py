@@ -79,6 +79,11 @@ _ORDINARY: set[str] | None = None
 _ORDINARY_STATUS: str | None = None  # "ok" | "missing" once ordinary_words() has run
 
 
+def has_word_list() -> bool:
+    """True when the real word list (WORDLIST_PATH) is loaded, not just the small bundled one."""
+    return _can_expand_matches()
+
+
 def _can_expand_matches() -> bool:
     """The bundled fallback alone misses too many ordinary words for these extra guesses."""
     _load_words()

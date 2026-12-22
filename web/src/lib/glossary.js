@@ -122,6 +122,8 @@ export function describeError(status, payload) {
 /** @typedef {{ term: string, reason?: string, canonical?: string, effect?: string, variant_count?: number, canonical_count?: number, bound?: number, score?: number, context?: string[] }} ReviewItem */
 
 // Fields the card already shows as its heading or as their own evidence row; never repeated as extras.
+/** @type {Record<string, string>} */
+const EVIDENCE_LABELS = { wiki_page: 'wiki page' };
 const EVIDENCE_FIELDS = new Set([
   'term',
   'reason',
@@ -135,13 +137,24 @@ const EVIDENCE_FIELDS = new Set([
 ]);
 
 /**
+ * A name proposed for the glossary as it stands, not a spelling to change.
+ * @param {ReviewItem} item
+ * @returns {boolean}
+ */
+export function isNewName(item) {
+  return Boolean(item?.canonical) && item.canonical === item.term;
+}
+
+/**
  * Queue entries whose term or canonical contains the query, case-insensitively. Empty query = a copy.
  * @param {ReviewItem[]} items
  * @param {string} query
  * @returns {ReviewItem[]}
  */
-export function filterReview(items, query) {
-  const list = Array.isArray(items) ? items : [];
+export function filterReview(items, query, kind = 'all') {
+  const list = (Array.isArray(items) ? items : []).filter(
+    (item) => kind === 'all' || (kind === 'new') === isNewName(item),
+  );
   const q = String(query ?? '')
     .trim()
     .toLowerCase();
@@ -178,7 +191,11 @@ export function evidenceRows(item) {
     if (EVIDENCE_FIELDS.has(key)) continue;
     const value = it[key];
     if (value === null || value === undefined || value === '') continue;
-    rows.push({ label: key, value: typeof value === 'string' ? value : JSON.stringify(value) });
+    if (key === 'source' && it.wiki_page) continue; // the page itself says it came from the wiki
+    rows.push({
+      label: EVIDENCE_LABELS[key] ?? key,
+      value: typeof value === 'string' ? value : JSON.stringify(value),
+    });
   }
   return rows;
 }
@@ -203,7 +220,7 @@ export function reviewAction(item) {
  * @returns {string}
  */
 export function reviewNote(item) {
-  if (!item?.canonical) return '';
+  if (!item?.canonical || isNewName(item)) return ''; // the button already says it adds the name
   if (item.effect === 'hard_fix') return 'Accepting rewrites every occurrence of this term in the show.';
   if (item.effect === 'additive') return 'Accepting adds the canonical spelling only; the spoken term stays.';
   return '';

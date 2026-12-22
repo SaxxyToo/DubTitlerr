@@ -41,7 +41,7 @@ from collections.abc import Collection
 
 import pysubs2
 
-from dubtitlerr.core import artifact_store, toolcheck
+from dubtitlerr.core import artifact_store, reftracks, toolcheck
 from dubtitlerr.core.common import (
     NON_DIALOGUE_STYLE,
     SIGNS_TITLE,
@@ -343,6 +343,8 @@ def eng_sub_text(video):
         if ((s.get("tags") or {}).get("language") or "").lower() in ("eng", "en", "und", "")
         and s.get("codec_name") in ("ass", "ssa", "subrip")
         and not is_our_track(stream_title(s))
+        # Dub captions are scoring-only (#479): the glossary may not learn from them either.
+        and not reftracks.dub_like_title(stream_title(s) or "")
         # A SIGNS/SONGS track is not a script, and the first English track is not
         # necessarily the dialogue one. Measured on Sword Art Online E01: track 2 is
         # "S&S English" -- 3,233 events, 2,142 of them Opening-Romaji karaoke, plus signs,

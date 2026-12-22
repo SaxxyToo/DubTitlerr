@@ -372,6 +372,72 @@ test('an admin finds wikis, sees the wrong one in use, and switches', async ({ p
   await expect(list).toHaveCount(0);
 });
 
+test('a long name keeps Edit and Delete on the screen', async ({ page }) => {
+  const long = 'Bartholomewsson'.repeat(3);
+  await page.route(/\/api\/glossary\?show=/, (route) =>
+    route.fulfill({
+      json: {
+        show: 'Neon Harbor',
+        version: 'v1',
+        names: [long],
+        phrases: [],
+        hard_fixes: {},
+        wiki: '',
+        approval: null,
+        proposals: 3,
+        sources: { names: { [long]: 'no-record' } },
+        unanchored: { episodes: 2 },
+      },
+    }),
+  );
+  await openGlossary(page);
+  await expect(page.getByRole('cell', { name: long })).toBeVisible();
+  const sideways = () => document.documentElement.scrollWidth - document.documentElement.clientWidth;
+  expect(await page.evaluate(sideways)).toBe(0);
+  const box = await page.getByRole('button', { name: 'Delete' }).boundingBox();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
+test('suggested names can be listed apart from the other flagged terms', async ({ page }) => {
+  const name = (term: string) => ({
+    term,
+    canonical: term,
+    reason: 'awaiting-approval',
+    effect: 'additive',
+    variant_count: 4,
+    episodes: 2,
+    source: 'wiki',
+    wiki_page: `Port ${term}`,
+  });
+  let flagged: object[] = [
+    name('Tessaly'),
+    { term: 'Korin', canonical: 'Korrin', reason: 'awaiting-approval', effect: 'hard_fix' },
+  ];
+  await page.route(/\/api\/glossary\?show=/, (route) =>
+    route.fulfill({
+      json: { show: 'Neon Harbor', version: 'v1', names: [], phrases: [], hard_fixes: {}, wiki: '', flagged },
+    }),
+  );
+  await page.route('**/api/glossary', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    flagged = flagged.slice(1);
+    await route.fulfill({ json: { ok: true, version: 'v2', reapply_hint: true } });
+  });
+  await openGlossary(page);
+  await page.getByRole('button', { name: 'Flagged terms' }).click();
+  const rows = page.locator('.review-card');
+  await expect(rows).toHaveCount(2);
+  await page.getByRole('button', { name: 'New names (1)' }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Tessaly');
+  await expect(rows).toContainText('new name');
+  await expect(rows).toContainText('wiki page Port Tessaly');
+  await rows.getByRole('button', { name: 'Add as name' }).click();
+  await expect(rows).toHaveCount(1); // the last new name is gone: the rest shows instead of an empty list
+  await expect(rows).toContainText('Korin');
+  await expect(page.getByRole('group', { name: 'Kind of entry' })).toHaveCount(0);
+});
+
 test('a non-admin sees the wiki as text with no Test or Save', async ({ page, request }) => {
   await reset(request);
   const made = await request.post('/api/users', {

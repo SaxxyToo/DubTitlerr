@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  isNewName,
   wikiNote,
   wikiSite,
   buildOp,
@@ -288,4 +289,22 @@ test('wikiNote gives the size and says when Wikidata lists the wiki', () => {
   assert.equal(wikiNote({ articles: 4418 }), '4,418 articles.');
   assert.equal(wikiNote({ articles: 1, linked: true }), '1 article. Listed for this show on Wikidata.');
   assert.equal(wikiNote({ articles: null }), 'Size unknown.');
+});
+
+test('filterReview separates new names from spellings to change', () => {
+  const items = [
+    { term: 'Tessaly', canonical: 'Tessaly' },
+    { term: 'Korin', canonical: 'Korrin' },
+    { term: 'Brask' },
+  ];
+  assert.deepEqual(items.map(isNewName), [true, false, false]);
+  assert.deepEqual(filterReview(items, '', 'new'), [items[0]]);
+  assert.deepEqual(filterReview(items, '', 'other'), [items[1], items[2]]);
+  assert.deepEqual(filterReview(items, 'kor', 'all'), [items[1]]);
+});
+
+test('evidenceRows names the wiki page in plain words', () => {
+  assert.deepEqual(evidenceRows({ term: 'x', source: 'wiki', wiki_page: 'Port Tessaly' }), [
+    { label: 'wiki page', value: 'Port Tessaly' },
+  ]);
 });

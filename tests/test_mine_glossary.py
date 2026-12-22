@@ -1118,3 +1118,25 @@ def test_an_empty_starter_glossary_does_not_end_the_bootstrap(tmp_path, monkeypa
     monkeypatch.setattr(sys, "argv", ["mine_glossary.py", str(show)])
     assert mine_glossary.main() == 0
     assert len(read) == 2 and list(json.loads(gpath.read_text())["flagged"]) == ["Brownbeard"]
+
+
+WIKI_PROPOSAL = {"reason": "awaiting-approval", "canonical": "Korrin", "source": "wiki"}
+
+
+@pytest.mark.parametrize(
+    ("flagged", "mined"),
+    [
+        ({"Korrin": WIKI_PROPOSAL}, True),
+        ({"Korrin": {**WIKI_PROPOSAL, "source": "transcript"}}, True),
+        ({"Korrin": {"reason": "awaiting-approval", "canonical": "Korrin"}}, False),  # the miner's own: it has been here
+        ({"Korrin": WIKI_PROPOSAL, "Vessa": "low-confidence"}, False),
+    ],
+)
+def test_only_automatic_proposals_from_elsewhere_keep_the_bootstrap(tmp_path, monkeypatch, flagged, mined):
+    cfg = {"show": "Some Show", "initial_prompt": "", "names": [], "phrases": [], "hard_fixes": {}, "flagged": flagged}
+    show, gpath, read = _bootstrap_tree(tmp_path, monkeypatch, episodes=2, glossary=cfg)
+    monkeypatch.setattr(sys, "argv", ["mine_glossary.py", str(show)])
+    assert mine_glossary.main() == 0
+    assert bool(read) is mined
+    assert ("Brownbeard" in json.loads(gpath.read_text())["flagged"]) is mined
+    assert set(flagged) <= set(json.loads(gpath.read_text())["flagged"])  # nothing that waited is lost

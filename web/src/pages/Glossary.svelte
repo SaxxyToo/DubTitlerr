@@ -8,6 +8,7 @@
     filterReview,
     filterTerms,
     isDirty,
+    isNewName,
     reviewAction,
     reviewNote,
     sortTerms,
@@ -60,6 +61,10 @@
   let wikiDraft = $state('');
   let wikiResult = $state<{ ok: boolean; text: string } | null>(null);
   let wikiBusy = $state(false);
+  let reviewKind = $state<'all' | 'new' | 'other'>('all');
+  const newNames = $derived(reviewItems.filter(isNewName).length);
+  // The kind filter shows only while there is something to tell apart; without it everything is listed.
+  const mixedKinds = $derived(newNames > 0 && newNames < reviewItems.length);
   type WikiChoice = {
     api: string;
     site: string;
@@ -121,7 +126,9 @@
       ? []
       : (sortTerms(filterTerms(tab === 'names' ? names : phrases, query)) as string[]),
   );
-  const reviewRows = $derived(filterReview(reviewItems, query) as ReviewItem[]);
+  const reviewRows = $derived(
+    filterReview(reviewItems, query, mixedKinds ? reviewKind : 'all') as ReviewItem[],
+  );
   const limit = $derived(tab === 'names' ? 80 : 120);
 
   // `quiet` re-reads the lists without swapping the form out for "Loading…" (a save is in progress and the operator is
@@ -554,7 +561,7 @@
     {/if}
 
     {#if show && !loading && unanchored.episodes && !unanchoredRepair}
-      <div class="notice info-notice" role="status">
+      <div class="notice info-notice approval-needed" role="status">
         <span>
           <strong>{unanchored.episodes}</strong>
           {unanchored.episodes === 1 ? 'episode has' : 'episodes have'}
@@ -706,12 +713,26 @@
               writes the canonical, rejecting records the spelling as known.
             {/if}
           </p>
+          {#if mixedKinds}
+            <div class="review-kinds" role="group" aria-label="Kind of entry">
+              {#each [['all', 'All', reviewItems.length], ['new', 'New names', newNames], ['other', 'Spellings and other', reviewItems.length - newNames]] as const as [kind, label, n] (kind)}
+                <button
+                  type="button"
+                  class="secondary"
+                  aria-pressed={reviewKind === kind}
+                  onclick={() => (reviewKind = kind)}>{label} ({n})</button
+                >
+              {/each}
+            </div>
+          {/if}
           <ul class="review-list">
             {#each reviewRows as item (item.term)}
               <li class="review-card">
                 <div class="review-head">
                   <span class="review-term">{item.term}</span>
-                  {#if item.canonical}
+                  {#if isNewName(item)}
+                    <span class="review-canonical muted">new name</span>
+                  {:else if item.canonical}
                     <span class="review-arrow" aria-hidden="true">→</span>
                     <span class="review-canonical">{item.canonical}</span>
                   {:else}
@@ -857,6 +878,7 @@
     display: block;
     width: fit-content;
     margin-top: 2px;
+    white-space: nowrap;
     padding: 0 6px;
     white-space: nowrap;
     border: 1px solid var(--border);
@@ -869,6 +891,14 @@
     gap: 12px;
     align-items: center;
     flex-wrap: wrap;
+  }
+  /* On a phone the text takes the full width and the button goes under it. */
+  .approval-needed > span:first-child {
+    flex: 1 1 18rem;
+  }
+  /* A long name wraps instead of pushing Edit and Delete off the side of the screen. */
+  .glossary-table td:first-child {
+    overflow-wrap: anywhere;
   }
   .approval-done button {
     margin-left: 8px;
@@ -936,6 +966,15 @@
   .glossary-wiki input {
     flex: 1 1 20rem;
     max-width: 32rem;
+  }
+  .review-kinds {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+  .review-kinds button[aria-pressed='true'] {
+    border-color: var(--accent);
   }
   .wiki-choices ul {
     display: grid;
