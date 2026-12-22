@@ -23,6 +23,18 @@ def _fresh_word_list_cache(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _host_git_settings_do_not_apply(monkeypatch):
+    """The publishing tests make real commits. On a machine that signs commits or runs a commit hook, six of them failed
+    before reaching the code under test (#541). Set through git's environment, which wins over every config file; the rest
+    of the host's git config stays, because a checkout may need its safe.directory entry."""
+    settings = {"commit.gpgsign": "false", "tag.gpgsign": "false", "core.hooksPath": os.devnull}
+    monkeypatch.setenv("GIT_CONFIG_COUNT", str(len(settings)))
+    for n, (key, value) in enumerate(settings.items()):
+        monkeypatch.setenv(f"GIT_CONFIG_KEY_{n}", key)
+        monkeypatch.setenv(f"GIT_CONFIG_VALUE_{n}", value)
+
+
+@pytest.fixture(autouse=True)
 def _isolated_wiki_cache(monkeypatch, tmp_path):
     """glossary_verify keeps its adjudication journal and wiki title cache under CACHE_DIR; no test may touch a real one."""
     from dubtitlerr.glossary import glossary_verify

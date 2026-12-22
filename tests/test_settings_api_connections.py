@@ -528,11 +528,18 @@ def test_test_connection_over_tls_with_ca_pinned_context(env, tmp_path):
         def log_message(self, *args):
             pass
 
-    server = http.server.HTTPServer(("127.0.0.1", 0), TLSHandler)
-    port = server.server_port
     s_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     s_ctx.load_cert_chain(cert_path, key_path)
-    server.socket = s_ctx.wrap_socket(server.socket, server_side=True)
+
+    class TLSServer(http.server.HTTPServer):
+        def get_request(self):
+            """Wrap each accepted connection. Wrapping the listening socket makes ssl probe it with a non-blocking read,
+            which some systems answer with EAGAIN: "Resource temporarily unavailable" (#541)."""
+            sock, addr = super().get_request()
+            return s_ctx.wrap_socket(sock, server_side=True), addr
+
+    server = TLSServer(("127.0.0.1", 0), TLSHandler)
+    port = server.server_port
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
     c_ctx = ssl.create_default_context(cafile=cert_path)

@@ -43,6 +43,7 @@ def _run(tmp_path, subs, media, **env):
         "MEDIA_ROOT": str(media),
         "APP_DIR": str(tmp_path),
         "HOME": str(tmp_path),
+        **{k: v for k, v in os.environ.items() if k.startswith("GIT_CONFIG_")},  # conftest: no commit signing
         "PYTHONPATH": os.pathsep.join(p for p in sys.path if p),
         **env,
     }
