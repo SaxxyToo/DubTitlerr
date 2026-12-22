@@ -570,3 +570,11 @@ def test_apostrophe_marks_align_with_word_tokens():
     for text in samples:
         marks = tuple(restoration._NUMBER_WORDS.get(t, t) for t, _ in restoration._apostrophe_marks(text))
         assert marks == restoration.word_tokens(text), text
+
+
+def test_house_style_leaves_initials_decimals_and_titles_alone():
+    for text in ("The U.S. Army is here.", "Call the F.B.I. now.", "J.R. said so.", "He carried a .45 pistol.", "Re:Zero is on."):
+        assert restoration.house_style(text) == text
+        assert not restoration._spacing_bad(text), text
+    assert restoration.house_style("He left.She stayed.") == "He left. She stayed."
+    assert restoration.house_style("Go , now .") == "Go, now."

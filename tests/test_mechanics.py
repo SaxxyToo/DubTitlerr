@@ -182,3 +182,8 @@ def test_apply_is_idempotent():
 def test_apply_leaves_caption_text_alone():
     text = r"- Where are we going?\N- Home."
     assert m.apply(text) == (text, {})
+
+
+def test_the_rules_leave_decimals_titles_and_abbreviations_alone():
+    for text in ("He carried a .45 pistol.", "Re:Zero is on.", "The other one, i.e. this one.", "The U.S. Army is here."):
+        assert m.apply(text) == (text, {}), text

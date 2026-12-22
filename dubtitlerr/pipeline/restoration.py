@@ -319,9 +319,9 @@ def house_style(text: str) -> str:
         body = re.sub(r"\s+--\s+", " — ", body)
         body = re.sub(r"[ \t]+", " ", body).strip()
         body = re.sub(r"\(\s*\)", "", body).strip()
-        body = re.sub(r"([,;:!?\u2026])(?=[^\s\d])", r"\1 ", body)
-        body = re.sub(r"([.?!])(?=[A-Z])", r"\1 ", body)
-        body = re.sub(r"\s+([,.;:!?\u2026”’])", r"\1", body)
+        body = re.sub(r"([,;!?\u2026]|:(?![A-Z]))(?=[^\s\d])", r"\1 ", body)  # "Re:Zero" is a title
+        body = re.sub(r"(?<!\b[A-Z])\.(?=[A-Z])", ". ", body)  # not inside initials: "U.S.", "J.R."
+        body = re.sub(r"\s+([,;:!?\u2026”’]|\.(?!\d))", r"\1", body)  # ".45" keeps its space
         body = re.sub(r"([“‘])\s+", r"\1", body)
         lines.append(("- " if marked else "") + body)
     return "\n".join(lines)
@@ -336,7 +336,7 @@ def _words(text: str) -> list[str]:
 
 def _spacing_bad(text: str) -> bool:
     flat = flatten(text)
-    if re.search(r"\s+[,.;:!?\u2026]", flat) or "  " in flat:
+    if re.search(r"\s+(?:[,;:!?\u2026]|\.(?!\d))", flat) or "  " in flat:
         return True
     if re.search(r"(?:^|[\s(\[—])[“\"‘]\s+", flat):
         return True

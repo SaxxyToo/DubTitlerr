@@ -23,7 +23,8 @@ Each rule works on a *plain run*: the text between override blocks, with ``\\N``
 split out, so an ASS tag can never be rewritten by a spacing rule. :func:`audit` handles the
 event text as a whole and reports the rules that would change it.
 
-Nothing here is wired into a stage. It reports; a later PR applies.
+``presentation.apply_mechanics`` runs the rules marked as fixes on every card (#467); the audit tool
+reports all of them.
 """
 
 from __future__ import annotations
@@ -75,12 +76,13 @@ def _sentence_case(text: str) -> str:
 
 
 def _missing_space_after_punct(text: str) -> str:
-    """Put a space after ``, ? ! :`` when a letter runs straight into it.
+    """Put a space after ``, ? ! :`` when a letter runs straight into it. A colon before a capital is
+    left alone: it is as likely a title ("Re:Zero").
 
     Digits are excluded on both sides: ``12:30`` and ``3.5`` are not words running together,
     and ``1,000`` must not become ``1, 000``.
     """
-    text = re.sub(r"(?<=[^\s\d])([,?!:])(?=[A-Za-z])", r"\1 ", text)
+    text = re.sub(r"(?<=[^\s\d])([,?!]|:(?![A-Z]))(?=[A-Za-z])", r"\1 ", text)
     return text
 
 
@@ -90,8 +92,9 @@ def _comma_run(text: str) -> str:
 
 
 def _space_before_punct(text: str) -> str:
-    """Remove the space before ``, . ; : ! ?`` that a typist's finger leaves behind."""
-    return re.sub(r"[ \t]+([,.;:!?])", r"\1", text)
+    """Remove the space before ``, . ; : ! ?`` that a typist's finger leaves behind, but not before a
+    decimal (``a .45``)."""
+    return re.sub(r"[ \t]+([,;:!?]|\.(?!\d))", r"\1", text)
 
 
 def _double_space(text: str) -> str:
@@ -102,7 +105,7 @@ def _double_space(text: str) -> str:
 def _lone_lower_i(text: str) -> str:
     """Capitalise a standalone lowercase ``i`` and the contractions it starts."""
     text = re.sub(r"(?<![A-Za-z'’])i(?=[’'](?:m|ll|ve|d)\b)", "I", text)
-    return re.sub(r"(?<![A-Za-z'])i(?![A-Za-z'’])", "I", text)
+    return re.sub(r"(?<![A-Za-z'])i(?![A-Za-z'’]|\.e\b)", "I", text)  # "i.e." is not the pronoun
 
 
 def _uppercase_i_inside_word(text: str) -> str:
