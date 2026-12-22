@@ -298,7 +298,7 @@ def test_the_image_runs_as_root_on_purpose():
 # (MERGE_WINDOW and the schedule read local time), libarchive-tools (bsdtar for the .rar archives
 # Jimaku entries ship). Pin them here so dropping one is a test failure, not a field failure.
 
-RUNTIME_APT = {"ffmpeg", "mkvtoolnix", "libarchive-tools", "wamerican", "tzdata"}
+RUNTIME_APT = {"ffmpeg", "mkvtoolnix", "libarchive-tools", "tesseract-ocr", "wamerican", "tzdata"}
 # The image no longer names its Python packages: the build exports uv.lock and installs that
 # file with --require-hashes (tests/test_build_versions.py asserts that shape). What still has
 # to hold is that the lock carries the two packages the pipeline imports at module load -- a

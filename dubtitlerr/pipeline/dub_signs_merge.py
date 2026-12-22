@@ -44,7 +44,7 @@ from collections import Counter
 
 import pysubs2
 
-from dubtitlerr.core import names
+from dubtitlerr.core import names, picture_subs
 from dubtitlerr.core import song_spans as song_spans_core
 from dubtitlerr.core.atomic_file import atomic_write_bytes
 from dubtitlerr.core.common import (
@@ -1025,6 +1025,10 @@ def _release_tracks(video, cards):
             try:
                 if extract(video, idx, ex):
                     events = pysubs2.load(ex).events
+                    if dedicated and picture_subs.is_picture(video, idx):
+                        # A forced picture track can hold dialogue (half of one Vinland Saga
+                        # episode's), and a picture has no style to tell it from a sign.
+                        events = [ev for ev in events if not _dub_says(ev, spoken)]
                     tracks.append(
                         [ev for ev in events if (keep_event(ev, False, True) if dedicated else _dialogue_track_sign(ev, spoken))]
                     )

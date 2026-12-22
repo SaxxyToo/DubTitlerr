@@ -273,7 +273,7 @@ def episode_report(video: str, root: str, glossary_dir: str, sample: bool, verif
     streams = probe_subtitle_streams(video)
     if verify:
         try:
-            tracks = reftracks.classify(video, sample_text=read_sample(stem) if sample else None)
+            tracks = reftracks.classify(video, sample_text=read_sample(stem) if sample else None, read_pictures=False)
         except Exception:  # noqa: BLE001 - one bad file must not abort an audit
             tracks = []
     else:
