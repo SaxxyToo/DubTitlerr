@@ -745,3 +745,35 @@ def test_respell_cards_merges_a_name_heard_as_two_words():
     ]
     assert e2e.respell_cards(conf, other, ["Vessa"]) == 1
     assert conf[0]["text"] == "Tell Vessa to wait for us there."
+
+
+def test_e2e_names_the_arms_whose_card_timing_makes_word_error_incomparable():
+    from tools.gold import e2e
+
+    eps = [{"reseg": []}, {"reseg": ["rebuilt"]}, {"reseg": ["rebuilt", "x"]}]
+    assert e2e.recarded_arms(eps, ["main", "rebuilt", "x"]) == ["rebuilt", "x"]
+    assert e2e.recarded_arms([{"reseg": []}], ["main"]) == []
+
+
+def test_e2e_never_offers_a_dub_titled_track_as_a_translation(tmp_path):
+    """An SDH copy of the answer key can measure under the overlap cutoff (#481, #512)."""
+    import json
+    from pathlib import Path
+
+    import pysubs2
+
+    from dubtitlerr.core import reftracks as rt
+    from tools.gold import e2e
+    from tools.gold import score as g
+
+    d = Path(g.cache_dir(str(tmp_path), "/m/Show/ep"))
+    d.mkdir(parents=True)
+    subs = pysubs2.SSAFile()
+    subs.events = [pysubs2.SSAEvent(start=1000 * i, end=1000 * i + 900, text=f"Line number {i} here") for i in range(30)]
+    tracks = []
+    for i, title in enumerate(["English", "English (SDH)", "CC"]):
+        subs.save(str(d / f"{i}.ass"))
+        tracks.append({"ok": True, "title": title, "file": f"{i}.ass", "index": i, "codec": "ass"})
+    (d / "meta.json").write_text(json.dumps({"tracks": tracks}))
+    got = e2e.translation_tracks(rt, pysubs2, str(tmp_path), "/m/Show/ep", "completely different words " * 40)
+    assert [t.title for t in got] == ["English"]

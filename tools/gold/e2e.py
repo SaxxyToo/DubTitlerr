@@ -231,7 +231,8 @@ def translation_tracks(rt, pysubs2, cache, stem, sample_text):
         if not w.get("ok") or rt.is_our_track(w["title"]):
             continue
         role, confirmed = rt.title_role(w["title"])
-        if role == rt.ROLE_SIGNS:
+        # The pipeline skips a dub-like title whatever its overlap measures (#481); so does the harness.
+        if role == rt.ROLE_SIGNS or rt.dub_like_title(w["title"] or ""):
             continue
         try:
             subs = pysubs2.load(os.path.join(d, w["file"]), encoding="utf-8")
@@ -564,6 +565,13 @@ def cmd_score(a):
                 c["net"] += eb - ea
         eps.append(ep)
     print(f"episodes scored: {len(eps)}")
+    recarded = recarded_arms(eps, arms)
+    if recarded:
+        print(
+            f"NOT COMPARABLE on word error: {', '.join(recarded)} changed the card timing. Words are placed by their "
+            "card's times, so re-timed cards move words across the caption windows: rebuilding cards alone, with every "
+            "word unchanged, reads as +1.2 points (#512). Compare such arms on text alone."
+        )
     for arm in arms:
         n = sum(arm in e["reseg"] for e in eps)
         if n:
@@ -580,6 +588,12 @@ def cmd_score(a):
 
 def _errs(c):
     return c["sub"] + c["del"] + c["ins"]
+
+
+def recarded_arms(eps, arms):
+    """Arms that changed the card count of any episode, in ``arms`` order."""
+    changed = {arm for e in eps for arm in e["reseg"]}
+    return [arm for arm in arms if arm in changed]
 
 
 def show_check(eps, x, y):
