@@ -5,7 +5,7 @@
 Most anime already ships an English subtitle track, but it is a translation of the _Japanese_
 audio — different wording, sometimes different meaning. Watching a dub with it on gives you
 two scripts at once. DubTitlerr transcribes the dub audio itself, corrects the proper nouns,
-and writes the result back into the file as a subtitle track your player picks up.
+and publishes the result as a subtitle your player picks up.
 
 It runs as one container, per episode, incrementally.
 
@@ -45,11 +45,12 @@ It runs as one container, per episode, incrementally.
 5. **Add** the release's song lyrics and translated on-screen text at the top, as plain text.
    `SIGNS_MERGE=1` merges the original typeset signs instead.
 6. **Check and publish.** A subtitle that fails the final check is held, and the previous one
-   stays. A passing one is muxed into the file.
+   stays. A passing one is saved beside the video, or muxed into it.
 
-The last step is a choice. By default the track is muxed into the episode; `OUTPUT_MODE=sidecar`
-writes `<episode><SIDECAR_SUFFIX>.ass` (or `.srt` when there is only dialogue) beside the video instead (default `.eng.dubtitles`) and never opens the video for writing, which
-is the safe mode for seeded or hardlinked files.
+The last step is a choice. By default the subtitle is saved beside the video as
+`<episode><SIDECAR_SUFFIX>.ass`, or `.srt` when there is only dialogue (default `.eng.dubtitles`), and
+the video is never opened for writing, so it is safe for seeded or hardlinked files. `OUTPUT_MODE=mux`
+embeds it in the video file as a track instead.
 
 Then it stops and waits for you. The lines it was unsure about are queued at
 **http://localhost:8842**, and a verdict you give there applies to that line everywhere in

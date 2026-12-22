@@ -99,9 +99,9 @@ cd "$ROOT" || {
 }
 # mux's OUTPUT_MODE decides what "delivered" means; the per-episode event names it (muxed / sidecar).
 # Read AFTER the stored settings above, so a mode set in the UI is the one the event reports.
-case "$(printf '%s' "${OUTPUT_MODE:-mux}" | tr '[:upper:]' '[:lower:]')" in
-sidecar*) _delivery_mode=sidecar ;;
-*) _delivery_mode=mux ;;
+case "$(printf '%s' "${OUTPUT_MODE:-sidecar}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
+mux) _delivery_mode=mux ;;
+*) _delivery_mode=sidecar ;;
 esac
 # Every path this pass hands a stage starts from here, never from ".". A relative path is only
 # as good as the working directory it was made against, and that directory can be replaced

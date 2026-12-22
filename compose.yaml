@@ -73,8 +73,8 @@ services:
       # line only to change it; set "0" (or the noted off value) for the old behaviour.
       # If the cron host runs these stages, give it the same values.
       #
-      # delivery: mux (default) embeds the track; sidecar writes the subtitle beside the video and never rewrites it
-      # OUTPUT_MODE: sidecar
+      # delivery: sidecar (default) saves the subtitle beside the video and never rewrites it; mux embeds the track
+      # OUTPUT_MODE: mux
       # SIDECAR_SUFFIX: .eng.dubtitles   # <episode>.eng.dubtitles.ass / .srt (default)
       # Note: .dub.en is reserved for sourced dubtitles and is refused at delivery.
       # MUX_KEEP_ALL_SUBS: "1"    # keep every embedded subtitle track instead of the KEEP_LANGS whitelist

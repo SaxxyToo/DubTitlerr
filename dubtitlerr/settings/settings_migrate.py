@@ -12,7 +12,9 @@ The old exporter applied VERIFY_BACKEND and VERIFY_DECISION_MODEL only when the 
 RUNTIME_VERIFY_BACKENDS (default llamacpp,ollama) and RUNTIME_DECISION_MODELS (default none), so the same filter runs here: a
 value it refused is skipped with a log note and never imported. After the migration those lists are never read again.
 
-Idempotent: the marker is written last, and a rerun after a crash imports only what the store does not already hold."""
+Idempotent: the marker is written last, and a rerun after a crash imports only what the store does not already hold.
+
+Before that, pin_output_mode keeps an existing install on the delivery it already uses (#534)."""
 
 import json
 import math
@@ -179,10 +181,55 @@ def _migrate_profiles(state, environ, runtime, imported, imported_keys, notes):
     return defer_profiles
 
 
+def _existing_install(environ):
+    """True when this config directory was in use before this start. Every start since 0.3.0 leaves runtime.env.migrated, an
+    older one can hold runtime.env, and the store exists once an episode was processed. Files an operator may prepare for a
+    NEW install (settings.json, processing.json, anime_order.txt, glossaries) are deliberately not evidence."""
+    old = runtime_path(environ)
+    artifacts = environ.get("ARTIFACT_STORE") or os.path.join(store.config_dir(environ), "artifacts.db")
+    return any(os.path.exists(p) for p in (old, old + ".migrated", artifacts))
+
+
+def pin_output_mode(environ, notes):
+    """Store OUTPUT_MODE=mux, once, for an install that relied on the old default (#534). True when done.
+
+    The default became "sidecar". A delivery stamp records its mode, so an install that never chose one would read every
+    finished episode as undelivered and publish it again beside the video. Runs before the runtime.env step, whose marker is
+    the evidence it reads. Its own marker is written on a new install too: the next start must not take it for an old one,
+    and a mode the operator resets later stays reset."""
+    marker = os.path.join(store.config_dir(environ), "output_mode.migrated")
+    if os.path.exists(marker):
+        return True
+    try:
+        with store.locked(environ) as got:
+            if not got:
+                notes.append("settings busy; migration retried at the next start")
+                return False
+            # An unusable value used to fall back to mux as well, so only a real choice counts as one.
+            chosen = (environ.get("OUTPUT_MODE") or "").strip().lower() in ("mux", "sidecar")
+            if _existing_install(environ) and not chosen:
+                state = store.load(environ)
+                if state.error:
+                    notes.append(state.error)
+                    return False
+                if "OUTPUT_MODE" not in state.values:
+                    state.values["OUTPUT_MODE"] = "mux"
+                    store.save(state, environ)
+                    store.audit("migration of the output mode default", ["OUTPUT_MODE"])
+                    notes.append("OUTPUT_MODE now defaults to sidecar; kept this install on mux (change it in Settings > Output)")
+            store.atomic_write(marker, b"", 0o664)
+    except OSError as e:
+        notes.append(f"migration failed ({e.__class__.__name__}); retried at the next start")
+        return False
+    return True
+
+
 def migrate(environ=None):
-    """Run the migration. Returns the notes (empty when it did nothing or everything was clean). Never raises."""
+    """Run the migrations. Returns the notes (empty when they did nothing or everything was clean). Never raises."""
     environ = os.environ if environ is None else environ
     notes = []
+    if not pin_output_mode(environ, notes):
+        return notes  # nothing below may leave its marker first: a new install would then read as an existing one
     old = runtime_path(environ)
     marker = old + ".migrated"
     profiles_marker = os.path.join(store.config_dir(environ), "profiles.migrated")

@@ -26,7 +26,8 @@ PROFILES = {
 
 @pytest.fixture
 def env(tmp_path):
-    return {"CONFIG_DIR": str(tmp_path), "EFFECTIVE_ENV_FILE": str(tmp_path / "effective.env")}
+    # OUTPUT_MODE is set so the output-mode pin (its own tests are at the end) stays out of the runtime.env tests.
+    return {"CONFIG_DIR": str(tmp_path), "EFFECTIVE_ENV_FILE": str(tmp_path / "effective.env"), "OUTPUT_MODE": "sidecar"}
 
 
 def test_runtime_env_keys_become_stored_values_and_the_file_is_renamed(env, tmp_path):
@@ -94,7 +95,7 @@ def test_the_cli_runs_the_migration_and_exits_zero(tmp_path):
         timeout=30,
     )
     assert res.returncode == 0 and (tmp_path / "runtime.env.migrated").exists()
-    assert json.loads((tmp_path / "settings.json").read_text())["values"] == {"REQUIRE_ENG": False}
+    assert json.loads((tmp_path / "settings.json").read_text())["values"] == {"REQUIRE_ENG": False, "OUTPUT_MODE": "mux"}
 
 
 def test_verify_values_the_old_exporter_refused_are_skipped_with_a_log_note_never_imported(env, tmp_path, capsys):
@@ -300,3 +301,70 @@ def test_the_audit_line_names_only_the_keys_this_run_imported(env, tmp_path, cap
     mig.migrate(env)
     audit = [ln for ln in capsys.readouterr().out.splitlines() if "migration from runtime.env" in ln]
     assert audit and "connection:old.api_key" not in audit[0] and "secrets=" not in audit[0]
+
+
+# --- the output mode default (#534) ---
+
+
+@pytest.fixture
+def unset(env):
+    env.pop("OUTPUT_MODE")
+    return env
+
+
+@pytest.mark.parametrize("evidence", ["runtime.env", "runtime.env.migrated", "artifacts.db"])
+def test_an_existing_install_that_never_chose_a_mode_keeps_mux(unset, tmp_path, evidence):
+    (tmp_path / evidence).write_bytes(b"")
+    assert any("kept this install on mux" in n for n in mig.migrate(unset))
+    assert store.load(unset).values["OUTPUT_MODE"] == "mux"
+    assert api.get_settings(unset)[1]["values"]["OUTPUT_MODE"]["value"] == "mux"
+
+
+def test_a_new_install_gets_the_sidecar_default_and_keeps_it_on_later_starts(unset, tmp_path):
+    for prepared in ("anime_order.txt", "processing.json"):
+        (tmp_path / prepared).write_text("{}")
+    assert mig.migrate(unset) == []
+    (tmp_path / "artifacts.db").write_bytes(b"")  # episodes were processed since
+    assert mig.migrate(unset) == []
+    assert "OUTPUT_MODE" not in store.load(unset).values
+    assert api.get_settings(unset)[1]["values"]["OUTPUT_MODE"]["value"] == "sidecar"
+
+
+@pytest.mark.parametrize("mode", ["mux", "sidecar"])
+def test_a_mode_set_in_the_container_is_left_alone(unset, tmp_path, mode):
+    (tmp_path / "artifacts.db").write_bytes(b"")
+    unset["OUTPUT_MODE"] = mode
+    assert mig.migrate(unset) == []
+    assert "OUTPUT_MODE" not in store.load(unset).values
+
+
+@pytest.mark.parametrize("value", ["", "embed"])
+def test_a_blank_or_unusable_container_mode_meant_mux_and_still_does(unset, tmp_path, value):
+    (tmp_path / "artifacts.db").write_bytes(b"")
+    unset["OUTPUT_MODE"] = value
+    mig.migrate(unset)
+    assert store.load(unset).values["OUTPUT_MODE"] == "mux"
+
+
+def test_a_stored_mode_survives_and_a_later_reset_is_not_undone(unset, tmp_path):
+    (tmp_path / "artifacts.db").write_bytes(b"")
+    state = store.load(unset)
+    state.values["OUTPUT_MODE"] = "sidecar"
+    store.save(state, unset)
+    assert mig.migrate(unset) == []
+    assert store.load(unset).values["OUTPUT_MODE"] == "sidecar"
+    state = store.load(unset)
+    del state.values["OUTPUT_MODE"]
+    store.save(state, unset)
+    mig.migrate(unset)
+    assert "OUTPUT_MODE" not in store.load(unset).values
+
+
+def test_a_failed_pin_leaves_no_marker_that_would_make_a_new_install_look_old(unset, tmp_path):
+    (tmp_path / "settings.json").write_text("not json")
+    (tmp_path / "artifacts.db").write_bytes(b"")
+    assert "not valid JSON" in mig.migrate(unset)[0]
+    assert not (tmp_path / "output_mode.migrated").exists() and not (tmp_path / "runtime.env.migrated").exists()
+    (tmp_path / "settings.json").unlink()
+    mig.migrate(unset)
+    assert store.load(unset).values["OUTPUT_MODE"] == "mux"

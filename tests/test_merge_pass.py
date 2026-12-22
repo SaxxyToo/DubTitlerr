@@ -375,7 +375,7 @@ def test_a_crash_whose_record_cannot_be_written_still_blocks_mux(tmp_path, monke
     root, stem = _episode(tmp_path)
     broken = tmp_path / "broken-store"
     os.mkdir(broken)
-    res, calls = _gated_run(tmp_path, root, extra_env={"ARTIFACT_STORE": str(broken)}, repair="exit3")
+    res, calls = _gated_run(tmp_path, root, extra_env={"ARTIFACT_STORE": str(broken), "OUTPUT_MODE": "mux"}, repair="exit3")
     assert calls == ["repair ep01"], (calls, res.stdout, res.stderr)
     assert "skip mux: repair crashed (no record)" in res.stdout
 
@@ -386,7 +386,9 @@ def test_a_signs_crash_whose_record_cannot_be_written_still_blocks_mux(tmp_path,
     broken = tmp_path / "broken-store"
     os.mkdir(broken)
     # repair exits 0 with no record (passes the gate: rc == 0); signs then dies without one.
-    res, calls = _gated_run(tmp_path, root, extra_env={"ARTIFACT_STORE": str(broken)}, repair="silent", signs="exit3")
+    res, calls = _gated_run(
+        tmp_path, root, extra_env={"ARTIFACT_STORE": str(broken), "OUTPUT_MODE": "mux"}, repair="silent", signs="exit3"
+    )
     assert calls[:2] == ["repair ep01", "signs ep01"] and "mux ep01" not in calls, (calls, res.stdout, res.stderr)
     assert "skip mux: signs crashed (no record)" in res.stdout
 

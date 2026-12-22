@@ -925,9 +925,14 @@ def stale_version_stamp(stamp: dict | None, video: str) -> bool:
     return bool(stale_tiers(stamp, video))
 
 
+# What an unset OUTPUT_MODE means. Unrelated to stamp_mode's fallback: a stamp with no mode was
+# written before the setting existed, and those deliveries were all embedded tracks.
+DEFAULT_OUTPUT_MODE = "sidecar"
+
+
 def output_mode() -> str:
     """The running OUTPUT_MODE, read the way ``mux.OUTPUT_MODE`` reads it."""
-    return (os.environ.get("OUTPUT_MODE", "mux") or "mux").strip().lower()
+    return (os.environ.get("OUTPUT_MODE") or DEFAULT_OUTPUT_MODE).strip().lower()
 
 
 def legacy_work_source(stem: str, video: str, mode: str | None = None) -> str | None:

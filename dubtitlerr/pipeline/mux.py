@@ -24,8 +24,8 @@ signs/songs, else ``.eng.dubtitles.srt.work`` for a dialogue-only episode; #429)
 DRY-RUN by default (prints the plan); pass --apply to do it. Run as root.
 Env: MUX_ROOTS (colon list), KEEP_LANGS, MIN_FREE_GB (skip threshold, default 5),
 DUR_TOL (seconds, default 2), MEDIA_UID/GID.
-  OUTPUT_MODE            mux (default) embeds the subtitle; sidecar publishes it beside
-                         the video (<stem><SIDECAR_SUFFIX>.<ass|srt>) and rewrites nothing.
+  OUTPUT_MODE            sidecar (default) publishes the subtitle beside the video
+                         (<stem><SIDECAR_SUFFIX>.<ass|srt>) and rewrites nothing; mux embeds it.
   SIDECAR_SUFFIX         sidecar-mode filename suffix, default ".eng.dubtitles".
   MUX_KEEP_ALL_SUBS      "1" keeps every embedded subtitle track instead of applying the
                          KEEP_LANGS whitelist (our own old Dubtitles track is still replaced).
@@ -61,6 +61,7 @@ from contextlib import contextmanager
 
 from dubtitlerr.core import artifact_store, media_select, names, unresolved
 from dubtitlerr.core.common import (
+    DEFAULT_OUTPUT_MODE,
     MEDIA_GID,
     MEDIA_UID,
     SIDECAR_MODE,
@@ -73,6 +74,7 @@ from dubtitlerr.core.common import (
     is_our_track,
     legacy_work_source,
     log,
+    output_mode,
     read_stages,
     read_stamp,
     stamp_mode,
@@ -115,15 +117,16 @@ SIZE_FACTOR = 1.1  # temp ~ source size (+headroom)
 ASS_SUFFIX = names.WORK_ASS
 SRT_SUFFIX = names.WORK_SRT
 # OUTPUT_MODE decides how a finished episode is DELIVERED.
-#   mux (default): embed the subtitle as the "Dubtitles" track; the video is rewritten.
-#   sidecar: leave the assembled subtitle beside the video and never touch the video.
+#   sidecar (default): leave the assembled subtitle beside the video and never touch the video.
+#   mux: embed the subtitle as the "Dubtitles" track; the video is rewritten.
+# An install from before sidecar was the default has "mux" stored by settings_migrate.
 # Sidecar is for libraries that deliver subtitles as external files: Jellyfin/Plex pick
 # the file up, a bad subtitle can be replaced without a multi-GB remux, and a track the
 # mux whitelist would drop cannot be lost because nothing is rewritten.
-OUTPUT_MODE = (os.environ.get("OUTPUT_MODE", "mux") or "mux").strip().lower()
+OUTPUT_MODE = output_mode()
 if OUTPUT_MODE not in ("mux", "sidecar"):
-    log(f"WARNING: OUTPUT_MODE={OUTPUT_MODE!r} is not mux|sidecar — using 'mux'")
-    OUTPUT_MODE = "mux"
+    log(f"WARNING: OUTPUT_MODE={OUTPUT_MODE!r} is not mux|sidecar — using {DEFAULT_OUTPUT_MODE!r}")
+    OUTPUT_MODE = DEFAULT_OUTPUT_MODE
 # Sidecar mode filename: <stem><SIDECAR_SUFFIX>.<ass|srt>. The default is the house name
 # (and upstream's): <stem>.eng.dubtitles.<ext>. Only publish writes it (#429); the stages
 # before it work on <stem>.eng.dubtitles.<ext>.work. The .dub.en.<ext> names belong to

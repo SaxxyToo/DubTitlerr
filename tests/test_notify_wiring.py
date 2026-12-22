@@ -15,6 +15,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
 import stage_stub
 
 from dubtitlerr.core import artifact_store
@@ -264,14 +265,15 @@ def test_a_pass_end_reports_merge_completed_and_skips_per_episode_events_unless_
     assert call["summary"] == "merge pass: 1 delivered, 0 failed, 0 parked, 1 total done"
 
 
-def test_a_subscriber_gets_one_episode_delivered_event_per_delivery(tmp_path):
-    res, log, _ = _run_merge_pass(tmp_path, NOTIFY_SUBSCRIBED="1")
+@pytest.mark.parametrize("env, mode", [({}, "sidecar"), ({"OUTPUT_MODE": "sidecar"}, "sidecar"), ({"OUTPUT_MODE": "mux"}, "mux")])
+def test_a_subscriber_gets_one_episode_delivered_event_per_delivery(tmp_path, env, mode):
+    res, log, _ = _run_merge_pass(tmp_path, NOTIFY_SUBSCRIBED="1", **env)
     assert res.returncode == 0, res.stdout + res.stderr
     events = _events(log)
     assert events == ["episode.delivered", "merge.completed"], events
     delivered = _call(log, "episode.delivered")
     assert delivered["summary"] == "delivered ep01"
-    assert delivered["detail"] == {"mode": "mux"}
+    assert delivered["detail"] == {"mode": mode}
     assert delivered["loop"] == "merge"
 
 
