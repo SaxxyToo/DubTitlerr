@@ -20,58 +20,22 @@ def _gloss_dir(tmp_path, n_flags, age_days=20):
     return d
 
 
-def test_a_700_item_pile_drains_itself_through_the_sweep(tmp_path):
-    """The card's acceptance case, end to end: over the cap, the sweep caps it and audits it."""
-    gloss = _gloss_dir(tmp_path, 700, age_days=1)
+def test_the_sweep_counts_name_decisions_and_never_drops_one(tmp_path):
+    """#450: however many wait and however long, a name decision is a person's."""
+    gloss = _gloss_dir(tmp_path, 700, age_days=20)
     media = tmp_path / "media"
     media.mkdir()
+    before = (gloss / "Show.json").read_text()
     digest = queue_hygiene.run(str(gloss), [str(media)], now=NOW)
-    assert digest["counts"]["queued"] == queue_policy_max()
-    # the 500 dropped by the cap are "bounded", not "expired": two different actions, one each
-    assert digest["counts"]["bounded"] == 700 - queue_policy_max()
-    assert digest["counts"]["expired"] == 0
-    doc = json.loads((gloss / "Show.json").read_text())
-    assert len(doc["flagged"]) == queue_policy_max()
-    audit = [json.loads(line) for line in open(gloss / "Show.json.review-audit.jsonl", encoding="utf-8")]
-    assert len(audit) == 700 - queue_policy_max()
-    assert {r["decision"] for r in audit} == {"dismiss"}
-    assert {r["guard"] for r in audit} == {"queue-expiry"}
-
-
-def test_a_stale_pile_expires_within_the_widow_without_needing_the_cap(tmp_path):
-    gloss = _gloss_dir(tmp_path, 40, age_days=20)
-    media = tmp_path / "media"
-    media.mkdir()
-    digest = queue_hygiene.run(str(gloss), [str(media)], now=NOW)
-    assert digest["counts"]["queued"] == 0
-    assert digest["counts"]["expired"] == 40
+    assert digest["counts"]["queued"] == 700
+    assert digest["counts"]["expired"] == digest["counts"]["bounded"] == 0
+    assert (gloss / "Show.json").read_text() == before
 
 
 def queue_policy_max():
     from dubtitlerr.core import queue_policy
 
     return queue_policy.QUEUE_MAX
-
-
-def test_the_digest_self_reports_the_class_it_could_not_keep(tmp_path):
-    gloss = _gloss_dir(tmp_path, 260)
-    media = tmp_path / "media"
-    media.mkdir()
-    digest = queue_hygiene.run(str(gloss), [str(media)], now=NOW)
-    assert digest["report"][0]["class"] == "unseen-needs-evidence"
-    assert digest["detail"]["classes"][0]["escalate"] is True
-    assert digest["escalate"] is True
-
-
-def test_a_dry_run_reports_without_writing(tmp_path):
-    gloss = _gloss_dir(tmp_path, 5)
-    media = tmp_path / "media"
-    media.mkdir()
-    before = (gloss / "Show.json").read_text()
-    digest = queue_hygiene.run(str(gloss), [str(media)], now=NOW, dry_run=True)
-    assert digest["counts"]["expired"] == 5
-    assert (gloss / "Show.json").read_text() == before
-    assert not (gloss / "Show.json.review-audit.jsonl").exists()
 
 
 def test_an_episode_sidecar_is_expired_by_the_same_sweep(tmp_path):

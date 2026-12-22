@@ -75,7 +75,7 @@ def test_mine_without_the_flag_reads_every_episode(tmp_path, monkeypatch):
     mine_glossary.main()
 
     assert len(seen) == 3
-    assert "Brownbeard" in json.loads(gpath.read_text())["names"]
+    assert "Brownbeard" in json.loads(gpath.read_text())["flagged"]
 
 
 # --- glossary_verify ----------------------------------------------------------------

@@ -225,11 +225,6 @@ _STYLE_WORDS = {
 }
 
 
-def fansub_font_enabled():
-    val = os.environ.get("DUB_FANSUB_FONT", "1").strip().lower()
-    return val not in {"0", "no", "false", "off"}
-
-
 def _normalize_font_token(s):
     if not s:
         return ""
@@ -306,9 +301,6 @@ def _track_dialogue_font(track):
 
 
 def resolve_dialogue_font(video, loaded_tracks, primary_track):
-    if not fansub_font_enabled():
-        return DEFAULT_DUB_FONT
-
     candidate_font = None
     if primary_track:
         candidate_font = _track_dialogue_font(primary_track)
@@ -512,11 +504,6 @@ def signs_merge_enabled():
     (6-14 MB sidecars) and plain-style lines stacked under the dub line."""
     val = os.environ.get("SIGNS_MERGE", "0").strip().lower()
     return val not in {"0", "no", "false", "off", ""}
-
-
-def cross_track_dedup_enabled():
-    val = os.environ.get("SIGNS_CROSS_TRACK_DEDUP", "1").strip().lower()
-    return val not in {"0", "no", "false", "off"}
 
 
 def _song_family(style):
@@ -1087,81 +1074,54 @@ def build(video, dub_srt, out_ass):
                 "unknown — signs may be mispositioned"
             )
 
-    if not cross_track_dedup_enabled():
-        primary_track = loaded_tracks[0]
-        base = loaded_tracks[0]["subs"]
-        base.events = []
-        base.info["ScaledBorderAndShadow"] = "yes"
-        base_ws = loaded_tracks[0]["ws"]
-        seen = set()
-        kept = []
-        for t in loaded_tracks:
-            if t is not loaded_tracks[0]:
-                if t["ws"] != base_ws:
-                    log(f"WrapStyle differs: base={base_ws} track={t['ws']} — using base")
-                for sname, sty in t["subs"].styles.items():
-                    if sname in base.styles:
-                        existing = base.styles[sname]
-                        if existing.fontname != sty.fontname or existing.fontsize != sty.fontsize:
-                            log(f"  style conflict: '{sname}' — font/size differ, using first definition")
-                    else:
-                        base.styles[sname] = sty
-            for ev in t["kept_events"]:
-                key = (int(ev.start), int(ev.end), ev.style, ev.layer, ev.text)
-                if key in seen:
-                    continue
-                seen.add(key)
-                base.events.append(ev)
-                kept.append(ev)
-    else:
-        primary_track = max(loaded_tracks, key=lambda t: len(t["kept_events"]))
-        base = primary_track["subs"]
-        base.events = []
-        base.info["ScaledBorderAndShadow"] = "yes"
-        base_ws = primary_track["ws"]
-        base.events.extend(primary_track["kept_events"])
-        kept = list(primary_track["kept_events"])
+    primary_track = max(loaded_tracks, key=lambda t: len(t["kept_events"]))
+    base = primary_track["subs"]
+    base.events = []
+    base.info["ScaledBorderAndShadow"] = "yes"
+    base_ws = primary_track["ws"]
+    base.events.extend(primary_track["kept_events"])
+    kept = list(primary_track["kept_events"])
 
-        # Events longer than LONG_EVENT_MS are scanned for every secondary event; the rest are bisected
-        # with their OWN max duration, so one episode-long logo cannot widen every other event's window.
-        sorted_primary = sorted(primary_track["kept_events"], key=lambda e: e.start)
-        long_primary = [e for e in sorted_primary if e.end - e.start > LONG_EVENT_MS]
-        sorted_rest = [e for e in sorted_primary if e.end - e.start <= LONG_EVENT_MS]
-        primary_starts = [e.start for e in sorted_rest]
-        max_primary_dur = max((e.end - e.start for e in sorted_rest), default=0)
-        max_primary_dur = max(0, max_primary_dur)
-        play_w = _parse_playres(base.info.get("PlayResX"), 1280)
-        play_h = _parse_playres(base.info.get("PlayResY"), 720)
-        play_res = (play_w, play_h)
+    # Events longer than LONG_EVENT_MS are scanned for every secondary event; the rest are bisected
+    # with their OWN max duration, so one episode-long logo cannot widen every other event's window.
+    sorted_primary = sorted(primary_track["kept_events"], key=lambda e: e.start)
+    long_primary = [e for e in sorted_primary if e.end - e.start > LONG_EVENT_MS]
+    sorted_rest = [e for e in sorted_primary if e.end - e.start <= LONG_EVENT_MS]
+    primary_starts = [e.start for e in sorted_rest]
+    max_primary_dur = max((e.end - e.start for e in sorted_rest), default=0)
+    max_primary_dur = max(0, max_primary_dur)
+    play_w = _parse_playres(base.info.get("PlayResX"), 1280)
+    play_h = _parse_playres(base.info.get("PlayResY"), 720)
+    play_res = (play_w, play_h)
 
-        for track in loaded_tracks:
-            if track is primary_track:
-                continue
-            if track["ws"] != base_ws:
-                log(f"WrapStyle differs: base={base_ws} track={track['ws']} — using base")
-            dropped_count = 0
-            surviving_events = []
-            for ev in track["kept_events"]:
-                left_idx = bisect.bisect_left(primary_starts, ev.start - max_primary_dur)
-                right_idx = bisect.bisect_right(primary_starts, ev.end)
-                candidates = long_primary + sorted_rest[left_idx:right_idx]
-                if any(_events_match(p_ev, ev, play_res) for p_ev in candidates):
-                    dropped_count += 1
+    for track in loaded_tracks:
+        if track is primary_track:
+            continue
+        if track["ws"] != base_ws:
+            log(f"WrapStyle differs: base={base_ws} track={track['ws']} — using base")
+        dropped_count = 0
+        surviving_events = []
+        for ev in track["kept_events"]:
+            left_idx = bisect.bisect_left(primary_starts, ev.start - max_primary_dur)
+            right_idx = bisect.bisect_right(primary_starts, ev.end)
+            candidates = long_primary + sorted_rest[left_idx:right_idx]
+            if any(_events_match(p_ev, ev, play_res) for p_ev in candidates):
+                dropped_count += 1
+            else:
+                surviving_events.append(ev)
+        log(f"  cross-track dedup: dropped {dropped_count} duplicate event(s) from stream {track['idx']}")
+        base.events.extend(surviving_events)
+        kept.extend(surviving_events)
+        surviving_styles = {ev.style for ev in surviving_events if ev.style}
+        for sname in surviving_styles:
+            if sname in track["subs"].styles:
+                sty = track["subs"].styles[sname]
+                if sname in base.styles:
+                    existing = base.styles[sname]
+                    if existing.fontname != sty.fontname or existing.fontsize != sty.fontsize:
+                        log(f"  style conflict: '{sname}' — font/size differ, using first definition")
                 else:
-                    surviving_events.append(ev)
-            log(f"  cross-track dedup: dropped {dropped_count} duplicate event(s) from stream {track['idx']}")
-            base.events.extend(surviving_events)
-            kept.extend(surviving_events)
-            surviving_styles = {ev.style for ev in surviving_events if ev.style}
-            for sname in surviving_styles:
-                if sname in track["subs"].styles:
-                    sty = track["subs"].styles[sname]
-                    if sname in base.styles:
-                        existing = base.styles[sname]
-                        if existing.fontname != sty.fontname or existing.fontsize != sty.fontsize:
-                            log(f"  style conflict: '{sname}' — font/size differ, using first definition")
-                    else:
-                        base.styles[sname] = sty
+                    base.styles[sname] = sty
     if not kept:
         # A track loaded but held no sign: the ordinary signs-free episode, where a mixed JA+EN
         # dialogue track carries only spoken lines and keep_event() rejects every one of them.

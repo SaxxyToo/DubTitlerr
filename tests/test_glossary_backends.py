@@ -321,17 +321,17 @@ def test_with_the_whole_word_guard_a_near_respelling_is_flagged_not_written(monk
 
 
 @pytest.mark.parametrize(
-    "term,canon,dest",
+    "term,canon",
     [
-        ("Zoro", "Roronoa Zoro", "phrases"),
-        ("Straw Hat", "Monkey D. Luffy's Straw Hat Pirates", "phrases"),
-        ("Zoro", "Zoro Jr", "phrases"),
+        ("Zoro", "Roronoa Zoro"),
+        ("Straw Hat", "Monkey D. Luffy's Straw Hat Pirates"),
+        ("Zoro", "Zoro Jr"),
     ],
 )
-def test_with_the_whole_word_guard_a_whole_word_expansion_is_still_written(monkeypatch, term, canon, dest):
+def test_a_whole_word_expansion_is_proposed_as_a_write(term, canon):
     g = {"show": "S", "names": [term], "phrases": [], "hard_fixes": {}}
     new = gv.apply_results(g, {term: {"canonical": canon, "confidence": "high", "dub_note": ""}})
-    assert canon in new["names"] + new["phrases"] and "flagged" not in new
+    assert new["flagged"] == {term: {"reason": "awaiting-approval", "canonical": canon}}
 
 
 def test_the_whole_word_guard_is_token_wise_and_casefolded(monkeypatch):
@@ -382,5 +382,5 @@ def test_a_term_with_fewer_than_two_letters_is_flagged_under_the_whole_word_guar
 def test_two_letters_are_enough(monkeypatch):
     monkeypatch.setattr(ga, "is_expansion", lambda t, c: True)
     g = {"show": "S", "names": ["Jo", "D"], "phrases": [], "hard_fixes": {}}
-    assert "Jo March" in gv.apply_results(g, {"Jo": high("Jo March")})["phrases"]
-    assert "Monkey D. Luffy" not in gv.apply_results(g, {"D": high("Monkey D. Luffy")})["phrases"]
+    assert gv.apply_results(g, {"Jo": high("Jo March")})["flagged"]["Jo"]["reason"] == "awaiting-approval"
+    assert gv.apply_results(g, {"D": high("Monkey D. Luffy")})["flagged"]["D"]["reason"] == "respelling-needs-review"

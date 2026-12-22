@@ -58,8 +58,7 @@ def test_multi_word_term_unaffected_by_guard(monkeypatch):
     """A multi-word term like 'Straw Hat' is not a single token; the guard does not touch it."""
     g = _gloss(phrases=["Straw Hat"])
     new = gv.apply_results(g, {"Straw Hat": high("Straw Hat Pirates")})
-    assert "Straw Hat Pirates" in new["phrases"]
-    assert "Straw Hat" not in new.get("flagged", {})
+    assert new["flagged"]["Straw Hat"] == glossary.proposal("Straw Hat Pirates")
 
 
 # ---- non-English single token is unaffected ----------------------------------
@@ -69,8 +68,7 @@ def test_non_english_single_token_unaffected(monkeypatch):
     """'Momonosuke' is a single token but not an English word; the guard does not touch it."""
     g = _gloss(names=["Momonosuke"])
     new = gv.apply_results(g, {"Momonosuke": high("Kouzuki Momonosuke")})
-    assert "Kouzuki Momonosuke" in new["phrases"]
-    assert "Momonosuke" not in new.get("flagged", {})
+    assert new["flagged"]["Momonosuke"] == glossary.proposal("Kouzuki Momonosuke")
 
 
 # ---- flagged entry shape equals other flagged reasons ------------------------
@@ -120,8 +118,8 @@ def test_the_guard_follows_the_word_list_file_and_ignores_case(monkeypatch, tmp_
     monkeypatch.setattr(glossary, "WORDLIST_PATH", str(words))
     g = _gloss(names=["CASTLE", "Government"])
     new = gv.apply_results(g, {"CASTLE": high("Drum Castle"), "Government": high("World Government")})
-    assert new["flagged"] == {"CASTLE": {"reason": "common-word", "canonical": "Drum Castle"}}
-    assert "World Government" in new["phrases"]  # not in this list, so not a common word here
+    assert new["flagged"]["CASTLE"] == {"reason": "common-word", "canonical": "Drum Castle"}
+    assert new["flagged"]["Government"] == glossary.proposal("World Government")  # not in this list: not a common word
 
 
 def test_a_name_that_is_also_an_english_word_is_flagged_for_review_not_dropped(monkeypatch):
@@ -140,7 +138,7 @@ def test_a_name_that_is_also_an_english_word_is_flagged_for_review_not_dropped(m
 def test_a_name_the_list_spells_capitalised_is_not_a_common_word(monkeypatch, term):
     g = _gloss(names=[term])
     new = gv.apply_results(g, {term: high(f"Boa {term}")})
-    assert f"Boa {term}" in new["phrases"] and "flagged" not in new
+    assert new["flagged"] == {term: glossary.proposal(f"Boa {term}")}
 
 
 @pytest.mark.parametrize("term", ["castle", "Castle", "CASTLE"])

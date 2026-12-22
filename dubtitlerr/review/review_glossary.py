@@ -28,7 +28,7 @@ import unicodedata
 
 from dubtitlerr.core import decisions, unanchored
 from dubtitlerr.core.common import MODE_KEEP, atomic_write_bytes, log
-from dubtitlerr.glossary import approval, glossary, glossary_acquire, glossary_lock, glossary_verify, wiki_discover
+from dubtitlerr.glossary import approval, glossary_acquire, glossary_lock, glossary_verify, wiki_discover
 
 EDITABLE = ("names", "phrases", "hard_fixes")
 OPS = ("add", "update", "delete")
@@ -78,9 +78,7 @@ def list_shows(gdir=None):
 
 
 def approval_states(shows):
-    """{show: "approved" | "awaiting"} when approval is on, else {}: the show picker marks what waits."""
-    if not glossary.approval_required():
-        return {}
+    """{show: "approved" | "awaiting"}: the show picker marks what waits."""
     out = {}
     for show in shows:
         try:
@@ -169,19 +167,11 @@ def read_show(show):
         "wiki": cfg["wiki"] if isinstance(cfg.get("wiki"), str) else "",
         "flagged": queue,
         "flagged_total": len(queue),
-        # #450: show-level approval, only when GLOSSARY_APPROVAL is on (the page then shows the
-        # banner). `sources` labels every entry with where it came from, so the owner can check a
-        # whole glossary once; `proposals` counts what Approve would accept.
-        **(
-            {
-                "approval_required": True,
-                "approval": cfg.get("approval") if isinstance(cfg.get("approval"), dict) else None,
-                "proposals": len(approval.proposals(cfg)),
-                "sources": approval.sources(cfg),
-            }
-            if glossary.approval_required()
-            else {}
-        ),
+        # #450: show-level approval. `sources` labels every entry with where it came from, so the
+        # owner can check a whole glossary once; `proposals` counts what Approve would accept.
+        "approval": cfg.get("approval") if isinstance(cfg.get("approval"), dict) else None,
+        "proposals": len(approval.proposals(cfg)),
+        "sources": approval.sources(cfg),
         # The one-click reply to "every target was skipped for want of a reference":
         # repair.record_unanchored() appends the affected episodes, and this is the read
         # side the Glossary page turns into a banner. An enabled show keeps its history
@@ -505,8 +495,7 @@ def handle(method, path, body, operator="anonymous", role="user"):
         show = body.get("show") if isinstance(body, dict) else None
         if show is None or show == "":
             shows = list_shows()
-            states = approval_states(shows)
-            return 200, {"shows": shows, **({"approval": states} if states else {})}
+            return 200, {"shows": shows, "approval": approval_states(shows)}
         return read_show(show)
     if method == "POST":
         if not isinstance(body, dict):

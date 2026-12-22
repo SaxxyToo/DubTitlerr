@@ -100,15 +100,10 @@ def wordlist_status() -> str:
     return _ORDINARY_STATUS or "ok"
 
 
-# GLOSSARY_APPROVAL (#450): the glossary is the source of truth and a person approves what enters it.
-# With it on, nothing learned automatically (acquire, the miner, verify's expansions, the review
-# policy's apply tier) writes a name or fix: each becomes a queued proposal with this reason, which
-# the review page accepts or rejects, and the 14-day expiry leaves the glossary queue alone.
+# #450: the glossary is the source of truth and a person approves what enters it. Nothing learned
+# automatically (acquire, the miner, verify's expansions) writes a name or fix: each becomes a queued
+# proposal with this reason, which the review page accepts or rejects. It never expires.
 APPROVAL_REASON = "awaiting-approval"
-
-
-def approval_required() -> bool:
-    return os.environ.get("GLOSSARY_APPROVAL", "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def proposal(canonical: str, **evidence) -> dict:

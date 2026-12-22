@@ -188,15 +188,13 @@ def test_acquire_tau_is_configurable(decision, monkeypatch):
 # ---- end to end through apply_results / escalate -------------------------------------------------
 
 
-def test_a_high_expansion_pick_is_written_exactly_like_a_text_arms(decision):
+def test_a_high_expansion_pick_is_proposed_exactly_like_a_text_arms(decision):
     decision(lambda q, b: choice_answer("c1", 0.9))
     adj = gv.adjudicate("Zoro", TITLES, "One Piece")
     g = {"show": "One Piece", "names": ["Zoro"], "phrases": [], "hard_fixes": {}}
-    text_adj = {"canonical": "Roronoa Zoro", "confidence": "high", "dub_note": ""}
-    assert gv.apply_results(g, {"Zoro": adj}) == gv.apply_results(g, {"Zoro": text_adj})
-    assert (
-        "Roronoa Zoro" in gv.apply_results(g, {"Zoro": adj})["phrases"] and "Zoro" in gv.apply_results(g, {"Zoro": adj})["names"]
-    )
+    out = gv.apply_results(g, {"Zoro": adj})
+    assert out == gv.apply_results(g, {"Zoro": {"canonical": "Roronoa Zoro", "confidence": "high", "dub_note": ""}})
+    assert out["flagged"]["Zoro"]["canonical"] == "Roronoa Zoro" and out["names"] == ["Zoro"]
 
 
 def test_a_high_respelling_pick_is_flagged_not_written(decision):

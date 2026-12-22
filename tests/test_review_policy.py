@@ -86,19 +86,6 @@ def test_without_wiki_titles_a_guard_verdict_is_not_dismissed(tmp_path):
 # ---- tier 2: apply the glossary canonical when corroborated -------------------
 
 
-def test_a_respelling_corroborated_by_the_glossary_is_applied_as_a_hard_fix(tmp_path):
-    g = base(names=["Zorro"], flagged={"Zoro": {"reason": "respelling-needs-review", "canonical": "Zorro"}})
-
-    rep = rp.apply_policy(g, str(tmp_path / "g.json"), titles=["Zorro"])
-
-    assert g["hard_fixes"] == {"Zoro": "Zorro"}
-    assert g["acquired"]["Zoro"]["run"] == f"auto:{rp.POLICY_VERSION}"
-    assert g["acquired"]["Zoro"]["reason"] == "auto-approved"
-    assert "Zoro" not in g.get("flagged", {})
-    assert g["review_rulings"]["zoro"]["decision"] == "apply"
-    assert rep["tiers"]["apply"]["applied"] == 1
-
-
 def test_an_uncorroborated_respelling_is_surfaced_not_applied(tmp_path):
     """A model-high respelling the glossary has never used is not trusted (the measured error class)."""
     g = base(names=[], flagged={"Raftel": {"reason": "respelling-needs-review", "canonical": "Ratel"}})
@@ -107,7 +94,7 @@ def test_an_uncorroborated_respelling_is_surfaced_not_applied(tmp_path):
 
     assert "Raftel" in g["flagged"]
     assert "hard_fixes" not in g or g["hard_fixes"] == {}
-    assert rep["queued"][0]["why"] == "uncorroborated-canonical"
+    assert rep["queued"][0]["why"] == "queue"
 
 
 @pytest.mark.parametrize(
@@ -120,17 +107,11 @@ def test_an_uncorroborated_respelling_is_surfaced_not_applied(tmp_path):
         ("Sumi", "Sumiko", ["Sumiko", "Sumi"], "term-is-a-wiki-title"),  # two different characters
     ],
 )
-def test_a_respelling_that_may_be_a_correct_word_is_surfaced_not_applied(tmp_path, monkeypatch, term, canon, titles, why):
+def test_a_term_that_may_be_a_correct_word_is_recognised(monkeypatch, term, canon, titles, why):
     from dubtitlerr.glossary import glossary
 
     monkeypatch.setattr(glossary, "is_ordinary_word", lambda t: t.lower() == "brook")
-    g = base(names=[canon], flagged={term: {"reason": "respelling-needs-review", "canonical": canon}})
-
-    rep = rp.apply_policy(g, str(tmp_path / "g.json"), titles=titles)
-
-    assert not g.get("hard_fixes")
-    assert term in g["flagged"]
-    assert rep["queued"][0]["why"] == why
+    assert rp._distinct_term(term, canon, frozenset(t.casefold() for t in titles)) == why  # the public export uses it
 
 
 def test_a_respelling_that_conflicts_with_a_curated_fix_is_surfaced(tmp_path):
@@ -144,7 +125,7 @@ def test_a_respelling_that_conflicts_with_a_curated_fix_is_surfaced(tmp_path):
 
     assert g["hard_fixes"] == {"Zolo": "Zoro"}
     assert "Zolo" in g["flagged"]
-    assert rep["queued"][0]["why"] == "curated-conflict"
+    assert rep["queued"][0]["why"] == "queue"
 
 
 def test_a_possessive_crossing_with_no_canonical_is_surfaced(tmp_path):
@@ -153,7 +134,7 @@ def test_a_possessive_crossing_with_no_canonical_is_surfaced(tmp_path):
     rep = rp.apply_policy(g, str(tmp_path / "g.json"), titles=TITLES)
 
     assert "Vegapunk" in g["flagged"]
-    assert rep["queued"][0]["why"] == "no-canonical"
+    assert rep["queued"][0]["why"] == "queue"
 
 
 def test_a_possessive_variant_already_on_the_roster_is_dismissed(tmp_path):
@@ -251,10 +232,10 @@ def test_every_auto_decision_is_an_audit_record_with_the_p33_shape(tmp_path):
     rep = rp.apply_policy(g, path, titles=["Zorro"])
 
     lines = [json.loads(ln) for ln in open(path + ".review-audit.jsonl", encoding="utf-8").read().splitlines()]
-    assert [rec["decision"] for rec in lines] == ["dismiss", "apply"]
-    rec = lines[1]
+    assert [rec["decision"] for rec in lines] == ["dismiss"]
+    rec = lines[0]
     assert set(rec) == {"at", "term", "reason", "decision", "tier", "canonical", "applied", "guard", "by", "policy", "show"}
-    assert rec["term"] == "Zoro" and rec["canonical"] == "Zorro" and rec["applied"] == "hard_fix"
+    assert rec["term"] == "Magic" and rec["applied"] is None and "Zoro" in g["flagged"]
     assert rec["by"] == "auto" and rec["policy"] == rp.POLICY_VERSION
     assert rep["decisions"] == lines
 
@@ -309,7 +290,7 @@ def test_the_backfill_sweep_drains_the_live_pile_to_exceptions(tmp_path, monkeyp
     assert remaining.get("Raftel") == "respelling-needs-review"  # uncorroborated
     assert remaining.get("Freeran") == "unseen-needs-evidence"
     assert doc["review_rulings"]["english"]["decision"] == "dismiss"
-    assert doc["hard_fixes"]["Freeren"] == "Frieren"  # corroborated respelling applied
+    assert remaining.get("Freeren") == "respelling-needs-review"  # a person's call, corroborated or not (#450)
     # Idempotent: the second sweep changes nothing.
     before = path.read_bytes()
     again = rp.sweep([str(path)])
@@ -376,61 +357,10 @@ def _flag_gloss(n=3, **extra):
     return g
 
 
-def test_first_sweep_stamps_without_expiring():
-    """An unknown age costs one window, never the question."""
-    g = _flag_gloss(2)
-    rep = rp.expire_flags(g, now=1_800_000_000.0)
-    assert rep["expired"] == [] and len(g["flagged"]) == 2
-    assert all(v["first_seen"] == 1_800_000_000.0 for v in g["flagged"].values())
-
-
-def test_a_flag_older_than_the_window_is_dismissed_audited_and_reversible(tmp_path):
-    path = str(tmp_path / "Show.json")
-    g = _flag_gloss(2)
-    rp.expire_flags(g, path, now=1_800_000_000.0)
-    rep = rp.expire_flags(g, path, now=1_800_000_000.0 + 15 * DAY)
-    assert len(rep["expired"]) == 2 and "flagged" not in g
-    assert g["archived_flags"]["expired"] == 2
-    assert g["archived_flags"]["counts"] == {"unseen-needs-evidence": 2}
-    assert len(g["archived_flags"]["recent"]) == 2
-    # full evidence reaches the archive log, so the in-document window can stay bounded
-    archived = open(path + ".archived.jsonl", encoding="utf-8").read()
-    assert "Term0" in archived and "expired" in archived
-
-    rec = rp.undo_flag(g, "Term0")
-    assert rec["term"] == "Term0" and "expired" not in rec
-    assert "Term0" in g["flagged"]
-    assert g["archived_flags"]["total"] == 1
-    assert rp.undo_flag(g, "Term0") is None  # not expired any more
-
-
-def test_the_glossary_queue_is_capped_at_max_flags():
-    g = _flag_gloss(rp.MAX_FLAGS + 40)
-    for i in range(rp.MAX_FLAGS + 40):
-        g["flagged"][f"Term{i}"]["first_seen"] = 1_800_000_000.0 + i
-    rep = rp.expire_flags(g, now=1_800_000_000.0 + 40)
-    assert len(g["flagged"]) == rp.MAX_FLAGS
-    assert len(rep["bounded"]) == 40
-    # the oldest went first
-    assert rep["bounded"][0]["term"] == "Term0"
-
-
 def test_an_expiry_record_uses_the_p32_decision_shape():
     rec = rp.decision_record("Term", "unseen-needs-evidence", "dismiss", "queue-expiry", 1_800_000_000.0, "Show")
     assert set(rec) >= {"at", "term", "reason", "decision", "tier", "canonical", "applied", "guard", "by", "policy", "show"}
     assert rec["by"] == "auto" and rec["guard"] == "queue-expiry"
-
-
-def test_a_hand_edited_first_seen_is_parsed_and_a_junk_one_costs_one_window():
-    """Stored data can be an ISO string or junk: neither may abort the sweep that bounds queues."""
-    iso = _flag_gloss(1)
-    iso["flagged"]["Term0"]["first_seen"] = "2026-01-01T00:00:00Z"
-    assert len(rp.expire_flags(iso, now=1_800_000_000.0)["expired"]) == 1
-
-    junk = _flag_gloss(1)
-    junk["flagged"]["Term0"]["first_seen"] = "not-a-time"
-    assert rp.expire_flags(junk, now=1_800_000_000.0)["expired"] == []
-    assert junk["flagged"]["Term0"]["first_seen"] == 1_800_000_000.0  # restamped, not trusted
 
 
 def test_the_decision_audit_is_a_bounded_ring_not_a_growing_log(tmp_path):

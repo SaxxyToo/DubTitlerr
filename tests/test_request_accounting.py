@@ -18,6 +18,12 @@ import pytest
 import store_seed
 
 
+@pytest.fixture(autouse=True)
+def approved_glossary(monkeypatch):
+    """These runs have no glossary file; the approval hold (#450) has its own tests."""
+    monkeypatch.setattr(generate.approval, "held", lambda path: "")
+
+
 def _stub_faster_whisper():
     if "faster_whisper" not in sys.modules:
         fake = types.ModuleType("faster_whisper")

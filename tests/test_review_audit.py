@@ -37,15 +37,18 @@ def _audit(path, records):
 
 def _expired_gloss(gloss, term="Term1", reason="unseen-needs-evidence"):
     path = str(gloss / "Show.json")
-    doc = {"show": "Show", "flagged": {term: {"reason": reason, "first_seen": time.time() - 20 * DAY}}}
-    _write(path, doc)
-    rep = rp.expire_flags(doc, path)
+    # as a version before #450 left it: name decisions no longer expire, but the old ones can still be undone
+    gone = {"term": term, "reason": reason, "expired": True, "expired_at": time.time(), "expired_days": 20, "reversible": True}
+    doc = {
+        "show": "Show",
+        "archived_flags": {"counts": {reason: 1}, "total": 1, "expired": 1, "at": time.time(), "recent": [gone]},
+    }
     _write(path, doc)
     _audit(
         path + ".review-audit.jsonl",
         [rp.decision_record(term, reason, "dismiss", "queue-expiry", time.time() - 1, "Show")],
     )
-    return path, doc, rep
+    return path, doc
 
 
 def test_feed_merges_both_sources_newest_first(env):
@@ -68,7 +71,7 @@ def test_feed_merges_both_sources_newest_first(env):
 
 def test_undo_a_glossary_expiry_restores_the_flag_and_records_the_reversal(env):
     gloss, _media = env
-    path, _doc, _rep = _expired_gloss(gloss)
+    path, _doc = _expired_gloss(gloss)
     item = review_audit.feed()["decisions"][0]
 
     status, payload = review_audit.undo(item["id"])
@@ -176,7 +179,7 @@ def test_route_serves_the_feed_and_the_undo_is_real(env, monkeypatch):
     monkeypatch.setattr(rs, "ROOTS", [str(media)])
     monkeypatch.setattr(rs, "_STEMS_CACHE", None)
     monkeypatch.setattr(rs, "_QUEUE_CACHE", {})
-    path, _doc, _rep = _expired_gloss(_gloss)
+    path, _doc = _expired_gloss(_gloss)
 
     status, payload = rs.route("GET", "/api/audit", {}, None)
     assert status == 200

@@ -282,12 +282,6 @@ def main() -> None:
         if not isinstance(titles, list):
             print(json.dumps({"note": "titles-unreadable: expected a JSON list"}), flush=True)
             sys.exit(2)
-    from dubtitlerr.glossary import glossary
-
-    if a.fix and glossary.approval_required():
-        # #450: an approved glossary changes only through a person; the audit reports instead.
-        print(json.dumps({"note": "approval on: reporting only, nothing removed"}), flush=True)
-        a.fix = False
     rep = fix(a.glossary, titles) if a.fix else audit(a.glossary, titles)
     print(json.dumps(rep, ensure_ascii=False), flush=True)
     if rep.get("note", "").startswith("load-failed"):

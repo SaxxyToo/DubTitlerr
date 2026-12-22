@@ -1033,42 +1033,45 @@ than "done, 12 delivered".
    found this way is used only when its own name matches one of the show's titles.
 
 4. With no wiki at all, names are checked against the show's cast and episode titles on
-   [AniList](https://anilist.co). Its spelling need not be the dub's, so every fix from it waits for a
-   person's approval. If two anime share the title, set `anilist_id` in the glossary.
+   [AniList](https://anilist.co). Its spelling need not be the dub's, so check
+   its proposals with extra care. If two anime share the title, set `anilist_id` in the glossary.
 
 Only show titles are sent, to Fandom, Wikidata and AniList. The AniDB list is one file, kept in
 `WIKI_CACHE_DIR` and refreshed weekly. None of these needs a key.
 
 ### Glossary write guards and the review queue
 
-Verify turns a model's pick into one of three outcomes: a name written to the glossary, a flag
-for a human, or a record that nobody sees. These variables choose which. The first two guards
-were measured on 163 blind-judged writes from a rebuild of the One Pace glossary: unguarded, the
-Jev decision backend wrote 87 expansions of which 45% were right; with both guards it wrote 29,
-86% right, and sent 58 to the queue.
+Verify turns a model's pick into one of three outcomes: a proposal to add the name, a flag for a
+human, or a record that nobody sees. Two guards choose, and both always run: the term must be a whole
+word of the title, and an ordinary word (`castle`) is never expanded into a name. They were measured on
+163 blind-judged writes from a rebuild of the One Pace glossary: unguarded, the Jev decision backend
+proposed 87 expansions of which 45% were right; with both guards it proposed 29, 86% right, and sent 58
+to the queue.
 
-| Var                               | Default | Meaning                                                                                                                                                                                                                                                                                                                    |
-| --------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+**Every glossary change waits for a person.** Acquire, verify and the miner leave an
+`awaiting-approval` flag instead of writing a name or a fix. These flags never expire, and a decision
+a person made is not asked again.
 
-`GLOSSARY_APPROVAL=1` (default off) makes every glossary change wait for a person. Acquire,
-verify, the miner and the review policy's automatic tier then leave an `awaiting-approval` flag
-instead of writing a name or a fix, an automatic `apply` ruling is no longer replayed (a ruling by
-a person still is), and the expiry sweep leaves these flags in place, so a name decision never
-disappears unanswered.
+**Each show's glossary is approved once, as a whole,** on the review page's **Glossary** tab. A show
+that waits is marked "needs approval" in the show list, and its page lists every name, phrase and hard
+fix with where it came from: **wiki** (verify confirmed it), **you** (a person accepted it),
+**learned** (acquire wrote it) or **no record** (the file does not say). An admin presses **Approve
+glossary**, which accepts every proposal still pending (one that would be refused stays under Flagged
+terms) and records who approved it and when. Approval covers everything the glossary holds at that
+moment: no later run removes or replaces one of its fixes; a run that disagrees asks. **Withdraw
+approval** puts the show back on hold. Until a show is approved:
 
-Each show's glossary is also approved once, as a whole, on the review page's **Glossary** tab.
-A show waiting for approval is marked "needs approval" in the show list, and its page lists every
-name, phrase and hard fix with where it came from: **wiki** (verify confirmed it), **you** (a
-person accepted it), **learned** (acquire wrote it) or **no record** (the file does not say). An
-admin presses **Approve glossary**, which accepts every proposal still pending (one that would be
-refused stays under Flagged terms) and records who approved it and when; **Withdraw approval**
-puts the show back on hold. While approval is on:
+- the generate step transcribes none of its episodes and logs `held: N episode(s) wait because …`.
+  The merge pass is not held, and subtitles already delivered stay;
+- a show whose release has no English subtitles gets an empty glossary, so there is something to
+  approve.
 
-- the generate step transcribes no episode of a show whose glossary is missing, unreadable or not
-  approved, and logs `held: N episode(s) wait because …`. The merge pass is not held;
-- `glossary_audit --fix` only reports and removes nothing;
-- when the glossary step leaves new proposals for a show, a `review.pending` notification goes
-  out with the counts, as they come.
+Notifications (`review.pending`): one that names the shows waiting for a first approval, sent once per
+show, and one whenever the glossary step leaves new proposals. The sweep's names audit only reports
+likely junk; delete it on the page, or run `glossary_audit --fix` by hand.
+
+**After upgrading from a version without approval,** every existing glossary waits for its first
+approval, so nothing new is transcribed until you approve your shows.
 
 Setting `REPAIR_AUTO_DISMISS_WORDS` below 4 hides fixes a human would have accepted.
 
@@ -1127,9 +1130,7 @@ Every wiki fetch is https-only. A redirect to another scheme is refused before t
 | `DUR_TOL`                 | `2`                      | Seconds of duration mismatch tolerated                                                            |
 | `DUB_SUFFIX`              | (retired)                | Retired by #429: the signs merge reads the working `.eng.dubtitles.srt.work`                     |
 | `MUX_KEEP_ALL_SUBS` | `0` | Keep every embedded subtitle track when muxing. Off applies `KEEP_LANGS`, which can drop a mislabeled English track |
-| `SIGNS_MERGE` | `0` | `1` merges the release's signs and songs exactly as typeset. Off, its English lyrics and translated on-screen text show at the top as plain text |
-| `DUB_FANSUB_FONT` | `1` | With `SIGNS_MERGE=1`: reuse the font the fansub track asked for |
-| `SIGNS_CROSS_TRACK_DEDUP` | `1` | With `SIGNS_MERGE=1`: remove a sign that two tracks both carry |
+| `SIGNS_MERGE` | `0` | `1` merges the release's signs and songs exactly as typeset, in the fansub's font and without signs two tracks both carry. Off, its English lyrics and translated on-screen text show at the top as plain text |
 | `REVIEW_GATE_SHOWS`       | _(empty)_                | Shows whose episodes wait for review before muxing                                                |
 | `REVIEW_GATE_STALE_DAYS`  | `7`                      | A hold older than this is reported loudly and **stays held**. It buys a log line, never a release |
 | `MEDIA_UID` / `MEDIA_GID` | `1000` / `100`           | Ownership set on written files. Editable in Settings > General; requires a restart |

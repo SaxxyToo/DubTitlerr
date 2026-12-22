@@ -47,8 +47,8 @@ Coordination with upstream is on [#199](https://github.com/SaxxyToo/DubTitlerr/i
 - **Hosted transcription.** `openai/whisper-1` shuts down on 2027-02-26, and it is the only hosted
   model here that returns word timestamps. The default is a local whisper endpoint, so only installs
   that chose the hosted one are affected.
-- **Shared glossaries.** Pulling many at once adds names nobody here has checked. Run the names audit
-  afterwards, or turn on `GLOSSARY_APPROVAL`.
+- **Shared glossaries.** Pulling many at once adds names nobody here has checked. Each one waits for
+  approval on the Glossary page like any other; run the names audit first.
 - **Model choice** is a setting. The measurements are in
   [Choosing an ASR model](Choosing-an-ASR-Model.md) and
   [Choosing a repair model](Choosing-a-repair-model.md).

@@ -578,12 +578,9 @@ def apply_results(gloss: dict, results: dict) -> dict:
             # acquire-first order only -- verify-first appears to work, which is exactly
             # how it would reach production unnoticed).
             decision = write_decision(term, canon)
-            if decision == "write" and _glossary().approval_required():
-                flagged[term] = _glossary().proposal(canon)  # #450: the expansion waits for a person
-            elif decision == "write":
-                dest = _shape_list(names, phrases, canon)
-                if canon not in dest:
-                    dest.append(canon)  # ADD -- the term itself is left in place
+            if decision == "write":
+                if not any(canon == t for t in (*names, *phrases)):
+                    flagged[term] = _glossary().proposal(canon)  # #450: the expansion waits for a person
             else:
                 flagged[term] = {
                     "reason": "respelling-needs-review" if decision == "respelling" else decision,
@@ -1179,11 +1176,7 @@ def _verify(gloss_path: str, override: str | None = None, force: bool = False) -
         "common_word": _common_word_block(common_word_blocked),
         "flagged": len(new.get("flagged", {})),
         **({"archived_flags": archived["counts"]} if archived["archived"] else {}),
-        **(
-            {"review_policy": archived["tiers"]}
-            if archived.get("tiers") and (archived["archived"] or archived["tiers"]["apply"]["applied"])
-            else {}
-        ),
+        **({"review_policy": archived["tiers"]} if archived.get("tiers") and archived["archived"] else {}),
         **({"pending": pending} if pending else {}),
         **({"malformed": malformed} if malformed else {}),
         **({"note": "stopped"} if stopped else {}),

@@ -43,12 +43,11 @@ def test_accepting_a_flagged_expansion_writes_it_like_apply_results(monkeypatch,
 
 
 @pytest.mark.parametrize("reason", ["common-word", "respelling-needs-review"])
-def test_the_written_form_is_the_one_apply_results_writes(monkeypatch, reason):
+def test_accepting_a_blocked_flag_writes_what_accepting_a_proposal_writes(monkeypatch, reason):
     g, term, canon = flagged_by(monkeypatch, reason)
     written = ga.record_decision(g, term, accept=True)
-    monkeypatch.setattr(gv, "write_decision", lambda *a: "write")
-    reference = gv.apply_results(base(names=[term]), {term: high(canon)})  # the ungated write
-    assert written["names"] == reference["names"] and written["phrases"] == reference["phrases"]
+    plain = ga.record_decision(base(names=[term], flagged={term: glossary.proposal(canon)}), term, accept=True)
+    assert written["names"] == plain["names"] and written["phrases"] == plain["phrases"]
 
 
 @pytest.mark.parametrize("reason", ["common-word", "respelling-needs-review"])

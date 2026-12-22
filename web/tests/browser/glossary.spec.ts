@@ -72,13 +72,13 @@ test('deleting a term leaves focus on the search field, not on the page body', a
   await openGlossary(page);
   const term = `FocusProbe${Date.now()}`;
   await add(page, term);
-  await expect(page.getByRole('cell', { name: term, exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: new RegExp(`^${term}`) })).toBeVisible();
   page.once('dialog', (d) => void d.accept());
   await page
     .getByRole('row', { name: new RegExp(term) })
     .getByRole('button', { name: 'Delete' })
     .click();
-  await expect(page.getByRole('cell', { name: term, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('cell', { name: new RegExp(`^${term}`) })).toHaveCount(0);
   await expect(page.getByLabel('Search terms')).toBeFocused();
 });
 
@@ -154,7 +154,8 @@ test.describe('glossary editor on the fixture server', () => {
     await page.getByLabel('Term', { exact: true }).fill('Nami-swan');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(row(page, 'Nami-swan')).toBeVisible();
-    await expect(page.getByRole('cell', { name: 'Nami', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('cell', { name: /^Nami-swan/ })).toHaveCount(1);
+    await expect(page.getByRole('cell', { name: /^Nami(?!-swan)/ })).toHaveCount(0);
   });
 
   test('adds and edits a hard fix, which stays a literal replacement', async ({ page }) => {
@@ -506,6 +507,7 @@ test.describe('glossary approval', () => {
   test('marks the show, tags each name with its source, and approves it', async ({ page }) => {
     await openPaperMoon(page);
     await expect(page.locator('.approval-needed')).toContainText('This glossary needs your approval.');
+    await expect(page.locator('.approval-needed')).toContainText('came from) and the 1 proposed entry');
     await expect(page.locator('.source-tag', { hasText: 'wiki' }).first()).toBeVisible();
 
     let asked = '';
@@ -518,8 +520,19 @@ test.describe('glossary approval', () => {
       'Approved. 1 proposed entry accepted.',
     );
     expect(asked).toContain('accepts the 1 proposed entry');
-    await expect(page.locator('.approval-done')).toContainText('Approved');
+    await expect(page.locator('.approval-done')).toContainText(/Approved by \S+ on \d{4}-/);
     await expect(page.locator('.approval-needed')).toHaveCount(0);
+  });
+
+  test('the page never scrolls sideways with the source tags shown', async ({ page }) => {
+    await openPaperMoon(page);
+    for (const tab of ['Names', 'Hard fixes']) {
+      await page.getByRole('button', { name: tab }).first().click();
+      const spill = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(spill, tab).toBeLessThanOrEqual(0);
+    }
   });
 
   test('withdraw puts the show back on hold', async ({ page }) => {

@@ -50,7 +50,7 @@ from dubtitlerr.core.common import (
     stop_requested,
     stream_title,
 )
-from dubtitlerr.glossary import glossary
+from dubtitlerr.glossary import approval, glossary
 
 EXTRA_DIRS = load_extras()  # data/extras.txt is the source (see common.load_extras)
 
@@ -594,7 +594,7 @@ def main(argv=None):
     with glossary_lock.locked(gpath, "mine") as ok:  # the whole read-count-write: a missing tool is checked first below
         if not ok:
             return 0
-        if args.bootstrap and os.path.exists(gpath):
+        if args.bootstrap and os.path.exists(gpath) and not _is_starter(gpath):
             # The gate, checked inside the lock so a concurrent writer cannot slip between the
             # test and the read. Bootstrap exists to create the first glossary; on a show that
             # has one, the ordinary window (new episodes only) is what should apply.
@@ -618,6 +618,16 @@ def main(argv=None):
     return 0
 
 
+def _is_starter(gpath) -> bool:
+    """The file is only the empty glossary approval.ensure wrote: there is nothing in it to protect."""
+    try:
+        with open(gpath, encoding="utf-8") as f:
+            cfg = json.load(f)
+    except (OSError, ValueError):
+        return False
+    return isinstance(cfg, dict) and approval.is_starter(cfg)
+
+
 def _mine(show_dir, show, gpath, bootstrap=False, bootstrap_limit=DEFAULT_BOOTSTRAP_LIMIT):
     cfg = {"show": show, "initial_prompt": "", "names": [], "hard_fixes": {}}
     has_file = os.path.exists(gpath)
@@ -633,13 +643,12 @@ def _mine(show_dir, show, gpath, bootstrap=False, bootstrap_limit=DEFAULT_BOOTST
     # from re-mining, so the bootstrap walk (newest first, bounded) is the right window; once a
     # file exists the ordinary new-episodes-only window applies unchanged. No switch, no
     # per-show mode: this is the one default path for every show.
-    if not has_file:
+    if not has_file or approval.is_starter(cfg):
         bootstrap = True
     existing = {n.lower() for n in cfg.get("names", [])}
-    if glossary.approval_required():
-        # #450: a name a person rejected (known) or that already waits in the queue is not proposed again.
-        existing |= {str(n).lower() for n in cfg.get("known") or []}
-        existing |= {str(n).lower() for n in (cfg.get("flagged") or {})}
+    # #450: a name a person rejected (known) or that already waits in the queue is not proposed again.
+    existing |= {str(n).lower() for n in cfg.get("known") or []}
+    existing |= {str(n).lower() for n in (cfg.get("flagged") or {})}
 
     counter, poss, mid, lower = {}, {}, set(), {}
     mined_eps = 0
@@ -746,7 +755,7 @@ def _mine(show_dir, show, gpath, bootstrap=False, bootstrap_limit=DEFAULT_BOOTST
             print(f"mine[{show}]: review policy skipped: {type(e).__name__}: {e}")
         still = cfg.get("flagged") or {}
         queued = [t for t in queued if any(str(k).lower() == t.lower() for k in still)]
-    if glossary.approval_required() and new:
+    if new:
         # #450: a mined name is a proposal until a person accepts it on the review page.
         flagged = cfg.get("flagged") or {}
         for term in new:
