@@ -234,16 +234,6 @@ def _guard_terminal_punct() -> bool:
     return os.environ.get("REPAIR_GUARD_TERMINAL_PUNCT") == "1"
 
 
-def _guard_negation() -> bool:
-    """REPAIR_GUARD_NEGATION (default on): the negation-polarity guard. ``0`` turns it off. Read per call."""
-    return os.environ.get("REPAIR_GUARD_NEGATION", "1") != "0"
-
-
-def _guard_cue_style() -> bool:
-    """REPAIR_GUARD_CUE_STYLE (default on): the three cue-flow style guards. ``0`` turns all of them off. Read per call."""
-    return os.environ.get("REPAIR_GUARD_CUE_STYLE", "1") != "0"
-
-
 def _tone_flattened(orig, new):
     """The ASR's own tone mark -- '!' or '?' -- replaced by a plain period. That mark is evidence about how the
     line was said, so a proposal that turns it into a statement drops something the audio carried."""

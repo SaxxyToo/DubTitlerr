@@ -7,7 +7,7 @@ Supports two policies:
     (glossary_verify.write_decision / apply_results: whole-word guard, common-word guard,
     arc-gate / rescue guards with current environment defaults). High-confidence answers that
     pass all guards are WRITTEN; terms blocked by guards or with lower confidence are QUEUED
-    for human review or RECORDED-NOT-QUEUED (following queue_blocked_expansions and queue_no_match).
+    for human review or RECORDED-NOT-QUEUED (following queue_no_match).
   * LEGACY: the old mode that scores using the plain substring expansion rule
     (glossary_acquire.is_expansion) without write guards. Labeled clearly as LEGACY in output.
 
@@ -105,13 +105,7 @@ def outcome_action(outcome, term=None, canon=None, decision=None, policy="produc
         if policy == "legacy":
             return "RECORDED-NOT-QUEUED"
         return "QUEUED"
-    # Blocked write decisions (flag_respelling, flag_common_word, flag_not_in_arc):
-    if policy == "production" and term and canon and decision:
-        from dubtitlerr.glossary import glossary_verify as gv
-
-        if gv.blocked_kind(term, canon, decision) in gv.BLOCKED_EXPANSION_KINDS and not gv.queue_blocked_expansions():
-            return "RECORDED-NOT-QUEUED"
-    return "QUEUED"
+    return "QUEUED"  # blocked write decisions (flag_respelling, flag_common_word, flag_not_in_arc) always go to review
 
 
 EXPANSION_CLASSES = ("expansion_independent", "expansion_incumbent")

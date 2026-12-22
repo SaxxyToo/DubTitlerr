@@ -108,7 +108,7 @@ test('the card grid and a category page have no accessibility violations', async
   await expect(page.locator('.settings-card')).toHaveCount(9);
   await expectNoAxeViolations(page);
   await page.locator('.settings-card', { hasText: 'Glossary' }).click();
-  await expect(page.locator('[data-key="ACQUIRE_APPLY"]')).toBeVisible();
+  await expect(page.locator('[data-key="MINE_MIN_COUNT"]')).toBeVisible();
   await expectNoAxeViolations(page);
 });
 

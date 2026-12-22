@@ -83,12 +83,10 @@ Env:
   DECISIONS_DIR default /config/decisions    (per-show human verdicts, resolved the same
                                way; absent on every install that has never reviewed
                                anything, which is an empty store and a no-op)
-  DECISIONS_APPLY default 1    ([S-4]) apply stored verdicts. A reject keeps the ASR text,
+                               Stored verdicts always apply: a reject keeps the ASR text,
                                a correct substitutes the human's wording, a force admits a
                                repair accept_repair refused, and any of the four marks the
-                               line settled so it is not queued for review again. "0" is
-                               suggestion-only: verdicts are still recorded by the review,
-                               repair simply stops acting on them. NOTHING overrides
+                               line settled so it is not queued for review again. NOTHING overrides
                                fits_card — C1 keeps card timing immutable for humans too.
   SUB_LANGS     accepted embedded-sub languages (default eng,en,und,) -- read by
                 common.dialogue_intervals (T1: hoisted out of this module)
@@ -138,8 +136,6 @@ from dubtitlerr.pipeline.guards.content import (
     replaced_line,  # noqa: F401 - re-exported
 )
 from dubtitlerr.pipeline.guards.names import (
-    KEEP_NAME_PARTS_DEFAULT,  # noqa: F401 - re-exported: tests call repair.KEEP_NAME_PARTS_DEFAULT
-    _keep_name_parts,
     changes_name_parts,
     dub_name_exemption,  # noqa: F401 - re-exported: tests call repair.dub_name_exemption
     dub_vouches,  # noqa: F401 - re-exported
@@ -152,7 +148,6 @@ from dubtitlerr.pipeline.guards.style import (
     STYLE_CONTINUATION_CAP,
     STYLE_TONE_FLATTENED,
     _accept_punct_case_only,
-    _guard_cue_style,
     _guard_terminal_punct,
     flips_negation,  # noqa: F401 - re-exported: tests call repair.flips_negation
     is_punct_case_only,
@@ -236,12 +231,7 @@ SRT_SUFFIX = names.WORK_SRT  # the working srt (#429)
 # pool exactly, for rollback and for A/B replay.
 
 
-# [S-4] Apply stored human verdicts. Default ON: the store is empty on every install that
-# has never reviewed anything, and an empty store is a no-op, so the default costs nothing.
-# "0" drops the whole path to suggestion-only -- the review still records verdicts, repair
-# just stops acting on them -- which is the knob for an operator who wants the queue as a
-# report rather than as an authority.
-DECISIONS_APPLY = os.environ.get("DECISIONS_APPLY", "1") not in ("", "0")
+# [S-4] Stored human verdicts always apply; an install that has never reviewed anything has an empty store, a no-op.
 # The verdicts that SHIP a repair. All three bypass accept_repair identically: its length
 # band and borrow limit are heuristics standing in for a reader, and a reader has now read
 # the line. They differ in what the gate said at REVIEW time -- `accept` confirms a repair
@@ -305,8 +295,6 @@ def apply_human_text(c, store, stem, words_doc=None):
 
     fits_card is NOT bypassed. C1 keeps card timing immutable for humans too, exactly as it
     does for the verdict path below."""
-    if not DECISIONS_APPLY:
-        return None
     text = decisions.corrected_text(store, c["text"]) or decisions.forced_text(store, c["text"])
     if text:
         if not fits_card(text, c["end"] - c["start"], c["text"]):
@@ -448,7 +436,7 @@ def _stem_for(target):
 def _respell_from_translation(conf, ref_tracks, gloss, rec):
     """#339: a near-miss name the translation track spells a few seconds away takes that
     spelling. Deterministic, dictionary words never change; see translation_names."""
-    if not ref_tracks or not env_int("REPAIR_TRANSLATION_NAMES", 1, lo=0, hi=1):
+    if not ref_tracks:
         return
     respelled = translation_names.apply(conf, ref_tracks, gloss.get("names") or (), glossary.ordinary_words())
     if respelled:
@@ -551,7 +539,7 @@ def _process_episode(target):
     dismissed_large_change = 0  # subset of rejected: recorded but kept out of the queue (REPAIR_AUTO_DISMISS_WORDS)
     accepted_punct_case_only = 0  # repairs admitted only by REPAIR_ACCEPT_PUNCT_CASE_ONLY
     rejected_terminal_punct = 0  # subset of rejected: REPAIR_GUARD_TERMINAL_PUNCT refused them
-    # Subset of rejected: the cue-flow style guards refused them (REPAIR_GUARD_CUE_STYLE, default on).
+    # Subset of rejected: the cue-flow style guards refused them.
     rejected_style_continuation_break = 0
     rejected_style_tone_flattened = 0
     rejected_style_continuation_cap = 0
@@ -764,10 +752,10 @@ def _process_episode(target):
         # No `and store` short-circuit: the consult runs whether or not anything is stored,
         # so the path cannot quietly become dead code on the installs where it matters least
         # to test and most to keep working. lookup() on {} returns None off an empty list.
-        verdict = decisions.lookup(store, c["text"], new) if DECISIONS_APPLY else None
+        verdict = decisions.lookup(store, c["text"], new)
         ruling = verdict.get("verdict") if verdict else None
         human_text = verdict.get("text", "") if verdict else ""
-        if verdict is None and DECISIONS_APPLY:
+        if verdict is None:
             # The human APPROVED wording for this original, and the model has since
             # proposed different wording. `lookup` needs both sides, so their approval does
             # not apply here -- and `accept_repair` below will judge the new proposal on its
@@ -860,7 +848,7 @@ def _process_episode(target):
                 # needs to judge whether the guard was right or overzealous.
                 if invents_name(c["text"], new, gloss, name_exemption(ref, ref_role)):
                     reason = "rejected_name_invented"
-                elif _keep_name_parts() and changes_name_parts(c["text"], new, gloss):
+                elif changes_name_parts(c["text"], new, gloss):
                     reason = "rejected_name_part"
                     rejected_name_part += 1
                 else:
@@ -1081,16 +1069,10 @@ def _process_episode(target):
         **({"dismissed_large_change": dismissed_large_change} if unresolved.auto_dismiss_threshold() is not None else {}),
         **({"accepted_punct_case_only": accepted_punct_case_only} if _accept_punct_case_only() else {}),
         **({"rejected_terminal_punct": rejected_terminal_punct} if _guard_terminal_punct() else {}),
-        **(
-            {
-                # Each cue-flow style class on its own, so the run report shows which one fired.
-                "rejected_style_continuation_break": rejected_style_continuation_break,
-                "rejected_style_tone_flattened": rejected_style_tone_flattened,
-                "rejected_style_continuation_cap": rejected_style_continuation_cap,
-            }
-            if _guard_cue_style()
-            else {}
-        ),
+        # Each cue-flow style class on its own, so the run report shows which one fired.
+        "rejected_style_continuation_break": rejected_style_continuation_break,
+        "rejected_style_tone_flattened": rejected_style_tone_flattened,
+        "rejected_style_continuation_cap": rejected_style_continuation_cap,
         **(
             {"transport_retries": transport_retries_total() - transport_retries_at_start}
             if rh.REPAIR_BACKEND == "openai" and _transport_retries()

@@ -26,7 +26,7 @@ ENTRYPOINTS = [
     "dubtitlerr.pipeline.dub_signs_merge",
     "dubtitlerr.pipeline.plex_refresh",
     "dubtitlerr.pipeline.watch_queue",
-    # [S-8/later] merge_pass.sh runs the publish gate before mux (PUBLISH_GATE defaults on), so
+    # [S-8/later] merge_pass.sh runs the publish gate before mux, so
     # the gate is an entrypoint the image must carry -- the shell checks it exists, but this
     # list is what proves its imports arrived too (the qc.py failure shape).
     "dubtitlerr.pipeline.publish_gate",

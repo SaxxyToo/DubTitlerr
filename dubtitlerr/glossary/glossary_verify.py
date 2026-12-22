@@ -477,19 +477,17 @@ def _whole_word(term: str, canon: str) -> bool:
 def auto_writes(term: str, canon: str) -> bool:
     """Whether a high-confidence ``canon`` for ``term`` is WRITTEN (True) or flagged for review (False).
 
-    By default that is glossary_acquire.is_expansion alone. is_expansion is a substring rule, so it also writes
-    near-respellings: 'Usop' -> 'Usopp', 'Burn' -> 'Coburn'. VERIFY_WRITE_WHOLE_WORD (default ON; =0 restores the substring
-    rule) additionally requires the term to be a whole word (token-wise, casefolded) of the canonical, which is how the
-    bake-off's expansion gold is defined; anything else is flagged 'respelling-needs-review' like any non-expansion. A term
-    with fewer than two letters ('D', '3', 'G-5') never passes under this guard: it is flagged for review, never lost (the
-    term itself stays in the glossary and the reviewer can accept the write). 'Dr. K' has three letters and is not held
-    back. Read per call."""
+    The canonical must be an expansion of the term (glossary_acquire.is_expansion, a substring rule that alone would also
+    write near-respellings: 'Usop' -> 'Usopp', 'Burn' -> 'Coburn') and contain it as a whole word (token-wise, casefolded),
+    which is how the bake-off's expansion gold is defined. Anything else is flagged 'respelling-needs-review'. A term with
+    fewer than two letters ('D', '3', 'G-5') never passes: it is flagged for review, never lost (the term itself stays in
+    the glossary and the reviewer can accept the write). 'Dr. K' has three letters and is not held back."""
     # Imported at call time, NOT at module scope: glossary_acquire imports this module (a hard cycle otherwise).
     from dubtitlerr.glossary.glossary_acquire import is_expansion
 
     if not is_expansion(term, canon):
         return False
-    return os.environ.get("VERIFY_WRITE_WHOLE_WORD", "1") == "0" or _whole_word(term, canon)
+    return _whole_word(term, canon)
 
 
 _gate_noop_logged = False
@@ -511,7 +509,7 @@ def arc_universe(gloss: dict):
     lists seasons that are accepted as covered by the other arcs. Measured offline, the gate on top of nothing blocks 45 of 119
     wrong audited writes and 8 of 42 correct ones, less than the common-word guard: weigh it on top of that guard.
 
-    Not gated: acquire's own writes (ACQUIRE_APPLY) never consult this universe; the gate covers verify's auto-writes only.
+    Not gated: acquire's own writes never consult this universe; the gate covers verify's auto-writes only.
 
     debt: this is the 'first' use of the tags (a hard gate on auto-WRITES). The 'second' -- tag-derived confidence for
     episodes with no fansub anchor -- would also read this universe; it is deliberately not built (revisit when unanchored
@@ -593,17 +591,12 @@ def _common_word_block(blocked: int) -> dict:
     return block
 
 
-def skip_common_words() -> bool:
-    """VERIFY_SKIP_COMMON_WORDS (default ON, '0' turns the common-word guard off). Read per call."""
-    return os.environ.get("VERIFY_SKIP_COMMON_WORDS", "1") != "0"
-
-
 def write_decision(term: str, canon: str, universe) -> str:
     """'write', 'respelling', 'common-word', or 'not-in-arc-pages'. ONE place for apply_results and the report's counts.
 
     Check order:
       1. Not an expansion (is_expansion / whole-word guard) -> 'respelling'.
-      2. skip_common_words() (VERIFY_SKIP_COMMON_WORDS, default ON) AND the term is a single token AND the word list spells it
+      2. The term is a single token AND the word list spells it
          in LOWERCASE
          (glossary.is_ordinary_word: 'castle', 'government' yes; 'Hancock', 'Rayleigh', which wamerican spells capitalised,
          no) -> 'common-word', flagged for review, nothing deleted (a reviewer's 'y' in glossary_acquire --review writes it).
@@ -614,8 +607,8 @@ def write_decision(term: str, canon: str, universe) -> str:
       4. Otherwise -> 'write'."""
     if not auto_writes(term, canon):
         return "respelling"
-    # Common-word guard (default on, VERIFY_SKIP_COMMON_WORDS=0 turns it off).
-    if skip_common_words() and " " not in term.strip():
+    # Common-word guard.
+    if " " not in term.strip():
         from dubtitlerr.glossary import glossary
 
         if glossary.is_ordinary_word(term):
@@ -627,34 +620,6 @@ def write_decision(term: str, canon: str, universe) -> str:
     if universe is not None and canon.casefold() not in universe:
         return "not-in-arc-pages"
     return "write"
-
-
-BLOCKED_EXPANSION_KINDS = ("common-word", "not-in-arc-pages", "expansion-guarded")
-
-
-def queue_blocked_expansions() -> bool:
-    """VERIFY_QUEUE_BLOCKED_EXPANSIONS (default '1', the legacy behaviour): whether an EXPANSION that a write guard
-    blocked is put in the review queue. '0' leaves it out: it is still recorded in `verified` and counted in the report
-    (`blocked_expansions`, by reason), because expansions are additive (the short form always stays), so skipping a
-    correct one costs almost nothing, and measured on audited writes ~75% of what the guards send to review is wrong. A
-    real RESPELLING (a canonical that is not an expansion of the term, the kind that can corrupt a name) is always
-    queued. Read per call."""
-    return os.environ.get("VERIFY_QUEUE_BLOCKED_EXPANSIONS", "1") != "0"
-
-
-def blocked_kind(term: str, canon: str, decision: str) -> str:
-    """What a non-write decision is, for VERIFY_QUEUE_BLOCKED_EXPANSIONS=0: 'common-word', 'not-in-arc-pages' or
-    'expansion-guarded' (is_expansion says yes but the whole-word guard refused: 'D' -> 'Monkey D. Luffy'; flagged under the
-    legacy reason respelling-needs-review while the queue is on) are DROPPABLE only when the canonical has MORE tokens than the
-    term, i.e. a name part was added and the short form stays. A canonical with the same number of tokens ('Usop' -> 'Usopp',
-    'Burn' -> 'Coburn') is a spelling fix whatever is_expansion says: it is 'respelling' and always queued, because dropping it
-    means the correct spelling is never offered. Only the droppable kinds are returned as themselves."""
-    longer = len(canon.split()) > len(term.split())
-    if decision == "respelling":
-        from dubtitlerr.glossary.glossary_acquire import is_expansion
-
-        return "expansion-guarded" if longer and is_expansion(term, canon) else "respelling"
-    return decision if longer else "respelling"
 
 
 def queue_no_match() -> bool:
@@ -670,19 +635,6 @@ def is_no_match(adj) -> bool:
     adj, _bad = clean_adjudication(adj)
     conf, canon = adj["confidence"], adj["canonical"]
     return (conf != "high" or not canon) and not (conf == "low" and canon)
-
-
-def _blocked_report(changed, results, universe) -> dict:
-    """The report's blocked_expansions fields: only while VERIFY_QUEUE_BLOCKED_EXPANSIONS=0 (the default report is unchanged)."""
-    if queue_blocked_expansions():
-        return {}
-    kinds = [
-        blocked_kind(t, results[t]["canonical"], d)
-        for t in changed
-        if (d := write_decision(t, results[t]["canonical"], universe)) != "write"
-    ]
-    by_reason = {k: kinds.count(k) for k in BLOCKED_EXPANSION_KINDS if kinds.count(k)}
-    return {"blocked_expansions": sum(by_reason.values()), "blocked_expansions_by_reason": by_reason}
 
 
 def clean_adjudication(adj) -> tuple[dict, bool]:
@@ -765,8 +717,6 @@ def apply_results(gloss: dict, results: dict) -> dict:
                 dest = _shape_list(names, phrases, canon)
                 if canon not in dest:
                     dest.append(canon)  # ADD -- the term itself is left in place
-            elif blocked_kind(term, canon, decision) in BLOCKED_EXPANSION_KINDS and not queue_blocked_expansions():
-                pass  # VERIFY_QUEUE_BLOCKED_EXPANSIONS=0: verified and counted, not queued (the short form stays either way)
             else:
                 flagged[term] = {
                     "reason": "respelling-needs-review" if decision == "respelling" else decision,
@@ -1844,7 +1794,6 @@ def _verify(gloss_path: str, override: str | None = None, force: bool = False) -
     applied = decisions.count("write")
     blocked = decisions.count("not-in-arc-pages")
     common_word_blocked = decisions.count("common-word")
-    cw_on = skip_common_words()
     return {
         "show": show,
         "wiki": api,
@@ -1853,8 +1802,7 @@ def _verify(gloss_path: str, override: str | None = None, force: bool = False) -
         "escalated": len(changed) - applied,
         **({"arc_gate": {"blocked": blocked, "universe": len(universe)}} if universe is not None else {}),
         **({"no_match": sum(1 for a in results.values() if is_no_match(a))} if not queue_no_match() else {}),
-        **_blocked_report(changed, results, universe),
-        **({"common_word": _common_word_block(common_word_blocked)} if cw_on else {}),
+        "common_word": _common_word_block(common_word_blocked),
         "flagged": len(new.get("flagged", {})),
         **({"archived_flags": archived["counts"]} if archived["archived"] else {}),
         **(

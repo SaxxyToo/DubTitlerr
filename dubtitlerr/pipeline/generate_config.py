@@ -109,8 +109,7 @@ AUDIO_FILTER = os.environ.get(
 # Surround dub tracks keep dialogue on the front-centre channel. A plain mono downmix averages it
 # with music and effects; transcribing the centre channel alone removed 378 of 4,010 word errors
 # on 22 gold episodes (#290: 10 of the 11 surround episodes better, 1 worse; stereo unchanged).
-# The audio filter still runs after it. "0" restores the plain downmix.
-DIALOGUE_CENTER = os.environ.get("WHISPER_DIALOGUE_CENTER", "1").strip().lower() not in ("0", "false", "no", "off")
+# The audio filter still runs after it.
 
 
 # ffmpeg/ffprobe wall-clock limits. Both were literals until a full decode timed out

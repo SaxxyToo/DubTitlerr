@@ -26,7 +26,6 @@ def base(**extra):
 def flagged_by(monkeypatch, reason):
     """(glossary, term, canon) with `term` flagged for `reason` by the real apply_results."""
     if reason == "common-word":
-        monkeypatch.setenv("VERIFY_SKIP_COMMON_WORDS", "1")
         monkeypatch.setattr(glossary, "_ORDINARY", {"drake"})
         term, canon = "Drake", "X Drake"
         g = base(names=[term])
@@ -39,7 +38,6 @@ def flagged_by(monkeypatch, reason):
             arc_coverage={a: {"titles": len(t), "redirects": True} for a, t in {"Wano": ["Kaido"]}.items()},
         )
     else:  # respelling-needs-review, from the whole-word guard: a LONGER form (a same-length one is a hard fix, see F6)
-        monkeypatch.setenv("VERIFY_WRITE_WHOLE_WORD", "1")
         term, canon = "D", "Monkey D. Luffy"
         g = base(names=[term])
     out = gv.apply_results(g, {term: high(canon)})
@@ -63,8 +61,7 @@ def test_the_written_form_is_the_one_apply_results_writes(monkeypatch, reason):
     g, term, canon = flagged_by(monkeypatch, reason)
     written = ga.record_decision(g, term, accept=True)
     monkeypatch.delenv("VERIFY_ARC_GATE", raising=False)
-    for var in ("VERIFY_SKIP_COMMON_WORDS", "VERIFY_WRITE_WHOLE_WORD"):
-        monkeypatch.setenv(var, "0")
+    monkeypatch.setattr(gv, "write_decision", lambda *a: "write")
     reference = gv.apply_results(base(names=[term]), {term: high(canon)})  # the ungated write
     assert written["names"] == reference["names"] and written["phrases"] == reference["phrases"]
 

@@ -23,7 +23,6 @@ timeout, empty answer, rejected guard) leaves the words exactly as whisper produ
 this is an improvement pass and must never cost an episode.
 
 Env:
-  RESTORE_PUNCTUATION   default "1"; "0" disables the pass entirely
   RESTORE_MIN_RUN       default "2" -- consecutive unpunctuated segments needed for a call
   RESTORE_BACKEND / RESTORE_MODEL / RESTORE_LLAMACPP_URL / OLLAMA_URL / RESTORE_OPENAI_URL / RESTORE_OPENAI_KEY_ENV
   / RESTORE_OPENAI_EXTRA_BODY
@@ -53,7 +52,6 @@ SENT_END = reflow.SENT_END
 _FOLD = {0x2018: "'", 0x2019: "'", 0x201C: '"', 0x201D: '"', 0x2032: "'"}
 PUNCT = string.punctuation + "".join(chr(c) for c in (0x2013, 0x2014, 0x2026, 0x00AB, 0x00BB))
 
-RESTORE_PUNCTUATION = os.environ.get("RESTORE_PUNCTUATION", "1")
 RESTORE_MIN_RUN = int(os.environ.get("RESTORE_MIN_RUN", "2"))
 
 
@@ -298,7 +296,7 @@ def restore(words: list[dict], segments: list[dict], rec=None, stem=None) -> Non
         if rec is not None and n:
             rec.count(name, n)
 
-    if RESTORE_PUNCTUATION == "0" or not words or not segments:
+    if not words or not segments:
         return
     if RESTORE_PROBLEM:
         global _refusal_logged

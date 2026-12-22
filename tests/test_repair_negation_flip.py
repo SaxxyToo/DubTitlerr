@@ -42,9 +42,3 @@ def test_flips_negation_reads_both_directions():
 
 def test_an_ordinary_repair_passes():
     assert repair.rejecting_guard("we have to go", "We have to go.", "", 3.0, GL) is None
-
-
-def test_the_kill_switch(monkeypatch):
-    monkeypatch.setenv("REPAIR_GUARD_NEGATION", "0")
-    # a dropped negation of the same length: with the switch off, no other guard objects
-    assert repair.accept_repair("Life's not fair.", "Life's is fair.", "", 3.0, GL)

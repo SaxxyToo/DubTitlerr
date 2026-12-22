@@ -149,24 +149,16 @@ prep_show() {
 	# the library sweep, which mines every new episode).
 	GLOSSARY_DIR="$GLOSS_DIR" GENERATE_ONLY_RE="${2:-}" python3 -m dubtitlerr.glossary.mine_glossary "$ANIME/$_ps_show" </dev/null 2>&1 || echo "  mine failed (continuing)"
 	# Acquire names the miner cannot reach: releases with no embedded fansub track leave the
-	# glossary empty for that stretch of the show. Wiki-owned canonicals only. Two separate
-	# gates: ACQUIRE enables the step at all (default on);
-	# ACQUIRE_APPLY decides whether it writes what it finds (default: apply; an explicit
-	# 0/false/no/off/dry-run makes it log proposals only). Failure-swallowed
-	# so it can never stall a sweep either way.
-	if [ "${ACQUIRE:-1}" != "0" ] && [ -f "$GLOSS_DIR/$_ps_show.json" ]; then
+	# glossary empty for that stretch of the show. Wiki-owned canonicals only. It always
+	# runs and applies what it finds (glossary approval decides what waits for a person).
+	# Failure-swallowed so it can never stall a sweep.
+	if [ -f "$GLOSS_DIR/$_ps_show.json" ]; then
 		if stop_requested; then
 			echo "gen_loop: soft stop, not starting ACQUIRE on $_ps_show"
 			_prep_stopped=1
 			return 0
 		fi
 		echo "#### ACQUIRE $_ps_show $(date)"
-		ACQ_FLAGS=""
-		# 0, false, no, off, dry-run (any case, surrounding whitespace ignored) = dry run; unset, empty or anything else = apply
-		case "$(printf '%s' "${ACQUIRE_APPLY:-}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')" in
-			0 | false | no | off | dry-run) ;;
-			*) ACQ_FLAGS="--apply" ;;
-		esac
 		# acquire_cache only memoises escalate()'s LLM adjudication now, never a
 		# proposal's final verdict, so a dry run and a later --apply run always
 		# propose the same terms -- no ACQUIRE_NO_CACHE workaround needed. The bug
@@ -178,7 +170,7 @@ prep_show() {
 		# episodes exceeded it and was killed mid-harvest on 2026-08-21.
 		timeout "${ACQUIRE_TIMEOUT:-1800}" python3 -m dubtitlerr.glossary.glossary_acquire \
 			"$GLOSS_DIR/$_ps_show.json" "$ANIME/$_ps_show" \
-			$ACQ_FLAGS </dev/null 2>&1 || echo "  acquire skipped (continuing)"
+			--apply </dev/null 2>&1 || echo "  acquire skipped (continuing)"
 	fi
 	_ps_gloss="$GLOSS_DIR/$_ps_show.json"
 	[ -f "$_ps_gloss" ] || _ps_gloss=""

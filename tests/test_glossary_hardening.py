@@ -103,7 +103,6 @@ def test_names_and_non_words_are_not_ordinary(words, term):
 
 
 def test_the_guard_flags_a_punctuated_common_word(words, monkeypatch):
-    monkeypatch.setenv("VERIFY_SKIP_COMMON_WORDS", "1")
     out = gv.apply_results(base(names=["castle!"]), {"castle!": {"canonical": "Drum Castle", "confidence": "high"}})
     assert out["flagged"]["castle!"]["reason"] in ("common-word", "respelling-needs-review")
 
@@ -117,14 +116,12 @@ def test_is_english_the_fuzzy_path_is_untouched(monkeypatch):
 
 
 def test_a_term_under_the_two_letter_minimum_is_flagged_for_review_not_lost(monkeypatch):
-    monkeypatch.setenv("VERIFY_WRITE_WHOLE_WORD", "1")
     out = gv.apply_results(base(names=["G-5"]), {"G-5": {"canonical": "Marine Base G-5", "confidence": "high"}})
     assert out["flagged"]["G-5"] == {"reason": "respelling-needs-review", "canonical": "Marine Base G-5"}
     assert "G-5" in out["names"] + out["phrases"] or "G-5" in out["names"]  # the term itself is still there
 
 
 def test_dr_k_has_three_letters_and_is_not_held_back_by_the_minimum(monkeypatch):
-    monkeypatch.setenv("VERIFY_WRITE_WHOLE_WORD", "1")
     assert gv._whole_word("Dr. K", "The Dr. K Clinic")
 
 

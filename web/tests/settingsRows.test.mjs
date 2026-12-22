@@ -233,7 +233,7 @@ test('every bootstrap value lists under General, whatever category the registry 
   assert.deepEqual(categoryRows(schema, 'connections', true), { rows: [], bootstrap: [] });
 });
 
-const APPLY_ENTRY = { key: 'ACQUIRE_APPLY', type: 'bool', editable: true, applies: 'next_show' };
+const APPLY_ENTRY = { key: 'LIBRARY_SWEEP', type: 'bool', editable: true, applies: 'next_show' };
 
 test('describeRow turns each applies value into its takes-effect text', () => {
   const cases = {
@@ -263,7 +263,7 @@ test('describeRow warns once and returns empty text for a missing or unknown app
     const unknown = describeRow({ ...APPLY_ENTRY, applies: 'someday' }, { value: true }, {});
     assert.equal(unknown.takesEffect, '');
     assert.equal(warnings.length, 1);
-    assert.match(warnings[0], /ACQUIRE_APPLY/);
+    assert.match(warnings[0], /LIBRARY_SWEEP/);
     assert.match(warnings[0], /someday/);
 
     const noApplies = { ...APPLY_ENTRY };
@@ -271,7 +271,7 @@ test('describeRow warns once and returns empty text for a missing or unknown app
     const missing = describeRow(noApplies, { value: true }, {});
     assert.equal(missing.takesEffect, '');
     assert.equal(warnings.length, 2);
-    assert.match(warnings[1], /ACQUIRE_APPLY/);
+    assert.match(warnings[1], /LIBRARY_SWEEP/);
   } finally {
     console.warn = original;
   }

@@ -73,7 +73,7 @@ def test_reset_to_init_restores_or_unsets_every_unstored_key_of_the_scope(cfg):
 
 def test_the_snapshot_covers_every_gen_registry_key(cfg):
     out = run(cfg, "snapshot", "--scope", "gen").stdout
-    assert '_INIT_ACQUIRE_APPLY="${ACQUIRE_APPLY:-}"\n_HAS_INIT_ACQUIRE_APPLY="${ACQUIRE_APPLY+1}"\n' in out
+    assert '_INIT_REQUIRE_ENG="${REQUIRE_ENG:-}"\n_HAS_INIT_REQUIRE_ENG="${REQUIRE_ENG+1}"\n' in out
     assert "REPAIR_UNANCHORED" not in out and "PLEX_TOKEN" in out
 
 

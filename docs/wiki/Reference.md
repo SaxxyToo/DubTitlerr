@@ -494,14 +494,14 @@ the episode is parked exactly as before (mux stage `refused`, a `skip mux:` line
 `MERGE PASS INCOMPLETE`) and an `episode.refused` notification names the finding, once per distinct
 refusal. The attempt is recorded in the `gate-fix` artifact (cards touched, before/after
 duration and length, outcome) and as the `gate_fix` stage record; an episode that already passes
-is not touched at all. `GATE_FIX=0` disables just the attempt.
+is not touched at all.
 
-With the publish gate enabled, the merge loop passes the approved subtitle format and
+The merge loop passes the approved subtitle format and
 SHA-256 digest to the publisher for this episode only. A successful repair requires a
 fresh approval. Sidecar delivery checks the bytes it installs. Embedded delivery runs
 mkvmerge on a private copy of the approved bytes and checks the working file again
 before replacing the video. A mismatch records `subtitle-changed-after-gate` and leaves
-the episode for another pass. Direct mux invocations and `PUBLISH_GATE=0` bypass this
+the episode for another pass. Direct mux invocations bypass this
 handoff.
 
 When both working files exist, the gate, fixer and mux all prefer the ASS. Invalid UTF-8,
@@ -853,7 +853,6 @@ Every variable in this section is editable from **Settings** under its category,
 | `WHISPER_BEAM_SIZE`                  | `7`              | Beam width                                                                                     |
 | `REQUIRE_ENG`                        | `1`              | Skip episodes with no English audio track                                                      |
 | `UND_AUDIO_AS_DUB`                   | `0`              | Treat a file's only audio track as the English dub when it has no language tag. Off by default; a Japanese-only file would be transcribed as English |
-| `WHISPER_DIALOGUE_CENTER`            | `1`              | On surround audio (3+ channels), transcribe only the front-centre dialogue channel instead of a mono mix of every channel; a layout with no centre channel falls back to the mix. On the gold set it cut raw word error from 8.1% to 7.4% (#290) |
 | `SKIP_IF_SRT`                        | `1`              | Skip an episode that already has OUR working `.eng.dubtitles.srt.work`; a sourced `.dub.en.srt` never counts |
 | `SHOW_NAME`                          | _(empty)_        | Override the show name derived from the path                                                   |
 | `GLOSSARY_FILE`                      | _(empty)_        | Override the glossary resolved from the show                                                   |
@@ -934,9 +933,6 @@ re-transcription, not a text-tier rebuild.
 | `OLLAMA_URL`                         | `http://127.0.0.1:11434/api/generate`              | Ollama endpoint                                                                                                                                                                                                                                                                                                     |
 | `REPAIR_MODEL_SECONDARY`             | _(same as primary)_                                | Second-opinion model for name changes                                                                                                                                                                                                                                                                               |
 | `REPAIR_UNANCHORED` | _(off)_ | Repair lines that no reference overlaps, on every show. The reference install turned it on on 2026-09-06. Prefer the per-show `unanchored_repair` glossary field: on episodes that have a subtitle track the global setting gained nothing on the gold set and cost more calls. |
-| `REPAIR_TRANSLATION_NAMES` | `1` | Respell a near-miss name the way the translation subtitles spell it a few seconds away. No model call; dictionary words never change. |
-| `REPAIR_UNANCHORED_NO_TRACK`         | `1`                                                | An episode with no English subtitle track at all is repaired from the glossary and transcript alone, as if its show declared `unanchored_repair`. Episodes that have a track keep skipping lines no reference overlaps. Measured on the gold set (#339): word error 6.98% → 6.76% and names 60.5% → 64.7% on the 8 track-less episodes, no show clearly worse. `0` turns it off. |
-| `DECISIONS_APPLY`                    | `1`                                                | Apply stored human verdicts during repair                                                                                                                                                                                                                                                                           |
 | `LOGPROB_MIN`                        | `-0.4`                                             | Below this average logprob, a line is a repair target                                                                                                                                                                                                                                                               |
 | `NSP_MAX`                            | `0.5`                                              | Above this no-speech probability, a line is skipped                                                                                                                                                                                                                                                                 |
 | `LEN_RATIO_MIN` / `LEN_RATIO_MAX`    | `0.6` / `1.5`                                      | Accepted length change                                                                                                                                                                                                                                                                                              |
@@ -964,12 +960,9 @@ re-transcription, not a text-tier rebuild.
 | `REPAIR_UNREACHABLE_REFUSE_PCT`      | `10`                                               | Refuse an episode when the backend failed this percent (1 to 100) or more of the targets that reached it                                                                                                                                                                                                            |
 | `REPAIR_MAX_CONSECUTIVE_UNREACHABLE` | `5`                                                | This many failures in a row count as an outage and end the episode                                                                                                                                                                                                                                                  |
 | `REPAIR_TRANSPORT_RETRIES`           | `2` (0 to 5)                                       | Retries on the `openai` backend after a failure that is known to happen before the request is sent: connection refused, DNS, connect timeout. A read timeout or a dropped connection after sending is never retried, because the provider may already have the request. `0` turns it off                            |
-| `REPAIR_KEEP_NAME_PARTS`             | `1`                                                | A name said alone stays alone, and a full name stays full. Repair refuses a proposal that adds or drops a name part next to a name the line already has, and adds one sentence about it to the prompt when the glossary lists names. `0` turns both off. See [stored verdicts](#stored-verdicts-and-prompt-changes) |
 | `REPAIR_AUTO_DISMISS_WORDS`          | `6`                                                | A repair or punctuation proposal a guard refused that changes more than this many words is still written to the queue file, marked `dismissed`, but the primary review view skips it. `off` turns it off. Words added plus words dropped are counted, so re-spacing a known phrase counts as no change                                      |
 | `REPAIR_ACCEPT_PUNCT_CASE_ONLY`      | _(off)_                                            | `1` lets a proposal that only **adds** a `.` or `,` (and makes a safe case change) skip the "one more visible character" layout check. It never accepts removed or changed punctuation. Added commas can still change meaning, so audit a sample before you rely on it                                              |
 | `REPAIR_GUARD_TERMINAL_PUNCT`        | _(off)_                                            | `1` refuses a proposal that adds or removes a terminal `?`, swaps `!` and `?`, or turns a trailing ellipsis into `.` or `!`. On 451 real pairs it refused 21, and most of those were corrections, so it is off                                                                                                      |
-| `REPAIR_GUARD_CUE_STYLE`             | `1`                                                | `0` turns off the three cue-flow style guards, which refuse a proposal that looks well-formed but breaks the delivered house style: a period added where the next cue continues the sentence (`style:continuation-break`), a capital added to a card-initial word at a continuation (`style:continuation-cap`), or the ASR's `!`/`?` replaced by a period (`style:tone-flattened`). Each refusal is counted separately in `repair-summary` |
-| `REPAIR_GUARD_NEGATION`              | `1`                                                | `0` turns off the negation-polarity guard, which refuses a proposal that adds or drops negation — the line's truth conditions reversed, which no other check can see (`It's futile.` → `It's not futile.`). Symmetric on purpose: the gate cannot tell an ASR drop being restored from a hallucinated `not`, and a refusal keeps the safe line. Contraction expansions (`ain't` → `not`, `isn't` → `is not`) and spaced contractions (`don 't` → `don't`) keep the polarity and pass |
 
 **When repair refuses an episode.** Repair leaves the `.srt` as it was, records
 `backend-unreachable`, and retries the episode on a later pass when:
@@ -992,11 +985,10 @@ what the model proposes can therefore leave an approved verdict that no longer m
 is then recorded as `verdict_stale_proposal` and the new proposal is judged on its own merits.
 Rejected verdicts are untouched, and an approved verdict that still matches keeps applying.
 
-`REPAIR_KEEP_NAME_PARTS=1` adds a sentence to the repair prompt whenever the glossary lists names,
-so the first repair of an already-reviewed episode can produce proposals that differ from the ones
+The repair prompt carries a name-part rule whenever the glossary lists names, so after an upgrade the first repair of an already-reviewed episode can produce proposals that differ from the ones
 you approved. It does not make a stamped episode repair again: the `.dubtitles.done` stamp holds
 version numbers and never the prompt. Only an episode repaired again for another reason sees the
-new wording. Set `REPAIR_KEEP_NAME_PARTS=0` to restore the old prompt.
+new wording.
 
 The same blindness applies to the model, with one addition: a repair **Connection** switch cannot
 invalidate a delivered episode either (repair is a text stage; `TEXT_VERSION` describes the code,
@@ -1010,7 +1002,6 @@ than "done, 12 delivered".
 
 | Var                   | Default                            | Meaning                                    |
 | --------------------- | ---------------------------------- | ------------------------------------------ |
-| `RESTORE_PUNCTUATION` | `1`                                | Enable the punctuation-restore stage       |
 | `RESTORE_MODEL`       | _(falls back to `REPAIR_MODEL`)_   | Model for this stage                       |
 | `RESTORE_BACKEND`     | _(falls back to `REPAIR_BACKEND`)_ | Backend for this stage: `llamacpp`, `ollama` or `openai` |
 | `RESTORE_OPENAI_URL` / `RESTORE_OPENAI_KEY_ENV` | _(fall back to the `REPAIR_*` pair)_ | Required when `RESTORE_BACKEND=openai`: the chat-completions URL, and the **name** of the variable holding the key (the `openai` backend refuses without one) |
@@ -1023,8 +1014,6 @@ than "done, 12 delivered".
 | Var                  | Default                            | Meaning                                                                                                  |
 | -------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `MINE_MIN_COUNT`     | `3`                                | Occurrences before a mined term is kept                                                                  |
-| `ACQUIRE`            | `1`                                | Run the acquisition step (`gen_loop.sh`)                                                                 |
-| `ACQUIRE_APPLY`      | `True`                             | Apply acquired proper nouns by default; explicit 0, false, no, off, or dry-run enables dry-run mode      |
 | `ACQUIRE_MIN_COUNT`  | `3`                                | Occurrences before a candidate is considered                                                             |
 | `ACQUIRE_MIN_SHARE`  | `0.80`                             | Share of occurrences that must agree                                                                     |
 | `ACQUIRE_MIN_SIM`    | `0.72`                             | Similarity floor for a candidate match                                                                   |
@@ -1048,11 +1037,8 @@ Jev decision backend wrote 87 expansions of which 45% were right; with both guar
 
 | Var                               | Default | Meaning                                                                                                                                                                                                                                                                                                                    |
 | --------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `VERIFY_WRITE_WHOLE_WORD`         | `1`     | An expansion (`Zoro` → `Roronoa Zoro`) is written only when the term is a whole word of the title and has at least two letters. Anything else is flagged `respelling-needs-review`. `0` restores the older substring rule, which wrote `Usop` → `Usopp` and `Burn` → `Coburn`                                              |
-| `VERIFY_SKIP_COMMON_WORDS`        | `1`     | A one-word term that `WORDLIST_PATH` spells in lowercase (`castle`, `government`) is flagged `common-word` instead of written. Names the list capitalises (`Hancock`) are not affected. If the list cannot be read, the guard falls back to a 228-word list, logs it once, and the verify report shows `wordlist: missing` |
 | `VERIFY_COMMON_WORD_ARC_RESCUE`   | _(off)_ | `1` lifts a common-word block when the title is on an arc page. On the audit set it let 58 of 99 wrong writes back in, because ordinary words sit on arc pages, so it stays off                                                                                                                                            |
 | `VERIFY_QUEUE_NO_MATCH`           | `0`     | A term with no wiki candidate is recorded in `verified` and counted (`no_match` in the report) but not flagged. `1` flags each one. On the One Pace rebuild this removed 578 of 687 queue items, none of which carried a decision                                                                                          |
-| `VERIFY_QUEUE_BLOCKED_EXPANSIONS` | `1`     | `0` records an expansion a guard blocked, when the title has **more tokens** than the term, without queuing it. A same-length respelling such as `Usop` → `Usopp` is always queued, because it is a spelling fix and not an added name part                                                                                |
 | `VERIFY_REFUSE_EXIT`              | _(off)_ | `1` makes a refused `--tag-arcs`, verify or acquire run exit 2 instead of 0. `gen_loop.sh` treats any non-zero exit except 124 as "continuing", so inside the loop it only shows up in the log                                                                                                                             |
 
 `GLOSSARY_APPROVAL=1` (default off) makes every glossary change wait for a person. Acquire,
@@ -1075,8 +1061,6 @@ puts the show back on hold. While approval is on:
 - when the glossary step leaves new proposals for a show, a `review.pending` notification goes
   out with the counts, as they come.
 
-Two settings undo each other's work. `VERIFY_ARC_GATE=1` together with
-`VERIFY_QUEUE_BLOCKED_EXPANSIONS=0` hides every name that misses an arc page from every human.
 Setting `REPAIR_AUTO_DISMISS_WORDS` below 4 hides fixes a human would have accepted.
 
 ### Decision backend
@@ -1146,9 +1130,6 @@ Every wiki fetch is https-only. A redirect to another scheme is refused before t
 | `SIGNS_MERGE` | `0` | `1` merges the release's signs and songs exactly as typeset. Off, its English lyrics and translated on-screen text show at the top as plain text |
 | `DUB_FANSUB_FONT` | `1` | With `SIGNS_MERGE=1`: reuse the font the fansub track asked for |
 | `SIGNS_CROSS_TRACK_DEDUP` | `1` | With `SIGNS_MERGE=1`: remove a sign that two tracks both carry |
-| `RESTORATION_PASS` | `1` | Run the punctuation, capitals, spacing and house-style pass. `0` leaves every card as its source produced it |
-| `RESTORATION_REPASS` | `1` | Run that pass once per restoration epoch on episodes already delivered |
-| `PRESENTATION_REPASS` | `1` | Rebuild card structure and display timing once per presentation epoch on episodes already delivered |
 | `REVIEW_GATE_SHOWS`       | _(empty)_                | Shows whose episodes wait for review before muxing                                                |
 | `REVIEW_GATE_STALE_DAYS`  | `7`                      | A hold older than this is reported loudly and **stays held**. It buys a log line, never a release |
 | `MEDIA_UID` / `MEDIA_GID` | `1000` / `100`           | Ownership set on written files. Editable in Settings > General; requires a restart |
@@ -1286,7 +1267,7 @@ Model choice, in short (the pages linked below argue it): repair tolerates a sma
 
 Secrets (the Plex token, the WatchState and Jellyfin keys, the Jimaku key, the webhook token, Connection keys and notification credentials) are entered only by a signed-in admin. Until login is enabled the page shows "available after login is enabled" and a plain set or not set.
 
-The first start after the upgrade imports the keys an existing `runtime.env` carried: `REPAIR_MODEL`, `VERIFY_BACKEND`, `VERIFY_DECISION_MODEL`, `REQUIRE_ENG` and `ACQUIRE_APPLY`. A `REPAIR_PROFILE` choice becomes the repair stage. The old `RUNTIME_VERIFY_BACKENDS` and `RUNTIME_DECISION_MODELS` opt-in filter still applies to what is imported. The file is renamed `runtime.env.migrated`, or an empty one is written so the import runs once. Under its own `profiles.migrated` marker, each `REPAIR_PROFILES` entry becomes a Connection. `REPAIR_PROFILES`, `RUNTIME_VERIFY_BACKENDS` and `RUNTIME_DECISION_MODELS` are retired: nothing reads them after that, and General lists them while they are still set.
+The first start after the upgrade imports the keys an existing `runtime.env` carried: `REPAIR_MODEL`, `VERIFY_BACKEND`, `VERIFY_DECISION_MODEL` and `REQUIRE_ENG`. A `REPAIR_PROFILE` choice becomes the repair stage. The old `RUNTIME_VERIFY_BACKENDS` and `RUNTIME_DECISION_MODELS` opt-in filter still applies to what is imported. The file is renamed `runtime.env.migrated`, or an empty one is written so the import runs once. Under its own `profiles.migrated` marker, each `REPAIR_PROFILES` entry becomes a Connection. `REPAIR_PROFILES`, `RUNTIME_VERIFY_BACKENDS` and `RUNTIME_DECISION_MODELS` are retired: nothing reads them after that, and General lists them while they are still set.
 
 ### Notifications
 
@@ -1405,7 +1386,7 @@ python3 -m dubtitlerr.core.notify subscribed --event episode.delivered   # exit 
 | `respelling-needs-review`   | The model picked a different spelling, or a same-length expansion the whole-word guard refused                  | Writes the fix                      |
 | `common-word`               | An ordinary one-word term the model wants to expand                                                             | Writes the expansion to `phrases`   |
 | `not-in-arc-pages`          | The title is on no arc page (only with `VERIFY_ARC_GATE=1`)                                                     | Writes the expansion to `phrases`   |
-| `expansion-guarded`         | An expansion a guard blocked, shown only when `VERIFY_QUEUE_BLOCKED_EXPANSIONS=1` and the title has more tokens | Writes the expansion to `phrases`   |
+| `expansion-guarded`         | An expansion a guard blocked, in glossaries written by an older version                                        | Writes the expansion to `phrases`   |
 | `low-confidence`            | The model had a candidate and was not sure                                                                      | Accepts the candidate               |
 | `possessive_floor_crossing` | A possessive form that crossed the mining floor                                                                 | Keeps both forms                    |
 | `unseen-needs-evidence`     | A real spelling difference the transcript never corroborates                                                    | Accepts the candidate               |

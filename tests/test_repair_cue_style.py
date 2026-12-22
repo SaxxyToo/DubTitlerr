@@ -127,23 +127,6 @@ def test_without_prev_text_the_capital_is_not_judged():
 # ---- 4. the flag turns all three off ----
 
 
-@pytest.mark.parametrize(
-    "orig,new,kwargs",
-    [
-        ("The American matter has got the Soviet war", "The American matter has got the Soviet war.", {"next_text": "hawks"}),
-        ("Water!", "Water.", {}),
-        ("hawks crowing", "Hawks crowing", {"prev_text": "The Soviet war"}),
-    ],
-)
-def test_the_kill_switch_disables_every_cue_style_guard(monkeypatch, orig, new, kwargs):
-    monkeypatch.setenv("REPAIR_GUARD_CUE_STYLE", "0")
-    assert repair.rejecting_guard(orig, new, "", 6.0, GL, **kwargs) not in {
-        "style:continuation-break",
-        "style:tone-flattened",
-        "style:continuation-cap",
-    }
-
-
 # ---- 5. the run summary counts the classes, and the queue names the guard ----
 
 
@@ -195,15 +178,3 @@ def test_the_summary_counts_each_class_and_a_legit_period_still_ships(tmp_path, 
     assert summary["targets"] == 5
     guards = [e["guard"] for e in items if e["reason"] == "rejected_guard"]
     assert guards == ["style:continuation-break", "style:tone-flattened", "style:continuation-cap"]
-
-
-def test_the_summary_drops_the_counters_when_the_guards_are_off(tmp_path, monkeypatch):
-    monkeypatch.setenv("REPAIR_GUARD_CUE_STYLE", "0")
-    summary, _ = run_episode(
-        tmp_path,
-        monkeypatch,
-        ["The American matter has got the Soviet war"],
-        ["The American matter has got the Soviet war."],
-    )
-    assert "rejected_style_continuation_break" not in summary
-    assert summary["repaired"] == 1  # the ordinary gate admits it, exactly as before this guard

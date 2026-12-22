@@ -602,7 +602,7 @@ def test_a_refused_reply_ships_its_name_fix_as_an_ordinary_proposal(tmp_path, mo
 
 
 def test_a_refused_reply_without_a_name_fix_stays_refused(tmp_path, monkeypatch):
-    monkeypatch.setenv("REPAIR_TRANSLATION_NAMES", "0")  # the refusal alone, not the #339 respelling
+    monkeypatch.setattr(repair, "_respell_from_translation", lambda *a: None)  # the refusal alone, not the #339 respelling
     reply = "I hate them, too, since one took my pet cat, Muffy, away."
     stem = _run_salvage(tmp_path, monkeypatch, SALVAGE_DROP_ORIG, reply, 3.84)
     summary = artifact_store.get_json(stem, "repair-summary")

@@ -314,17 +314,7 @@ def test_the_missing_config_message_names_no_other_stages_variables(monkeypatch,
 
 
 @pytest.mark.parametrize("term,canon", [("Usop", "Usopp"), ("Burn", "Coburn"), ("Zoro", "Zoroaster")])
-def test_by_default_a_substring_expansion_is_written_as_before(monkeypatch, term, canon):
-    """GUARD (passes on the old code): is_expansion's substring rule writes near-respellings. Default behaviour is unchanged."""
-    monkeypatch.setenv("VERIFY_WRITE_WHOLE_WORD", "0")
-    g = {"show": "S", "names": [term], "phrases": [], "hard_fixes": {}}
-    new = gv.apply_results(g, {term: {"canonical": canon, "confidence": "high", "dub_note": ""}})
-    assert canon in new["names"] and "flagged" not in new
-
-
-@pytest.mark.parametrize("term,canon", [("Usop", "Usopp"), ("Burn", "Coburn"), ("Zoro", "Zoroaster")])
 def test_with_the_whole_word_guard_a_near_respelling_is_flagged_not_written(monkeypatch, term, canon):
-    monkeypatch.setenv("VERIFY_WRITE_WHOLE_WORD", "1")
     g = {"show": "S", "names": [term], "phrases": [], "hard_fixes": {}}
     new = gv.apply_results(g, {term: {"canonical": canon, "confidence": "high", "dub_note": ""}})
     assert new["names"] == [term] and new["flagged"][term] == {"reason": "respelling-needs-review", "canonical": canon}
@@ -339,14 +329,12 @@ def test_with_the_whole_word_guard_a_near_respelling_is_flagged_not_written(monk
     ],
 )
 def test_with_the_whole_word_guard_a_whole_word_expansion_is_still_written(monkeypatch, term, canon, dest):
-    monkeypatch.setenv("VERIFY_WRITE_WHOLE_WORD", "1")
     g = {"show": "S", "names": [term], "phrases": [], "hard_fixes": {}}
     new = gv.apply_results(g, {term: {"canonical": canon, "confidence": "high", "dub_note": ""}})
     assert canon in new["names"] + new["phrases"] and "flagged" not in new
 
 
 def test_the_whole_word_guard_is_token_wise_and_casefolded(monkeypatch):
-    monkeypatch.setenv("VERIFY_WRITE_WHOLE_WORD", "1")
     assert gv._whole_word("zoro", "Roronoa ZORO") and gv._whole_word("Straw Hat", "The straw hat Pirates")
     assert not gv._whole_word("Straw Hat", "Straw Pirates Hat") and not gv._whole_word("Usop", "Usopp")
 
@@ -359,10 +347,6 @@ def test_verify_counts_applied_the_way_it_writes(monkeypatch, tmp_path):
     monkeypatch.setattr(gv, "llm_chat", lambda *a, **k: '{"canonical": "Usopp", "confidence": "high", "dub_note": ""}')
     path = tmp_path / "g.json"
     path.write_text('{"show": "S", "names": ["Usop"], "phrases": [], "hard_fixes": {}, "initial_prompt": "P"}')
-    monkeypatch.setenv("VERIFY_WRITE_WHOLE_WORD", "0")
-    assert gv.verify(str(path))["applied"] == 1
-    path.write_text('{"show": "S", "names": ["Usop"], "phrases": [], "hard_fixes": {}, "initial_prompt": "P"}')
-    monkeypatch.setenv("VERIFY_WRITE_WHOLE_WORD", "1")
     rep = gv.verify(str(path))
     assert rep["applied"] == 0 and rep["escalated"] == 1
 

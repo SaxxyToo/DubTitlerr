@@ -89,9 +89,8 @@ def test_a_wrong_pick_on_a_negative_that_is_not_an_expansion_is_review_load_not_
     ],
 )
 def test_the_classification_agrees_with_what_production_does(monkeypatch, item, pick, adjudication):
-    """Same adjudication through glossary_verify.apply_results: the same written / flagged outcome. classify mirrors the legacy
-    substring rule and the queued no-match, so the two phase-27 defaults are set back to it here."""
-    monkeypatch.setenv("VERIFY_WRITE_WHOLE_WORD", "0")
+    """Same adjudication through glossary_verify.apply_results: the same written / flagged outcome. classify mirrors the
+    queued no-match, so that default is set back to it here."""
     monkeypatch.setenv("VERIFY_QUEUE_NO_MATCH", "1")
     gloss = {"names": [item["term"]], "phrases": []}
     new = gv.apply_results(gloss, {item["term"]: adjudication})
@@ -208,13 +207,6 @@ def test_production_policy_common_word_refused(monkeypatch):
     item = _item("Castle", ["Castle Rock"], "Castle Rock", "expansion")
     assert gc.classify(item, high("Castle Rock"), policy="legacy") == "good_write"
     assert gc.classify(item, high("Castle Rock"), policy="production") == "flag_common_word"
-
-
-def test_production_policy_guard_flags_off_changes_prediction(monkeypatch):
-    item = _item("Usop", ["Usopp"], "Usopp", "expansion")
-    assert gc.classify(item, high("Usopp"), policy="production") == "flag_respelling"
-    monkeypatch.setenv("VERIFY_WRITE_WHOLE_WORD", "0")
-    assert gc.classify(item, high("Usopp"), policy="production") == "good_write"
 
 
 def test_production_policy_per_outcome_counts_and_legacy_label():

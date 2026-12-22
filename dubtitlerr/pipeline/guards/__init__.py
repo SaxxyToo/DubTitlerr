@@ -26,7 +26,6 @@ from dubtitlerr.pipeline.guards.content import (
 )
 from dubtitlerr.pipeline.guards.names import (
     DUB_VOUCHED_DEFAULT,
-    KEEP_NAME_PARTS_DEFAULT,
     PHONETIC_MIN,
     SALVAGE_PAIR_SIMILARITY,
     changes_name_parts,
@@ -49,7 +48,6 @@ from dubtitlerr.pipeline.guards.tokens import MIN_CONTENT_DROP, fold_glyphs
 
 __all__ = [
     "DUB_VOUCHED_DEFAULT",
-    "KEEP_NAME_PARTS_DEFAULT",
     "MIN_CONTENT_DROP",
     "PHONETIC_MIN",
     "REPLACED_FRACTION",

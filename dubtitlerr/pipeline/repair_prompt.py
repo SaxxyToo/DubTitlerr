@@ -9,7 +9,6 @@ model that follows it is not later refused for something it was never told.
 import os
 
 from dubtitlerr.glossary import glossary
-from dubtitlerr.pipeline.guards.names import _keep_name_parts
 
 GLOSSARY_DIR = os.environ.get("GLOSSARY_DIR", "/config/glossaries")
 
@@ -125,13 +124,12 @@ def build_prompt(asr, sub, gloss, prev_text="", next_text="", arc=None, episode=
     names = _glossary_terms(gloss, arc, episode)
     head = "You fix speech-recognition errors in one English-dub subtitle line.\n"
     name_line = (f"Reference spellings (VERIFICATION ONLY - this is NOT a list of names to insert): {names}.\n") if names else ""
-    # Only with reference spellings to refer to AND the name-part check on (REPAIR_KEEP_NAME_PARTS, default on): the rule and the
-    # check switch on together, so REPAIR_KEEP_NAME_PARTS=0 costs no prompt change (and no stale human verdicts).
+    # Only with reference spellings to refer to.
     parts_rule = (
         "- Write each name exactly as the line says it: a given name or surname said alone stays alone, and a full "
         "name stays full. The reference spellings list long forms only for spelling - never add or remove a name part "
         "because of them.\n"
-        if names and _keep_name_parts()
+        if names
         else ""
     )
     ref_intro = (

@@ -32,7 +32,6 @@ def test_a_local_transport_failure_is_named(monkeypatch):
 
 def test_punctuation_records_why_a_run_got_no_answer(monkeypatch):
     seen = []
-    monkeypatch.setattr(punctuation, "RESTORE_PUNCTUATION", "1")
     monkeypatch.setattr(punctuation, "RESTORE_PROBLEM", "")
     monkeypatch.setattr(punctuation, "RESTORE_MIN_RUN", 2)
 

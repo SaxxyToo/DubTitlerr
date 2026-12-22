@@ -3636,7 +3636,6 @@ def _af(cmd):
 
 
 def test_surround_audio_is_transcribed_from_the_centre_channel_before_the_filter(monkeypatch, tmp_path):
-    monkeypatch.setattr(generate.gc, "DIALOGUE_CENTER", True)
     monkeypatch.setattr(generate.gc, "AUDIO_FILTER", "highpass=f=80")
     calls = _capture_ffmpeg(monkeypatch, channels=6)
     assert generate.extract_wav("ep.mkv", 1, str(tmp_path / "a.wav"))
@@ -3644,7 +3643,6 @@ def test_surround_audio_is_transcribed_from_the_centre_channel_before_the_filter
 
 
 def test_stereo_audio_keeps_the_plain_downmix(monkeypatch, tmp_path):
-    monkeypatch.setattr(generate.gc, "DIALOGUE_CENTER", True)
     monkeypatch.setattr(generate.gc, "AUDIO_FILTER", "")
     calls = _capture_ffmpeg(monkeypatch, channels=2)
     assert generate.extract_wav("ep.mkv", 1, str(tmp_path / "a.wav"))
@@ -3652,19 +3650,10 @@ def test_stereo_audio_keeps_the_plain_downmix(monkeypatch, tmp_path):
 
 
 def test_a_layout_without_a_centre_channel_falls_back_to_the_downmix(monkeypatch, tmp_path):
-    monkeypatch.setattr(generate.gc, "DIALOGUE_CENTER", True)
     monkeypatch.setattr(generate.gc, "AUDIO_FILTER", "highpass=f=80")
     calls = _capture_ffmpeg(monkeypatch, channels=4, fail_pan=True)
     assert generate.extract_wav("ep.mkv", 1, str(tmp_path / "a.wav"))
     assert [_af(c) for c in calls] == [f"{generate.CENTER_PAN},highpass=f=80", "highpass=f=80"]
-
-
-def test_the_setting_turns_centre_extraction_off(monkeypatch, tmp_path):
-    monkeypatch.setattr(generate.gc, "DIALOGUE_CENTER", False)
-    monkeypatch.setattr(generate.gc, "AUDIO_FILTER", "highpass=f=80")
-    calls = _capture_ffmpeg(monkeypatch, channels=6)
-    assert generate.extract_wav("ep.mkv", 1, str(tmp_path / "a.wav"))
-    assert [_af(c) for c in calls] == ["highpass=f=80"]
 
 
 # --- #479: dub captions are scoring-only; a build drops what the removed caption lane stored ---

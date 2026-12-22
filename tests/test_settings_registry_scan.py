@@ -231,7 +231,6 @@ def test_the_generate_side_rows_are_pinned_to_the_module_that_reads_them():
     """The rows this scope audit moved, and the reader each one's scope answers for."""
     modules = _generate_side_modules()
     for key, reader in {
-        "RESTORE_PUNCTUATION": "dubtitlerr.pipeline.punctuation",
         "RESTORE_MIN_RUN": "dubtitlerr.pipeline.punctuation",
         "RESTORE_MAX_TOKENS": "dubtitlerr.pipeline.punctuation",
         "REPAIR_AUTO_DISMISS_WORDS": "dubtitlerr.core.unresolved",

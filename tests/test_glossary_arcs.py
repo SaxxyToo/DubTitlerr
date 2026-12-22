@@ -329,24 +329,21 @@ def test_without_the_gate_the_report_has_no_arc_gate_key(tmp_path, monkeypatch):
     assert "arc_gate" not in rep and rep["applied"] == 2
 
 
-# ---- the whole-word guard's two-letter minimum (VERIFY_WRITE_WHOLE_WORD=1 only) -----------------------------------------------
+# ---- the whole-word guard's two-letter minimum -----------------------------------------------
 
 
 @pytest.mark.parametrize("term", ["D", "3", "d."])
 def test_a_term_with_fewer_than_two_letters_is_flagged_under_the_whole_word_guard(monkeypatch, term):
-    monkeypatch.setenv("VERIFY_WRITE_WHOLE_WORD", "1")
     monkeypatch.setattr(ga, "is_expansion", lambda t, c: True)
     new = gv.apply_results({"show": "S", "names": [term], "phrases": [], "hard_fixes": {}}, {term: high(f"Monkey {term}. Luffy")})
     assert new["flagged"][term]["reason"] == "respelling-needs-review" and new["names"] == [term] and new["phrases"] == []
 
 
-def test_two_letters_are_enough_and_the_default_is_unchanged(monkeypatch):
+def test_two_letters_are_enough(monkeypatch):
     monkeypatch.setattr(ga, "is_expansion", lambda t, c: True)
     g = {"show": "S", "names": ["Jo", "D"], "phrases": [], "hard_fixes": {}}
-    monkeypatch.setenv("VERIFY_WRITE_WHOLE_WORD", "1")
     assert "Jo March" in gv.apply_results(g, {"Jo": high("Jo March")})["phrases"]
-    monkeypatch.setenv("VERIFY_WRITE_WHOLE_WORD", "0")  # GUARD: off by default, a one-letter term is written as before
-    assert "Monkey D. Luffy" in gv.apply_results(g, {"D": high("Monkey D. Luffy")})["phrases"]
+    assert "Monkey D. Luffy" not in gv.apply_results(g, {"D": high("Monkey D. Luffy")})["phrases"]
 
 
 # =====================================================================================

@@ -8,7 +8,7 @@ one, start with [Your first show](Your-First-Show.md).
 ## Turn on unanchored repair for a dub-only show
 
 **An episode with no English subtitles at all needs no setup.** It is repaired from the glossary and
-the transcript automatically (`REPAIR_UNANCHORED_NO_TRACK`, on by default).
+the transcript automatically.
 
 **Problem:** your copies do carry a subtitle track, but repair still skips many lines because nothing
 in that track overlaps them, and mangled names stay on screen. This setting repairs those lines from
