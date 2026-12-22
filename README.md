@@ -7,7 +7,7 @@
 [![Status: beta](https://img.shields.io/badge/status-beta-orange)](#status)
 [![Fork of XenaRathon/DubTitlerr](https://img.shields.io/badge/fork%20of-XenaRathon%2FDubTitlerr-informational)](https://github.com/XenaRathon/DubTitlerr)
 
-DubTitlerr transcribes English dub audio into subtitles and merges on-screen signs and songs into the same track.
+DubTitlerr transcribes English dub audio into subtitles and shows the release's translated signs and song lyrics in the same track.
 
 ![The review workspace: a flagged repair with its dub audio evidence and the fansub reference beside it](docs/review-workspace.png)
 
@@ -17,7 +17,7 @@ The review workspace at `/review`: each repair the repair stage was unsure about
 
 The English subtitles shipped with most anime translate the Japanese script, not the English dub, so watching dubbed with them on gives you two scripts at once.
 Meanwhile the translated on-screen signs and songs live on a separate track, and most players show only one subtitle track at a time.
-DubTitlerr produces one track that carries the dub dialogue with the signs and songs merged in.
+DubTitlerr produces one track with the dub dialogue at the bottom and the translated on-screen text and lyrics at the top.
 
 ## What this fork adds
 
@@ -31,7 +31,7 @@ Upstream DubTitlerr bakes a Whisper model into a ~13 GB image, needs an NVIDIA G
 | **Outbound notifications** | Send Discord, ntfy or generic-webhook messages when a sweep or merge pass ends or fails, configured in Settings > Connect with a per-provider triggers list and Test button | `dubtitlerr/core/notify.py`, `web/src/pages/settings/NotificationsPanel.svelte` |
 | **Agent-facing `/api/v1`** | A versioned, additive REST surface with a served OpenAPI document, so an agent or script can read status, queue, history and library and issue `run.request` / `system.restart` / `notification.test` with `X-Api-Key` | `dubtitlerr/review/review_api_v1.py`, `dubtitlerr/review/openapi.json` |
 
-Everything downstream of transcription — reflow, glossary correction, LLM repair, hallucination gate, signs/songs merge, QC — is unchanged and runs identically on both backends.
+Everything downstream of transcription — reflow, glossary correction, LLM repair, hallucination gate, signs and songs, QC — runs identically on both backends.
 
 ## How it works
 
@@ -42,18 +42,19 @@ flowchart LR
     C --> D[Fix names<br/>per-show glossary]
     D --> E[Repair<br/>LLM]
     E --> F[Hallucination<br/>gate]
-    F --> G[Merge signs<br/>and songs]
+    F --> G[Add signs<br/>and songs]
     G --> H[Publish sidecar<br/>or mux into file]
     E -. changed lines .-> R[Review queue<br/>in the web UI]
 ```
 
 - Transcribe the English dub audio (the front-centre dialogue channel on surround tracks), either in-process with Whisper (large-v3-turbo by default) or through an OpenAI-compatible endpoint, restore sentence punctuation and capitals with an LLM, then reflow words into clean cards (at most 2 lines, 42 chars, about 17 cps, never shown before spoken).
-- When the release carries the dub's own English captions (a measured dub-caption track, not a translation), use their words instead, timed from the transcript and reflowed the same way; repair is skipped for those episodes. Anything uncertain falls back to the transcript.
+- Never use the dub's own English captions, even when a release has them: most releases don't, so every install gets the same behaviour. They only score the project's accuracy. (English-original shows are the one exception: repair may consult their captions.)
 - Correct names against a per-show glossary, created automatically from the show's fandom wiki and your files, then wiki-verified (curated hard_fixes plus a guarded fuzzy match).
-- Repair low-confidence and name-suspect lines with an LLM over any OpenAI-compatible endpoint, anchored on the embedded fansub dialogue when present.
+- Repair low-confidence and name-suspect lines with an LLM over any OpenAI-compatible endpoint, anchored on the English subtitles for the Japanese audio when present. An episode with no subtitles is repaired from the glossary and the transcript.
 - Drop hallucinated music, silence, and blocklist lines, collapse runaway repeats, and flag the uncertain for review.
-- Merge the on-screen signs and song lyrics into the same subtitle.
-- Publish `<episode><SIDECAR_SUFFIX>.ass` beside the video (sidecar mode; default suffix `.eng.dubtitles`) or mux it in as a default Dubtitles track with the MKV fonts.
+- Show the release's English lyrics and translated on-screen text at the top as plain text. `SIGNS_MERGE=1` merges the original typeset signs and songs instead (off by default).
+- Check the finished subtitle before publishing. An episode that fails is held and listed on the review page, and its previous subtitle stays in place.
+- Publish `<episode><SIDECAR_SUFFIX>` beside the video, as `.ass`, or `.srt` when there is only dialogue (sidecar mode; default suffix `.eng.dubtitles`) or mux it in as a default Dubtitles track with the MKV fonts.
 - Re-run safely: a versioned `done` stamp in the artifact store (`$CONFIG_DIR/artifacts.db`, matched to the file's size and mtime) makes the pipeline idempotent and incremental.
 
 ## ASR backends
@@ -186,12 +187,12 @@ Then open `http://<host>:8842/review/setup` to create the admin account. You do 
 | [Choosing a repair model](docs/wiki/Choosing-a-repair-model.md) | What rewrites the doubtful lines, and why names decide it. |
 | [ASR bakeoff data](docs/wiki/ASR-bakeoff-data.md) | The measurements behind those defaults, per entrant and per card. |
 | [Design decisions](docs/wiki/Design-decisions.md) | The decisions that are expensive to rediscover. |
-| [Roadmap](docs/wiki/Roadmap.md) | What is next, and the deadlines that bound it. |
+| [Roadmap](docs/wiki/Roadmap.md) | Unscheduled ideas, and the status of upstream items. |
 | [Agent notes](AGENTS.md) | The rules for changing the code. |
 
 ## Status
 
-The goal is dub subtitles that match the official dub captions from the major streaming services, measured on four numbers: words, names, punctuation and presentation. A gold set of episodes with official dub captions, two of its shows held out, scores every change before it merges. [The plan](docs/PLAN.md) has the work order, the current numbers and the decisions log.
+The goal is dub subtitles that match the official dub captions from the major streaming services, measured on four numbers: words, names, punctuation and presentation. A gold set of episodes with official dub captions scores every accuracy change before it merges, show by show, with those captions hidden from the pipeline. [The plan](docs/PLAN.md) has the work order, the current numbers and the decisions log.
 
 Beta. The endpoint backend and sidecar delivery are newer than the rest of the pipeline and have been run on a full library pass, not just unit tests. The version stamps are real — a change that raises one re-processes affected episodes — so pin a tag rather than tracking `main`.
 

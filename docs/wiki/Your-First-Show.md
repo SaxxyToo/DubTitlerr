@@ -33,7 +33,7 @@ You need:
    hosted API instead, follow [Repair with a hosted model](How-To-Guides.md#repair-with-a-hosted-model)
    in place of Step 1.
 
-Use it on media you own, for personal viewing. The pipeline transcribes dub audio and merges signs and song typography from files you already have. It does not fetch, host, or distribute video, audio, or subtitles for anyone else.
+Use it on media you own, for personal viewing. The pipeline transcribes dub audio and adds signs and song lyrics from files you already have. It does not fetch, host, or distribute video, audio, or subtitles for anyone else.
 
 ---
 
@@ -180,8 +180,9 @@ In the log you will see, in order:
 3. **Transcription** — Whisper on the English dub audio. This is the slow part.
 4. **Repair** — the low-confidence and name-suspect lines sent to your model, each anchored on
    one native subtitle track where the episode has one.
-5. **Merge and mux** — written into the MKV as a default track named _Dubtitles_. Signs and
-   songs are folded in only when `SIGNS_MERGE=1` (off by default).
+5. **Signs, check and mux** — song lyrics and translated on-screen text go at the top as plain
+   text (`SIGNS_MERGE=1` merges the original typesetting instead). The subtitle is then checked and
+   written into the MKV as a default track named _Dubtitles_.
 
 Then open the episode in your player. There is a subtitle track called **Dubtitles**. Play a
 scene with dialogue.
@@ -237,8 +238,8 @@ Your corrections are in the track.
 
 ## Where to go next
 
-- Your copies have no English subtitles for the Japanese audio? →
-  [Turn on unanchored repair](How-To-Guides.md#turn-on-unanchored-repair-for-a-dub-only-show)
+- Your copies have no English subtitles for the Japanese audio? → That works without any setup;
+  see [Unanchored repair](How-To-Guides.md#turn-on-unanchored-repair-for-a-dub-only-show)
 - Want the whole library, in watch order? →
   [Queue a library](How-To-Guides.md#queue-a-whole-library-in-watch-order)
 - Something looks wrong and you want to know whether it is meant to →

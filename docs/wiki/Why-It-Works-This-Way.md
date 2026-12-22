@@ -28,19 +28,17 @@ Everything downstream follows from that single constraint. The transcript comes 
 dub audio and nothing else. The existing subtitle track, where one exists, is used only as
 a _reference_ — never as a source.
 
-### The one exception: the dub's own captions
+### Dub captions are not used, even when they exist
 
-Some releases also ship a track that captions **the dub itself** — streaming CC, "Dubtitle",
-"Dub (SDH)". That is not a translation: it is a transcript of the same English audio, made by
-the people who made the dub, and on the measured gold set it is closer to the audio than
-our own transcript (#360). So when such a track is present **and measurement confirms it**
-(its word pairs overlap this episode's own transcript at the same threshold reference
-classification uses — a title alone never qualifies), the cards take its words. Its timing
-does not come along: every caption word is timed from the transcript word it lines up with,
-and the cards are built by the same reflow and presentation rules as every other episode.
-Sound tags and speaker labels are dropped; a speaker change the captions mark becomes a new
-card or a `- ` dash. Too few words lining up, or cards that cannot be timed, and the episode
-uses the transcript as usual.
+Some releases also ship a track that captions **the dub itself**: streaming CC, "Dubtitle", "Dub
+(SDH)". It is close to the audio, and for one day the pipeline used its words (#360, #381). That was
+removed (#479). Most releases have no such track, so using it gave some episodes a different product
+from the rest, and it hid how good the transcript path really was.
+
+Now every episode goes through the same steps. Dub captions are recognised only so they can be
+skipped, and the project uses them as the hidden answer key when it scores accuracy. The one
+exception is a show made in English, whose captions repair may consult; see
+[three kinds of anchor](#three-kinds-of-anchor-not-two).
 
 ---
 

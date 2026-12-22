@@ -198,14 +198,22 @@ is on [#284](https://github.com/SaxxyToo/DubTitlerr/issues/284). In short, `Qwen
 and verify, but it merges two different characters into one name too readily to run glossary
 acquire.
 
+### Since then
+
+On a larger set of 44 episodes from 11 shows, with today's code and the translation track visible,
+`Qwen4 35B-A3B` takes word errors from 7.57% to 6.91% and names from 61.9% to 76.8%. With no subtitles
+at all it still helps, to 7.27% and 67.3% ([#479](https://github.com/SaxxyToo/DubTitlerr/issues/479)).
+Showing the model the neighbouring lines, or which words were doubtful, made no measurable
+difference ([#498](https://github.com/SaxxyToo/DubTitlerr/issues/498)).
+
 ### What is not settled
 
 - **End-to-end, the delivered artifact decides.** The 2026-11-25 season A/B kept `qwen3.5:4b`
   as the default over `cand-gemma-3-1b` despite the bench gap — gemma's bench activity did not
   survive the end-to-end name check (corruptions the mechanical gate cannot see). A
   `z5-granite-4.0-h-1b` end-to-end A/B is the standing next test.
-- **One show so far.** Every number above is Chainsaw Man S01. A second show is the next
-  confirmation round.
+- **The edit-count standings cover one show.** They are all Chainsaw Man S01. The end-to-end table
+  above covers more shows and is the better guide.
 - **The review queue is load-bearing.** Whole classes (wrong-name swaps, tone flips) pass the
   mechanical gate by design; the standings measure edit volume and type, not truth against the
   dub.

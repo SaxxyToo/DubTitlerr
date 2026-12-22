@@ -7,9 +7,12 @@ one, start with [Your first show](Your-First-Show.md).
 
 ## Turn on unanchored repair for a dub-only show
 
-**Problem:** your copies have an English dub but **no English subtitle track for the Japanese
-audio**. The repair stage has nothing to anchor against, refuses every line, and mangled
-names stay on screen.
+**An episode with no English subtitles at all needs no setup.** It is repaired from the glossary and
+the transcript automatically (`REPAIR_UNANCHORED_NO_TRACK`, on by default).
+
+**Problem:** your copies do carry a subtitle track, but repair still skips many lines because nothing
+in that track overlaps them, and mangled names stay on screen. This setting repairs those lines from
+the glossary alone.
 
 **Check whether this is you.** List an episode's subtitle tracks:
 
@@ -19,10 +22,9 @@ ffprobe -v error -select_streams s \
   -of default=noprint_wrappers=1 "Show - S01E01.mkv"
 ```
 
-An English track carrying full dialogue means you are anchored and should **not** do this. A
-_Signs and Songs_ track only counts as no reference. A track that turns out to be **native dub
-captions** is better than an anchor: that episode can be sourced rather than generated — see
-[See which episodes can be sourced](#see-which-episodes-can-be-sourced-instead-of-generated).
+An English track carrying full dialogue means most lines are anchored, and turning this on is
+usually not worth it. A _Signs and Songs_ track counts as no reference. A track that turns out to be **native dub
+captions** does not count either: the pipeline never uses them (#479).
 
 > Seasons of one show can differ. Check the season you are about to process.
 
@@ -47,14 +49,12 @@ of truth and is the way to set it from a script.
 `Zoro`. Review the results rather than turning this on and walking away. Reasoning:
 [Why it works this way](Why-It-Works-This-Way.md#anchored-and-unanchored-repair).
 
-There is also a global `REPAIR_UNANCHORED` variable. It has been deployed library-wide
-on the reference install since 2026-09-06 (see the v10 note in `dubtitlerr/core/common.py`) --
-every show without an explicit `unanchored_repair` field in its glossary is repaired
-unanchored by default there. **Prefer the per-show glossary field for any new
-install**: it is committed to git and reviewable, where the global flag is host
-configuration that a `git pull` cannot show you. If an unanchored repair ships
-something wrong, the recovery is a `reject` verdict recorded with `decisions.record`
-followed by `review_apply.py`, not disabling the flag.
+There is also a global `REPAIR_UNANCHORED` setting, off by default. The reference install turned it
+on library-wide on 2026-09-06 (see the v10 note in `dubtitlerr/core/common.py`), so results reported
+from that install may include it. Prefer the per-show field. On the gold set, turning it on for
+episodes that do have a subtitle track gained nothing and cost more model calls. If an unanchored
+repair ships something wrong, reject that line on the review page and apply decisions; that is
+recorded and replayed, where disabling the setting would undo every repair.
 
 ---
 
@@ -87,13 +87,11 @@ Prefer the setting above, which fires only when there is exactly one audio track
 
 ---
 
-## See which episodes can be sourced instead of generated
+## See what subtitles each episode has
 
-**Problem:** an episode whose release already carries native English **dub captions** does not
-need Whisper at all: that text can stand as the deliverable, checked against the dub audio, rather
-than being produced from scratch. An episode with only a translation needs the full ASR and repair
-path. Knowing which is which before a run decides where your GPU hours go, and `ffprobe`-ing a
-library by hand does not scale.
+**Problem:** repair works best when an episode carries English subtitles for the Japanese audio. You
+want to know which episodes have them, and which have no usable audio, without running `ffprobe` on
+every file by hand.
 
 **Do it.** Run the read-only route report over your media root:
 
@@ -104,28 +102,26 @@ python3 tools/references_report.py --root "/media/Anime Library" \
 
 It prints per-show counts and writes the JSON. Each episode gets one **axis** and one **route**:
 
-| Axis                 | Meaning                                                        | Route      |
-| -------------------- | -------------------------------------------------------------- | ---------- |
-| `native-dub`         | a native track classified as dub captions                      | `sourced`  |
-| `both`               | both a dub-caption and a translation track                     | `sourced`  |
-| `native-translation` | only a native translation                                      | `generate` |
-| `none`               | no native English dialogue text (PGS-only, signs/ours only)    | `generate` |
+| Axis                 | Meaning                                                     | Route      |
+| -------------------- | ----------------------------------------------------------- | ---------- |
+| `native-translation` | a native English translation: repair can use it             | `generate` |
+| `both`               | a translation and a dub-caption track: only the first is used | `generate` |
+| `native-dub`         | dub captions only: skipped, so there is nothing to anchor on | `generate` |
+| `none`               | no native English dialogue text (PGS-only, signs/ours only) | `generate` |
 
-`unfillable` is a third route, for an episode with no readable audio stream to transcribe. For a
-`none` episode the reason string also says whether the show declares `unanchored_repair`, which
-tells you if repair can contribute anything after ASR.
+`unfillable` is the other route, for an episode with no readable audio stream to transcribe. Dub
+captions never change the route (#479).
 
-**What the route does not do.** Nothing is routed automatically. The pipeline does not read this
-report and the sourcing step is still run by hand; the report is a planning input so you can order
-the library and see where the GPU is spent. It is strictly read-only — the only file it writes is
-its own report, and it refuses a `--json` path inside a scanned root.
+**What the route does not do.** The pipeline does not read this report. It is a planning aid, and
+strictly read-only: the only file it writes is its own report, and it refuses a `--json` path inside
+a scanned root.
 
 **Depth.** By default the report runs on **metadata**: one `ffprobe` per episode, with roles from
 the title rules and an explicit `Dub`/`Dubtitle` title confirmed. That is fast enough for a whole
 library and is the right first pass. `--verify-content` runs the full classifier — every text
 stream extracted and parsed, the episode's own ASR text confirming or overturning the title prior
-— which is the measured role, but costs roughly 40 s per track on a 1.4 GB episode. Use it for a
-show you are about to source, not for 900 episodes.
+— which is the measured role, but costs roughly 40 s per track on a 1.4 GB episode. Use it for
+one show, not for 900 episodes.
 
 `--show` filters to one show, `--limit` caps episodes per show for a smoke run, and `--jobs`
 sets the parallelism (default 4).
