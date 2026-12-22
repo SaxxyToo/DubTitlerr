@@ -252,7 +252,7 @@ def test_a_video_is_read_once_and_again_when_its_transcript_arrives(show):
 def test_nothing_is_drafted_without_a_wiki_or_subtitles(show, monkeypatch):
     gloss, media, _read, _season = show
     monkeypatch.setattr(reftracks, "references", lambda *a, **k: [])
-    assert wiki_build.run(gloss, media)["note"] == "no translation subtitles"
+    assert wiki_build.run(gloss, media)["note"] == "no translation subtitles and no transcript"
     monkeypatch.setattr(wiki_build, "cached_pages", lambda *a: {})
     assert wiki_build.run(gloss, media)["note"] == "no wiki lists"
     assert not os.path.exists(wiki_build.draft_path(gloss))
@@ -423,3 +423,48 @@ def test_a_term_is_written_as_the_subtitles_write_it():
     out = named(build(pages, [episode(*lines)]))
     assert "watch" not in out, "an ordinary word is no term, wiki page or not"
     assert out["automail"]["used"] == 4 and out["automail"]["wiki_page"] == "Automail" and "Automail" not in out
+
+
+# --- a show without subtitles (#558) ---
+
+
+def heard(*sentences):
+    """One transcript: a word a second."""
+    return [(float(i), i + 0.5, w) for i, w in enumerate(" ".join(sentences).split())]
+
+
+def test_a_transcript_alone_gives_names_and_mishearings():
+    pages = {"Friedel": page("character"), "Himmer Stark": page("character"), "Brakk": page("place")}
+    lines = ["I saw Freedel today.", "Then Himmer went."] * 5
+    out = named(wiki_build.build_heard(pages, wiki_build.spoken([heard(*lines)])))
+    assert out["Himmer Stark"]["short_names"] == ["Himmer"]
+    assert out["Friedel"]["misheard_as"] == [{"heard": "Freedel", "means": "Friedel", "times": 5, "confirmed": 0}]
+    assert "Brakk" not in out, "never heard, right or wrong"
+
+
+@pytest.mark.parametrize(
+    ("times", "names"),
+    [(4, ["Friedel"]), (5, ["Freedol", "Freedal"])],  # too rare; two names fit as well
+)
+def test_a_doubtful_word_is_not_matched(times, names):
+    pages = {n: page("character") for n in names}
+    out = named(wiki_build.build_heard(pages, wiki_build.spoken([heard(*["I saw Freedel today."] * times)])))
+    assert not any("misheard_as" in e for e in out.values())
+    assert out.get("Freedel", {}).get("kind") == (UNDECIDED if times == 5 else None)
+
+
+def test_a_show_without_subtitles_is_drafted_from_its_transcript(show, monkeypatch):
+    gloss, media = show[:2]
+    monkeypatch.setattr(reftracks, "references", lambda *a, **k: [])
+    seen = []
+    monkeypatch.setattr(wiki_build, "transcript_words", lambda doc: heard("I saw Yagara today."))
+    monkeypatch.setattr(wiki_build, "build_heard", lambda pages, eps: seen.append(len(eps)) or [])
+    wiki_build.run(gloss, media)
+    with open(wiki_build.draft_path(gloss), encoding="utf-8") as f:
+        assert json.load(f)["heard_only"] is True
+    assert seen and seen[0] >= 1
+
+
+def test_a_contraction_is_no_unknown_name():
+    out = named(wiki_build.build_heard({"Brakk": page("place")}, wiki_build.spoken([heard(*["So I'll go."] * 6)])))
+    assert out == {}

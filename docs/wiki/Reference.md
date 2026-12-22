@@ -1046,6 +1046,9 @@ then the show keeps its earlier glossary. Approving stores a copy, and that copy
   Repair is told about them; nothing is changed to one by a guess. Song lyrics are left out.
 - A mishearing can also be a first name from the English word list ("Conan" for Kounen) or a two-word name
   heard as one ("Jufa" for Ju Fa). A name of three letters needs more evidence than a longer one.
+- A show without translation subtitles is drafted from its transcripts alone, and the page says so. The wiki's
+  names that were heard right are in. A word heard five times or more that sounds like one wiki name is listed as
+  a mishearing of it. With no subtitle to confirm them, about one in five of those is wrong or doubtful, so check them.
 - What a person decided in the earlier glossary is kept. Automatic guesses are not.
 - **Withdraw approval** puts the earlier glossary back.
 
