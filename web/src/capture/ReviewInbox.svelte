@@ -4,7 +4,8 @@
   // sampled pixels: exact values for a 1024x576 frame.
   // Words are the approved comp's, verbatim where the comp's words are real words.
   //
-  // FROZEN CAPTURE. This page is a screenshot artifact (hero.html), not product copy: it is not
+  // FROZEN CAPTURE, and it lives in capture/ rather than pages/ so it cannot be mistaken for the
+  // live inbox. This page is a screenshot artifact (hero.html), not product copy: it is not
   // routed to, it does not import app.css, and its palette/vocabulary are measured from the comp.
   // The live source of truth is App.svelte + app.css; when the design moves, re-capture this file
   // rather than editing it to match. The waveform generator is shared either way (lib/waveform.js).
