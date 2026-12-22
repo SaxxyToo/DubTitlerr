@@ -1,8 +1,8 @@
 // Deterministic dub-audio waveform: dense vertical strokes from an amplitude envelope.
 //
 // One generator for both drawings: the live Audio Deck (App.svelte) and the frozen hero capture
-// (ReviewInbox.svelte, which passes its own pixel-measured width and height). Keeping one copy is
-// what stops the two shapes drifting apart; the call sites keep their own dimensions.
+// (capture/ReviewInbox.svelte, which passes its own pixel-measured width and height). One copy
+// is what stops the two shapes drifting apart; the call sites keep their own dimensions.
 //
 // The trace is inset from the band's edges by WAVE_INSET percent on each side. The playhead and the
 // seek surface share that span through waveFractionAt()/waveLeft(), so a click lands under the

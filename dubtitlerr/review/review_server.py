@@ -1273,52 +1273,6 @@ def _route(method: str, path: str, bare: str, body: dict, decision, client: str,
     return 404, {"error": "no such route"}
 
 
-# Mobile Safari lays out at 980px and scales the result down to fit unless the page declares a
-# viewport, so a page without one renders at roughly a third scale on a phone and reads as
-# broken -- which is how these pages were reported on 2026-11-21 (adjudicated from a phone
-# against a deployment's :8842). Desktop stays the shape of this tool; this only stops the shrink.
-_VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
-
-
-# Shared by both pages, so the shared-lines list and an episode queue cannot drift apart
-# visually -- the risk colours in particular have to mean the same thing in both.
-_CSS = (
-    "body{font:14px system-ui;max-width:52em;margin:2em auto}"
-    "li{margin:1em 0;border-left:3px solid #ccc;padding-left:.8em}"
-    ".o{color:#900}.p{color:#060}small{color:#666}"
-    # The cards either side of the current line, so a reviewer can tell a whole sentence
-    # from a fragment of one. Muted so it reads as background, not a repeat of the .o/.p
-    # pair below it -- but `.ctx b` (the current line, bolded) stays full-strength so the
-    # one line actually under review is not muted along with its neighbours.
-    ".ctx{color:#888;font-size:92%;margin-bottom:.2em}.ctx b{color:#111;font-size:105%;font-weight:600}"
-    "details{margin:.4em 0}summary{cursor:pointer}details.season{margin-left:1.4em}"
-    "li.ep{border:0;margin:.25em 0}.adm{color:#060;font-weight:600}.ref{color:#888;font-size:90%}"
-    "#filter{padding:.3em}"
-    "#bar{position:sticky;bottom:0;background:#fff;border-top:2px solid #333;padding:.6em 0;margin-top:1em}"
-    "#bar button{padding:.4em .8em;margin-right:.5em}#tally{color:#888}"
-    "label:has(input[type=radio]){margin-right:.9em;cursor:pointer}"
-    "button.clear{margin-left:.4em;font-size:.85em;padding:0 .45em;opacity:.5;cursor:pointer}"
-    "button.clear:hover{opacity:1}"
-    "li.rwords{border-left-color:#c00}li.rsubstitution{border-left-color:#e90}"
-    "li.rpunctuation{border-left-color:#ccc}"
-    # Narrow screens. The viewport above stops the shrink-to-fit; this is what a phone then sees,
-    # and at 390px the fixed 14px/52em desktop shape is still the wrong shape. 16px also stops
-    # iOS zooming the page when a text input takes focus. The sticky bar is bottom-anchored --
-    # exactly where iOS floats its URL pill -- so it has to clear the home indicator itself
-    # (viewport-fit=cover is what makes env() non-zero there).
-    "html{-webkit-text-size-adjust:100%}"
-    "@media (max-width:640px){"
-    "body{font-size:16px;max-width:none;margin:.8em}"
-    "li{margin:.9em 0}"
-    "#filter{width:100%;box-sizing:border-box;padding:.5em}"
-    "label:has(input[type=radio]){display:block;margin:0;padding:.45em 0}"
-    "input[type=radio]{width:1.25em;height:1.25em;vertical-align:-.25em}"
-    "#bar{padding:.7em 0 calc(.7em + env(safe-area-inset-bottom))}"
-    "#bar button{padding:.8em 1em}"
-    "}"
-)
-
-
 def handle_healthz() -> tuple:
     """Return 200 OK or 503 Service Unavailable based on heartbeat conditions.
 
