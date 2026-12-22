@@ -1061,6 +1061,8 @@ then the show keeps its earlier glossary. Approving stores a copy, and that copy
 - A wiki name the subtitles never write is kept when the transcripts have it at least twice, also when it was
   heard as two words ("Judge Man" for Judgeman). A name from the earlier glossary that the wiki's lists do not have
   is looked up on the wiki, and kept when it has a page and is said.
+- A draft stays as it is while the folder has under 80% of the episodes it was made from, or while none of its
+  subtitles can be read. Choosing another wiki always makes a new one.
 - What a person decided in the earlier glossary is kept. Automatic guesses are not.
 - **Withdraw approval** puts the earlier glossary back.
 
