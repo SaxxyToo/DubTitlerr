@@ -60,7 +60,8 @@ def harness(tmp_path):
     (root / "Show" / "ep01.eng.dubtitles.srt.work").write_text(
         "1\n00:00:00,000 --> 00:00:01,000\nHello there.\n\n"
         "2\n00:00:02,000 --> 00:00:03,000\nGood to see you.\n\n"
-        "3\n00:00:04,000 --> 00:00:05,000\nLet us begin.\n")
+        "3\n00:00:04,000 --> 00:00:05,000\nLet us begin.\n"
+    )
     bindir = tmp_path / "fakebin"
     bindir.mkdir()
     for tool in ("ffmpeg", "mkvmerge"):

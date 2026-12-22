@@ -466,7 +466,7 @@ def sweep(paths: list, titles=None, dry_run=False) -> dict:
                 import datetime
                 import shutil
 
-                stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+                stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S%fZ")
                 shutil.copy2(path, f"{path}.bak-p32-{stamp}")
             except OSError:
                 # The `.bak` is operator insurance: a failed copy must not block the policy run.

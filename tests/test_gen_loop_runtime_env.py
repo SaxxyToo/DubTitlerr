@@ -17,7 +17,6 @@ _ax.register(lambda: _os.environ.get("RUN_REPORT") and open(_os.environ["RUN_REP
 """
 
 
-
 def _setup_app(tmp_path, include_exporter=True):
     app = tmp_path / "app"
     (app / "shell").mkdir(parents=True, exist_ok=True)
@@ -230,8 +229,6 @@ pathlib.Path(os.environ["STOP_FLAG"]).touch()
         assert not (root / "PWNED").exists()
 
 
-
-
 # --- stored settings (settings.json) reach the loop at its boundaries -----------------------------------------------------
 
 
@@ -269,7 +266,9 @@ def _loop_env(tmp_path, app, config_dir, order_text="Show1\nShow2\n", **extra):
 
 
 def _recording_generate(app, runs_file, settings_file, on_show1, keys=("WHISPER_BEAM_SIZE", "REQUIRE_ENG", "PLEX_TOKEN")):
-    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(REPORT_OK + f"""\
+    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(
+        REPORT_OK
+        + f"""\
 import os, json, pathlib
 show = os.environ.get("SHOW_NAME", "")
 with open(r"{runs_file}", "a") as f:
@@ -278,7 +277,8 @@ if show == "Show1":
     {on_show1}
 elif show == "Show2":
     pathlib.Path(os.environ["STOP_FLAG"]).touch()
-""")
+"""
+    )
 
 
 def _runs(runs_file):
@@ -358,11 +358,14 @@ def test_a_request_require_eng_still_beats_the_stored_value(tmp_path):
     config = tmp_path / "config"
     _store(config, {"REQUIRE_ENG": True})
     runs = tmp_path / "runs.jsonl"
-    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(REPORT_OK + f"""\
+    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(
+        REPORT_OK
+        + f"""\
 import os, json, pathlib
 open(r"{runs}", "a").write(json.dumps({{"require_eng": os.environ.get("REQUIRE_ENG")}}) + "\\n")
 pathlib.Path(os.environ["STOP_FLAG"]).touch()
-""")
+"""
+    )
     requests_dir = config / "requests"
     requests_dir.mkdir(parents=True)
     (requests_dir / "20261012T100000Z-11111111.json").write_text(
@@ -390,7 +393,8 @@ def test_a_missing_exporter_leaves_the_container_environment_in_force(tmp_path):
     _recording_generate(app, runs, config / "settings.json", "pass")
     proc = subprocess.run(
         ["sh", str(REPO / "gen_loop.sh")],
-        env=_loop_env(tmp_path, app, config, WHISPER_BEAM_SIZE="7"), cwd=str(app),
+        env=_loop_env(tmp_path, app, config, WHISPER_BEAM_SIZE="7"),
+        cwd=str(app),
         capture_output=True,
         text=True,
         timeout=30,
@@ -408,7 +412,8 @@ def test_a_corrupt_store_keeps_the_container_value_and_logs_once_per_sweep(tmp_p
     _recording_generate(app, runs, config / "settings.json", "pass")
     proc = subprocess.run(
         ["sh", str(REPO / "gen_loop.sh")],
-        env=_loop_env(tmp_path, app, config, WHISPER_BEAM_SIZE="7"), cwd=str(app),
+        env=_loop_env(tmp_path, app, config, WHISPER_BEAM_SIZE="7"),
+        cwd=str(app),
         capture_output=True,
         text=True,
         timeout=30,
@@ -429,8 +434,6 @@ def test_a_saved_acquire_apply_true_applies_and_an_empty_store_means_apply(tmp_p
     env, log_file, _ = _prep_env(tmp_path, "Frieren\n", {"generate": "pathlib.Path(os.environ['STOP_FLAG']).touch()"})
     _run_gen_loop(env)
     assert "acquire Frieren apply" in log_file.read_text()
-
-
 
 
 def test_the_sweep_exits_zero_on_a_soft_stop_with_stored_settings(tmp_path):

@@ -179,6 +179,7 @@ jobs:
         with:
           scan-args: |-
             --lockfile=./uv.lock
+            --lockfile=./web/package-lock.json
 
   # The release workflow publishes this image, but nothing built it before a tag. A broken
   # Dockerfile fails on the PR that broke it, and on `main` too: a squash merge creates a tree

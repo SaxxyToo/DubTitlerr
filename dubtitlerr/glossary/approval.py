@@ -199,7 +199,7 @@ def announce_waiting(directory: str) -> list:
                     cfg = json.load(f)
                 if not isinstance(cfg, dict) or isinstance(cfg.get("approval"), dict):
                     continue
-                at = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+                at = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
                 glossary_acquire._write_json(path, {**cfg, "approval": {"state": AWAITING, "at": at, "by": "system"}})
             except (OSError, ValueError):
                 continue

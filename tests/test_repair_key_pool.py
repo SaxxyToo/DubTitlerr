@@ -91,7 +91,7 @@ def test_an_exhausted_key_is_skipped_until_the_day_rolls(env, monkeypatch):
     assert [c[1] for c in calls if c[0] == POOL_A] == ["Bearer sk-tes...bbbb"]
 
     # a ledger for yesterday does not skip anything today
-    yesterday = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1)).strftime("%Y-%m-%d")
+    yesterday = (datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=1)).strftime("%Y-%m-%d")
     with open(quota_ledger.ledger_path(), "w") as f:
         json.dump({"day": yesterday, "keys": {"K_A": {"exhausted": True}}}, f)
     calls.clear()

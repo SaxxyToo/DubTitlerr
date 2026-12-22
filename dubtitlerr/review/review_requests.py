@@ -508,13 +508,13 @@ def create(
 
         # Timestamp & ID with microsecond precision
         if now is None:
-            dt = datetime.datetime.now(datetime.timezone.utc)
+            dt = datetime.datetime.now(datetime.UTC)
         elif isinstance(now, (int, float)):
-            dt = datetime.datetime.fromtimestamp(now, tz=datetime.timezone.utc)
+            dt = datetime.datetime.fromtimestamp(now, tz=datetime.UTC)
         elif isinstance(now, datetime.datetime):
-            dt = now if now.tzinfo is not None else now.replace(tzinfo=datetime.timezone.utc)
+            dt = now if now.tzinfo is not None else now.replace(tzinfo=datetime.UTC)
         else:
-            dt = datetime.datetime.now(datetime.timezone.utc)
+            dt = datetime.datetime.now(datetime.UTC)
 
         ts_str = dt.strftime("%Y%m%dT%H%M%S.%fZ")
         hex_id = uuid.uuid4().hex[:8]
@@ -915,13 +915,13 @@ def finish(
         data = json.load(f)
 
     if now is None:
-        dt = datetime.datetime.now(datetime.timezone.utc)
+        dt = datetime.datetime.now(datetime.UTC)
     elif isinstance(now, (int, float)):
-        dt = datetime.datetime.fromtimestamp(now, tz=datetime.timezone.utc)
+        dt = datetime.datetime.fromtimestamp(now, tz=datetime.UTC)
     elif isinstance(now, datetime.datetime):
-        dt = now if now.tzinfo is not None else now.replace(tzinfo=datetime.timezone.utc)
+        dt = now if now.tzinfo is not None else now.replace(tzinfo=datetime.UTC)
     else:
-        dt = datetime.datetime.now(datetime.timezone.utc)
+        dt = datetime.datetime.now(datetime.UTC)
 
     if not isinstance(data, dict):
         raise ValueError("expected a request object")
@@ -1003,7 +1003,7 @@ def crash_marked(anime_root: str | None = None) -> list[dict]:
         marked_at = None
         at = artifact_store.mtime(stem, CRASH_MARKER_KIND)
         if at is not None:
-            marked_at = datetime.datetime.fromtimestamp(at, tz=datetime.timezone.utc).isoformat(timespec="seconds")
+            marked_at = datetime.datetime.fromtimestamp(at, tz=datetime.UTC).isoformat(timespec="seconds")
         rec = _crash_record(stem)
         crash = {k: rec[k] for k in ("exc_type", "msg", "time") if k in rec} or None
         out.append(

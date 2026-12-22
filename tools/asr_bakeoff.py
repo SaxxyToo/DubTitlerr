@@ -378,6 +378,7 @@ def segment_from_words(words: list[dict], max_gap: float = 2.0) -> list[dict]:
 
 # ------------------------------------------------------------------- transcribers
 
+
 # NeMo's transcribe() runs full (non-windowed) self-attention over the WHOLE clip in
 # one pass -- unlike faster-whisper, which windows internally. On a 6GB Pascal card
 # even a single 24-minute episode OOMs (observed: a ~2GB single allocation fails with
@@ -894,7 +895,7 @@ def parse_endpoint_spec(spec: str) -> tuple[str, str]:
 
     The label separator is the last ``@`` in the URL's PATH, never one in its authority:
     ``http://user@host/path`` is userinfo, while ``http://host/path@tag`` is a label."""
-    rest = spec[len(ENDPOINT_PREFIX):]
+    rest = spec[len(ENDPOINT_PREFIX) :]
     scheme = rest.find("://")
     path_start = rest.find("/", scheme + 3 if scheme >= 0 else 0)
     head, tail = (rest, "") if path_start < 0 else (rest[:path_start], rest[path_start:])
@@ -935,9 +936,7 @@ def run_entrant(name: str, videos: list[str], compute_type: str, model_dir: str,
         # reports a per-segment avg_logprob natively, while an endpoint carries none and
         # it is derived from word probs (see endpoint_run_shape). Recorded so a reader
         # comparing the two columns knows they are not the same measurement.
-        "logprob_source": (
-            "derived-from-word-probs" if is_endpoint_name(name) else "native-segment"
-        ),
+        "logprob_source": ("derived-from-word-probs" if is_endpoint_name(name) else "native-segment"),
         "load_s": run.load_s,
         "peak_vram_mib": run.peak_vram_mib,
         "has_word_timestamps": bool(run.words),

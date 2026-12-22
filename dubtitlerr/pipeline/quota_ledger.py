@@ -54,10 +54,10 @@ def ledger_path(environ=None):
 
 def utc_day(now=None):
     """The UTC calendar day used for POST counters (not the provider's reset window)."""
-    now = now or datetime.datetime.now(datetime.timezone.utc)
+    now = now or datetime.datetime.now(datetime.UTC)
     if now.tzinfo is None:
-        now = now.replace(tzinfo=datetime.timezone.utc)
-    return now.astimezone(datetime.timezone.utc).strftime("%Y-%m-%d")
+        now = now.replace(tzinfo=datetime.UTC)
+    return now.astimezone(datetime.UTC).strftime("%Y-%m-%d")
 
 
 def load(path=None, day=None, now=None):

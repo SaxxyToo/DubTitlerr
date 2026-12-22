@@ -139,7 +139,7 @@ services:
 
       # --- ownership of what it writes ---
       # Settings > General owns these two as well; the lines stay so an .env that already sets them keeps
-      # working. The defaults are the Unraid-common 1000:100, not 99:100.
+      # working. The default is 1000:100. Unraid shares usually belong to 99:100: set that there.
       MEDIA_UID: ${MEDIA_UID:-1000}
       MEDIA_GID: ${MEDIA_GID:-100}
     volumes:

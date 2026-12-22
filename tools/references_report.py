@@ -52,7 +52,7 @@ import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -77,8 +77,7 @@ DEFAULT_GLOSSARY_DIR = os.environ.get("GLOSSARY_DIR", "/config/glossaries")
 
 def _native(tracks, role, require_events=True):
     return [
-        t for t in tracks
-        if t.provenance == reftracks.PROVENANCE_NATIVE and t.role == role and (t.events or not require_events)
+        t for t in tracks if t.provenance == reftracks.PROVENANCE_NATIVE and t.role == role and (t.events or not require_events)
     ]
 
 
@@ -179,9 +178,16 @@ def probe_subtitle_streams(video: str) -> list[dict]:
     try:
         r = subprocess.run(
             [
-                "ffprobe", "-v", "error", "-select_streams", "s",
-                "-show_entries", "stream=index,codec_name:stream_tags=language,title",
-                "-of", "json", video,
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "s",
+                "-show_entries",
+                "stream=index,codec_name:stream_tags=language,title",
+                "-of",
+                "json",
+                video,
             ],
             capture_output=True,
             text=True,
@@ -317,8 +323,7 @@ def episode_report(video: str, root: str, glossary_dir: str, sample: bool, verif
 # --- report assembly ----------------------------------------------------------
 
 
-def build_report(roots, glossary_dir: str, *, sample=True, jobs=4, show_filter=None, limit=None,
-                 verify=False) -> dict:
+def build_report(roots, glossary_dir: str, *, sample=True, jobs=4, show_filter=None, limit=None, verify=False) -> dict:
     """Walk every root and return the report document (no writes)."""
     buckets: dict[tuple, dict] = {}
     order: list[tuple] = []
@@ -374,7 +379,7 @@ def build_report(roots, glossary_dir: str, *, sample=True, jobs=4, show_filter=N
     }
     return {
         "schema": SCHEMA,
-        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "roots": list(roots),
         "glossary_dir": glossary_dir,
         "mode": "content-verified" if verify else "metadata",
@@ -450,15 +455,23 @@ def _inside(path: str, roots) -> bool:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Read-only reference-axis + route report for a media library.")
-    ap.add_argument("--root", action="append", default=None,
-                    help=f"media root to scan (repeatable; default $ANIME_ROOT = {DEFAULT_ROOT!r})")
-    ap.add_argument("--glossary-dir", default=DEFAULT_GLOSSARY_DIR,
-                    help=f"per-show glossary dir, for unanchored_repair (default {DEFAULT_GLOSSARY_DIR!r})")
+    ap.add_argument(
+        "--root", action="append", default=None, help=f"media root to scan (repeatable; default $ANIME_ROOT = {DEFAULT_ROOT!r})"
+    )
+    ap.add_argument(
+        "--glossary-dir",
+        default=DEFAULT_GLOSSARY_DIR,
+        help=f"per-show glossary dir, for unanchored_repair (default {DEFAULT_GLOSSARY_DIR!r})",
+    )
     ap.add_argument("--json", default=None, help="write the JSON report here ('-' = stdout)")
-    ap.add_argument("--verify-content", action="store_true",
-                    help="R1 full classify(): extract+parse every text track (slow: demuxes each file)")
-    ap.add_argument("--no-sample", action="store_true",
-                    help="with --verify-content, skip the conf.json ASR sample (title roles only)")
+    ap.add_argument(
+        "--verify-content",
+        action="store_true",
+        help="R1 full classify(): extract+parse every text track (slow: demuxes each file)",
+    )
+    ap.add_argument(
+        "--no-sample", action="store_true", help="with --verify-content, skip the conf.json ASR sample (title roles only)"
+    )
     ap.add_argument("--jobs", type=int, default=4, help="parallel ffprobe/ffmpeg workers (default 4)")
     ap.add_argument("--show", default=None, help="only shows whose directory name contains this text")
     ap.add_argument("--limit", type=int, default=None, help="max episodes per show (smoke runs)")
@@ -470,8 +483,15 @@ def main(argv=None) -> int:
         print(f"refusing to write the report inside a scanned root (read-only audit): {args.json}", file=sys.stderr)
         return 2
 
-    report = build_report(roots, args.glossary_dir, sample=not args.no_sample, jobs=args.jobs,
-                          show_filter=args.show, limit=args.limit, verify=args.verify_content)
+    report = build_report(
+        roots,
+        args.glossary_dir,
+        sample=not args.no_sample,
+        jobs=args.jobs,
+        show_filter=args.show,
+        limit=args.limit,
+        verify=args.verify_content,
+    )
 
     if args.json == "-":
         print(json.dumps(report, indent=2))

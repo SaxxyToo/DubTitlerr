@@ -159,9 +159,7 @@ def test_midfile_credit_is_counted_never_dropped():
     cues = srt_cues("vinland_saga_s01e13_amara_mid.srt")
     drops, audits = boilerplate.drop_indices(cues)
     assert drops == set()
-    assert [(a["run"], a["dropped"], a["text"]) for a in audits] == [
-        ("midfile", False, "Subtitles by the Amara.org community")
-    ]
+    assert [(a["run"], a["dropped"], a["text"]) for a in audits] == [("midfile", False, "Subtitles by the Amara.org community")]
 
 
 def test_midfile_match_between_leading_and_trailing_runs_is_kept():
@@ -226,7 +224,9 @@ def test_bare_call_needs_no_recorder():
 def run_tool(*args, cwd=None):
     return subprocess.run(
         [sys.executable, str(REPO / "tools" / "artifact_sweep.py"), *args],
-        capture_output=True, text=True, cwd=cwd or REPO,
+        capture_output=True,
+        text=True,
+        cwd=cwd or REPO,
     )
 
 

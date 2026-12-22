@@ -419,9 +419,7 @@ def _validate_notifications(items):
     for index, item in enumerate(items):
         prov, problems = notif.validate_notification(item)
         label = (
-            item.get("name")
-            if isinstance(item, dict) and isinstance(item.get("name"), str) and item.get("name")
-            else str(index)
+            item.get("name") if isinstance(item, dict) and isinstance(item.get("name"), str) and item.get("name") else str(index)
         )
         for field, message in problems.items():
             errors[f"notifications.{label}.{field}"] = message
@@ -528,11 +526,7 @@ def put_settings(body, environ=None, who="admin"):
     ):
         errors["stages"] = "must map a stage to a connection name, or null"
         stages_in = None
-    touches_secrets = (
-        any(action.startswith("secret") for action, _ in plan.values())
-        or bool(actions)
-        or bool(notif_actions)
-    )
+    touches_secrets = any(action.startswith("secret") for action, _ in plan.values()) or bool(actions) or bool(notif_actions)
     if touches_secrets and not _secrets_writable():
         return 403, {"error": SECRETS_NEED_LOGIN}
     if errors:
@@ -604,9 +598,7 @@ def reset_settings(body, environ=None, who="admin"):
     clears_connections = everything or body.get("category") == "connections"
     clears_notifications = everything or body.get("category") == "connect"
     touches_secrets = (
-        any(reg.REGISTRY[k]["secret"] for k in keys)
-        or (clears_connections and writable)
-        or (clears_notifications and writable)
+        any(reg.REGISTRY[k]["secret"] for k in keys) or (clears_connections and writable) or (clears_notifications and writable)
     )
 
     def prepare():

@@ -62,7 +62,7 @@ def atomic_write(path, render, mode=SIDECAR_MODE, newline=None, fsync=False, qui
     product must not go missing silently.
 
     Returns True on success. Either way the previous file survives and no temp remains.
-"""
+    """
     return _atomic_replace(path, render, mode, fsync, quiet, binary=False, newline=newline)
 
 

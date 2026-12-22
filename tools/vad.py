@@ -22,15 +22,9 @@ an already-kept in-gap card; it must never raise (a broad except is the last lin
 defense in `vad_probe` itself, on top of each backend's own guards) and never change
 tools/timing_compare.py's on-cue/in-gap classification (T6).
 
-*** ENVIRONMENT REALITY (do not remove this note without re-verifying) ***
-`webrtcvad` does NOT install in this repo's py3.14 dev venv (no prebuilt wheel for 3.14;
-the sdist's setup.py also pulls in `pkg_resources`/`pip`'s vendored `pkg_resources`, which
-py3.14 no longer ships). The import is guarded (`try/except ImportError` below) so this
-module always imports cleanly and `_vad_probe_webrtcvad`/`vad_probe(backend="webrtcvad")`
-degrade to `None` (`in_gap_vad_error`) rather than crashing. Real webrtcvad decisions on
-real audio are PENDING manual verification on the server (where the container's Debian
-Python has a prebuilt wheel) -- see tests/test_vad.py's docstring and the U3 report for
-what IS and is NOT covered by unit tests here.
+webrtcvad comes from the `analysis` extra (`webrtcvad-wheels`) and is optional: the import below is
+guarded, so without it this module still loads and the webrtcvad backend reports unavailable
+(`None`, `in_gap_vad_error`) rather than crashing.
 
 Built with help of Claude (Anthropic).
 """
@@ -45,7 +39,7 @@ import wave
 
 try:
     import webrtcvad
-except ImportError:  # pragma: no cover -- exercised for real in this dev venv
+except ImportError:  # pragma: no cover -- the `analysis` extra is not installed
     webrtcvad = None
 
 sys.path.insert(0, ".")
@@ -53,11 +47,11 @@ from dubtitlerr.core import common
 
 log = common.log
 
+
 def backend_available(backend: str) -> bool:
     """Whether a VAD backend can actually run here, asked BEFORE any episode is walked.
 
-    webrtcvad is a C extension with no wheel for this repo's py3.14 dev venv (its install
-    in the image is best-effort), so on such a host it reports unavailable and every in-gap
+    webrtcvad comes from the optional `analysis` extra. Without it this reports unavailable and every in-gap
     card comes back ``in_gap_vad_error`` -- which the report reads as an UNMEASURED rate
     (``false_in_gap_rate: null``), not as zero. ffmpeg-silencedetect needs only ffmpeg,
     which the pipeline requires anyway, so it is always the fallback.

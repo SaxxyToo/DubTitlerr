@@ -379,7 +379,7 @@ def queue_written_at(stem: str):
         return cached
     try:
         updated_at = artifact_store.mtime(stem, unresolved.KIND)
-        when = datetime.datetime.fromtimestamp(updated_at, datetime.timezone.utc) if updated_at else None
+        when = datetime.datetime.fromtimestamp(updated_at, datetime.UTC) if updated_at else None
         value = when.strftime("%Y-%m-%dT%H:%M:%SZ") if when else None
     except Exception:  # noqa: BLE001
         value = None

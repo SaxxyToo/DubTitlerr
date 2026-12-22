@@ -82,8 +82,7 @@ DEFAULT_LANG_ENV = os.environ.get("SUB_LANGS", "eng,en,und,")
 def build_arg_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="timing_compare.py",
-        description="Compare Whisper dubtitle card timing against the embedded English "
-        "subtitle track (read-only, GPU-free).",
+        description="Compare Whisper dubtitle card timing against the embedded English subtitle track (read-only, GPU-free).",
     )
     ap.add_argument("show_dir", nargs="+", help="one or more show/library directories to walk for episodes")
     ap.add_argument(
@@ -459,9 +458,7 @@ def ransac_offset_drift(
         # it), so it cannot answer "how far off are card onsets?". The absolute median can:
         # it is the median onset error in milliseconds, which is what the acceptance
         # criterion asks for.
-        result["residual_abs_median_ms"] = round(
-            statistics.median(sorted(abs(r) for r in _residuals(ix, iy, a, b))) * 1000.0, 3
-        )
+        result["residual_abs_median_ms"] = round(statistics.median(sorted(abs(r) for r in _residuals(ix, iy, a, b))) * 1000.0, 3)
         result["residual_iqr_s"] = _iqr(resid_sorted)
         iqr_drift = result["residual_iqr_s"] is not None and result["residual_iqr_s"] > LOOK_FOR_DRIFT_IQR_S
         slope_drift = result["drift_b"] is not None and abs(result["drift_b"]) > LOOK_FOR_DRIFT_SLOPE
