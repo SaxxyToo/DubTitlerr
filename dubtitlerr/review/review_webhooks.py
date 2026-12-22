@@ -22,7 +22,7 @@ from dubtitlerr.core.common import log
 
 BODY_CAP = 256 * 1024
 DEDUP_WINDOW_S = 24 * 3600
-DEFAULT_ANIME_ROOT = "/media/Anime Library"
+DEFAULT_ANIME_ROOT = "/data/media/anime-tv"
 MAX_EPISODE_DIGITS = 6
 MAX_EPISODE_VALUE = 10**MAX_EPISODE_DIGITS - 1
 

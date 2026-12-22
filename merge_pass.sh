@@ -13,7 +13,7 @@
 # Per-episode availability; refreshes Plex when this pass muxed anything new.
 # Env: MERGE_ROOTS, OLLAMA_URL, REPAIR_MODEL, GLOSSARY_DIR, PLEX_URL, PLEX_TOKEN, PLEX_SECTION,
 #      MIN_FREE_GB, KEEP_LANGS.
-ROOT="${MERGE_ROOTS:-/media/Anime Library}"
+ROOT="${MERGE_ROOTS:-/data/media/anime-tv}"
 APP="${APP_DIR:-$(cd "$(dirname "$0")" 2>/dev/null && pwd)}"
 
 # Notifications are REPORTING ONLY, exactly as in gen_loop.sh: every call is failure-swallowed, so a

@@ -247,10 +247,10 @@ def test_a_cleared_stage_is_restored_to_the_container_value_by_reset_to_init(cfg
 # --- S3: the former bootstrap keys are store-manageable, and the stored -> env -> default chain holds for each of them ------
 
 WAVE2_PLAIN = (
-    ("ANIME_ROOT", "/media/Anime Library", "/media/Saved Library", "/media/Env Library"),
-    ("MERGE_ROOTS", "/media/Anime Library", "/data/Saved", "/data/Env"),
-    ("MUX_ROOTS", "/media/Anime Library", "/data/Saved", "/data/Env"),
-    ("MEDIA_UID", 1000, 1024, 1001),
+    ("ANIME_ROOT", "/data/media/anime-tv", "/media/Saved Library", "/media/Env Library"),
+    ("MERGE_ROOTS", "/data/media/anime-tv", "/data/Saved", "/data/Env"),
+    ("MUX_ROOTS", "/data/media/anime-tv", "/data/Saved", "/data/Env"),
+    ("MEDIA_UID", 99, 1024, 1001),
     ("MEDIA_GID", 100, 101, 102),
 )
 

@@ -125,7 +125,7 @@ FFPROBE_TIMEOUT = int(os.environ.get("FFPROBE_TIMEOUT", "60"))
 AUDIO_START_THRESHOLD = 0.05  # ignore codec pre-skip and sub-frame timestamp noise
 
 
-UID = int(os.environ.get("MEDIA_UID", "1000"))
+UID = int(os.environ.get("MEDIA_UID", "99"))
 
 
 GID = int(os.environ.get("MEDIA_GID", "100"))

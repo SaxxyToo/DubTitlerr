@@ -42,11 +42,11 @@ services:
       # --- where things are ---
       # The library paths are rows in Settings > General, stored in the config volume, so none of them
       # requires a line here: a stored value wins over the environment, which wins over the built-in
-      # default. All three default to /media/Anime Library (the media volume below); they stay listed
+      # default. All three default to /data/media/anime-tv (the media volume below); they stay listed
       # so a library elsewhere is set in one place. Edit them in the UI afterwards, or set them here.
-      ANIME_ROOT: ${ANIME_ROOT:-/media/Anime Library}
-      MERGE_ROOTS: ${ANIME_ROOT:-/media/Anime Library}
-      MUX_ROOTS: ${ANIME_ROOT:-/media/Anime Library}
+      ANIME_ROOT: ${ANIME_ROOT:-/data/media/anime-tv}
+      MERGE_ROOTS: ${ANIME_ROOT:-/data/media/anime-tv}
+      MUX_ROOTS: ${ANIME_ROOT:-/data/media/anime-tv}
       ANIME_ORDER: /config/anime_order.txt
       GLOSSARY_DIR: /config/glossaries
       DECISIONS_DIR: /config/decisions
@@ -139,11 +139,14 @@ services:
 
       # --- ownership of what it writes ---
       # Settings > General owns these two as well; the lines stay so an .env that already sets them keeps
-      # working. The default is 1000:100. Unraid shares usually belong to 99:100: set that there.
-      MEDIA_UID: ${MEDIA_UID:-1000}
+      # working. The default is Unraid's nobody:users, 99:100. TrueNAS apps use 568:568; elsewhere run `id`.
+      MEDIA_UID: ${MEDIA_UID:-99}
       MEDIA_GID: ${MEDIA_GID:-100}
     volumes:
-      - ${MEDIA_ROOT:-/path/to/your/media}:/media
+      # TRaSH Guides layout: the media folder at the same /data/media path Jellyfin, Plex and Bazarr use.
+      # An install made before that layout keeps its old mount: set MEDIA_MOUNT=/media in .env. The app
+      # identifies episodes by this path, so changing it processes the whole library again.
+      - ${MEDIA_ROOT:-/path/to/your/media}:${MEDIA_MOUNT:-/data/media}
       - ${CONFIG_ROOT:-./dubtitlerr-config}:/config
     extra_hosts:
       - "host.docker.internal:host-gateway"

@@ -91,6 +91,12 @@ if [ -f "$APP_DIR/dubtitlerr/review/review_settings_write.py" ]; then
 		eval "$(python3 -m dubtitlerr.review.review_settings_write export --scope "$_scope" --secrets-only 2>/dev/null)" || true
 	done
 fi
+# One library setting is enough: the merge and mux roots follow ANIME_ROOT unless they are set themselves (#549).
+if [ -n "${ANIME_ROOT:-}" ]; then
+	: "${MERGE_ROOTS:=$ANIME_ROOT}"
+	: "${MUX_ROOTS:=$ANIME_ROOT}"
+	export MERGE_ROOTS MUX_ROOTS
+fi
 # <<< stored settings
 # One id per container start. /api/status reports it, so a page that asked for a restart can tell the new server from the old one
 # that is still answering while the builder finishes its episode. A crash-restarted review server keeps the id. (Not DT_BOOT_*:

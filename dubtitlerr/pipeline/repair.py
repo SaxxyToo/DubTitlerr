@@ -90,7 +90,7 @@ Env:
                                fits_card — C1 keeps card timing immutable for humans too.
   SUB_LANGS     accepted embedded-sub languages (default eng,en,und,) -- read by
                 common.dialogue_intervals (T1: hoisted out of this module)
-  MEDIA_UID/GID default 1000/100
+  MEDIA_UID/GID default 99/100
 Requires ffmpeg/ffprobe + pysubs2.  Built with help of Claude (Anthropic).
 """
 
@@ -207,7 +207,7 @@ from dubtitlerr.pipeline.repair_targets import (
 
 # Empty means unset: the settings exporter writes REPAIR_MODEL_SECONDARY= when no Connection names a second model.
 MODEL_SECONDARY = os.environ.get("REPAIR_MODEL_SECONDARY") or rh.MODEL
-ROOTS = os.environ.get("MERGE_ROOTS", "/media/Anime Library").split(":")
+ROOTS = os.environ.get("MERGE_ROOTS", "/data/media/anime-tv").split(":")
 CONF_SUFFIX = ".dubtitles.conf.json"
 SRT_SUFFIX = names.WORK_SRT  # the working srt (#429)
 

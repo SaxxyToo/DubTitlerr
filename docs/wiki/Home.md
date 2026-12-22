@@ -20,6 +20,7 @@ It runs as one container, per episode, incrementally.
 
 | I want to…                                  | Go to                                                                                     |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Install it on Unraid, TrueNAS, Synology or Docker | **[Install](Installation.md)**                                                |
 | Get it running on one show, start to finish | **[Your first show](Your-First-Show.md)**                                                 |
 | Solve one specific problem                  | **[How-to guides](How-To-Guides.md)**                                                     |
 | Look up a variable, a filename, a schema    | **[Reference](Reference.md)**                                                             |

@@ -40,7 +40,7 @@ from dubtitlerr.core import heartbeat as _heartbeat
 from dubtitlerr.core.atomic_file import MODE_KEEP, SIDECAR_MODE, atomic_write, atomic_write_bytes  # noqa: F401
 from dubtitlerr.core.media_types import VIDEO_EXTS  # re-exported as common.VIDEO_EXTS
 
-MEDIA_UID = int(os.environ.get("MEDIA_UID", "1000"))
+MEDIA_UID = int(os.environ.get("MEDIA_UID", "99"))
 MEDIA_GID = int(os.environ.get("MEDIA_GID", "100"))
 
 # Sidecars must be GROUP-WRITABLE. 2026-08-21: every sidecar shipped 0644, so only the
@@ -84,7 +84,17 @@ def read_heartbeat():
 # source media, so writes land on a disk with space (mergerfs unifies branches, so the
 # file still shows next to the source in the pool view). READS still use MEDIA_ROOT.
 # Empty OUTPUT_ROOT = write in place.
-MEDIA_ROOT = os.environ.get("MEDIA_ROOT", "/media")
+def default_media_root() -> str:
+    """The media mount when MEDIA_ROOT is unset: /data/media, the TRaSH Guides layout.
+
+    An install from before that default (#549) has its library under /media, and MEDIA_ROOT is not a stored
+    setting that could be kept for it, so its library path answers instead. A wrong answer here would make
+    OUTPUT_ROOT write beside the video."""
+    anime = os.environ.get("ANIME_ROOT") or ""
+    return "/media" if anime == "/media" or anime.startswith("/media/") else "/data/media"
+
+
+MEDIA_ROOT = os.environ.get("MEDIA_ROOT") or default_media_root()
 OUTPUT_ROOT = os.environ.get("OUTPUT_ROOT", "")
 
 # VIDEO_EXTS is re-exported above from media_types.py (a stdlib-only leaf) so the

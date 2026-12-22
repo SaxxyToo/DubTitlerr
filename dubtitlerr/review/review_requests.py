@@ -17,7 +17,7 @@ from dubtitlerr.core import artifact_store
 from dubtitlerr.core.atomic_file import atomic_write, atomic_write_bytes
 
 REQUESTS_DIR = os.environ.get("REQUESTS_DIR", "/config/requests")
-ANIME_ROOT = os.environ.get("ANIME_ROOT", "/media/Anime Library")
+ANIME_ROOT = os.environ.get("ANIME_ROOT", "/data/media/anime-tv")
 
 # generate.py's poison marker: written before transcription starts, left behind when the
 # process dies hard, and read on every later pass as "never transcribe this episode". It is

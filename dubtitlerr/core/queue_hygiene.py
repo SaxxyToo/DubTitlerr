@@ -28,11 +28,10 @@ import json
 import os
 import sys
 
-from dubtitlerr.core import artifact_store, queue_policy, unresolved
+from dubtitlerr.core import artifact_store, common, queue_policy, unresolved
 from dubtitlerr.glossary import review_policy
 
 DEFAULT_GLOSSARY_DIR = "/config/glossaries"
-DEFAULT_MEDIA_ROOT = "/media"
 SIDECAR = review_policy.SIDECAR
 
 
@@ -179,7 +178,7 @@ def main(argv=None) -> int:
         help="deliver the digest (and escalate only exception classes) through the configured providers",
     )
     a = ap.parse_args(argv)
-    roots = a.media_root or [os.environ.get("MEDIA_ROOT") or DEFAULT_MEDIA_ROOT]
+    roots = a.media_root or [os.environ.get("MEDIA_ROOT") or common.default_media_root()]
     digest = run(a.glossary_dir, roots, days=a.days, limit=a.limit, dry_run=a.dry_run)
     if a.notify:
         emit(digest)

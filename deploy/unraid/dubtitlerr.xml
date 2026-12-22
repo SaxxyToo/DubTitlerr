@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>dubtitlerr</Name>
+  <Repository>ghcr.io/saxxytoo/dubtitlerr:latest</Repository>
+  <Registry>https://github.com/SaxxyToo/DubTitlerr/pkgs/container/dubtitlerr</Registry>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/SaxxyToo/DubTitlerr/issues</Support>
+  <Project>https://github.com/SaxxyToo/DubTitlerr</Project>
+  <Overview>Writes English subtitles that match the English dub of your anime. It listens to the dub audio, fixes names and doubtful lines, and saves a subtitle beside each episode. Needs a Whisper speech-to-text server and a language model, on your network or hosted. Starts paused: open the WebUI to create your account and finish the setup.</Overview>
+  <Category>MediaApp:Video Tools:Utilities</Category>
+  <WebUI>http://[IP]:[PORT:8842]/review</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/SaxxyToo/DubTitlerr/main/deploy/unraid/dubtitlerr.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/SaxxyToo/DubTitlerr/main/docs/assets/dubtitlerr-icon.png</Icon>
+  <ExtraParams>--add-host=host.docker.internal:host-gateway --stop-timeout=900 --restart=unless-stopped</ExtraParams>
+  <Config Name="Web page port" Target="8842" Default="8842" Mode="tcp" Description="Port for the DubTitlerr web page." Type="Port" Display="always" Required="true" Mask="false">8842</Config>
+  <Config Name="Media folder" Target="/data/media" Default="/mnt/user/data/media" Mode="rw" Description="Your media folder, the one that holds anime-tv, tv and movies. Same as Jellyfin, Plex or Bazarr in the TRaSH Guides layout. Change only the host path." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/data/media</Config>
+  <Config Name="Appdata" Target="/config" Default="/mnt/user/appdata/dubtitlerr" Mode="rw" Description="Settings, name lists and the record of finished episodes. Keep this folder." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/dubtitlerr</Config>
+  <Config Name="Anime folder" Target="ANIME_ROOT" Default="/data/media/anime-tv" Mode="" Description="Your anime folder as the container sees it, so it starts with /data/media. It must hold only anime: everything in it is treated as anime." Type="Variable" Display="always" Required="true" Mask="false">/data/media/anime-tv</Config>
+  <Config Name="Speech-to-text address" Target="ASR_URL" Default="http://host.docker.internal:11434/v1/audio/transcriptions" Mode="" Description="Full address of your Whisper server, ending in /audio/transcriptions. host.docker.internal means this Unraid server." Type="Variable" Display="always" Required="true" Mask="false">http://host.docker.internal:11434/v1/audio/transcriptions</Config>
+  <Config Name="Speech-to-text model" Target="ASR_MODEL" Default="whisper-large-v3-turbo" Mode="" Description="Model name your Whisper server expects." Type="Variable" Display="always" Required="true" Mask="false">whisper-large-v3-turbo</Config>
+  <Config Name="File owner (user id)" Target="MEDIA_UID" Default="99" Mode="" Description="Owner of the files DubTitlerr writes. 99 is Unraid's nobody." Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
+  <Config Name="File owner (group id)" Target="MEDIA_GID" Default="100" Mode="" Description="Group of the files DubTitlerr writes. 100 is Unraid's users." Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
+</Container>

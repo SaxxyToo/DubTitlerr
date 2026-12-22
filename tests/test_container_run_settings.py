@@ -195,3 +195,22 @@ def test_the_loop_scopes_stage_secrets_are_exported_for_the_workers():
     pre = SCRIPT[: SCRIPT.index("# merge loop in the background")]
     assert "--secrets-only" in pre, "the loop scopes' secrets are never exported"
     assert "for _scope in gen merge" in pre, "both the generate and merge scopes must be exported"
+
+
+ROOTS_TAIL = 'echo "roots=${ANIME_ROOT-unset}|${MERGE_ROOTS-unset}|${MUX_ROOTS-unset}"'
+
+
+def run_roots(tmp_path, values, env):
+    clean = {"ANIME_ROOT": "", "MERGE_ROOTS": "", "MUX_ROOTS": ""}
+    (tmp_path / "library_layout.migrated").write_bytes(b"")  # not an install the layout step has to keep
+    return run_block(tmp_path, values, {**clean, **env}, tail=ROOTS_TAIL).stdout.splitlines()[-1]
+
+
+def test_one_library_setting_covers_the_merge_and_mux_roots(tmp_path):
+    assert run_roots(tmp_path, {}, {"ANIME_ROOT": "/data/media/anime"}) == "roots=" + "|".join(["/data/media/anime"] * 3)
+    assert run_roots(tmp_path, {"ANIME_ROOT": "/data/media/x"}, {}) == "roots=" + "|".join(["/data/media/x"] * 3)
+
+
+def test_a_root_that_is_set_itself_is_left_alone(tmp_path):
+    got = run_roots(tmp_path, {}, {"ANIME_ROOT": "/data/media/a", "MERGE_ROOTS": "/data/media/a:/data/media/b"})
+    assert got == "roots=/data/media/a|/data/media/a:/data/media/b|/data/media/a"

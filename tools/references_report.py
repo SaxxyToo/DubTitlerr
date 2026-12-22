@@ -68,7 +68,7 @@ ROUTES = ("generate", "unfillable")
 SKIP_FILE_RE = re.compile(r"\bNCED\b|\bNCOP\b|\bNCBD\b|-\s*scene\b|creditless", re.I)
 
 CONF_SUFFIX = ".dubtitles.conf.json"
-DEFAULT_ROOT = os.environ.get("ANIME_ROOT", "/media/Anime Library")
+DEFAULT_ROOT = os.environ.get("ANIME_ROOT", "/data/media/anime-tv")
 DEFAULT_GLOSSARY_DIR = os.environ.get("GLOSSARY_DIR", "/config/glossaries")
 
 

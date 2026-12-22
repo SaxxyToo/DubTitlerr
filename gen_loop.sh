@@ -8,7 +8,7 @@ set -e # fail loud (exit, taking down the entrypoint) on anything NOT explicitly
 # below; mine/verify/generate keep their `||` fallthroughs so crash-resume +
 # stall-detection (the $after -le $before comparison) still runs even when one fails.
 ORDER="${ANIME_ORDER:-/config/anime_order.txt}"
-ANIME="${ANIME_ROOT:-/media/Anime Library}"
+ANIME="${ANIME_ROOT:-/data/media/anime-tv}"
 GLOSS_DIR="${GLOSSARY_DIR:-/config/glossaries}"
 CONFIG_DIR="${CONFIG_DIR:-/config}"
 REQUESTS_DIR="${REQUESTS_DIR:-$CONFIG_DIR/requests}"

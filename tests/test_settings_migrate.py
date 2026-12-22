@@ -26,8 +26,13 @@ PROFILES = {
 
 @pytest.fixture
 def env(tmp_path):
-    # OUTPUT_MODE is set so the output-mode pin (its own tests are at the end) stays out of the runtime.env tests.
-    return {"CONFIG_DIR": str(tmp_path), "EFFECTIVE_ENV_FILE": str(tmp_path / "effective.env"), "OUTPUT_MODE": "sidecar"}
+    # The output mode and the library layout are set so their pins (tested at the end) stay out of the runtime.env tests.
+    return {
+        "CONFIG_DIR": str(tmp_path),
+        "EFFECTIVE_ENV_FILE": str(tmp_path / "effective.env"),
+        "OUTPUT_MODE": "sidecar",
+        **{k: str(v) for k, v in mig.OLD_LAYOUT.items()},
+    }
 
 
 def test_runtime_env_keys_become_stored_values_and_the_file_is_renamed(env, tmp_path):
@@ -95,7 +100,11 @@ def test_the_cli_runs_the_migration_and_exits_zero(tmp_path):
         timeout=30,
     )
     assert res.returncode == 0 and (tmp_path / "runtime.env.migrated").exists()
-    assert json.loads((tmp_path / "settings.json").read_text())["values"] == {"REQUIRE_ENG": False, "OUTPUT_MODE": "mux"}
+    assert json.loads((tmp_path / "settings.json").read_text())["values"] == {
+        "REQUIRE_ENG": False,
+        "OUTPUT_MODE": "mux",
+        **mig.OLD_LAYOUT,
+    }
 
 
 def test_verify_values_the_old_exporter_refused_are_skipped_with_a_log_note_never_imported(env, tmp_path, capsys):
@@ -368,3 +377,44 @@ def test_a_failed_pin_leaves_no_marker_that_would_make_a_new_install_look_old(un
     (tmp_path / "settings.json").unlink()
     mig.migrate(unset)
     assert store.load(unset).values["OUTPUT_MODE"] == "mux"
+
+
+# --- the Unraid and TRaSH Guides defaults (#549) ---
+
+
+@pytest.fixture
+def no_layout(env):
+    for key in mig.OLD_LAYOUT:
+        env.pop(key)
+    return env
+
+
+def test_an_existing_install_keeps_the_folders_and_owner_it_never_set(no_layout, tmp_path):
+    (tmp_path / "artifacts.db").write_bytes(b"")
+    assert any("ANIME_ROOT" in n and "MEDIA_UID" in n for n in mig.migrate(no_layout))
+    assert store.load(no_layout).values == mig.OLD_LAYOUT
+
+
+def test_only_what_was_left_at_the_old_default_is_kept(no_layout, tmp_path):
+    (tmp_path / "artifacts.db").write_bytes(b"")
+    no_layout.update(ANIME_ROOT="/media/anime", MERGE_ROOTS="/media/anime", MUX_ROOTS="/media/anime", MEDIA_GID=" ")
+    mig.migrate(no_layout)
+    assert store.load(no_layout).values == {"MEDIA_UID": 1000, "MEDIA_GID": 100}
+
+
+def test_an_install_already_past_the_output_mode_step_still_keeps_its_folders(no_layout, tmp_path):
+    for marker in ("output_mode.migrated", "runtime.env.migrated", "profiles.migrated"):
+        (tmp_path / marker).write_bytes(b"")
+    mig.migrate(no_layout)
+    assert store.load(no_layout).values == mig.OLD_LAYOUT
+
+
+def test_a_new_install_gets_the_new_folders_and_owner_on_every_start(no_layout, tmp_path):
+    assert mig.migrate(no_layout) == []
+    (tmp_path / "artifacts.db").write_bytes(b"")
+    assert mig.migrate(no_layout) == []
+    values = api.get_settings(no_layout)[1]["values"]
+    assert (
+        values["ANIME_ROOT"]["value"] == values["MERGE_ROOTS"]["value"] == values["MUX_ROOTS"]["value"] == "/data/media/anime-tv"
+    )
+    assert (values["MEDIA_UID"]["value"], values["MEDIA_GID"]["value"]) == (99, 100)

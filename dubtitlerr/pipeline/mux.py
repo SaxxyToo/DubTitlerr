@@ -90,7 +90,7 @@ from dubtitlerr.core.decisions import decisions_for, show_for
 from dubtitlerr.pipeline import episode_quality
 from dubtitlerr.pipeline import generate_config as gc
 
-ROOTS = os.environ.get("MUX_ROOTS", "/media/Anime Library").split(":")
+ROOTS = os.environ.get("MUX_ROOTS", "/data/media/anime-tv").split(":")
 # [S-6] Shows whose episodes wait for a human before they are released. Colon list, the
 # MUX_ROOTS idiom. EMPTY BY DEFAULT: every install that has not opted in behaves exactly as
 # it did before this existed.

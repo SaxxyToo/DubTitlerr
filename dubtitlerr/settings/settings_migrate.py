@@ -14,7 +14,8 @@ value it refused is skipped with a log note and never imported. After the migrat
 
 Idempotent: the marker is written last, and a rerun after a crash imports only what the store does not already hold.
 
-Before that, pin_output_mode keeps an existing install on the delivery it already uses (#534)."""
+Before that, pin_output_mode keeps an existing install on the delivery it already uses (#534), and pin_library_layout on
+the folders and file owner it already uses (#549)."""
 
 import json
 import math
@@ -190,14 +191,22 @@ def _existing_install(environ):
     return any(os.path.exists(p) for p in (old, old + ".migrated", artifacts))
 
 
-def pin_output_mode(environ, notes):
-    """Store OUTPUT_MODE=mux, once, for an install that relied on the old default (#534). True when done.
+# What the code assumed before the Unraid and TRaSH Guides defaults (#549).
+OLD_LAYOUT = {
+    "ANIME_ROOT": "/media/Anime Library",
+    "MERGE_ROOTS": "/media/Anime Library",
+    "MUX_ROOTS": "/media/Anime Library",
+    "MEDIA_UID": 1000,
+    "MEDIA_GID": 100,
+}
 
-    The default became "sidecar". A delivery stamp records its mode, so an install that never chose one would read every
-    finished episode as undelivered and publish it again beside the video. Runs before the runtime.env step, whose marker is
-    the evidence it reads. Its own marker is written on a new install too: the next start must not take it for an old one,
-    and a mode the operator resets later stays reset."""
-    marker = os.path.join(store.config_dir(environ), "output_mode.migrated")
+
+def _pin_once(environ, notes, marker_name, old_defaults, note):
+    """Store ``old_defaults`` once, for an install that relied on them. True when done.
+
+    Runs before the runtime.env step, whose marker is the evidence _existing_install reads. Its own marker is written on a
+    new install too: the next start must not take it for an old one, and a value the operator resets later stays reset."""
+    marker = os.path.join(store.config_dir(environ), marker_name)
     if os.path.exists(marker):
         return True
     try:
@@ -205,18 +214,17 @@ def pin_output_mode(environ, notes):
             if not got:
                 notes.append("settings busy; migration retried at the next start")
                 return False
-            # An unusable value used to fall back to mux as well, so only a real choice counts as one.
-            chosen = (environ.get("OUTPUT_MODE") or "").strip().lower() in ("mux", "sidecar")
-            if _existing_install(environ) and not chosen:
+            if _existing_install(environ) and old_defaults:
                 state = store.load(environ)
                 if state.error:
                     notes.append(state.error)
                     return False
-                if "OUTPUT_MODE" not in state.values:
-                    state.values["OUTPUT_MODE"] = "mux"
+                pinned = {k: v for k, v in old_defaults.items() if k not in state.values}
+                if pinned:
+                    state.values.update(pinned)
                     store.save(state, environ)
-                    store.audit("migration of the output mode default", ["OUTPUT_MODE"])
-                    notes.append("OUTPUT_MODE now defaults to sidecar; kept this install on mux (change it in Settings > Output)")
+                    store.audit("migration of changed defaults", list(pinned))
+                    notes.append(note.format(keys=", ".join(pinned)))
             store.atomic_write(marker, b"", 0o664)
     except OSError as e:
         notes.append(f"migration failed ({e.__class__.__name__}); retried at the next start")
@@ -224,11 +232,32 @@ def pin_output_mode(environ, notes):
     return True
 
 
+def pin_output_mode(environ, notes):
+    """Keep mux for an install that relied on it as the default (#534).
+
+    The default became "sidecar". A delivery stamp records its mode, so an install that never chose one would read every
+    finished episode as undelivered and publish it again beside the video."""
+    # An unusable value used to fall back to mux as well, so only a real choice counts as one.
+    chosen = (environ.get("OUTPUT_MODE") or "").strip().lower() in ("mux", "sidecar")
+    note = "OUTPUT_MODE now defaults to sidecar; kept this install on mux (change it in Settings > Output)"
+    return _pin_once(environ, notes, "output_mode.migrated", {} if chosen else {"OUTPUT_MODE": "mux"}, note)
+
+
+def pin_library_layout(environ, notes):
+    """Keep the old library folders and file owner for an install that relied on them as defaults (#549).
+
+    The store identifies an episode by its path inside the container, so a library that moved to the new default path would
+    read as all new and be transcribed again."""
+    unset = {k: v for k, v in OLD_LAYOUT.items() if not (environ.get(k) or "").strip()}
+    note = "the default folders and file owner changed; kept this install's own for {keys} (see Settings > General)"
+    return _pin_once(environ, notes, "library_layout.migrated", unset, note)
+
+
 def migrate(environ=None):
     """Run the migrations. Returns the notes (empty when they did nothing or everything was clean). Never raises."""
     environ = os.environ if environ is None else environ
     notes = []
-    if not pin_output_mode(environ, notes):
+    if not (pin_output_mode(environ, notes) and pin_library_layout(environ, notes)):
         return notes  # nothing below may leave its marker first: a new install would then read as an existing one
     old = runtime_path(environ)
     marker = old + ".migrated"

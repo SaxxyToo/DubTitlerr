@@ -1,0 +1,215 @@
+# Install DubTitlerr
+
+Set up the container on your server, then follow [the first run](#first-run), which is the same everywhere.
+
+**[Unraid](#unraid)** · **[TrueNAS](#truenas)** · **[Synology](#synology)** · **[Other Docker hosts](#other-docker-hosts)** · **[Updating from 0.7.3 or earlier](#updating-from-073-or-earlier)**
+
+> This page is for versions **after 0.7.3**. The Unraid template and the TrueNAS and Synology steps are
+> new and have not been tried on real servers yet. Please
+> [report](https://github.com/SaxxyToo/DubTitlerr/issues/new/choose) anything that does not match.
+
+You also need a speech-to-text server and a language model. See
+[what you need](../../README.md#what-you-need).
+
+---
+
+## Folders
+
+DubTitlerr uses the folder layout from the
+[TRaSH Guides](https://trash-guides.info/File-and-Folder-Structure/), so it fits beside Sonarr, Radarr,
+Jellyfin, Plex and Bazarr:
+
+```text
+data
+├── torrents
+├── usenet
+└── media          <- DubTitlerr gets this folder, as /data/media
+    ├── anime-tv   <- and works only in here
+    ├── movies
+    └── tv
+```
+
+- **It gets only the media folder**, like Bazarr and Jellyfin. It never needs your downloads.
+- **`anime-tv` is our addition.** TRaSH Guides do not define an anime folder. Yours can have another name.
+- **The folder must hold only anime.** DubTitlerr treats everything in it as anime.
+- **Sonarr sees the same path.** If Sonarr has `/data` as in the guides, its webhook needs no path mapping.
+
+**Anime mixed in with your other shows?** Give it its own folder first. In Sonarr, add
+`/data/media/anime-tv` as a root folder, then change the root folder of your anime series and let Sonarr
+move the files. Add the new folder to Jellyfin or Plex as well.
+
+---
+
+## Unraid
+
+**1. Get the template.** Open a terminal on your server and run:
+
+```sh
+wget -O /boot/config/plugins/dockerMan/templates-user/my-dubtitlerr.xml \
+  https://raw.githubusercontent.com/SaxxyToo/DubTitlerr/main/deploy/unraid/dubtitlerr.xml
+```
+
+DubTitlerr is not in Community Applications yet.
+
+**2. Add the container.** Go to **Docker > Add Container** and choose **dubtitlerr** in the **Template** list.
+
+**3. Check these fields.**
+
+| Field | Default | Change it when |
+| --- | --- | --- |
+| Media folder | `/mnt/user/data/media` | Your media is somewhere else on the server |
+| Anime folder | `/data/media/anime-tv` | Your anime folder has another name. Keep `/data/media` at the start |
+| Appdata | `/mnt/user/appdata/dubtitlerr` | You keep appdata elsewhere |
+| Speech-to-text address | A server on this Unraid machine, port 11434 | Your Whisper server has another address or port |
+
+Files are written as `99:100` (`nobody:users`), Unraid's usual owner. It is under the advanced fields.
+
+**4. Press Apply**, then open the **WebUI** from the container's icon and continue with
+[the first run](#first-run).
+
+**Before you stop or update the container**, press **Pause** in **Settings > General** and let the current
+episode finish. Unraid's own Docker stop timeout can be shorter than an episode takes.
+
+**Prefer Compose?** Use the Compose Manager plugin with this repository's `compose.yaml` and
+`.env.example`. The values in it are already set for Unraid.
+
+---
+
+## TrueNAS
+
+For TrueNAS versions whose apps run on Docker.
+
+**1. Create the folders.** You need your media dataset and one for DubTitlerr's settings, such as
+`/mnt/tank/apps/dubtitlerr`. Give the `apps` user (`568`) permission to change files in both.
+
+**2. Add the app.** Go to **Apps > Discover Apps**, open the menu (⋮), choose **Install via YAML**, name it
+`dubtitlerr` and paste this. Change the two `/mnt/tank/…` paths and `ASR_URL`:
+
+```yaml
+services:
+  dubtitlerr:
+    image: ghcr.io/saxxytoo/dubtitlerr:latest
+    restart: unless-stopped
+    stop_grace_period: 15m
+    ports:
+      - "8842:8842"
+    environment:
+      ANIME_ROOT: /data/media/anime-tv
+      ASR_URL: http://your-whisper-server:11434/v1/audio/transcriptions
+      ASR_MODEL: whisper-large-v3-turbo
+      MEDIA_UID: "568"
+      MEDIA_GID: "568"
+    volumes:
+      - /mnt/tank/data/media:/data/media
+      - /mnt/tank/apps/dubtitlerr:/config
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+```
+
+If another user owns your media, use that user's ids instead of `568`.
+
+**3. Save**, then continue with [the first run](#first-run).
+
+---
+
+## Synology
+
+For models with Container Manager.
+
+**1. Find the owner ids.** The TRaSH Guides use a user named `docker`. Over SSH, run `id docker` and note the
+`uid` and `gid`.
+
+**2. Create a project.** In **Container Manager > Project**, create one from the YAML in
+[TrueNAS](#truenas), with these changes:
+
+| Setting | Synology value |
+| --- | --- |
+| Media volume | `/volume1/data/media:/data/media` |
+| Settings volume | `/volume1/docker/appdata/dubtitlerr:/config` |
+| `MEDIA_UID`, `MEDIA_GID` | The numbers from step 1 |
+
+Create `/volume1/docker/appdata/dubtitlerr` first.
+
+**3. Start the project**, then continue with [the first run](#first-run).
+
+---
+
+## Other Docker hosts
+
+```sh
+git clone https://github.com/SaxxyToo/DubTitlerr && cd DubTitlerr
+cp .env.example .env
+```
+
+Edit `.env`. It is filled in for Unraid, so change these:
+
+| Setting | What to enter |
+| --- | --- |
+| `MEDIA_ROOT` | Your media folder on the server, such as `/data/media` |
+| `ANIME_ROOT` | Your anime folder as the container sees it, such as `/data/media/anime-tv` |
+| `CONFIG_ROOT` | Where to keep DubTitlerr's settings, such as `/docker/appdata/dubtitlerr` |
+| `MEDIA_UID`, `MEDIA_GID` | The owner of your media. Run `id` as that user to see the numbers |
+| `ASR_URL` | Your speech-to-text server's full address, ending in `/audio/transcriptions` |
+
+Then start it and continue with [the first run](#first-run):
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+<details>
+<summary>Use <code>docker run</code> instead of Compose</summary>
+
+```sh
+docker run -d --name dubtitlerr --restart unless-stopped --stop-timeout 900 \
+  -p 8842:8842 --add-host=host.docker.internal:host-gateway \
+  -v /data/media:/data/media -v /docker/appdata/dubtitlerr:/config \
+  -e ANIME_ROOT=/data/media/anime-tv \
+  -e MEDIA_UID=1000 -e MEDIA_GID=1000 \
+  -e ASR_BACKEND=endpoint \
+  -e ASR_URL=http://host.docker.internal:11434/v1/audio/transcriptions \
+  -e ASR_MODEL=whisper-large-v3-turbo \
+  ghcr.io/saxxytoo/dubtitlerr:latest
+```
+
+</details>
+
+---
+
+## First run
+
+DubTitlerr starts **paused**, so nothing is processed until you say so. This tries it on one season.
+
+1. **Create your account** at `http://<your-server>:8842/review/setup`.
+2. **Turn off the library sweep.** In **Settings > Schedule**, turn off **Sweep the whole library**, so only
+   what you ask for is processed.
+3. **Add your language model** in **Settings > Connections**. Test it, then select it for the repair and
+   punctuation stages.
+4. **Queue one season** on the **Runs** page.
+5. **Press Start** in **Settings > General**.
+6. **Approve the names.** The show waits until you approve its list on the **Glossary** page.
+
+When it finishes, each episode has a new file beside it ending in `.eng.dubtitles.ass` or
+`.eng.dubtitles.srt`. Rescan your library if your player does not show it. When you are happy with the
+result, turn the library sweep back on.
+
+**Show missing, or nothing happens?** Check **Anime library** in **Settings > General**. It must be the path
+inside the container, starting with `/data/media`.
+
+[Your first show](Your-First-Show.md) explains each step in more detail.
+
+---
+
+## Updating from 0.7.3 or earlier
+
+Later versions have new defaults: the `/data/media` layout, file owner `99:100`, and subtitles saved beside
+the video. **An existing install keeps the values it has.** Anything you never set is saved in **Settings**
+at the first start after the update.
+
+**Do not change the container paths of a working install.** DubTitlerr recognises finished episodes by their
+path inside the container. With a new path, it would process your whole library again.
+
+| How you run it | What to do |
+| --- | --- |
+| Your own container settings or Compose file | Nothing. Keep your current volumes and variables |
+| This repository's `compose.yaml` | Before updating the file, add `MEDIA_MOUNT=/media` to `.env`, and check that `ANIME_ROOT`, `CONFIG_ROOT`, `MEDIA_UID` and `MEDIA_GID` are set there |

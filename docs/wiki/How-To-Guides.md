@@ -92,7 +92,7 @@ every file by hand.
 **Do it.** Run the read-only route report over your media root:
 
 ```sh
-python3 tools/references_report.py --root "/media/Anime Library" \
+python3 tools/references_report.py --root "/data/media/anime-tv" \
   --json /config/reports/references.json
 ```
 
@@ -603,7 +603,7 @@ stays on the local model when verify uses the decision model. `ACQUIRE_BACKEND=d
 **Glossary flags.** Run the review on the glossary and the show folder:
 
 ```sh
-python3 -m dubtitlerr.glossary.glossary_acquire "/config/glossaries/<Show>.json" "/media/Anime Library/<Show>" --review
+python3 -m dubtitlerr.glossary.glossary_acquire "/config/glossaries/<Show>.json" "/data/media/anime-tv/<Show>" --review
 ```
 
 Without `--apply` it only shows what it would do. Add `--apply` to write your answers. Decisions
@@ -823,10 +823,10 @@ WEBHOOK_TOKEN: your-secret-webhook-token
 
 When this variable is unset, webhook routes return 404.
 
-**2. Map remote paths if needed.** If Sonarr, Radarr or Scryer runs with different mount paths, set `REMOTE_PATH_MAPPINGS`:
+**2. Map remote paths if needed.** With the [TRaSH Guides folders](Installation.md#folders), Sonarr and DubTitlerr see the same `/data/media` path and you can skip this. If yours differ, set `REMOTE_PATH_MAPPINGS` to `their path=DubTitlerr's path`:
 
 ```yaml
-REMOTE_PATH_MAPPINGS: "/data/anime=/media/Anime Library;/downloads=/media/downloads"
+REMOTE_PATH_MAPPINGS: "/tv/anime=/data/media/anime-tv"
 ```
 
 **3. Add the webhook notification in Sonarr or Radarr.**
