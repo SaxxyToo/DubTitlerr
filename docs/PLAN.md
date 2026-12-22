@@ -148,8 +148,10 @@ headline score under rule 3.
    dialogue when the full merge is on (#454).
 9. **English originals. Published** through the same pipeline (#417) and scored as their own row.
 
-**Later, not in the order:** speech isolation before transcription (#465). A trial is running and has
-no result yet.
+**Tried, not in the order:** removing music before transcription (#465). Rejected: on 65 episodes, word
+error rose from 7.18% to 7.59%.
+
+**After this order:** the [roadmap](wiki/Roadmap.md#next) lists what comes next.
 
 Generate's repetition filter stays, and is included in the next measured audit of generate's
 filters on the headline score.

@@ -445,6 +445,47 @@ loading. Ask for a real completion instead, as above.
 
 ---
 
+## Point transcription at a server
+
+**Problem:** you want to choose where the dub audio is transcribed.
+
+The image has no speech model. It sends audio to an OpenAI-compatible `/audio/transcriptions` address,
+set in **Settings > Transcription** or with the variables below. The server must return word timings.
+[Choosing an ASR model](Choosing-an-ASR-Model.md) compares models, and the
+[Reference](Reference.md#asr-backend) lists every variable.
+
+**A Whisper server on your own network**, such as llama-swap. It needs no key, and a key is never sent
+over plain http to another machine:
+
+```sh
+ASR_BACKEND=endpoint
+ASR_URL=http://your-host:11434/v1/audio/transcriptions
+ASR_MODEL=whisper-large-v3-turbo
+ASR_KEY_ENV=
+```
+
+**OpenRouter.** `openai/whisper-1` shuts down on 2027-02-26, and it is the only hosted model that
+returns the word timings the pipeline needs. Your audio is sent to the provider. `compose.yaml` passes
+on only the variables it lists, so add `OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}` to its
+`environment:` block:
+
+```sh
+ASR_BACKEND=endpoint
+ASR_URL=https://openrouter.ai/api/v1/audio/transcriptions
+ASR_MODEL=openai/whisper-1
+ASR_KEY_ENV=OPENROUTER_API_KEY
+OPENROUTER_API_KEY=sk-or-v1-...
+```
+
+**What to expect.** Audio is sent as a 32 kbps mono mp3: about 5.5 MB for a 24-minute episode, under
+OpenRouter's 25 MB limit. Measured on this project's library, `whisper-large-v3-turbo` on a current GPU
+ran at about 11 times real time. OpenRouter's `whisper-1` cost $0.006 a minute, about $0.14 an episode.
+
+**Without a server.** From a source checkout, `pip install -e ".[local]"` and `ASR_BACKEND=local` run
+Whisper in the same process on an NVIDIA card. No published image includes it.
+
+---
+
 ## Repair with a hosted model
 
 **Problem:** you have a key for an OpenAI-compatible API and want repair to use it instead of a

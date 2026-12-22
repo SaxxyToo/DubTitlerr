@@ -172,6 +172,13 @@ and the page then reads "Overrides the container value".
 
 ## Step 4 — Watch the first episode go through
 
+A new install starts **paused**, so nothing is processed yet. Open **http://localhost:8842/review/setup**
+and create your administrator account, then press **Start** in **Settings > General**.
+
+To keep your video files unchanged, first set **Output mode** to `sidecar` in **Settings > Output**.
+The subtitle is then saved beside the video instead of inside it. The rest of this lesson describes the
+default, `mux`.
+
 In the log you will see, in order:
 
 1. **Mining** — proper nouns pulled out of the episode's existing subtitle track, building
@@ -195,9 +202,9 @@ scene with dialogue.
 
 Open **http://localhost:8842**.
 
-On your first visit, the server opens the setup wizard at `/review/setup`. Create your administrator username and password here. You only need to do this once.
+Sign in with the account you created in Step 4.
 
-If you provided `REVIEW_USERNAME` and `REVIEW_PASSWORD` in your Compose environment, the setup page is skipped and you can sign in directly.
+If you set `REVIEW_USERNAME` and `REVIEW_PASSWORD` in your Compose environment, that account already exists and there is no setup page.
 
 After signing in, open your episode in the review workspace. You are looking at only the lines the pipeline was unsure about, not the whole episode. Each row shows what was transcribed, what the repair model proposed, the lines either side for context, and a chip naming what the repair was anchored on — **Dub-anchored**, **Translation-anchored**, **Unanchored** or **Unclassified**. Follow the dub audio, not the chip; the chip tells you how reliable the reference is.
 
