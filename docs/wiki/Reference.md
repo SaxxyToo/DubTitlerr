@@ -925,12 +925,20 @@ break. A whisper.cpp token stream marks a word start with a leading space, and t
 merges pieces without one into the previous word. That signal alone is not proof of a
 word-internal boundary: whisper also drops the space when the boundary falls between two
 words it heard separately, and merging those shipped `themstraight` on Chainsaw Man S01E03.
-The adapter therefore consults the segment's own `text`: pieces merge only while the
-accumulated text is still a prefix of the segment word at the cursor. A genuine compound is
-one word there and keeps merging; two words the segment text separates stay separate, as do
-the punctuation and thousands-separator joins (`them`+`,`, `2`+`,000`) the segment text
-shows as one token. With no segment text there is no evidence either way and the merge
-behaves exactly as before.
+The adapter therefore consults the segment's own `text`. The pieces spell that text, so a
+piece starts a word exactly where the letters before it end one. A genuine compound is one
+word there and is merged; two words the segment text separates stay separate, as do the
+punctuation and thousands-separator joins (`them`+`,`, `2`+`,000`) the segment text shows as
+one token. With no segment text, or text the pieces do not spell, there is no evidence either
+way and pieces are merged on the missing space alone.
+
+The server can also cut a word at the end of a segment (`dev` | `oured`), where no segment text
+shows it whole. `core.broken_words` joins the two when there is no pause between them, the
+second piece is lowercase and has no space, and together they are a word (in the word list, or
+heard whole elsewhere in the episode) or neither piece is one. The same step runs whenever a stored transcript is read (`common.read_words`), and
+there it also joins words an earlier version left apart, such as `me m isa`. The stored row is
+not rewritten. An episode that is already delivered shows the joined words after its text is
+next rebuilt.
 
 Consequence for debugging: a fused word in a delivered subtitle is a word-list defect, not
 a repair defect — inspect the `words` row first. The normalisation runs during

@@ -1580,12 +1580,8 @@ def _word_key(s):
     return re.sub(r"[^\w']", "", (s or "").replace("\u2019", "'")).lower()
 
 
-def _segment_word_keys(seg_text):
-    return [_word_key(t) for t in str(seg_text or "").split()]
-
-
-def _piece_continues(prev_text, piece, seg_keys, at):
-    """True when ``piece`` continues the word being built rather than starting one.
+def _continuations(seg_text, pieces):
+    """Indexes of the ``pieces`` that continue a word rather than start one, or None without evidence.
 
     A whisper.cpp token stream marks a word start with a leading space, so a piece
     without one reads as a continuation. That signal is not reliable: the tokenizer
@@ -1594,34 +1590,29 @@ def _piece_continues(prev_text, piece, seg_keys, at):
     Man S01E03, where only the repair model split it back, and a model miss leaves the
     fused word in the delivered subtitle.
 
-    The segment's OWN text settles it, when the endpoint sends one. If the pieces so
-    far are still a PREFIX of the segment word at ``at``, the boundary falls inside
-    that word ("Tree"+"cut"+"ting" over "Treecutting") and the merge is right. If they
-    have run past it, the pieces are two words and the segment text shows the boundary
-    ("them" | "straight"), so they stay separate and reflow's space join renders them
-    with a space. A genuine compound the decoder heard as ONE word is in the segment
-    text as one word too, so it keeps merging; numbers ("2",",000" over "2,000") and
-    punctuation-boundary pieces ("them","," over "them,") do the same.
+    The segment's OWN text settles it, when the endpoint sends one. The pieces spell that
+    text, so a piece starts a word exactly where the letters before it end one: "Tree"+"cut"
+    +"ting" over "Treecutting" is one word, "them"+"straight" over "them straight" is two.
+    Counting letters needs no search. The search this replaces lost its place after a word
+    with the same first letters and left "me m isa" broken (#450): 1,340 of 132,999
+    segments in stored replies, where the pieces spelled the text in every one.
 
-    With no segment text there is no evidence either way, and the merge stands: this
-    must never turn a shape it cannot read into new splits.
-    """
-    if not seg_keys:
-        return True
-    if at >= len(seg_keys):
-        return True  # the pieces ran past the segment's word list: no evidence left
-    merged = _word_key(prev_text + piece)
-    return bool(merged) and seg_keys[at].startswith(merged)
-
-
-def _advance_segment_word(seg_keys, at, piece):
-    """Move the segment-word cursor onto the word ``piece`` starts, never backwards."""
-    key = _word_key(piece)
-    if not seg_keys or not key:
-        return at
-    while at < len(seg_keys) and not seg_keys[at].startswith(key):
-        at += 1
-    return at
+    None when there is no segment text or the pieces do not spell it. Then there is no
+    evidence either way, and the caller merges on the missing space alone."""
+    words = [k for k in map(_word_key, str(seg_text or "").split()) if k]
+    keys = [_word_key(p) for p in pieces]
+    if not words or "".join(words) != "".join(keys):
+        return None
+    starts, n = set(), 0
+    for w in words:
+        starts.add(n)
+        n += len(w)
+    inside, n = set(), 0
+    for i, k in enumerate(keys):
+        if not k or n not in starts:  # punctuation alone belongs to the word before it
+            inside.add(i)
+        n += len(k)
+    return inside
 
 
 def _map_endpoint_doc(segs, top_words):
@@ -1634,7 +1625,7 @@ def _map_endpoint_doc(segs, top_words):
         reflow strips and space-joins each word and would ship "Tree cut ting";
       * whole words at the TOP level of the document (OpenAI's documented shape), assigned to
         the segment whose span holds their start.
-    The token merge consults the segment's own ``text`` (see _piece_continues): a missing
+    The token merge consults the segment's own ``text`` (see _continuations): a missing
     leading space is not by itself proof of a word-internal boundary, and guessing wrong in
     that direction fuses two words into one the pipeline can only lose.
     A word with no probability takes its segment's exp(avg_logprob), as the local path does,
@@ -1656,28 +1647,25 @@ def _map_endpoint_doc(segs, top_words):
         segments.append({"start": start, "end": end, "no_speech_prob": float(s.get("no_speech_prob") or 0.0)})
         conf = _seg_conf(s)
         fallback = conf if conf is not None else 1.0
-        seg_keys = _segment_word_keys(s.get("text"))
-        at = 0  # index into seg_keys of the word currently being built
+        pieces = [(str(w.get("word") or w.get("text") or ""), w) for w in nested[si]]
+        pieces = [(t, w) for t, w in pieces if t and not gc._SPECIAL_TOKEN.match(t)]
+        inside = _continuations(s.get("text"), [t for t, _w in pieces]) if token_mode else None
         mine = []
-        for w in nested[si]:
-            text = str(w.get("word") or w.get("text") or "")
-            if not text or gc._SPECIAL_TOKEN.match(text):
-                continue
+        for i, (text, w) in enumerate(pieces):
             p = w.get("probability")
             prob = float(p) if isinstance(p, (int, float)) and p > 0 else fallback
             ws, we = float(w.get("start", start)), float(w.get("end", end))
-            if token_mode and mine and not text[:1].isspace() and _piece_continues(mine[-1]["text"], text, seg_keys, at):
+            if token_mode and mine and not text[:1].isspace() and (inside is None or i in inside):
                 prev = mine[-1]
                 prev["text"] += text
                 prev["end"] = max(prev["end"], we)
                 prev["prob"] = min(prev["prob"], prob)
                 continue
             mine.append({"text": text, "start": ws, "end": we, "prob": prob, "seg": si})
-            at = _advance_segment_word(seg_keys, at, text)
         if not mine:
             mine = [{"text": s.get("text") or "", "start": start, "end": end, "prob": fallback, "seg": si}]
         words.extend(mine)
-    return segments, words
+    return segments, common.join_broken_words(words)
 
 
 def _names_pass(video, wav, stem, words):

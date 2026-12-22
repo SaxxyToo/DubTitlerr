@@ -438,7 +438,15 @@ def read_words(stem, rec=None, expect: dict | None = None):
             return None
     if rec:
         rec.count("words_reused")
-    return doc
+    return {**doc, "words": join_broken_words(doc["words"])}
+
+
+def join_broken_words(words):
+    """``words`` with the ones the transcription server cut in two joined again (see core.broken_words)."""
+    from dubtitlerr.core import broken_words
+    from dubtitlerr.glossary import glossary  # here, not at the top: core does not depend on glossary to load
+
+    return broken_words.join(words, glossary.is_ordinary_word)
 
 
 def read_conf(stem):
