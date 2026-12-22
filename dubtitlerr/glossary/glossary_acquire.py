@@ -31,7 +31,7 @@ import jellyfish
 
 from dubtitlerr.core import acquire_cache, adjudication_journal, artifact_store
 from dubtitlerr.core.common import MODE_KEEP, atomic_write, find_video, llm_chat, log, read_conf, stop_requested
-from dubtitlerr.glossary import glossary, glossary_verify, mine_glossary
+from dubtitlerr.glossary import anilist_titles, glossary, glossary_verify, mine_glossary, wiki_discover
 from dubtitlerr.pipeline import ordering
 
 _DISAMBIG_RE = re.compile(r"\s*\([^)]*\)\s*$")
@@ -855,8 +855,13 @@ def _settled(gloss: dict) -> set:
     return out
 
 
-def apply_proposals(gloss: dict, proposals: list, run_id: str, scope: int = 0, episode_keys_by_stem: dict | None = None) -> dict:
+def apply_proposals(
+    gloss: dict, proposals: list, run_id: str, scope: int = 0, episode_keys_by_stem: dict | None = None, ask: bool = False
+) -> dict:
     """Write applied proposals into hard_fixes + acquired; record the rest in flagged.
+
+    ``ask`` queues every fix for a person instead of applying it, as GLOSSARY_APPROVAL does: used when the
+    names come from AniList, whose spelling need not be the dub's.
 
     Pure: deep-copies its input the way glossary_verify.apply_results does, so curated
     hard_fixes, names and initial_prompt survive untouched. A hard_fix is CURATED (see _is_curated:
@@ -906,7 +911,7 @@ def apply_proposals(gloss: dict, proposals: list, run_id: str, scope: int = 0, e
             _drop(acquired, term)
             flagged[term] = _flag_entry(p, scope)
             continue
-        if glossary.approval_required():
+        if ask or glossary.approval_required():
             # #450: a person approves every fix; until then it waits in the queue, unapplied.
             _drop(fixes, term)
             _drop(acquired, term)
@@ -1189,6 +1194,23 @@ def _format_episode_page(pattern: str, **kw) -> str | None:
         return None
 
 
+_SHOW_YEAR = re.compile(r"[(\[]((?:19|20)\d\d)[)\]]")
+
+
+def _anilist_names(gloss: dict, show: str) -> tuple[list, dict]:
+    """(names and episode titles, how they were found) from AniList, for a show with no wiki."""
+    year = _SHOW_YEAR.search(show)
+    terms, detail = anilist_titles.universe(
+        show,
+        year=int(year.group(1)) if year else None,
+        explicit_id=gloss.get("anilist_id"),
+        aliases=wiki_discover.anidb_titles(glossary_verify._clean_title(show)),
+    )
+    if terms:
+        log(f"glossary acquire: {show}: no wiki, checking names against AniList ({len(terms)} terms); fixes wait for approval")
+    return sorted(terms), detail
+
+
 def episode_admission_titles(
     video: str, gloss: dict, wiki_api: str, show: str, source_episodes_fn=None
 ) -> tuple[set[str] | None, str, dict]:
@@ -1279,10 +1301,14 @@ def _acquire(gloss_path: str, show_dir: str, apply: bool = False, override: str 
     if not counts:
         return {"show": show, "note": "nothing harvested", "files": files}
     api = glossary_verify.resolve_wiki(show, override or gloss.get("wiki"))
-    if not api:
-        return {"show": show, "note": "wiki unresolved", "files": files}
+    anilist = {}
     try:
-        titles = glossary_verify.fetch_titles(api, show)
+        if api:
+            titles = glossary_verify.fetch_titles(api, show)
+        else:
+            titles, anilist = _anilist_names(gloss, show)
+            if not titles:
+                return {"show": show, "note": "wiki unresolved", "anilist": anilist, "files": files}
     except Exception as e:  # noqa: BLE001
         return {"show": show, "wiki": api, "note": f"titles-failed: {e}", "files": files}
     if not titles:
@@ -1305,7 +1331,9 @@ def _acquire(gloss_path: str, show_dir: str, apply: bool = False, override: str 
     # code existed).
     nfo_present = nfo_parsed = nfo_missing = nfo_parse_failed = 0
     fallback_episodes: list = []
-    admission_active = bool(gloss.get("episode_page_pattern_absolute") or gloss.get("episode_page_pattern_relative"))
+    admission_active = bool(
+        api and (gloss.get("episode_page_pattern_absolute") or gloss.get("episode_page_pattern_relative"))
+    )  # the patterns name wiki pages
     stem_admission: dict = {}
     admission_fn = None
     resolved_admitted = resolved
@@ -1433,7 +1461,7 @@ def _acquire(gloss_path: str, show_dir: str, apply: bool = False, override: str 
                 if k:
                     episode_keys_by_stem[s] = k
         try:
-            out = apply_proposals(gloss, proposals, run_id, files, episode_keys_by_stem)
+            out = apply_proposals(gloss, proposals, run_id, files, episode_keys_by_stem, ask=not api)
             if tier_b:
                 tctx = context_lines(show_dir, list(tier_b))
                 flagged = out.setdefault("flagged", {})

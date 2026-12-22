@@ -737,19 +737,21 @@ If `users.json` is unreadable or corrupt, the tool moves the file aside as `user
 
 ## Point a show at its wiki
 
-**Problem:** automatic wiki detection picks the wrong wiki or you want to set a custom MediaWiki API endpoint for a show.
+**Problem:** a show's glossary has few names, or names from something else, because automatic detection found no wiki or the wrong one. Check this before you approve a glossary.
 
 **Requirement:** the show must already have a glossary file in `GLOSSARY_DIR`. Shows without a glossary cannot set a wiki URL here yet.
 
 **1. Open the Glossary page.** In the web UI, open **Glossary** (`#/glossary`) and select your show.
 
-**2. Enter the wiki URL.** In the **Wiki** field above the term tables, enter the MediaWiki site or API URL (for example `https://naruto.fandom.com` or `https://naruto.fandom.com/api.php`). Leaving the field empty clears the override and restores automatic detection.
+**2. Click Find wikis.** The list shows each wiki whose name matches one of the show's titles, with its size, and marks the one in use. A wiki in use whose name does not match the show is flagged. Open a wiki by its link to check it, then click **Use this wiki**. That saves it, and you are done.
 
-**3. Test the URL.** Click **Test** to verify the endpoint before saving. DubTitlerr queries the siteinfo API and displays the confirmed site name.
+**3. Or enter the address yourself.** In the **Wiki** field above the term tables, enter the MediaWiki site or API URL (for example `https://naruto.fandom.com` or `https://naruto.fandom.com/api.php`). Leaving the field empty clears the override and restores automatic detection.
 
-**4. Respect URL constraints.** URLs must use `https` unless `WIKI_ALLOW_HTTP=1` is set in the container environment. The server refuses loopback addresses, private network IPs, link-local addresses, and embedded credentials.
+**4. Test the URL.** Click **Test wiki** to verify the endpoint before saving. DubTitlerr queries the siteinfo API and displays the confirmed site name.
 
-**5. Save the glossary.** Click **Save** to write the wiki URL to the show's glossary JSON file.
+**5. Respect URL constraints.** URLs must use `https` unless `WIKI_ALLOW_HTTP=1` is set in the container environment. The server refuses loopback addresses, private network IPs, link-local addresses, and embedded credentials.
+
+**6. Save.** Click **Save wiki** to write the address to the show's glossary file. A saved wiki is used as it is and never re-checked, so names already taken from a wrong wiki stay until you delete them.
 
 ---
 

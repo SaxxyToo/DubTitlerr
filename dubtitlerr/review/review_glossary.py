@@ -28,7 +28,7 @@ import unicodedata
 
 from dubtitlerr.core import decisions, unanchored
 from dubtitlerr.core.common import MODE_KEEP, atomic_write_bytes, log
-from dubtitlerr.glossary import approval, glossary, glossary_acquire, glossary_lock, glossary_verify
+from dubtitlerr.glossary import approval, glossary, glossary_acquire, glossary_lock, glossary_verify, wiki_discover
 
 EDITABLE = ("names", "phrases", "hard_fixes")
 OPS = ("add", "update", "delete")
@@ -239,6 +239,35 @@ def wiki_test(body):
     except Exception as exc:  # noqa: BLE001 -- any fetch failure is a result for the operator, not a server error
         return 200, {"ok": False, "api": api, "error": (str(exc) or type(exc).__name__)[:200]}
     return 200, {"ok": True, "api": api, "sitename": sitename}
+
+
+def wiki_find(body):
+    """(status, payload) for POST /api/glossary/wiki-find: the wikis that could be this show's.
+
+    ``in_use`` is the wiki the glossary reads now: the saved one, or what automatic detection picks. It is
+    always in the list, even when its name does not match the show, because that is the case to notice."""
+    try:
+        show = _check_show(body.get("show") if isinstance(body, dict) else None)
+        _raw, cfg = _load(show)
+    except _Refused as r:
+        return r.reply
+    title = cfg.get("show") if isinstance(cfg.get("show"), str) and cfg["show"] else show
+    saved = glossary_verify.normalize_api(cfg["wiki"]) if isinstance(cfg.get("wiki"), str) and cfg["wiki"] else None
+    found = wiki_discover.discover(title)
+    api = saved or glossary_verify._guess_wiki(title) or next((c["api"] for c in found if wiki_discover.big_enough(c)), None)
+    current = wiki_discover.probe(api) if api else None
+    if current:
+        row = next((c for c in found if c["api"] == current["api"]), None)
+        if row is None:
+            found.insert(0, {**current, "match": "", "linked": False})
+    return 200, {
+        "ok": True,
+        "show": show,
+        "saved": bool(saved),
+        "in_use": current["api"] if current else None,
+        "unreachable": api if api and not current else None,
+        "candidates": found,
+    }
 
 
 def _nfc(value):

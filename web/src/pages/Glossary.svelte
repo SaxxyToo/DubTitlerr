@@ -12,6 +12,8 @@
     reviewNote,
     sortTerms,
     validateTerm,
+    wikiNote,
+    wikiSite,
   } from '../lib/glossary.js';
   import { isAdmin } from '../lib/roles.js';
   import Loading from '../lib/Loading.svelte';
@@ -58,6 +60,24 @@
   let wikiDraft = $state('');
   let wikiResult = $state<{ ok: boolean; text: string } | null>(null);
   let wikiBusy = $state(false);
+  type WikiChoice = {
+    api: string;
+    site: string;
+    sitename: string;
+    articles: number | null;
+    match: '' | 'exact' | 'part';
+    linked: boolean;
+  };
+  type WikiSearch = {
+    show: string;
+    saved: boolean;
+    in_use: string | null;
+    unreachable: string | null;
+    candidates: WikiChoice[];
+  };
+  // Shown only while its own show is open, so a search cannot leak onto another show.
+  let wikiSearch = $state<WikiSearch | null>(null);
+  let wikiFinding = $state(false);
   let tab = $state<Key>('names');
   let query = $state('');
   let status = $state('');
@@ -354,6 +374,32 @@
     }
   }
 
+  async function findWikis() {
+    if (wikiFinding) return;
+    const requested = show;
+    wikiFinding = true;
+    wikiSearch = null;
+    wikiResult = null;
+    try {
+      wikiSearch = (await api('/api/glossary/wiki-find', { show: requested })) as WikiSearch;
+    } catch (exc) {
+      const text =
+        exc instanceof ApiError
+          ? describeError(exc.status, exc.payload as { error?: string })
+          : 'The search failed. Please try again.';
+      if (show === requested) wikiResult = { ok: false, text };
+    } finally {
+      wikiFinding = false;
+    }
+  }
+
+  async function useWiki(choice: WikiChoice) {
+    wikiDraft = wikiSite(choice.api);
+    await saveWiki();
+    if (!errorMsg && wikiSearch)
+      wikiSearch = { ...wikiSearch, saved: true, in_use: choice.api, unreachable: null };
+  }
+
   async function saveWiki() {
     if (saving || wikiBusy) return;
     errorMsg = '';
@@ -550,6 +596,12 @@
               disabled={wikiBusy || saving || !wikiDraft.trim()}
               onclick={() => void testWiki()}>Test wiki</button
             >
+            <button
+              class="secondary"
+              type="button"
+              disabled={wikiFinding || saving}
+              onclick={() => void findWikis()}>{wikiFinding ? 'Searching…' : 'Find wikis'}</button
+            >
             <button class="primary" type="submit" disabled={saving || wikiBusy || wikiDraft.trim() === wiki}
               >Save wiki</button
             >
@@ -566,6 +618,50 @@
           >
             {wikiResult.text}
           </p>{/if}
+        {#if wikiSearch && wikiSearch.show === show}
+          <section class="wiki-choices" aria-label="Wikis found">
+            {#if wikiSearch.unreachable}
+              <p class="notice failure" role="alert">
+                The {wikiSearch.saved ? 'saved ' : ''}wiki does not answer: {wikiSite(wikiSearch.unreachable)}
+              </p>
+            {/if}
+            {#if wikiSearch.candidates.length === 0}
+              <p class="page-sub" role="status">
+                No wiki found for this show. If you know one, paste its address above.
+              </p>
+            {:else}
+              <ul>
+                {#each wikiSearch.candidates as choice (choice.api)}
+                  {@const current = choice.api === wikiSearch.in_use}
+                  <li class:current>
+                    <div>
+                      <a href={choice.site} target="_blank" rel="noreferrer noopener">{choice.sitename}</a>
+                      <span class="page-sub">{wikiNote(choice)}</span>
+                    </div>
+                    {#if current}
+                      <span class="wiki-current"
+                        >{wikiSearch.saved ? 'In use (saved)' : 'In use (found automatically)'}</span
+                      >
+                    {:else}
+                      <button
+                        class="secondary"
+                        type="button"
+                        disabled={saving}
+                        aria-label="Use {choice.sitename}"
+                        onclick={() => void useWiki(choice)}>Use this wiki</button
+                      >
+                    {/if}
+                    {#if !choice.match}
+                      <p class="wiki-warning">
+                        This wiki's name does not match the show. Open it to check it is the right one.
+                      </p>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </section>
+        {/if}
       </div>
       {#if tab !== 'review'}
         <form
@@ -858,6 +954,42 @@
   .glossary-wiki input {
     flex: 1 1 20rem;
     max-width: 32rem;
+  }
+  .wiki-choices ul {
+    display: grid;
+    gap: 8px;
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+    max-width: 48rem;
+  }
+  .wiki-choices li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .wiki-choices li.current {
+    border-color: var(--accent);
+  }
+  .wiki-choices li .page-sub {
+    display: block;
+    margin: 0;
+  }
+  .wiki-choices a {
+    color: var(--text);
+    text-decoration: underline;
+  }
+  .wiki-current {
+    color: var(--muted);
+  }
+  .wiki-warning {
+    flex-basis: 100%;
+    margin: 0;
   }
   .glossary-add > label {
     color: var(--muted);

@@ -1023,6 +1023,22 @@ than "done, 12 delivered".
 | `WIKI_CACHE_TTL`     | `2592000`                          | 30 days, in seconds                                                                                      |
 | `WORDLIST_PATH`      | `/usr/share/dict/american-english` | The real-English-word gate                                                                               |
 
+#### How a show's wiki is found
+
+1. A wiki saved on the Glossary page is used as it is.
+2. Otherwise Fandom addresses are guessed from the folder title. A guess counts when the wiki
+   answers, has at least `WIKI_MIN_ARTICLES` articles (default 50) and finds the title in its search.
+3. If no guess holds, the show's other titles are looked up in [AniDB](https://anidb.net)'s title
+   list and on [Wikidata](https://www.wikidata.org), which can also name the wiki directly. A wiki
+   found this way is used only when its own name matches one of the show's titles.
+
+4. With no wiki at all, names are checked against the show's cast and episode titles on
+   [AniList](https://anilist.co). Its spelling need not be the dub's, so every fix from it waits for a
+   person's approval. If two anime share the title, set `anilist_id` in the glossary.
+
+Only show titles are sent, to Fandom, Wikidata and AniList. The AniDB list is one file, kept in
+`WIKI_CACHE_DIR` and refreshed weekly. None of these needs a key.
+
 ### Glossary write guards and the review queue
 
 Verify turns a model's pick into one of three outcomes: a name written to the glossary, a flag
@@ -1355,6 +1371,7 @@ python3 -m dubtitlerr.core.notify subscribed --event episode.delivered   # exit 
 | `review_rulings`     | object | Durable review verdicts, keyed by the casefolded term: `{decision: "dismiss"\|"apply", reason, canonical, by: "auto"\|"operator", policy}`. A dismissed variant never re-queues |
 | `review_policy`      | object | Last per-tier counter snapshot written by the review policy (P33 reads this)                                                                                              |
 | `arc_tags`           | object | Lower-cased name to the arcs it belongs to. Nothing writes it any more; repair still lists a tagged name first in its arc                                                 |
+| `anilist_id`         | int    | The show's AniList id, for when its title matches two anime. Used only when the show has no wiki. You write it                                                             |
 
 **Flag reasons.** What a human sees in `python3 -m dubtitlerr.glossary.glossary_acquire --review`:
 
@@ -1559,6 +1576,7 @@ Access is controlled by `ROUTE_ROLES`. Every route requires a specific role: `pu
 | PUT    | `/api/me/password`        | `user`    | Self-service password change for currently signed-in user                |
 | POST   | `/api/logout`             | `user`    | End session and revoke session token                                     |
 | POST   | `/api/glossary/wiki-test` | `admin`   | Probe MediaWiki siteinfo for a wiki URL override                         |
+| POST   | `/api/glossary/wiki-find` | `admin`   | List the wikis that could be a show's, with name, size and which one is in use |
 | POST   | `/api/requests`           | `admin`   | Enqueue a new run request                                                |
 | PUT    | `/api/schedule`           | `admin`   | Update schedule window settings                                          |
 | PUT    | `/api/settings`           | `admin`   | Save setting values, connections, and stage assignments                  |

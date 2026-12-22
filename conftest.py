@@ -84,3 +84,16 @@ def _plenty_of_free_disk(monkeypatch):
     from dubtitlerr.pipeline import mux
 
     monkeypatch.setattr(mux, "_free_bytes", lambda _path: float("inf"))
+
+
+@pytest.fixture(autouse=True)
+def _no_wiki_discovery_network(monkeypatch):
+    """A show with no wiki is looked up on AniDB, Wikidata and AniList. No test may do that for real; the modules'
+    own tests bring their fakes."""
+    from dubtitlerr.glossary import anilist_titles, wiki_discover
+
+    def refuse(*args):
+        raise OSError("no network in tests")
+
+    monkeypatch.setattr(wiki_discover, "_download", refuse)
+    monkeypatch.setattr(anilist_titles, "_graphql", refuse)
