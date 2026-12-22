@@ -206,15 +206,12 @@ def test_a_high_respelling_pick_is_flagged_not_written(decision):
     assert new["names"] == ["Zoro"] and new["flagged"]["Zoro"] == {"reason": "respelling-needs-review", "canonical": "Zorro"}
 
 
-def test_low_and_none_picks_are_flagged(decision, monkeypatch):
-    monkeypatch.setenv("VERIFY_QUEUE_NO_MATCH", "1")  # the queue is off by default since phase 27
-    new = None
-    for ans, reason in ((choice_answer("c1", 0.2), "low-confidence"), (choice_answer("none", 0.9), "no-match")):
+def test_a_low_pick_is_flagged_and_a_none_pick_is_only_recorded(decision):
+    for ans, reason in ((choice_answer("c1", 0.2), "low-confidence"), (choice_answer("none", 0.9), None)):
         decision(lambda q, b, a=ans: a)
         adj = gv.adjudicate("Zoro", TITLES, "S")
         new = gv.apply_results({"show": "S", "names": ["Zoro"], "phrases": [], "hard_fixes": {}}, {"Zoro": adj})
-        flag = new["flagged"]["Zoro"]
-        assert (flag["reason"] if isinstance(flag, dict) else flag) == reason
+        assert new.get("flagged", {}).get("Zoro", {}).get("reason") == reason and new["verified"] == ["Zoro"]
 
 
 PROP = {
@@ -307,7 +304,7 @@ def test_a_different_served_model_is_a_failure(decision):
 
 
 def test_counters_are_per_run_and_the_summary_is_one_line(decision, tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("VERIFY_NO_JOURNAL", "1")  # this test counts provider calls per run; a journal would answer the rerun
+    monkeypatch.setattr(gv, "open_verify_journal", lambda *a, **k: None)  # it would answer the rerun; this counts calls per run
     decision(lambda q, b: choice_answer("c1", 0.9))
     monkeypatch.setattr(gv, "resolve_wiki", lambda show, override=None: "https://x.fandom.com/api.php")
     monkeypatch.setattr(gv, "fetch_titles", lambda api, show: TITLES)
@@ -345,9 +342,8 @@ def test_a_legacy_backend_prints_and_reports_nothing_extra(tmp_path, monkeypatch
     monkeypatch.setattr(gv, "llm_chat", lambda *a, **k: '{"canonical": "Roronoa Zoro", "confidence": "high", "dub_note": ""}')
     path = tmp_path / "g.json"
     path.write_text(json.dumps({"show": "S", "names": ["Zoro"], "phrases": [], "hard_fixes": {}, "initial_prompt": "P"}))
-    monkeypatch.setenv("VERIFY_QUEUE_NO_MATCH", "1")  # the default (0) adds a no_match count
     rep = gv.verify(str(path))
-    assert set(rep) == {"show", "wiki", "checked", "applied", "escalated", "common_word", "flagged"}
+    assert set(rep) == {"show", "wiki", "checked", "applied", "escalated", "no_match", "common_word", "flagged"}
     out = capsys.readouterr().out
     assert "decision backend" not in out and "sends" not in out
 

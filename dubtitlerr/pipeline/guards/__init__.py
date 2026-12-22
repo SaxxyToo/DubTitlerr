@@ -41,8 +41,6 @@ from dubtitlerr.pipeline.guards.style import (
     STYLE_CONTINUATION_CAP,
     STYLE_TONE_FLATTENED,
     flips_negation,
-    is_punct_case_only,
-    terminal_punct_changed,
 )
 from dubtitlerr.pipeline.guards.tokens import MIN_CONTENT_DROP, fold_glyphs
 
@@ -70,11 +68,9 @@ __all__ = [
     "flips_negation",
     "fold_glyphs",
     "invents_name",
-    "is_punct_case_only",
     "kept_content_words",
     "rejecting_guard",
     "replaced_line",
     "salvage_name_fixes",
     "substitutes_a_vouched_name",
-    "terminal_punct_changed",
 ]

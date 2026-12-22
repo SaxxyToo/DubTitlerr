@@ -106,20 +106,6 @@ def test_a_card_initial_capital_after_an_unfinished_cue_is_refused():
     )
 
 
-def test_a_card_initial_capital_after_a_finished_cue_ships(monkeypatch):
-    """The previous card ends a sentence, so the capital is correct."""
-    monkeypatch.setenv("REPAIR_ACCEPT_PUNCT_CASE_ONLY", "1")
-    assert (
-        repair.rejecting_guard("hawks crowing louder", "Hawks crowing louder", "", 6.0, GL, prev_text='"The Soviet war."') is None
-    )
-    assert repair.accept_repair("hawks crowing louder", "Hawks crowing louder", "", 6.0, GL, prev_text='"The Soviet war."')
-
-
-def test_a_glossary_name_is_not_a_catchy_cap(monkeypatch):
-    monkeypatch.setenv("REPAIR_ACCEPT_PUNCT_CASE_ONLY", "1")
-    assert repair.rejecting_guard("meowy is here", "Meowy is here", "", 6.0, GL, prev_text="and") is None
-
-
 def test_without_prev_text_the_capital_is_not_judged():
     assert repair.rejecting_guard("hawks crowing", "Hawks crowing", "", 6.0, GL) != "style:continuation-cap"
 

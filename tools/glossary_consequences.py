@@ -4,10 +4,9 @@
 Supports two policies:
 
   * PRODUCTION (default): mirrors production write guards by calling the real guard path
-    (glossary_verify.write_decision / apply_results: whole-word guard, common-word guard,
-    arc-gate / rescue guards with current environment defaults). High-confidence answers that
+    (glossary_verify.write_decision / apply_results: whole-word guard, common-word guard). High-confidence answers that
     pass all guards are WRITTEN; terms blocked by guards or with lower confidence are QUEUED
-    for human review or RECORDED-NOT-QUEUED (following queue_no_match).
+    for human review or RECORDED-NOT-QUEUED.
   * LEGACY: the old mode that scores using the plain substring expansion rule
     (glossary_acquire.is_expansion) without write guards. Labeled clearly as LEGACY in output.
 
@@ -15,9 +14,9 @@ apply_results treats an adjudication {canonical, confidence} like this:
   * HIGH confidence, canonical != the term, and write_decision(...) == "write": WRITTEN (added to
     names / phrases; additive, the term stays);
   * HIGH confidence, canonical != the term, blocked by guards: FLAGGED (e.g. "respelling-needs-review",
-    "common-word", "not-in-arc-pages") or recorded when blocked expansion queueing is off;
+    "common-word");
   * not high with a canonical and conf "low": FLAGGED "low-confidence"; no canonical or conf none:
-    recorded (or flagged "no-match" when queue_no_match is on);
+    recorded;
   * HIGH with canonical == the term: nothing (recorded in verified, not queued).
 
 Against the item's gold the outcomes are: GOOD WRITE (an accepted expansion), WRONG WRITE (an expansion
@@ -46,7 +45,7 @@ def _expansion(term, title):
     return _is_expansion(term, title)
 
 
-def classify(item, pick, tau=None, policy="production", universe=None, mode=None):
+def classify(item, pick, tau=None, policy="production", mode=None):
     """good_write | wrong_write | nothing | flag_respelling | flag_common_word | flag_not_in_arc | flag_low | flag_nomatch
     | failure.
 
@@ -73,8 +72,7 @@ def classify(item, pick, tau=None, policy="production", universe=None, mode=None
     # Production policy: call the real guard path (glossary_verify.write_decision)
     from dubtitlerr.glossary import glossary_verify as gv
 
-    u = universe if universe is not None else item.get("universe")
-    decision = gv.write_decision(item["term"], title, u)
+    decision = gv.write_decision(item["term"], title)
     if decision == "write":
         accepted = not item.get("negative") and title.casefold() in glossary_score._accept(item)
         return "good_write" if accepted else "wrong_write"
@@ -82,8 +80,6 @@ def classify(item, pick, tau=None, policy="production", universe=None, mode=None
         return "flag_respelling"
     if decision == "common-word":
         return "flag_common_word"
-    if decision == "not-in-arc-pages":
-        return "flag_not_in_arc"
     return f"flag_{decision}"
 
 
@@ -96,16 +92,12 @@ def outcome_action(outcome, term=None, canon=None, decision=None, policy="produc
     if outcome == "nothing":
         return "RECORDED-NOT-QUEUED"
     if outcome == "flag_nomatch":
-        if policy == "legacy":
-            return "RECORDED-NOT-QUEUED"
-        from dubtitlerr.glossary import glossary_verify as gv
-
-        return "QUEUED" if gv.queue_no_match() else "RECORDED-NOT-QUEUED"
+        return "RECORDED-NOT-QUEUED"  # no candidate to accept or reject
     if outcome == "flag_low":
         if policy == "legacy":
             return "RECORDED-NOT-QUEUED"
         return "QUEUED"
-    return "QUEUED"  # blocked write decisions (flag_respelling, flag_common_word, flag_not_in_arc) always go to review
+    return "QUEUED"  # blocked write decisions (flag_respelling, flag_common_word) always go to review
 
 
 EXPANSION_CLASSES = ("expansion_independent", "expansion_incumbent")
@@ -120,11 +112,10 @@ LEGACY_MISSED_KEY = {
 MISSED_KEY = {
     **LEGACY_MISSED_KEY,
     "flag_common_word": "common_word",
-    "flag_not_in_arc": "not_in_arc",
 }
 
 
-def tally(pairs, tau=None, policy="production", universe=None, mode=None):
+def tally(pairs, tau=None, policy="production", mode=None):
     """Consequence counts over [(item, pick-or-None, class)]; ambiguous / no-call items are ignored by the caller.
 
     policy can be 'production' (mirrors real production guards) or 'legacy' (the old plain substring expansion rule).
@@ -151,7 +142,7 @@ def tally(pairs, tau=None, policy="production", universe=None, mode=None):
         if cls not in glossary_score.CLASS_ORDER:
             continue
         t["n"] += 1
-        outcome = classify(item, pick, tau, policy=policy, universe=universe)
+        outcome = classify(item, pick, tau, policy=policy)
         title = pick.title if pick else ""
 
         # Determine the action (WRITTEN / QUEUED / RECORDED-NOT-QUEUED)
@@ -159,8 +150,7 @@ def tally(pairs, tau=None, policy="production", universe=None, mode=None):
         if policy == "production" and pick and pick.high(tau) and title and title != item["term"]:
             from dubtitlerr.glossary import glossary_verify as gv
 
-            u = universe if universe is not None else item.get("universe")
-            dec = gv.write_decision(item["term"], title, u)
+            dec = gv.write_decision(item["term"], title)
 
         action = outcome_action(outcome, item.get("term"), title, dec, policy=policy)
 

@@ -31,7 +31,6 @@ def run(tmp_path, monkeypatch):
     monkeypatch.setattr(gv, "backend_problem", lambda backend=None: "")
     monkeypatch.setattr(gv, "resolve_wiki", lambda *a, **k: "https://example.fandom.com/api.php")
     monkeypatch.setattr(gv, "VERIFY_WORKERS", 1)
-    monkeypatch.delenv("VERIFY_NO_JOURNAL", raising=False)
     state = {"calls": [], "titles": list(TITLES), "llm": reply}
     monkeypatch.setattr(gv, "fetch_titles", lambda *a, **k: state["titles"])
 
@@ -107,18 +106,6 @@ def test_an_unparseable_reply_is_never_journaled(run):
     run.state["llm"] = lambda prompt: "I could not decide, sorry."
     run()
     assert journal_lines(run) == []
-
-
-def test_verify_no_journal_neither_reads_nor_writes_it(run, monkeypatch):
-    monkeypatch.setenv("VERIFY_NO_JOURNAL", "1")
-    run()
-    assert journal_lines(run) == []
-    monkeypatch.delenv("VERIFY_NO_JOURNAL")
-    run()
-    n = len(run.state["calls"])
-    monkeypatch.setenv("VERIFY_NO_JOURNAL", "1")
-    run()
-    assert len(run.state["calls"]) == n + len(TERMS), "an existing journal is not consulted either"
 
 
 def test_a_clean_apply_compacts_the_journal(run):
@@ -219,7 +206,6 @@ def runner(tmp_path, gloss, die_after):
     script = tmp_path / "runner.py"
     script.write_text(KILL_RUNNER)
     env = {**os.environ, "PYTHONPATH": str(ROOT)}
-    env.pop("VERIFY_NO_JOURNAL", None)
     return subprocess.run(
         [sys.executable, str(script), str(ROOT), str(tmp_path / "cache"), str(gloss), str(die_after)],
         capture_output=True,
@@ -276,20 +262,13 @@ def test_an_undecodable_reply_is_unavailable_never_journaled_and_retried(run, re
     assert len(journal_lines(run)) == len(TERMS)
 
 
-def test_an_undecodable_reply_gives_the_same_glossary_as_before_the_journal(run, monkeypatch):
-    """For the run itself it is still a plain no-match: only the journaling and the 'unavailable' flag differ.
-
-    P24: a no-match is a guard class, so it is stored as a count plus .archived.jsonl evidence
-    instead of a review entry -- the observations are identical, the queue just stays bounded."""
-    monkeypatch.setenv("VERIFY_QUEUE_NO_MATCH", "1")
+def test_an_undecodable_reply_is_a_plain_no_match(run, monkeypatch):
+    """For the run itself it is still a plain no-match: only the journaling and the 'unavailable' flag differ. A no-match
+    is verified and counted, never queued."""
     run.state["llm"] = lambda prompt: "{canonical: Zoro}"
     run(force=False)
     doc = json.loads(run.path.read_text())
-    assert doc["archived_flags"]["counts"] == {"no-match": len(TERMS)}
-    archived = [json.loads(ln) for ln in (run.tmp / "S.json.archived.jsonl").read_text().splitlines()]
-    assert {e["term"] for e in archived} == set(TERMS)
-    assert all(e["reason"] == "no-match" for e in archived)
-    assert not doc.get("flagged"), "guard verdicts are not review entries any more"
+    assert set(TERMS) <= set(doc["verified"]) and not doc.get("flagged") and "archived_flags" not in doc
     adj = gv._adjudicate_llm("Zoro", ["Zorro"], "S", "llamacpp")
     assert adj["unavailable"] is True and adj["confidence"] == "none" and adj["canonical"] == ""
     assert gv.clean_adjudication(adj) == ({"canonical": "", "confidence": "none"}, False)

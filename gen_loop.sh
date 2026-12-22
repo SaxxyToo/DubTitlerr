@@ -112,7 +112,7 @@ wait_for_window() {
 }
 
 # The per-show prep both the sweep and a drained run request run before GENERATE, so the two cannot drift:
-# MINE, ACQUIRE, ARC TAGS, VERIFY. (Mux is not here: gen_loop never muxes, merge_pass.sh does that.)
+# MINE, ACQUIRE, VERIFY. (Mux is not here: gen_loop never muxes, merge_pass.sh does that.)
 # Results come back in globals (POSIX sh has no `local`, and a $(...) call would lose them): _prep_gloss is the glossary
 # path, or "" when the show has none; _prep_stopped is 1 when a soft stop arrived before a step began. The function never
 # exits itself: the sweep exits, a request requeues. Its own variables are _ps_-prefixed so they cannot clobber the
@@ -161,7 +161,7 @@ prep_show() {
 		echo "#### ACQUIRE $_ps_show $(date)"
 		# acquire_cache only memoises escalate()'s LLM adjudication now, never a
 		# proposal's final verdict, so a dry run and a later --apply run always
-		# propose the same terms -- no ACQUIRE_NO_CACHE workaround needed. The bug
+		# propose the same terms. The bug
 		# this replaced (a dry run's cached verdict used to fold into `settled` and skip
 		# the term on every later run, suppressing 22 apply, 1,654 known and 10,708 flag
 		# verdicts -- that last group being review-queue entries that would never have
@@ -174,19 +174,6 @@ prep_show() {
 	fi
 	_ps_gloss="$GLOSS_DIR/$_ps_show.json"
 	[ -f "$_ps_gloss" ] || _ps_gloss=""
-	# Arc tags + arc titles (opt-in, default off): one wiki fetch per distinct season.nfo arc, cached on disk, tags the
-	# glossary's names (repair weights its prompt by them) and stores the arc titles VERIFY_ARC_GATE checks writes against.
-	# Additive, atomic, failure-swallowed like every prep step; a title that is not an arc changes nothing.
-	if [ "${GLOSSARY_ARC_TAGS:-0}" = "1" ] && [ -n "$_ps_gloss" ]; then
-		if stop_requested; then
-			echo "gen_loop: soft stop, not starting ARC TAGS on $_ps_show"
-			_prep_stopped=1
-			return 0
-		fi
-		echo "#### ARC TAGS $_ps_show $(date)"
-		timeout "${ARC_TAGS_TIMEOUT:-600}" python3 -m dubtitlerr.glossary.glossary_verify "$_ps_gloss" --tag-arcs "$ANIME/$_ps_show" </dev/null 2>&1 ||
-			echo "  arc tagging skipped (continuing)"
-	fi
 	# wiki-verify the (mined/updated) glossary: canonical, dub-preferred spellings. Incremental +
 	# cached, and timeout-bounded + failure-swallowed so a slow/down wiki never stalls the sweep.
 	if [ -n "$_ps_gloss" ]; then

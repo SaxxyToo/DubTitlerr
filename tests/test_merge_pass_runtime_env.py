@@ -14,7 +14,7 @@ import pytest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WATCHED = (
-    "REPAIR_UNANCHORED",
+    "MUX_KEEP_ALL_SUBS",
     "WHISPER_BEAM_SIZE",
     "LEN_RATIO_MAX",
     "REQUIRE_ENG",
@@ -106,11 +106,11 @@ def harness(tmp_path):
 
 def test_stored_values_win_over_the_container_environment(harness):
     seen, res = harness(
-        {"REPAIR_UNANCHORED": "0", "WHISPER_BEAM_SIZE": "7", "REQUIRE_ENG": "1"},
-        values={"REPAIR_UNANCHORED": True, "WHISPER_BEAM_SIZE": 5},
+        {"MUX_KEEP_ALL_SUBS": "0", "WHISPER_BEAM_SIZE": "7", "REQUIRE_ENG": "1"},
+        values={"MUX_KEEP_ALL_SUBS": True, "WHISPER_BEAM_SIZE": 5},
     )
     assert seen is not None, res.stdout + res.stderr
-    assert (seen["REPAIR_UNANCHORED"], seen["WHISPER_BEAM_SIZE"], seen["REQUIRE_ENG"]) == ("1", "5", "1")
+    assert (seen["MUX_KEEP_ALL_SUBS"], seen["WHISPER_BEAM_SIZE"], seen["REQUIRE_ENG"]) == ("1", "5", "1")
 
 
 def test_a_repair_value_graduated_in_wave_two_reaches_the_pass(harness):
@@ -197,12 +197,12 @@ def read_env_file(path):
 def test_the_pass_writes_its_own_effective_file_with_the_applied_values(harness):
     seen, res = harness(
         {"WHISPER_BEAM_SIZE": "7"},
-        values={"WHISPER_BEAM_SIZE": 5, "REPAIR_UNANCHORED": True},
+        values={"WHISPER_BEAM_SIZE": 5, "MUX_KEEP_ALL_SUBS": True},
         secrets={"PLEX_TOKEN": "tok-merge"},
     )
     assert seen is not None, res.stdout + res.stderr
     report = read_env_file(harness.config / "merge-effective.env")
-    assert report["WHISPER_BEAM_SIZE"] == "5" and report["REPAIR_UNANCHORED"] == "1"
+    assert report["WHISPER_BEAM_SIZE"] == "5" and report["MUX_KEEP_ALL_SUBS"] == "1"
     assert "PLEX_TOKEN" not in report
 
 

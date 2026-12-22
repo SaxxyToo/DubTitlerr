@@ -88,10 +88,8 @@ def test_a_wrong_pick_on_a_negative_that_is_not_an_expansion_is_review_load_not_
         (NEG, high("Nilox"), {"canonical": "Nilox", "confidence": "high"}),
     ],
 )
-def test_the_classification_agrees_with_what_production_does(monkeypatch, item, pick, adjudication):
-    """Same adjudication through glossary_verify.apply_results: the same written / flagged outcome. classify mirrors the
-    queued no-match, so that default is set back to it here."""
-    monkeypatch.setenv("VERIFY_QUEUE_NO_MATCH", "1")
+def test_the_classification_agrees_with_what_production_does(item, pick, adjudication):
+    """Same adjudication through glossary_verify.apply_results: the same written / flagged outcome."""
     gloss = {"names": [item["term"]], "phrases": []}
     new = gv.apply_results(gloss, {item["term"]: adjudication})
     written = [n for n in new["names"] + new["phrases"] if n != item["term"]]
@@ -104,7 +102,7 @@ def test_the_classification_agrees_with_what_production_does(monkeypatch, item, 
     elif outcome == "flag_low":
         assert not written and flagged["reason"] == "low-confidence"
     elif outcome == "flag_nomatch":
-        assert not written and flagged == "no-match"
+        assert not written and flagged is None  # recorded, not queued
     else:  # nothing: no write, no flag
         assert not written and flagged is None
 

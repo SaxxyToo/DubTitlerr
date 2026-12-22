@@ -16,7 +16,7 @@ import store_seed
 
 from dubtitlerr.core import artifact_store, common, decisions, unanchored, unresolved
 from dubtitlerr.glossary import glossary
-from dubtitlerr.pipeline import reflow, repair, repair_common, repair_http, repair_runtime, repair_targets
+from dubtitlerr.pipeline import reflow, repair, repair_common, repair_http, repair_runtime
 from dubtitlerr.pipeline.guards import chain as guard_chain
 
 
@@ -1463,7 +1463,7 @@ def test_repair_backend_defaults_to_llamacpp_when_unset(monkeypatch):
     This used to pin `ollama` as a backward-compat default while, as its own docstring
     recorded, "the production container sets REPAIR_BACKEND=llamacpp" -- the shipped default
     and the only real deployment disagreeing, with the repo documenting the one nobody ran.
-    That is the same shape as REPAIR_UNANCHORED: a hand-set variable doing load-bearing work
+    That is the same shape as the old REPAIR_UNANCHORED: a hand-set variable doing load-bearing work
     no committed file records. llama.cpp is also the stronger performer on the owner's
     measurement and what both arms of the quant A/B run on, so the default now matches the
     configuration the published numbers were taken on.
@@ -1936,16 +1936,7 @@ def test_unanchored_cards_are_skipped_by_default(monkeypatch, tmp_path):
     """[S-12] The gate is CONDITIONAL, not deleted. Default-off means production behaves
     exactly as it does today -- measured on S31E01: targets=161, repaired=0, every one
     refused for want of a fansub anchor."""
-    monkeypatch.setattr(repair_targets, "REPAIR_UNANCHORED", False)
     assert repair.skips_unanchored("") is True
-    assert repair.skips_unanchored("some fansub line") is False
-
-
-def test_unanchored_cards_reach_the_llm_when_enabled(monkeypatch):
-    """With the flag on, a card with no reference is no longer refused outright. The 161
-    targets on S31E01 produced 21 repairs this way, 18 acceptable."""
-    monkeypatch.setattr(repair_targets, "REPAIR_UNANCHORED", True)
-    assert repair.skips_unanchored("") is False
     assert repair.skips_unanchored("some fansub line") is False
 
 
@@ -2500,7 +2491,6 @@ def test_a_show_can_declare_unanchored_repair_in_its_glossary(monkeypatch):
     This drives the whole route on purpose: `glossary.load_dict` normalises a raw glossary
     to an explicit key list and drops everything else, so a field it does not carry never
     reaches the gate however correct the gate is."""
-    monkeypatch.setattr(repair_targets, "REPAIR_UNANCHORED", False)
     gloss = glossary.load_dict({"show": "One Pace", "unanchored_repair": True})
     assert repair.skips_unanchored("", gloss) is False
 
@@ -2510,7 +2500,6 @@ def test_a_show_that_declares_nothing_keeps_the_closed_default(monkeypatch):
     authority on why. A show that says nothing must behave exactly as it does today --
     otherwise adding the per-show field would silently open the gate library-wide, which is
     the opposite of what it is for."""
-    monkeypatch.setattr(repair_targets, "REPAIR_UNANCHORED", False)
     gloss = glossary.load_dict({"show": "Sword Art Online"})
     assert repair.skips_unanchored("", gloss) is True
     assert repair.skips_unanchored("some fansub line", gloss) is False
@@ -2532,7 +2521,6 @@ def test_process_honours_the_shows_declaration_not_just_the_global(tmp_path, mon
 
     g = glossary.load_dict({"show": "One Pace", "unanchored_repair": True})
     calls = []
-    monkeypatch.setattr(repair_targets, "REPAIR_UNANCHORED", False)  # the global stays shut
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_declared.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: g)
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([]))  # no fansub anchor anywhere
@@ -2579,7 +2567,6 @@ def test_a_pass_that_would_skip_every_target_refuses_to_overwrite_prior_repairs(
     assert repair.prior_repairs(stem) == 3
 
     g = glossary.load_dict({"show": "One Pace"})  # declares nothing -> gate shut
-    monkeypatch.setattr(repair_targets, "REPAIR_UNANCHORED", False)
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_prior.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: g)
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([]))  # no fansub anchor anywhere
@@ -2631,7 +2618,6 @@ def test_refusing_to_overwrite_prior_repairs_records_a_failure_not_no_reference(
         [{"start": 0.0, "end": 2.0, "text": "our mods will never give up", "avg_logprob": -0.9, "no_speech_prob": 0.1}],
     )
     artifact_store.put_json(stem, "repair-summary", {"targets": 144, "repaired": 3, "skipped_no_ref": 0})
-    monkeypatch.setattr(repair_targets, "REPAIR_UNANCHORED", False)
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_prior_stage.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: glossary.load_dict({"show": "One Pace"}))
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([]))
@@ -2762,7 +2748,6 @@ def test_a_quiet_episode_with_prior_repairs_also_refuses(tmp_path, monkeypatch):
     artifact_store.put_json(stem, "repair-summary", {"targets": 2, "repaired": 3})
 
     g = glossary.load_dict({"show": "One Pace"})
-    monkeypatch.setattr(repair_targets, "REPAIR_UNANCHORED", False)
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_quiet.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: g)
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, 2.0, "the official sub")]))
@@ -2792,7 +2777,6 @@ def test_an_unanchored_episode_records_the_show_for_the_ui(tmp_path, monkeypatch
     gid = "Frieren Beyond Journey's End (2023) [tvdbid-424536]"
     g["glossary_id"] = gid
     monkeypatch.setenv("CONFIG_DIR", str(tmp_path))
-    monkeypatch.setattr(repair_targets, "REPAIR_UNANCHORED", False)
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_dubonly.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: g)
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([]))
@@ -2822,7 +2806,6 @@ def test_an_anchored_episode_records_nothing(tmp_path, monkeypatch):
     )
     g = glossary.load_dict({"show": "Frieren"})
     monkeypatch.setenv("CONFIG_DIR", str(tmp_path))
-    monkeypatch.setattr(repair_targets, "REPAIR_UNANCHORED", False)
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_anchored.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: g)
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, 2.0, "the official sub")]))
@@ -2876,7 +2859,6 @@ def test_an_unanchored_card_still_ships_a_stored_human_correction(tmp_path, monk
     )
     store = _store("I saw spondum", "I saw Spandam", "correct", text="I saw Spandam.")
     monkeypatch.setattr(decisions, "decisions_for", lambda *a, **k: (store, "Show"))
-    monkeypatch.setattr(repair_targets, "REPAIR_UNANCHORED", False)
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_rescue_noref.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: gl(names=["Spandam"]))
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([]))  # no anchor at all
@@ -2908,7 +2890,6 @@ def test_a_rescued_correction_too_wide_for_one_line_ships_as_two_cues(tmp_path, 
     )
     store = _store("I saw spondum", "I saw Spandam", "correct", text=full_text)
     monkeypatch.setattr(decisions, "decisions_for", lambda *a, **k: (store, "Show"))
-    monkeypatch.setattr(repair_targets, "REPAIR_UNANCHORED", False)
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_rescue_split.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: gl(names=["Spandam"]))
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([]))  # no anchor -> the skip branch
@@ -2939,7 +2920,6 @@ def test_a_rescued_correction_that_cannot_be_rendered_is_still_refused(tmp_path,
     too_long = "I saw Spandam standing right over there by the gate and he was not alone at all, not then, not ever."
     store = _store("I saw spondum", "I saw Spandam", "correct", text=too_long)
     monkeypatch.setattr(decisions, "decisions_for", lambda *a, **k: (store, "Show"))
-    monkeypatch.setattr(repair_targets, "REPAIR_UNANCHORED", False)
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_rescue_unfit.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: gl(names=["Spandam"]))
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([]))
@@ -2971,7 +2951,6 @@ def test_a_skipped_card_a_human_ruled_on_is_never_silent(tmp_path, monkeypatch):
     )
     store = _store("I saw spondum", "I saw Spandam", "reject")
     monkeypatch.setattr(decisions, "decisions_for", lambda *a, **k: (store, "Show"))
-    monkeypatch.setattr(repair_targets, "REPAIR_UNANCHORED", False)
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_owed.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: gl(names=["Spandam"]))
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([]))
@@ -3003,7 +2982,6 @@ def test_a_forced_verdict_on_a_skipped_card_still_ships(tmp_path, monkeypatch):
     )
     store = _store("Hammy Rat Network is online!", "Hammy-Rat Network is online!", "force")
     monkeypatch.setattr(decisions, "decisions_for", lambda *a, **k: (store, "Show"))
-    monkeypatch.setattr(repair_targets, "REPAIR_UNANCHORED", False)
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_forced.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: gl(names=[]))
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([]))
@@ -3030,7 +3008,6 @@ def test_an_accept_verdict_on_a_skipped_card_is_owed_not_guessed(tmp_path, monke
     )
     store = _store("I saw spondum", "I saw Spandam", "accept")
     monkeypatch.setattr(decisions, "decisions_for", lambda *a, **k: (store, "Show"))
-    monkeypatch.setattr(repair_targets, "REPAIR_UNANCHORED", False)
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_accept.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: gl(names=["Spandam"]))
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([]))
@@ -3064,10 +3041,9 @@ def test_an_approval_orphaned_by_a_new_proposal_is_queued_not_silent(tmp_path, m
     # The human approved the OLD model's wording; the new model proposes something else.
     store = _store("I saw spondum", "I saw Spandam", "accept")
     monkeypatch.setattr(decisions, "decisions_for", lambda *a, **k: (store, "Show"))
-    monkeypatch.setattr(repair_targets, "REPAIR_UNANCHORED", True)
     monkeypatch.setattr(repair, "llm", lambda *a, **k: "I saw Spandine")
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_stale.mkv"))
-    monkeypatch.setattr(repair, "glossary_for", lambda video: gl(names=["Spandam", "Spandine"]))
+    monkeypatch.setattr(repair, "glossary_for", lambda video: {**gl(names=["Spandam", "Spandine"]), "unanchored_repair": True})
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([]))
 
     assert repair.process(conf_path) == "repaired"
@@ -3096,10 +3072,9 @@ def test_a_superseded_rejection_is_not_flagged_as_stale(tmp_path, monkeypatch):
     )
     store = _store("I saw spondum", "I saw Spandam", "reject")
     monkeypatch.setattr(decisions, "decisions_for", lambda *a, **k: (store, "Show"))
-    monkeypatch.setattr(repair_targets, "REPAIR_UNANCHORED", True)
     monkeypatch.setattr(repair, "llm", lambda *a, **k: "I saw Spandine")
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_superseded.mkv"))
-    monkeypatch.setattr(repair, "glossary_for", lambda video: gl(names=["Spandam", "Spandine"]))
+    monkeypatch.setattr(repair, "glossary_for", lambda video: {**gl(names=["Spandam", "Spandine"]), "unanchored_repair": True})
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([]))
 
     assert repair.process(conf_path) == "repaired"
@@ -3125,7 +3100,6 @@ def test_a_first_run_with_no_anchor_says_so_loudly(tmp_path, monkeypatch, capsys
         stem + repair.SRT_SUFFIX,
         [{"start": 0.0, "end": 2.0, "text": "garbled line", "avg_logprob": -0.9, "no_speech_prob": 0.1}],
     )
-    monkeypatch.setattr(repair_targets, "REPAIR_UNANCHORED", False)
     monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep_first_run.mkv"))
     monkeypatch.setattr(repair, "glossary_for", lambda video: gl())
     monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([]))

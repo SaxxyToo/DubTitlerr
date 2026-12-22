@@ -50,9 +50,3 @@ def test_a_stored_bare_string_still_loads_as_a_candidate_less_item():
     assert item["reason"] == "low-confidence" and item["canonical"] == ""
     decisions, no_match = ga.review_groups(g)
     assert [i["term"] for i in decisions] == ["Raftel"] and no_match == []
-
-
-def test_no_candidate_still_flags_no_match_as_before(monkeypatch):
-    monkeypatch.setenv("VERIFY_QUEUE_NO_MATCH", "1")
-    out = gv.apply_results({"show": "S", "names": ["X"], "phrases": []}, {"X": {"canonical": "", "confidence": "low"}})
-    assert out["flagged"]["X"] == "no-match"

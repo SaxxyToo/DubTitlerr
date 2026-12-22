@@ -217,25 +217,6 @@ def end_run(rep, backend=None):
     return rep
 
 
-def refusal_exit(rep):
-    """VERIFY_REFUSE_EXIT=1 (default off): a run refused for its backend ends with a final 'REFUSED' line and exit status 2, so a
-    wrapper that only looks at the status notices it. Unset, a refusal exits 0 like every other no-op of this stage."""
-    note = rep.get("note", "") if isinstance(rep, dict) else ""
-    if os.environ.get("VERIFY_REFUSE_EXIT") == "1" and note.startswith("refused:"):
-        log(f"REFUSED: {note[len('refused:') :].strip()}")
-        sys.exit(2)
-
-
-def tag_failure_exit(rep):
-    """--tag-arcs exits 0 whatever happened (the `note` field in the logged JSON is the signal), unless VERIFY_REFUSE_EXIT=1:
-    then a load failure, an unresolved wiki or a failed write ends with a final 'TAG-ARCS FAILED' line and status 2. An empty
-    or partial arc, a show with no arcs and a soft stop are not failures."""
-    note = rep.get("note", "") if isinstance(rep, dict) else ""
-    if os.environ.get("VERIFY_REFUSE_EXIT") == "1" and note.startswith(("load-failed", "wiki unresolved", "write-failed")):
-        log(f"TAG-ARCS FAILED: {note}")
-        sys.exit(2)
-
-
 def worker_count():
     """Concurrent adjudications in verify(): VERIFY_WORKERS for the local backends (as always); VERIFY_DECISION_WORKERS
     (default 1) for the decision backend, whose provider meters requests and rate-limits per key."""
@@ -381,16 +362,9 @@ def backend_identity(backend: str | None, kind: str) -> dict:
     return ident
 
 
-def journal_enabled(stage: str) -> bool:
-    flag = "VERIFY_NO_JOURNAL" if stage == "verify" else "ACQUIRE_NO_CACHE"
-    return not os.environ.get(flag)
-
-
 def open_verify_journal(show: str, read: bool = True):
-    """The verify stage's journal for ``show`` (under WIKI_CACHE_DIR), or None with VERIFY_NO_JOURNAL=1. ``read=False`` (--force)
-    never serves a stored answer but still writes the fresh ones."""
-    if not journal_enabled("verify"):
-        return None
+    """The verify stage's journal for ``show`` (under WIKI_CACHE_DIR). ``read=False`` (--force) never
+    serves a stored answer but still writes the fresh ones."""
     name = re.sub(r"[^A-Za-z0-9]+", "_", show) + ".verify.journal.jsonl"
     return adjudication_journal.Journal(os.path.join(CACHE_DIR, name), "verify", read=read)
 
@@ -493,94 +467,6 @@ def auto_writes(term: str, canon: str) -> bool:
 _gate_noop_logged = False
 
 
-def arc_universe(gloss: dict):
-    """The titles of every arc the glossary knows (casefolded), or None when the gate does not apply.
-
-    VERIFY_ARC_GATE=1 (default off) turns the gate on; it is a NO-OP, said once in the log, for a glossary without arc titles
-    (never tagged, or a show whose seasons carry no arc). The titles are stored in the glossary by tag_arcs, so applying
-    results needs no network.
-
-    The gate turns on only when the stored evidence is whole: every stored arc has a coverage record (older glossaries do not:
-    run --tag-arcs again), no arc's redirect step is unfinished, and no arc of the show is missing. Missing includes an arc below
-    ARC_MIN_TITLES titles (default 10) and an arc the wiki has no "<arc> Arc" page for. For One Pace that means the gate CANNOT
-    turn on as things stand: `Gaimon`, `The Adventures of Buggy's Crew`, `The Adventures of the Straw Hats` and `The Trials of
-    Koby-Meppo` are not arcs, and `Water Seven` is the page "Water 7 Arc". A human closes the gap per glossary, never in code:
-    `arc_aliases` ({"Water Seven": "Water 7"}) names the wiki page to fetch for a season's arc, and `arc_waived` (["Gaimon"])
-    lists seasons that are accepted as covered by the other arcs. Measured offline, the gate on top of nothing blocks 45 of 119
-    wrong audited writes and 8 of 42 correct ones, less than the common-word guard: weigh it on top of that guard.
-
-    Not gated: acquire's own writes never consult this universe; the gate covers verify's auto-writes only.
-
-    debt: this is the 'first' use of the tags (a hard gate on auto-WRITES). The 'second' -- tag-derived confidence for
-    episodes with no fansub anchor -- would also read this universe; it is deliberately not built (revisit when unanchored
-    repair has a measured need for it)."""
-    global _gate_noop_logged
-    if os.environ.get("VERIFY_ARC_GATE") != "1":
-        return None
-    stored = gloss.get("arc_titles") or {}
-    coverage = gloss.get("arc_coverage")
-    # An arc whose season is gone is marked stale by tag_arcs and left out; a stored arc with no record at all was tagged by an
-    # older version.
-    stale = {a for a, c in (coverage or {}).items() if isinstance(c, dict) and c.get("stale")}
-    # A whole-wiki scope holds every page verify could propose, so as evidence it would pass everything: kept out of the universe.
-    whole = {a for a, c in (coverage or {}).items() if isinstance(c, dict) and c.get("rung") == "whole_wiki"}
-    titles = {t.casefold() for a, ts in stored.items() if a not in stale and a not in whole for t in ts}
-    coverage_ok = isinstance(coverage, dict) and all(a in coverage for a in stored)
-    if titles and not coverage_ok:
-        # Tagged by an older version (phase 8 recorded no coverage; its titles may come from a partial or raw-link fetch).
-        if not _gate_noop_logged:
-            _gate_noop_logged = True
-            log("VERIFY_ARC_GATE is on but this glossary was tagged by an older version: run glossary_verify --tag-arcs again")
-        return None
-    unfinished = sorted(a for a, c in (coverage or {}).items() if isinstance(c, dict) and c.get("redirects") is False)
-    if titles and unfinished:
-        # Without the redirect targets a correct canonical (Ace -> Portgas D. Ace) is outside the universe: not trustworthy yet.
-        if not _gate_noop_logged:
-            _gate_noop_logged = True
-            log(f"VERIFY_ARC_GATE is on but the redirect step is unfinished for: {', '.join(unfinished)}: the gate does nothing")
-        return None
-    floor = arc_min_titles()
-    tiny = sorted(
-        a
-        for a, c in (coverage or {}).items()
-        if isinstance(c, dict)
-        and not c.get("waived")
-        and not c.get("stale")
-        and c.get("rung") != "whole_wiki"
-        and isinstance(c.get("titles"), int)
-        and c["titles"] < floor
-    )
-    if titles and tiny:
-        # ARC_MIN_TITLES is rechecked here, against the stored counts, so changing it needs no new --tag-arcs.
-        if not _gate_noop_logged:
-            _gate_noop_logged = True
-            log(f"VERIFY_ARC_GATE is on but these arcs have fewer than {floor} titles (ARC_MIN_TITLES): {', '.join(tiny)}")
-        return None
-    missing = gloss.get("arc_titles_missing") or []
-    if titles and missing:
-        # Partial evidence blocks names that belong only to the arcs without titles: the gate stays a no-op until every arc
-        # of the show has stored titles (tag_arcs records the ones that do not in `arc_titles_missing`).
-        if not _gate_noop_logged:
-            _gate_noop_logged = True
-            log(f"VERIFY_ARC_GATE is on but these arcs have no stored titles: {', '.join(missing)}: the gate does nothing")
-        return None
-    if not titles:
-        if not _gate_noop_logged:
-            _gate_noop_logged = True
-            if whole & set(stored):
-                log(
-                    "VERIFY_ARC_GATE is on but this glossary has only a whole-wiki scope "
-                    "(it would pass everything): the gate does nothing"
-                )
-            else:
-                log(
-                    "VERIFY_ARC_GATE is on but this glossary has no arc titles "
-                    "(run glossary_verify --tag-arcs): the gate does nothing"
-                )
-        return None
-    return titles
-
-
 def _common_word_block(blocked: int) -> dict:
     """The report's common_word block: the count, plus wordlist='missing' when the configured word list could not be read."""
     from dubtitlerr.glossary import glossary
@@ -591,8 +477,8 @@ def _common_word_block(blocked: int) -> dict:
     return block
 
 
-def write_decision(term: str, canon: str, universe) -> str:
-    """'write', 'respelling', 'common-word', or 'not-in-arc-pages'. ONE place for apply_results and the report's counts.
+def write_decision(term: str, canon: str) -> str:
+    """'write', 'respelling' or 'common-word'. ONE place for apply_results and the report's counts.
 
     Check order:
       1. Not an expansion (is_expansion / whole-word guard) -> 'respelling'.
@@ -600,11 +486,7 @@ def write_decision(term: str, canon: str, universe) -> str:
          in LOWERCASE
          (glossary.is_ordinary_word: 'castle', 'government' yes; 'Hancock', 'Rayleigh', which wamerican spells capitalised,
          no) -> 'common-word', flagged for review, nothing deleted (a reviewer's 'y' in glossary_acquire --review writes it).
-         The one exception is VERIFY_COMMON_WORD_ARC_RESCUE=1 (default off, and it needs VERIFY_ARC_GATE=1: the universe
-         exists only with the gate) with the canonical in the arc universe: the arc page wins and the write goes on.
-         Off by default because it is measured to let back 58 of the 99 wrong writes the guard blocks.
-      3. VERIFY_ARC_GATE=1 AND canonical not in the arc universe -> 'not-in-arc-pages'.
-      4. Otherwise -> 'write'."""
+      3. Otherwise -> 'write'."""
     if not auto_writes(term, canon):
         return "respelling"
     # Common-word guard.
@@ -612,22 +494,8 @@ def write_decision(term: str, canon: str, universe) -> str:
         from dubtitlerr.glossary import glossary
 
         if glossary.is_ordinary_word(term):
-            rescued = (
-                os.environ.get("VERIFY_COMMON_WORD_ARC_RESCUE") == "1" and universe is not None and canon.casefold() in universe
-            )
-            if not rescued:
-                return "common-word"
-    if universe is not None and canon.casefold() not in universe:
-        return "not-in-arc-pages"
+            return "common-word"
     return "write"
-
-
-def queue_no_match() -> bool:
-    """VERIFY_QUEUE_NO_MATCH (default '0'; '1' is the legacy behaviour): whether a term the model found NO candidate for is put in
-    the review queue (`flagged`). '0' (the default) leaves it out: it is still recorded in `verified` and counted in the report
-    (`no_match`), but a human has no candidate to accept or reject, so queueing it only buries the entries that carry a
-    decision (measured on a One Pace rebuild: 578 of 687 flags). Entries already stored stay as they are. Read per call."""
-    return os.environ.get("VERIFY_QUEUE_NO_MATCH", "0") == "1"
 
 
 def is_no_match(adj) -> bool:
@@ -696,7 +564,6 @@ def apply_results(gloss: dict, results: dict) -> dict:
     names, phrases = g.setdefault("names", []), g.setdefault("phrases", [])
     verified = set(g.get("verified", []))
     flagged = dict(g.get("flagged", {}))
-    universe = arc_universe(gloss)
     for term, adj in results.items():
         verified.add(term)
         adj, _bad = clean_adjudication(adj)
@@ -710,7 +577,7 @@ def apply_results(gloss: dict, results: dict) -> dict:
             # module, so a top-level import is a hard cycle (ImportError on the
             # acquire-first order only -- verify-first appears to work, which is exactly
             # how it would reach production unnoticed).
-            decision = write_decision(term, canon, universe)
+            decision = write_decision(term, canon)
             if decision == "write" and _glossary().approval_required():
                 flagged[term] = _glossary().proposal(canon)  # #450: the expansion waits for a person
             elif decision == "write":
@@ -726,9 +593,8 @@ def apply_results(gloss: dict, results: dict) -> dict:
             if conf == "low" and canon:
                 # A candidate to accept or reject: a decision, so it keeps the candidate (older files hold the bare string).
                 flagged[term] = {"reason": "low-confidence", "canonical": canon}
-            elif queue_no_match():
-                flagged[term] = "no-match"
-            # else VERIFY_QUEUE_NO_MATCH=0: the term is verified and counted, but there is nothing to accept or reject
+            # else no candidate at all: verified and counted (`no_match`), but not queued, because there is nothing to accept or
+            # reject (measured on a One Pace rebuild: 578 of 687 flags were these). Entries already stored stay as they are.
     g["verified"] = sorted(verified)
     if flagged:
         g["flagged"] = flagged
@@ -1004,71 +870,17 @@ def resolve_wiki(title: str, override: str | None = None) -> str | None:
     return None
 
 
-def arc_categories_checked(wiki_api: str, arc: str) -> tuple[list[str], bool]:
-    """Category pages that scope an arc, DISCOVERED rather than guessed, and whether the search itself succeeded.
-
-    S-2. Arc category naming is not uniform and cannot be derived from the arc name:
-    measured 2026-08-26 on the One Piece wiki, `Category:Dressrosa Arc` does not exist,
-    while `Dressrosa Residents`, `Dressrosa Locations` and `Dressrosa Saga Antagonists` do.
-    A search of namespace 14 finds whatever that wiki actually calls them.
-
-    Non-canon categories are excluded: this feeds canonical spellings, and `Non-Canon
-    Dressrosa Residents` is exactly the material that must not become one.
-
-    The list is [] on any failure; the flag is what tells a FAILED search from the [S-7] signal -- a `season.nfo` title that
-    is not an arc at all (`Gaimon` is a character) finds no arc categories, and the caller must degrade rather than tag from
-    some unrelated page's cast."""
-    arc = wiki_arc_name(arc)
-    url = wiki_api + "?action=query&list=search&srnamespace=14&srlimit=25&format=json&srsearch=" + urllib.parse.quote(arc)
-    try:
-        resp = _http_json(url)
-    except Exception:  # noqa: BLE001
-        return [], False
-    out = []
-    for hit in resp.get("query", {}).get("search", []):
-        title = hit.get("title", "")
-        low = title.lower()
-        if "non-canon" in low:
-            continue
-        # Episode/Chapter/Volume categories hold NUMBERED PAGES, not names. Measured
-        # 2026-08-26: including `Dressrosa Arc Episodes` and `Arc Chapters` took the union
-        # from 96 entries to 294, the excess being `Episode 629`-shaped noise.
-        if any(w in low for w in ("episode", "chapter", "volume")):
-            continue
-        if arc.lower() in low:
-            out.append(title)
-    return out, True
-
-
-_LINK_NAMESPACES = frozenset(
-    "category file image media template help special user talk project portal forum blog thread board w wikipedia wikia c".split()
-)
-
-
-def _extract_links(wt: str, normalise: bool = False) -> set[str]:
+def _extract_links(wt: str) -> set[str]:
     """[[...]] links from wikitext, templates/refs stripped, non-entity links dropped
     (Category:/File:/Image:/w: namespaces, lowercase-first, bare Chapter/Episode/Volume
-    N). Shared by arc_page_links_checked (whole page) and plot_section_links (one section) so
-    the filter cannot drift between them.
-
-    ``normalise`` (the ARC stage only; plot_section_links keeps the old filter so acquire's per-episode admission is
-    unchanged) turns a link into the page title MediaWiki would open: a ``#fragment`` is dropped ([[Trafalgar Law#Wano|Law]] ->
-    Trafalgar Law), ``_`` is a space, the first letter is upper-cased instead of dropping a lowercase-first link
-    ([[whitebeard]] -> Whitebeard), and links into other namespaces/interwikis are dropped by name. The verify gate compares
-    these titles with verify's own canonicals (wiki page titles), so the stored form must be the title form."""
+    N)."""
     for _ in range(4):  # nested templates
         wt = re.sub(r"\{\{[^{}]*\}\}", " ", wt)
     wt = re.sub(r"<ref[^>]*>.*?</ref>", " ", wt, flags=re.S)
     wt = re.sub(r"<[^>]+>", " ", wt)
     out = set()
-    pattern = r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]" if normalise else r"\[\[([^\]|#]+)(?:\|[^\]]*)?\]\]"
-    for link in re.findall(pattern, wt):
+    for link in re.findall(r"\[\[([^\]|#]+)(?:\|[^\]]*)?\]\]", wt):
         link = link.strip()
-        if normalise:
-            link = re.sub(r"\s+", " ", link.replace("_", " ")).strip()
-            if link.partition(":")[0].strip().lower() in _LINK_NAMESPACES and ":" in link:
-                continue
-            link = link[:1].upper() + link[1:]
         if not link or link[:1].islower():
             continue
         if link.startswith(("Category:", "File:", "Image:", "w:")):
@@ -1194,107 +1006,6 @@ def episode_page_titles(wiki_api: str, show_key: str, page_titles: list[str]) ->
     return union, resolved, failed
 
 
-def arc_page_links_checked(wiki_api: str, arc: str) -> tuple[set[str], bool]:
-    """Entities linked from the arc page's PROSE, and whether the page was read.
-
-    The primary arc source, because categories provably miss the leads: measured
-    2026-08-26, neither `Rebecca` nor `Kyros` -- the arc's two most-mentioned characters --
-    appears in any `Dressrosa *` category. Rebecca is filed under `Riku Family` and
-    `Former Princesses`, which no arc-name search can reach.
-
-    Read from the wikitext with templates and refs stripped, NOT from `prop=links`: that
-    API returns the page's navboxes too, which on this wiki means 500 alphabetical
-    franchise-wide entries (`100% Island`, `Abdullah`, ...) and is unusable as an arc
-    signal. Verified 2026-08-26.
-
-    Links are normalised to page titles (see _extract_links). A page that does not exist (the API's `missingtitle`) is a
-    COMPLETE empty answer; any other failure is not, and the flag says so. Never raises; this runs inside the sweep."""
-    url = wiki_api + "?action=parse&prop=wikitext&format=json&page=" + urllib.parse.quote(wiki_arc_name(arc) + " Arc")
-    # ONLY the "<arc> Arc" page. Falling back to the bare title resolves a page that is not
-    # an arc at all and harvests its links: measured 2026-08-26, `Gaimon` -- a season.nfo
-    # title that names a CHARACTER -- returned 48 entities that way, which [S-7] requires be
-    # treated as no resolution rather than a plausible-looking cast.
-    try:
-        resp = _http_json(url)
-    except Exception:  # noqa: BLE001
-        return set(), False
-    try:
-        wt = resp["parse"]["wikitext"]["*"]
-    except (KeyError, TypeError):
-        missing = isinstance(resp, dict) and (resp.get("error") or {}).get("code") == "missingtitle"
-        return set(), bool(missing)
-    return _extract_links(wt, normalise=True), True
-
-
-CATEGORY_PAGE_CAP = 6  # pages of 500 per category (3,000 titles), far above the 96 measured for Dressrosa
-
-
-def fetch_arc_titles_checked(wiki_api: str, arc: str) -> tuple[set[str], bool]:
-    """(titles, complete): every ns0 page belonging to an arc, unioned across its categories, and whether the fetch was whole.
-
-    COMPLETE means the arc page was read (or does not exist), the category search succeeded, and every category was listed to
-    its end: no request failed and no listing was cut at CATEGORY_PAGE_CAP. A partial result is returned for logging but must
-    never be cached or stored -- it would stay the show's universe for a whole cache TTL and block every name it missed.
-
-    Members come back paged, so continuation is followed -- a truncated union would silently under-tag an arc, which is worse
-    than not tagging it at all because the gap would be invisible. Never raises: this runs inside the sweep."""
-    titles, complete = arc_page_links_checked(wiki_api, arc)
-    cats, ok = arc_categories_checked(wiki_api, arc)
-    complete = complete and ok
-    for cat in cats:
-        cont = None
-        for page in range(CATEGORY_PAGE_CAP):
-            url = (
-                wiki_api
-                + "?action=query&list=categorymembers&cmnamespace=0&cmlimit=500&format=json&cmtitle="
-                + urllib.parse.quote(cat)
-            )
-            if cont:
-                url += "&cmcontinue=" + urllib.parse.quote(cont)
-            try:
-                resp = _http_json(url)
-            except Exception:  # noqa: BLE001
-                complete = False
-                break
-            titles |= {m["title"] for m in resp.get("query", {}).get("categorymembers", [])}
-            cont = resp.get("continue", {}).get("cmcontinue")
-            if not cont:
-                break
-            if page == CATEGORY_PAGE_CAP - 1:
-                complete = False  # still more to list: truncated
-    return titles, complete
-
-
-REDIRECT_MAX_CHUNKS = 20  # 50 titles per call: an arc beyond 1,000 links leaves the rest unresolved rather than looping
-
-
-def redirect_targets(wiki_api: str, titles) -> tuple[dict[str, str], bool]:
-    """({title: redirect target}, complete) for the titles that are redirects: one call per chunk of <=50, at most
-    REDIRECT_MAX_CHUNKS. A chunk that fails or answers with an API error is skipped and the flag turns False; so does a title list
-    longer than the cap reads. The caller keeps the plain titles either way."""
-    items = sorted(titles)
-    out: dict[str, str] = {}
-    complete = len(items) <= REDIRECT_MAX_CHUNKS * 50
-    for k in range(0, min(len(items), REDIRECT_MAX_CHUNKS * 50), 50):
-        url = wiki_api + "?action=query&redirects=1&format=json&titles=" + urllib.parse.quote("|".join(items[k : k + 50]))
-        try:
-            resp = _http_json(url)
-        except Exception:  # noqa: BLE001
-            complete = False
-            continue
-        # A MediaWiki API error arrives as HTTP 200 with an `error` object and no `query`: that chunk did not come back, whatever
-        # an empty redirect list would have meant. A reply that is not an object, or whose `query` is not one, is malformed too.
-        # (A reply with a query and no `redirects` is the valid "nothing redirects".)
-        query = resp.get("query", {}) if isinstance(resp, dict) and "error" not in resp else None
-        if not isinstance(query, dict):
-            complete = False
-            continue
-        for r in query.get("redirects", []):
-            if r.get("from") and r.get("to"):
-                out[r["from"]] = r["to"]
-    return out, complete
-
-
 def fetch_titles(wiki_api: str, show_key: str) -> list[str]:
     """Cached main-namespace (ns=0) page-title list for the wiki."""
     os.makedirs(CACHE_DIR, exist_ok=True)
@@ -1329,351 +1040,6 @@ def fetch_titles(wiki_api: str, show_key: str) -> list[str]:
 
 
 _STOPPED = object()  # _one's marker for a term skipped by the soft stop (None is "could not be adjudicated")
-
-
-# ---- arc tagging (GLOSSARY_ARC_TAGS) -----------------------------------------------------------------------------------------
-# [S-11]/[S-5]: ONE arc fetch per distinct arc serves both consumers -- the tags repair weights its prompt by, and the arc
-# titles the verify gate (VERIFY_ARC_GATE) checks writes against. Nothing here runs unless gen_loop's GLOSSARY_ARC_TAGS=1
-# step or `glossary_verify.py <glossary> --tag-arcs <show dir>` asks for it.
-
-
-# SEAM -- feeding the same store from wiki_scope.py (design only, nothing here is built for it). A show with no arcs (Naruto-like
-# seasons, or one whole-wiki scope) cannot use tag_arcs as it stands. What must change first:
-#  1. Coverage per writer, not one global list: store per scope {"kind": "arc"|"season"|"wiki", "expected": true, "titles": n,
-#     "complete": bool, "redirects": bool, "source": "tag_arcs"|"wiki_scope"} in arc_coverage, and COMPUTE missing inside
-#     arc_universe (expected scopes without complete titles, across writers) instead of storing arc_titles_missing, which
-#     tag_arcs recomputes from season.nfo on every run and would clobber, and which "no arcs" never clears.
-#  2. arc_universe must use only kind in ("arc", "season"): a whole-wiki scope makes the universe the whole wiki, so the gate
-#     would pass everything while reporting arc_gate.blocked 0. With only a "wiki" scope it is a logged no-op.
-#  3. arc_tags are per arc name and repair weights by glossary.arc_for(video): a "wiki" scope must NOT call tag_names_by_arc
-#     (every name tagged for no episode), and a "season" scope key must equal what arc_for returns for that season's videos
-#     (test the round trip arc_for(path) -> scope key -> arc_tags).
-#  4. Namespace the stored keys ("arc:Dressrosa", "wiki:*") or use separate top-level keys, so one writer's titles can never make
-#     the other's coverage look complete; both writers keep the version-2 cache document and the complete-only rule.
-
-
-def arcs_in_show(show_dir: str) -> list[str]:
-    """The distinct arc names of the show's seasons: every directory under ``show_dir`` holding a season.nfo, read with
-    glossary.arc_for (the repair stage's own resolver). Sorted; [] when there are none."""
-    from dubtitlerr.glossary import glossary
-
-    arcs = set()
-    for root, _dirs, files in os.walk(show_dir):
-        if "season.nfo" in files:
-            arc = glossary.arc_for(os.path.join(root, "season"))
-            if arc:
-                arcs.add(arc)
-    return sorted(arcs)
-
-
-_config_logged: set = set()
-
-
-def _config(gloss: dict, key: str, kind):
-    """gloss[key] as a ``kind`` (list or dict), or an empty one -- logging ONCE per key when it has the wrong type. A bare string
-    for a list key is a one-item list (arc_waived: "Gaimon")."""
-    value = gloss.get(key)
-    if value is None:
-        return kind()
-    if kind is list and isinstance(value, str):
-        return [value]
-    if isinstance(value, kind):
-        return value
-    if key not in _config_logged:
-        _config_logged.add(key)
-        log(f"arc tags: {key} must be a {'list of arc names' if kind is list else 'mapping of arc to wiki page'}; ignored")
-    return kind()
-
-
-def wiki_arc_name(arc: str) -> str:
-    """The arc name to ask the WIKI for: a trailing parenthetical is dropped ('Wano (WIP)' -> 'Wano'). One Pace marks unfinished
-    seasons that way in season.nfo, but the wiki's page is 'Wano Arc' and its categories 'Wano ...'. Only a trailing one, and
-    never down to nothing; the stored key stays what glossary.arc_for returns."""
-    bare = re.sub(r"\s*\([^()]*\)\s*$", "", arc).strip()
-    return bare or arc
-
-
-ARC_CACHE_VERSION = 2  # v1 (5722bb2) entries may be partial or hold raw links: never served
-
-
-def arc_min_titles() -> int:
-    """ARC_MIN_TITLES (default 10; the smallest real One Piece arc, Orange Town, has 38): an arc with fewer stored titles counts
-    as missing, because a one-title 'arc' (Fishman Island resolving to a stub page) would block its whole cast."""
-    try:
-        return max(0, int(os.environ.get("ARC_MIN_TITLES", "10")))
-    except ValueError:
-        return 10
-
-
-def _arc_cache_path(show_key: str) -> str:
-    return os.path.join(CACHE_DIR, re.sub(r"[^A-Za-z0-9]+", "_", show_key) + "_arcs.json")
-
-
-def fetch_arc_titles_cached(wiki_api: str, show_key: str, arc: str) -> tuple[set[str], str, bool]:
-    """(titles, how, redirects_ok); how is 'cached' | 'fetched' | 'partial' | 'empty'.
-
-    One JSON cache file per show, each arc WIKI_TTL-gated. Only a COMPLETE, non-empty result whose redirect step also finished
-    is cached (the rules of fetch_episode_titles, plus completeness): 'empty' -- a non-arc title [S-7] -- and 'partial' -- a
-    request failed or a listing was cut, see fetch_arc_titles_checked -- are returned without titles and asked again next
-    time. The titles include each link's redirect target (Ace -> Portgas D. Ace), resolved once per arc here; if that step fails
-    the plain links are kept and the result is simply not cached, so the next pass resolves them."""
-    path = _arc_cache_path(show_key)
-    try:
-        doc = json.load(open(path))  # noqa: SIM115
-    except (OSError, ValueError):
-        doc = {}
-    arcs = doc.get("arcs", {}) if doc.get("api") == wiki_api and doc.get("v") == ARC_CACHE_VERSION else {}
-    entry = arcs.get(arc)
-    if entry and (time.time() - entry.get("fetched_at", 0)) < WIKI_TTL:
-        return set(entry["titles"]), "cached", True
-    titles, complete = fetch_arc_titles_checked(wiki_api, arc)
-    if not complete:
-        return set(), "partial", False
-    if not titles:
-        return set(), "empty", False
-    targets, redirects_ok = redirect_targets(wiki_api, titles)
-    titles = titles | set(targets.values())
-    if redirects_ok:
-        arcs[arc] = {"fetched_at": time.time(), "titles": sorted(titles)}
-        try:
-            os.makedirs(CACHE_DIR, exist_ok=True)
-            json.dump({"v": ARC_CACHE_VERSION, "api": wiki_api, "arcs": arcs}, open(path, "w"))  # noqa: SIM115
-        except OSError:
-            pass  # a cache that cannot be written costs a refetch, nothing more
-    return titles, "fetched", redirects_ok
-
-
-# SxxExx, also S01E01E02 / S01E01-E02 / S01E01-E02-E03: every episode of a multi-episode file counts (a range written
-# S01E01-03 is not recognised: only the first episode is read).
-_MULTI_EPISODE = re.compile(r"[Ss](\d+)[Ee](\d+)((?:[-_ ]?[Ee]\d+)*)")
-
-
-def scopes_in_show(cfg: dict, show_dir: str) -> list[dict]:
-    """The wiki scopes a show with a wiki_scope config needs: [{key, season, episodes, video}].
-
-    whole_wiki is ONE scope, key 'scope:whole_wiki:all'. arc_index / season_page are one per library season, key
-    'scope:<rung>:<season>', with the season's episode numbers; both come from the SxxExx tag in the video file names (the same
-    way arcs_in_show finds seasons from season.nfo). Keys are namespaced so they can never collide with an arc name.
-
-    debt: a library whose files carry no SxxExx tag (absolute numbering in plain names, or no tag at all) cannot be mapped to
-    seasons or episodes, so arc_index / season_page get NO scopes for it; whole_wiki still works. Revisit if such a show needs
-    an arc index (e.g. read an absolute number from the name, or from the .nfo 'Covers anime episode(s)' line)."""
-    from dubtitlerr.core import common
-
-    rung = cfg.get("rung")
-    if rung == "whole_wiki":
-        return [{"key": "scope:whole_wiki:all", "season": None, "episodes": None, "video": None}]
-    named = {str(k) for key in ("season_parts", "season_offsets") if isinstance(cfg.get(key), dict) for k in cfg[key]}
-    seasons: dict[int, dict] = {}
-    for root, _dirs, files in os.walk(show_dir):
-        for name in sorted(files):
-            if not name.lower().endswith(common.VIDEO_EXTS):
-                continue
-            m = _MULTI_EPISODE.search(name)
-            if not m:
-                continue
-            s = int(m.group(1))
-            if s == 0 and "0" not in named:
-                continue  # S00 specials sit in no part of an index page: skipped unless the config names season 0
-            entry = seasons.setdefault(s, {"episodes": set(), "video": os.path.join(root, name)})
-            entry["episodes"].update([int(m.group(2)), *(int(x) for x in re.findall(r"[Ee](\d+)", m.group(3)))])
-    return [
-        {"key": f"scope:{rung}:{s}", "season": s, "episodes": sorted(v["episodes"]), "video": v["video"]}
-        for s, v in sorted(seasons.items())
-    ]
-
-
-def _scope_cache_key(cfg: dict, scope: dict) -> str:
-    import hashlib
-
-    digest = hashlib.sha1(json.dumps([cfg, scope["episodes"]], sort_keys=True, default=str).encode()).hexdigest()[:10]
-    return f"{scope['key']}|{digest}"
-
-
-def fetch_scope_cached(cfg: dict, scope: dict, show_key: str) -> tuple[set[str], str]:
-    """(titles, 'cached' | 'fetched' | 'incomplete') for one wiki_scope scope.
-
-    Same cache document and rules as the arcs (version 2, WIKI_TTL, only COMPLETE non-empty results cached); the entry key
-    includes a digest of the scope config and the episode list, so changing either refetches. resolve_scope's own redirect step
-    is part of 'complete'. Never raises. Every request goes through this module's _http_json, looked up at call time and
-    passed as the function itself (wiki_scope._resolve_redirects temporarily swaps that global for the function it is given,
-    so a wrapper lambda would call itself)."""
-    path = _arc_cache_path(show_key)
-    wiki = (cfg.get("wiki") or "").rstrip("/")
-    try:
-        doc = json.load(open(path))  # noqa: SIM115
-    except (OSError, ValueError):
-        doc = {}
-    arcs = doc.get("arcs", {}) if doc.get("api") == wiki and doc.get("v") == ARC_CACHE_VERSION else {}
-    ck = _scope_cache_key(cfg, scope)
-    entry = arcs.get(ck)
-    if entry and (time.time() - entry.get("fetched_at", 0)) < WIKI_TTL:
-        return set(entry["titles"]), "cached"
-    try:
-        from dubtitlerr.glossary import (
-            wiki_scope,  # inside the try: a module missing from the image is an incomplete scope, not a crash
-        )
-
-        res = wiki_scope.resolve_scope(cfg, scope["season"], scope["episodes"], http=_http_json)
-    except Exception as e:  # noqa: BLE001 -- the sweep must never fail on a wiki
-        log(f"arc tags: scope {scope['key']}: {type(e).__name__}")
-        return set(), "incomplete"
-    if not res.complete or not res.titles:
-        log(f"arc tags: scope {scope['key']} incomplete: {'; '.join(res.notes[:3]) or 'no titles'}")
-        return set(), "incomplete"
-    arcs[ck] = {"fetched_at": time.time(), "titles": sorted(res.titles)}
-    try:
-        os.makedirs(CACHE_DIR, exist_ok=True)
-        json.dump({"v": ARC_CACHE_VERSION, "api": wiki, "arcs": arcs}, open(path, "w"))  # noqa: SIM115
-    except OSError:
-        # The arc cache is memory-only this run; a failed write costs one extra wiki call next time.
-        pass
-    return res.titles, "fetched"
-
-
-def tag_arcs(gloss_path: str, show_dir: str, override: str | None = None) -> dict:
-    """tag_arcs under the glossary's lock (see glossary_lock): a busy glossary skips the stage, note 'glossary busy: tag-arcs
-    skipped'. The work is _tag_arcs."""
-    from dubtitlerr.glossary import glossary_lock
-
-    with glossary_lock.locked(gloss_path, "tag-arcs") as ok:
-        if not ok:
-            return {"note": "glossary busy: tag-arcs skipped"}
-        return _tag_arcs(gloss_path, show_dir, override)
-
-
-def _tag_arcs(gloss_path: str, show_dir: str, override: str | None = None) -> dict:
-    """Tag the glossary's names with the arcs of the show's seasons and store each arc's titles beside the tags.
-
-    Additive and idempotent: tags are only added (glossary.tag_names_by_arc), an arc's stored titles are only unioned, and an
-    unchanged glossary is not rewritten. An arc the wiki gives nothing for changes nothing [S-7], and so does an arc whose
-    fetch was PARTIAL (a request failed or a listing was cut): both are logged, never fatal, never cached, and cannot clear
-    what other arcs established. The write is atomic (glossary_acquire._write_json).
-
-    Coverage is recorded so the verify gate can tell a whole universe from a partial one: `arc_titles` (arc -> titles),
-    `arc_coverage` (arc -> {titles: n, redirects: whether the redirect step finished}) and, only while there is any,
-    `arc_titles_missing` (the show's arcs with no stored titles, or fewer than ARC_MIN_TITLES). Returns a report; never
-    raises. A pass that stops writes nothing.
-
-    Per-glossary hand-edited keys (never written by code): `arc_aliases` {season arc: wiki page name} for a season whose arc
-    page is named differently ("Water Seven" -> "Water 7"); `arc_waived` [season arcs] accepted as covered by the other arcs
-    (non-arc seasons such as "Gaimon"), which are neither fetched nor missing. Without them VERIFY_ARC_GATE cannot turn on for
-    One Pace (see arc_universe)."""
-    from dubtitlerr.glossary import glossary
-
-    try:
-        gloss = json.load(open(gloss_path))  # noqa: SIM115
-    except (OSError, ValueError) as e:
-        return {"note": f"load-failed: {e}"}
-    show = gloss.get("show") or os.path.splitext(os.path.basename(gloss_path))[0]
-    rep = {
-        "show": show, "arcs": 0, "fetched": 0, "cached": 0, "empty": 0, "partial": 0, "tiny": 0, "waived": 0,
-        "names_tagged": 0, "written": False,
-    }  # fmt: skip
-    arcs = arcs_in_show(show_dir)
-    rep["arcs"] = len(arcs)
-    cfg = _config(gloss, "wiki_scope", dict)  # shows without arc names: see wiki_scope's docstring for the shape
-    scopes = scopes_in_show(cfg, show_dir) if cfg else []
-    if cfg:
-        rep.update(scopes=len(scopes), scope_fetched=0, scope_cached=0, scope_incomplete=0)
-    if not arcs and not scopes:
-        return {**rep, "note": "no arcs"}
-    aliases = _config(gloss, "arc_aliases", dict)
-    waived = {a for a in _config(gloss, "arc_waived", list) if isinstance(a, str)}
-    to_fetch = [a for a in arcs if a not in waived]  # waived arcs need no wiki
-    api = resolve_wiki(show, override or gloss.get("wiki")) if to_fetch else None
-    if to_fetch and not api:
-        return {**rep, "note": "wiki unresolved (set a 'wiki' override)"}
-    before = json.dumps(gloss, sort_keys=True)
-    stopped = False
-    for arc in arcs:
-        if stop_requested():
-            stopped = True
-            break
-        if arc in waived:
-            rep["waived"] += 1
-            continue  # a human accepted this season as covered by the other arcs: no fetch, never missing
-        alias = aliases.get(arc)
-        fetch_name = alias if isinstance(alias, str) and alias.strip() else arc  # the wiki page to ask for; data is keyed by arc
-        titles, how, redirects_ok = fetch_arc_titles_cached(api, show, fetch_name)
-        if how in ("empty", "partial"):
-            rep[how] += 1
-            why = (
-                "partial: a request failed or a listing was cut" if how == "partial" else "not an arc, or the wiki is unreachable"
-            )
-            log(f"arc tags: no usable titles for arc {arc!r} ({why}): nothing changed for it")
-            continue
-        rep[how] += 1
-        glossary.tag_names_by_arc(gloss, arc, titles)
-        stored = gloss.setdefault("arc_titles", {})
-        stored[arc] = sorted(set(stored.get(arc, [])) | titles)
-        gloss.setdefault("arc_coverage", {})[arc] = {"titles": len(stored[arc]), "redirects": redirects_ok}
-    incomplete_scopes: set[str] = set()
-    for sc in scopes:
-        if stopped or stop_requested():
-            stopped = True
-            break
-        titles, how = fetch_scope_cached(cfg, sc, show)
-        if how == "incomplete":
-            rep["scope_incomplete"] += 1
-            incomplete_scopes.add(sc["key"])  # a stored scope from before is stale evidence now: listed missing below
-            continue  # nothing new stored for a scope that did not come back whole
-        rep[f"scope_{how}"] += 1
-        gloss.setdefault("arc_titles", {})[sc["key"]] = sorted(titles)  # replaced, not unioned: the config decides the scope
-        gloss.setdefault("arc_coverage", {})[sc["key"]] = {
-            "titles": len(titles), "kind": "scope", "rung": cfg.get("rung"), "complete": True, "redirects": True,
-        }  # fmt: skip
-        if cfg.get("rung") != "whole_wiki":
-            # Only what the existing helper tags: under the arc name glossary.arc_for gives this season's videos (that is the
-            # name repair weights by). A season with no season.nfo has none, so its names stay untagged; a whole-wiki scope
-            # tags nothing (every name would get a tag that matches no episode).
-            season_arc = glossary.arc_for(sc["video"]) if sc.get("video") else None
-            if season_arc:
-                glossary.tag_names_by_arc(gloss, season_arc, titles)
-    rep["names_tagged"] = len(gloss.get("arc_tags") or {})
-    if stopped:
-        log("stop requested: leaving arc tagging; nothing written")
-        return {**rep, "note": "stopped"}
-    stored_now = gloss.get("arc_titles") or {}
-    coverage_now = gloss.setdefault("arc_coverage", {})
-    for a in sorted(waived & set(arcs)):
-        coverage_now[a] = {"titles": len(stored_now.get(a, [])), "waived": True}
-    expected = set(arcs) | {sc["key"] for sc in scopes}
-    for a in sorted(set(stored_now) - expected):
-        coverage_now[a] = {"titles": len(stored_now[a]), "stale": True}  # its season is gone: kept, but not in the universe
-    if not coverage_now:
-        gloss.pop("arc_coverage")
-    floor = arc_min_titles()
-    whole_keys = {sc["key"] for sc in scopes if cfg.get("rung") == "whole_wiki"}
-    tiny = sorted(a for a in expected - whole_keys if a not in waived and a in stored_now and len(stored_now[a]) < floor)
-    rep["tiny"] = len(tiny)
-    for a in tiny:
-        log(f"arc tags: arc {a!r} has only {len(stored_now[a])} titles (ARC_MIN_TITLES={floor}): counted as missing")
-    # A whole-wiki scope is never in the gate's universe, so its absence cannot make the evidence partial.
-    missing = sorted(
-        ({a for a in expected if a not in waived and a not in stored_now} | set(tiny) | incomplete_scopes) - whole_keys
-    )
-    if missing:
-        gloss["arc_titles_missing"] = missing
-    else:
-        gloss.pop("arc_titles_missing", None)
-    if json.dumps(gloss, sort_keys=True) == before:
-        return rep
-    from dubtitlerr.glossary.glossary_acquire import _write_json
-
-    try:
-        _write_json(gloss_path, gloss)
-    except OSError as e:
-        try:
-            os.remove(gloss_path + ".tmp")
-        except OSError:
-            # Best effort: the `.tmp` is overwritten on the next write, and the OSError above is already logged.
-            pass
-        return {**rep, "note": f"write-failed: {e}"}
-    return {**rep, "written": True}
-
-
-tag_arcs.__doc__ = (tag_arcs.__doc__ or "") + "\n\n" + (_tag_arcs.__doc__ or "")  # the stage's documentation lives on _tag_arcs
 
 
 def verify(gloss_path: str, override: str | None = None, force: bool = False) -> dict:
@@ -1735,7 +1101,7 @@ def _verify(gloss_path: str, override: str | None = None, force: bool = False) -
     # and therefore stay pending (apply_results marks every term in it as verified); the next
     # sweep picks them up. Everything completed is written once, atomically, below.
     # Each completed answer goes to the journal the moment it exists (adjudication_journal), so a kill loses only the call in
-    # flight; a rerun reuses them and asks only what is left. Skipped when VERIFY_NO_JOURNAL=1.
+    # flight; a rerun reuses them and asks only what is left.
     journal = open_verify_journal(show, read=not force)  # --force asks again; its fresh answers still replace the stored ones
 
     def _one(t):
@@ -1789,10 +1155,8 @@ def _verify(gloss_path: str, override: str | None = None, force: bool = False) -
     # and "applied" were the same number. They no longer are: a respelling is escalated,
     # not applied, and reporting it as applied would hide the escalation entirely.
     changed = [t for t, a in results.items() if a["confidence"] == "high" and a["canonical"] and a["canonical"] != t]
-    universe = arc_universe(gloss)
-    decisions = [write_decision(t, results[t]["canonical"], universe) for t in changed]
+    decisions = [write_decision(t, results[t]["canonical"]) for t in changed]
     applied = decisions.count("write")
-    blocked = decisions.count("not-in-arc-pages")
     common_word_blocked = decisions.count("common-word")
     return {
         "show": show,
@@ -1800,8 +1164,7 @@ def _verify(gloss_path: str, override: str | None = None, force: bool = False) -
         "checked": len(done),
         "applied": applied,
         "escalated": len(changed) - applied,
-        **({"arc_gate": {"blocked": blocked, "universe": len(universe)}} if universe is not None else {}),
-        **({"no_match": sum(1 for a in results.values() if is_no_match(a))} if not queue_no_match() else {}),
+        "no_match": sum(1 for a in results.values() if is_no_match(a)),
         "common_word": _common_word_block(common_word_blocked),
         "flagged": len(new.get("flagged", {})),
         **({"archived_flags": archived["counts"]} if archived["archived"] else {}),
@@ -1826,20 +1189,9 @@ def main():
         help="re-verify all terms (ignore 'verified') and ask the model again: the adjudication journal is not read, "
         "but the fresh answers are written to it",
     )
-    ap.add_argument(
-        "--tag-arcs",
-        metavar="SHOW_DIR",
-        help="only tag the glossary's names with the arcs of SHOW_DIR's seasons (season.nfo) and store the arc titles; no verify",
-    )
     a = ap.parse_args()
-    if a.tag_arcs:
-        rep = tag_arcs(a.glossary, a.tag_arcs, a.wiki)
-        log(json.dumps(rep, ensure_ascii=False))
-        tag_failure_exit(rep)
-        sys.exit(0)
     rep = verify(a.glossary, a.wiki, a.force)
     log(json.dumps(rep, ensure_ascii=False))
-    refusal_exit(rep)
     sys.exit(0)
 
 

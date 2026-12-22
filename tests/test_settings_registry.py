@@ -32,15 +32,12 @@ FIRST_WAVE = {
         "ENDPOINT_MAX_ATTEMPTS",
     ],
     "glossary": [
-        "GLOSSARY_ARC_TAGS",
         "GLOSSARY_APPROVAL",
-        "VERIFY_ARC_GATE",
         "MINE_MIN_COUNT",
         "ACQUIRE_MIN_SIM",
         "VERIFY_DECISION_TAU",
     ],
     "repair": [
-        "REPAIR_UNANCHORED",
         "REPAIR_AUTO_DISMISS_WORDS",
         "REPAIR_EPISODE_DEADLINE",
     ],
@@ -119,8 +116,6 @@ HELD_BACK = {
     "RESCAN_INTERVAL",
     "GLOSSARY_LOCK_WAIT",
     "WIKI_ALLOW_HTTP",
-    "ACQUIRE_NO_CACHE",
-    "VERIFY_NO_JOURNAL",
 }
 
 
@@ -243,8 +238,8 @@ def test_environment_strings_round_trip_through_the_registry():
 
 def test_keys_for_scope_hands_a_merge_pass_the_gen_keys_too():
     assert "WHISPER_BEAM_SIZE" in reg.keys_for_scope("gen")
-    assert "REPAIR_UNANCHORED" not in reg.keys_for_scope("gen")
-    assert {"WHISPER_BEAM_SIZE", "REPAIR_UNANCHORED"} <= set(reg.keys_for_scope("merge"))
+    assert "MUX_KEEP_ALL_SUBS" not in reg.keys_for_scope("gen")
+    assert {"WHISPER_BEAM_SIZE", "MUX_KEEP_ALL_SUBS"} <= set(reg.keys_for_scope("merge"))
     assert "REVIEW_PORT" in reg.keys_for_scope("server") and "MERGE_INTERVAL" in reg.keys_for_scope("container")
 
 
@@ -389,19 +384,9 @@ ALLOWED_SWITCHES = {
     "WIKI_ALLOW_HTTP",
 }
 SWITCHES_BEING_REMOVED = {
-    "ACQUIRE_NO_CACHE",
     "DUB_FANSUB_FONT",
     "GLOSSARY_APPROVAL",
-    "GLOSSARY_ARC_TAGS",
-    "REPAIR_ACCEPT_PUNCT_CASE_ONLY",
-    "REPAIR_GUARD_TERMINAL_PUNCT",
-    "REPAIR_UNANCHORED",
     "SIGNS_CROSS_TRACK_DEDUP",
-    "VERIFY_ARC_GATE",
-    "VERIFY_COMMON_WORD_ARC_RESCUE",
-    "VERIFY_NO_JOURNAL",
-    "VERIFY_QUEUE_NO_MATCH",
-    "VERIFY_REFUSE_EXIT",
 }
 
 

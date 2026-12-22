@@ -34,7 +34,6 @@ Last checked against `main` on 2026-12-21, after v0.7.3.
 | **Season ranges in run requests** | Not built. |
 | **Remove a queued request** | Not built. |
 | **What the current run is doing** | Built: the dashboard shows live state. |
-| **Wiki scope for more shows** | Built. Each show's `wiki_scope` block is written as it is needed. |
 | **Reference lines from a published subtitle file** | Not built. See above. |
 | **Community glossary repo** | Works today as a `git clone` into `GLOSSARY_DIR`. Not built into the app. |
 | **Scryer webhook** | Built ([#435](https://github.com/SaxxyToo/DubTitlerr/pull/435)). |

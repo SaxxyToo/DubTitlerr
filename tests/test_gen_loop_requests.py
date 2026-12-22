@@ -442,7 +442,6 @@ pathlib.Path(os.environ["STOP_FLAG"]).touch()
         REPAIR_OPENAI_API_KEY="sk-secret123",
         WEBHOOK_TOKEN="supersecret",
         REQUIRE_ENG="1",
-        GLOSSARY_ARC_TAGS="1",
         SECRET_TOKEN_PASSWORD="bad",
     )
 
@@ -455,7 +454,6 @@ pathlib.Path(os.environ["STOP_FLAG"]).touch()
     content = effective_env_file.read_text()
     assert "REPAIR_MODEL=qwen3-4b-instruct" in content
     assert "REQUIRE_ENG=1" in content
-    assert "GLOSSARY_ARC_TAGS=1" in content
     # Secrets must NEVER be leaked
     assert "sk-secret123" not in content
     assert "REPAIR_OPENAI_API_KEY" not in content

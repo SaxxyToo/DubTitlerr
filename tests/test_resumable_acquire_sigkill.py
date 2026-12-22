@@ -72,7 +72,6 @@ def start(d, gloss, apply, delay, pause_at=0, ready_path=""):
     script = d / "runner.py"
     script.write_text(RUNNER)
     env = {**os.environ, "PYTHONPATH": str(ROOT)}
-    env.pop("ACQUIRE_NO_CACHE", None)
     return subprocess.Popen(
         [
             sys.executable,

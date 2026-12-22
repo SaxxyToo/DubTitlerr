@@ -28,9 +28,6 @@ NSP_ALIVE_FLOOR = 1e-6
 LOW_WORD_PROB = 0.25  # V2 A7: a single word this unconfident marks the whole card a target
 
 
-REPAIR_UNANCHORED = os.environ.get("REPAIR_UNANCHORED", "") not in ("", "0")
-
-
 def with_no_track_unanchored(gloss, ref_tracks):
     """``gloss`` with ``unanchored_repair`` on for THIS episode when it has no reference track at all.
 
@@ -241,7 +238,7 @@ def skips_unanchored(ref, gloss=None):
 
     The global default stays CLOSED and everything above stays the authority on why: a
     show that declares nothing behaves exactly as it did before."""
-    return not ref and not (REPAIR_UNANCHORED or (gloss or {}).get("unanchored_repair"))
+    return not ref and not (gloss or {}).get("unanchored_repair")
 
 
 def record_unanchored(gloss, stem, targets):

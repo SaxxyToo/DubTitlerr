@@ -109,8 +109,6 @@ READ_ONLY_REASONS = {
     "WIKI_ALLOW_HTTP": "Not editable: the web server reads this when it checks a wiki URL, so a saved value would not reach it",
     # WIKI_HOST_ALLOW is not here: it is managed_by "retired" as of 2026-12-20.
     # The consumers test presence, not truth: any exported value, including "0", turns the feature off.
-    "ACQUIRE_NO_CACHE": "Not editable: any set value, including 0, turns the cache off",
-    "VERIFY_NO_JOURNAL": "Not editable: any set value, including 0, turns the journal off",
 }
 
 
@@ -196,13 +194,10 @@ _wave('ASR_KEY_ENV', 'transcription', 'Endpoint key variable', 'Which environmen
 _wave('ASR_TIMEOUT', 'transcription', 'Endpoint timeout (s)', 'Per-request timeout for the endpoint transcription call.', 'int', 900, 'gen', 'next_show', min=30, max=7200)
 _wave('ENDPOINT_MAX_ATTEMPTS', 'transcription', 'Endpoint retry limit', 'Consecutive endpoint failures before an episode is marked no-speech and stops retrying.', 'int', 3, 'gen', 'next_show', min=1, max=20)
 _wave('ASR_REFERER', 'transcription', 'Endpoint referer', 'HTTP-Referer sent to OpenRouter only; other endpoints ignore it.', 'url', 'https://github.com/SaxxyToo/dubtitlerr', 'gen', 'next_show')
-_wave('GLOSSARY_ARC_TAGS', 'glossary', 'Tag glossary arcs', "Fetch each season's story arc titles from the wiki and tag glossary names with them.", 'bool', False, 'gen', 'next_show')
 _wave('GLOSSARY_APPROVAL', 'glossary', 'Require glossary approval', "New names, spellings and fixes wait on the review page for a person to accept them; nothing learned automatically changes a glossary, and name decisions never expire.", 'bool', False, 'gen', 'next_show')
-_wave('VERIFY_ARC_GATE', 'glossary', 'Arc gate on verify', "Only accept glossary writes that match the show's stored arc titles.", 'bool', False, 'gen', 'next_show')
 _wave('MINE_MIN_COUNT', 'glossary', 'Mining repeat threshold', 'How many times a name must appear before mining adds it.', 'int', 3, 'gen', 'next_show', min=1, max=1000)
 _wave('ACQUIRE_MIN_SIM', 'glossary', 'Acquire similarity floor', 'Minimum similarity for an acquired name to count as a match.', 'float', 0.72, 'gen', 'next_show', advanced=True, min=0, max=1)
 _wave('VERIFY_DECISION_TAU', 'glossary', 'Decision confidence floor', 'Confidence a decision-model verdict needs before it is trusted.', 'float', 0.5, 'gen', 'next_show', advanced=True, min=0, max=1)
-_wave('REPAIR_UNANCHORED', 'repair', 'Unanchored repair', 'Let repair fix lines that no glossary entry anchors; changes many more lines.', 'bool', False, 'merge', 'next_merge_pass')
 _wave('REPAIR_AUTO_DISMISS_WORDS', 'repair', 'Auto-dismiss word change', 'Word-change size above which a rejected repair or punctuation proposal is hidden from the review queue.', 'int', 6, ['gen', 'merge'], 'next_show', min=0, max=1000)
 _wave('REPAIR_EPISODE_DEADLINE', 'repair', 'Episode repair deadline (s)', 'Seconds repair may spend on one episode before giving up; 0 disables the limit.', 'int', 3600, 'merge', 'next_merge_pass', advanced=True, min=0, max=604800)
 _wave('SIGNS_MERGE', 'output', 'Merge signs and songs', 'Add the release\'s signs and song lyrics to the dub subtitles exactly as typeset. Off: they show as plain text at the top instead, without the release\'s fonts, positions and effects.', 'bool', False, 'merge', 'next_merge_pass')
@@ -310,22 +305,15 @@ ACQUIRE_GROWTH_MAX^glossary^int^2^gen^next_show^-^Acquire growth limit^Largest g
 ACQUIRE_MIN_COUNT^glossary^int^3^gen^next_show^-^Acquire minimum count^Occurrences needed for an acquired name.
 ACQUIRE_MIN_SHARE^glossary^float^0.8^gen^next_show^-^Acquire minimum share^Share of occurrences that must agree.
 ACQUIRE_NEAR_MISS_MIN_COUNT^glossary^int^2^gen^next_show^-^Acquire near-miss count^Occurrences needed for a near-miss spelling.
-ACQUIRE_NO_CACHE^glossary^bool^false^gen^next_show^-^Acquire without cache^Any value turns the adjudication cache off.
 ACQUIRE_TIMEOUT^glossary^int^1800^gen^next_show^-^Acquire timeout (s)^Wall-clock limit for one show's acquisition.
 ACQUIRE_UNSEEN_SIM^glossary^float^0.98^gen^next_show^-^Acquire unseen similarity^Similarity needed for a name never seen in the transcript.
-ARC_MIN_TITLES^glossary^int^10^gen^next_show^-^Arc minimum titles^Arc titles needed before arc gating applies.
-ARC_TAGS_TIMEOUT^glossary^int^600^gen^next_show^-^Arc tag timeout (s)^Wall-clock limit for arc tagging.
 AUDIT_TIMEOUT^glossary^int^300^gen^next_show^-^Hygiene audit timeout (s)^Wall-clock limit for one show's names-hygiene audit (read-only).
-VERIFY_COMMON_WORD_ARC_RESCUE^glossary^bool^false^gen^next_show^-^Rescue common words by arc^Let an arc match rescue a common word.
 VERIFY_DECISION_BREAKER^glossary^int^5^gen^next_show^-^Decision breaker^Consecutive failures before the decision model is skipped.
 VERIFY_DECISION_FALLBACK^glossary^string^"none"^gen^next_show^-^Decision fallback^none or local: what to do when the decision model fails.
 VERIFY_DECISION_LOCAL_BACKEND^glossary^string^""^gen^next_show^-^Decision local backend^Local backend used by the fallback.
 VERIFY_DECISION_RETRIES^glossary^int^0^gen^next_show^-^Decision retries^Retries per decision request.
 VERIFY_DECISION_WORKERS^glossary^int^1^gen^next_show^-^Decision workers^Parallel decision requests.
 VERIFY_MAX_TOKENS^glossary^int^512^gen^next_show^-^Verify token budget^Largest reply the verify step asks for.
-VERIFY_NO_JOURNAL^glossary^bool^false^gen^next_show^-^Verify without journal^Any value turns the adjudication journal off.
-VERIFY_QUEUE_NO_MATCH^glossary^bool^false^gen^next_show^-^Queue unmatched names^Send names with no wiki match to review.
-VERIFY_REFUSE_EXIT^glossary^bool^false^gen^next_show^-^Fail on refusal^Exit non-zero when verify refuses to run.
 VERIFY_TIMEOUT^glossary^int^1200^gen^next_show^-^Verify timeout (s)^Wall-clock limit for one show's verification.
 VERIFY_WORKERS^glossary^int^4^gen^next_show^-^Verify workers^Parallel adjudications.
 WIKI_ALLOW_HTTP^glossary^bool^false^gen^next_show^-^Allow plain-http wikis^Allow a wiki over http instead of https.
@@ -340,8 +328,6 @@ LEN_RATIO_MIN^repair^float^0.6^merge^next_merge_pass^-^Shortest repair ratio^Sho
 LOGPROB_MIN^repair^float^-0.4^merge^next_merge_pass^-^Confidence floor^Average log probability below which a line is repaired.
 MAX_REF_BORROW^repair^int^3^merge^next_merge_pass^-^Reference borrow limit^Most words a repair may borrow from the reference.
 NSP_MAX^repair^float^0.5^merge^next_merge_pass^-^No-speech ceiling^Highest no-speech probability still repaired.
-REPAIR_ACCEPT_PUNCT_CASE_ONLY^repair^bool^false^merge^next_merge_pass^-^Accept punctuation-only repairs^Accept repairs that only change punctuation or case.
-REPAIR_GUARD_TERMINAL_PUNCT^repair^bool^false^merge^next_merge_pass^-^Guard terminal punctuation^Reject repairs that change the final punctuation.
 REPAIR_GATE_DUB_VOUCHED_MAX_RATIO^repair^float^3.0^merge^next_merge_pass^-^Dub-vouched length cap^Longest repair ratio allowed when a native dub-caption reference attests every added word.
 REPAIR_MAX_CONSECUTIVE_UNREACHABLE^repair^int^5^merge^next_merge_pass^-^Unreachable streak limit^Consecutive unreachable calls before repair stops.
 REPAIR_MAX_TOKENS^repair^int^1024^merge^next_merge_pass^-^Repair token budget^Largest reply repair asks for.
