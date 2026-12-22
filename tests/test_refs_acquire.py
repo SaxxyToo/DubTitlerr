@@ -9,7 +9,9 @@ what another cut of the episode looks like to ``subtitle_fit``.
 import io
 import json
 import os
+import shutil
 import sys
+import tarfile
 import zipfile
 
 import pytest
@@ -129,6 +131,41 @@ def test_a_rar_without_bsdtar_is_an_error_not_a_silent_skip(monkeypatch):
     monkeypatch.setattr(acquire.shutil, "which", lambda _name: None)
     with pytest.raises(jimaku.JimakuError):
         acquire.extract_subtitles("batch.rar", b"Rar!")
+
+
+EVIL = "--use-compress-program=touch ran .srt"
+
+
+def test_a_member_name_that_looks_like_an_option_is_refused():
+    assert not acquire._safe_member(EVIL) and acquire._safe_member("good.srt")
+
+
+@pytest.mark.skipif(shutil.which("bsdtar") is None, reason="needs bsdtar")
+def test_bsdtar_never_reads_a_member_name_as_an_option(tmp_path, monkeypatch):
+    """Behind the name check too: with the check switched off, the name is still only a name."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(acquire, "_safe_member", lambda name: name.endswith(".srt"))
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        for name in (EVIL, "good.srt"):
+            info = tarfile.TarInfo(name)
+            info.size = 1
+            archive.addfile(info, io.BytesIO(b"y"))
+    assert ("good.srt", b"y") in acquire.extract_subtitles("batch.rar", buffer.getvalue())
+    assert not (tmp_path / "ran").exists()
+
+
+@pytest.mark.skipif(shutil.which("bsdtar") is None, reason="needs bsdtar")
+def test_a_member_over_the_limit_is_skipped_whatever_the_header_says(monkeypatch):
+    monkeypatch.setattr(acquire, "MAX_MEMBER_BYTES", 10)
+    big = tarfile.TarInfo("big.srt")
+    big.size = 11
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        archive.addfile(big, io.BytesIO(b"x" * 11))
+    assert acquire.extract_subtitles("batch.rar", buffer.getvalue()) == []
+    assert acquire.extract_subtitles("batch.zip", _zip("big.srt", b"x" * 11)) == []
+    assert acquire.extract_subtitles("batch.zip", _zip("ok.srt", b"x" * 10)) == [("ok.srt", b"x" * 10)]
 
 
 # --- output ---------------------------------------------------------------------------

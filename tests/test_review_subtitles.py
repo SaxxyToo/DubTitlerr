@@ -63,7 +63,7 @@ def test_show_folder_skips_a_season_folder():
 
 
 def test_bazarr_not_configured_makes_no_request(monkeypatch):
-    monkeypatch.setattr(rs.urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(AssertionError("called")))
+    monkeypatch.setattr(rs.safe_http, "open_same_host", lambda *a, **k: (_ for _ in ()).throw(AssertionError("called")))
     assert rs.bazarr("/m/Show/Season 1/ep.mkv", environ={}) == {"configured": False}
     assert rs.bazarr("/m/Show/Season 1/ep.mkv", environ={"BAZARR_URL": "http://b"}) == {"configured": False}
 
@@ -78,7 +78,7 @@ def _fake_bazarr(monkeypatch, series, episodes, seen):
             return io.BytesIO(json.dumps({"data": series}).encode())
         return io.BytesIO(json.dumps({"data": episodes}).encode())
 
-    monkeypatch.setattr(rs.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(rs.safe_http, "open_same_host", urlopen)
 
 
 def test_bazarr_lists_external_files_as_not_used(monkeypatch):
@@ -121,14 +121,14 @@ def test_bazarr_errors_never_leak_the_address_or_key(monkeypatch):
     def refused(req, timeout=None):
         raise urllib.error.URLError("connection refused to http://bazarr.example:6767 with sekrit-key")
 
-    monkeypatch.setattr(rs.urllib.request, "urlopen", refused)
+    monkeypatch.setattr(rs.safe_http, "open_same_host", refused)
     out = rs.bazarr("/m/Show/Season 1/ep.mkv", environ=ENV)
     assert out == {"configured": True, "error": "Bazarr unreachable (URLError)"}
 
     def forbidden(req, timeout=None):
         raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, None)
 
-    monkeypatch.setattr(rs.urllib.request, "urlopen", forbidden)
+    monkeypatch.setattr(rs.safe_http, "open_same_host", forbidden)
     assert rs.bazarr("/m/Show/Season 1/ep.mkv", environ=ENV)["error"] == "Bazarr answered HTTP 401"
 
 

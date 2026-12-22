@@ -498,3 +498,26 @@ def test_main_reports_the_jellyfin_count(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(wq, "library_dirs", lambda r: ["One Pace"])
     assert wq.main(["--out", str(out), "--root", "/x"]) == 0
     assert "jellyfin=1" in capsys.readouterr().out
+
+
+def test_the_plex_token_travels_as_a_header_never_in_the_url(monkeypatch):
+    monkeypatch.setattr(wq, "PLEX_URL", "http://plex.example")
+    monkeypatch.setattr(wq, "PLEX_TOKEN", "sekrit")
+    seen = []
+
+    def fake_get(url, headers=None):
+        seen.append((url, headers))
+        row = '<Video grandparentTitle="Show" grandparentKey="/library/metadata/5" viewedAt="100"/>'
+        return (row if "history" in url else '<Guid id="tvdb://7"/>').encode()
+
+    monkeypatch.setattr(wq, "_get", fake_get)
+    assert len(wq.from_plex(0)) == 1
+    assert len(seen) == 2 and all("sekrit" not in url and headers == {"X-Plex-Token": "sekrit"} for url, headers in seen)
+
+
+def test_an_unusable_page_count_is_an_unreachable_source(monkeypatch):
+    monkeypatch.setattr(wq, "WATCHSTATE_URL", "http://ws.example")
+    monkeypatch.setattr(wq, "WATCHSTATE_API_KEY", "k")
+    monkeypatch.setattr(wq, "_get", lambda url, headers=None: b'{"history": [], "paging": {"last_page": "many"}}')
+    with pytest.raises(wq.Unreachable):
+        wq.from_watchstate(0)

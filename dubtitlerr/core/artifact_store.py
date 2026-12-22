@@ -70,6 +70,7 @@ into the store first).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sqlite3
@@ -272,7 +273,8 @@ def _connect(path: str | None = None) -> sqlite3.Connection:
             return conn
         parent = os.path.dirname(path) or "."
         os.makedirs(parent, mode=0o700, exist_ok=True)
-        created = not os.path.exists(path)
+        with contextlib.suppress(FileExistsError):  # private from the start: SQLite gives -wal and -shm this file's mode
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, DB_MODE))
         conn = sqlite3.connect(path, timeout=30.0)
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
@@ -284,11 +286,6 @@ def _connect(path: str | None = None) -> sqlite3.Connection:
         except Exception:
             conn.close()
             raise
-        if created:
-            try:
-                os.chmod(path, DB_MODE)
-            except OSError:
-                pass
         _CONNS[key] = conn
         return conn
 

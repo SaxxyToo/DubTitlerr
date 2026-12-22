@@ -493,3 +493,11 @@ def test_stats_and_list_meta_use_the_same_exact_folder_rule(tmp_path):
     rows, total = store.list_meta("qc", root="/lib/Show_1", path=db)
     assert total == 1 and rows[0]["stem"] == "/lib/Show_1/E01"
     assert store.stats(root="/lib/Show_1", path=db)["rows"] == 1
+
+
+def test_a_new_store_is_private_with_its_side_files(tmp_path):
+    path = str(tmp_path / "new" / "artifacts.db")
+    store.put("/x", "words", "{}", path=path)
+    modes = {f.name: f.stat().st_mode & 0o777 for f in (tmp_path / "new").iterdir()}
+    store.reset_connections()
+    assert modes.keys() >= {"artifacts.db", "artifacts.db-wal"} and set(modes.values()) == {0o600}

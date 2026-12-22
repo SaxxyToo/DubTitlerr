@@ -63,7 +63,10 @@ jobs:
       # No third-party action for this. `docker login` over stdin is three lines of shell and
       # avoids adding a supply-chain surface that would itself need pinning and reviewing.
       - name: Log in to GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
 
       - name: Build and push
         run: |
