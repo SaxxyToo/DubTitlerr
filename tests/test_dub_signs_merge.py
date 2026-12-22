@@ -2154,7 +2154,7 @@ def _song_case(tmp_path, monkeypatch, spoken, style="OP English"):
 
 
 def test_with_signs_off_song_cards_are_dropped_and_the_rest_is_untouched(tmp_path, monkeypatch):
-    srt, ass = _song_case(tmp_path, monkeypatch, spoken=[(1000, 3000), (15000, 17000)])
+    srt, ass = _song_case(tmp_path, monkeypatch, spoken=[(1000, 3000), (15000, 17000)], style="OP Romaji")
     assert dsm.process_one(srt) == "disabled"
     assert open(srt, encoding="utf-8").read() == (
         "1\n00:00:01,000 --> 00:00:03,000\nBefore it.\n\n"
@@ -2164,6 +2164,47 @@ def test_with_signs_off_song_cards_are_dropped_and_the_rest_is_untouched(tmp_pat
     assert not os.path.exists(ass)
     once = open(srt, "rb").read()
     assert dsm.process_one(srt) == "disabled" and open(srt, "rb").read() == once
+
+
+def test_with_signs_off_english_lyrics_show_at_the_top(tmp_path, monkeypatch):
+    srt, ass = _song_case(tmp_path, monkeypatch, spoken=[(1000, 3000), (15000, 17000)])
+    assert dsm.process_one(srt) == "disabled"
+    assert os.path.exists(ass) and not os.path.exists(srt), "mux ships the .ass"
+    subs = pysubs2.load(ass)
+    lyric = [e for e in subs.events if e.style == "Lyrics"]
+    assert [(e.start, e.end, e.plaintext) for e in lyric] == [(10000, 20000, "la la")]
+    assert subs.styles["Lyrics"].alignment == pysubs2.Alignment.TOP_CENTER
+    assert [e.plaintext for e in subs.events if e.style == "Dubtitles"] == ["Before it.", "- Two\n- speakers.", "After it."]
+    from dubtitlerr.pipeline import episode_quality, publish_gate
+
+    assert len(publish_gate.parse_ass(open(ass, encoding="utf-8").read(), strict=True)) == 3, "lyrics are not dialogue"
+    assert episode_quality.ass_role("Lyrics", True) == "song"
+
+
+def _lyric(start, end, text, style="OP - English"):
+    return pysubs2.SSAEvent(start=start, end=end, text=text, style=style)
+
+
+def test_plain_lyrics_shows_each_line_once():
+    layers = [_lyric(0, 3000, "{\\bord3}One line here"), _lyric(0, 3000, "{\\clip(0,0,9,9)}One line here")]
+    again = [_lyric(60000, 63000, "One line here")]  # the chorus comes round again
+    frames = [_lyric(5000 + 40 * i, 5040 + 40 * i, "Frame by frame") for i in range(50)]
+    assert dsm.plain_lyrics(layers + again + frames) == [
+        (0, 3000, "One line here"),
+        (5000, 7000, "Frame by frame"),
+        (60000, 63000, "One line here"),
+    ]
+
+
+def test_plain_lyrics_keeps_only_english_text():
+    assert dsm.plain_lyrics([_lyric(0, 3000, "Sora wo miageru", "OP - Romaji"), _lyric(0, 3000, "\u7a7a", "OP - English")]) == []
+    assert dsm.plain_lyrics([_lyric(0, 3000, "{\\p1}m 0 0 l 9 9{\\p0}")]) == []
+
+
+def test_plain_lyrics_drops_words_animated_one_by_one():
+    words = [_lyric(300 * i, 300 * i + 900, w, "ED_ENG") for i, w in enumerate(["Look", "at", "that", "sky"])]
+    assert dsm.plain_lyrics(words) == []
+    assert dsm.plain_lyrics([*words, _lyric(0, 3000, "Look at that sky", "ED_ENG")]) == [(0, 3000, "Look at that sky")]
 
 
 def test_with_signs_off_no_reference_dialogue_leaves_song_cards_alone(tmp_path, monkeypatch):

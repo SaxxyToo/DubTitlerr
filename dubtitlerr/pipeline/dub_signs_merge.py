@@ -780,14 +780,66 @@ def _song_card_keep(cards, song_spans, spoken):
     return keep, in_song
 
 
-def drop_song_cards(video, srt):
-    """Take whisper's lines inside songs out of a dialogue-only .srt (#479). Returns how many.
+def _dubtitles_style(play_y, fontname):
+    """The bottom dialogue style, sized for a script ``play_y`` units high."""
+    met = dialogue_style.metrics(play_y)
+    st = pysubs2.SSAStyle()
+    st.fontname = fontname
+    st.fontsize = int(met["fontsize"])
+    st.bold = True
+    st.primarycolor = pysubs2.Color(255, 255, 255)
+    st.outlinecolor = pysubs2.Color(0, 0, 0)
+    st.outline = float(met["outline"])
+    st.shadow = float(met["shadow"])
+    st.backcolor = pysubs2.Color(0, 0, 0, 128)
+    st.alignment = pysubs2.Alignment.BOTTOM_CENTER
+    st.marginv = int(met["marginv"])
+    return st
 
-    The merge has always dropped them, but SIGNS_MERGE is off by default (#425), so by default
-    they shipped. The same rule decides, from the same tracks, with one stricter condition: a
-    release with no reference dialogue leaves the file alone, because nothing there tells a
-    spoken line from a lyric. Blocks are removed whole and the rest renumbered, so no kept
-    card's text or timing changes."""
+
+LYRICS_STYLE = "Lyrics"
+LYRIC_MIN_MS = 500  # shorter events are animation frames, not a line anyone reads
+LYRIC_REPEAT_GAP_MS = 500  # the same text again this soon is another layer or frame of one line
+
+
+def plain_lyrics(events):
+    """``[(start, end, text)]``: the release's English lyric lines, each once, in time order.
+
+    Only styles the release itself labels English ("ED01 Eng", "OP - English") count. A lyric is
+    drawn as many events -- outline layers, clipped colour bands, frames -- so repeats of one text
+    merge into one line, and drawings go. A style that is mostly single words is a song animated
+    word by word: only its whole lines are kept. A piece of a longer line on screen at the same
+    time is dropped."""
+    by_style = {}
+    for ev in events:
+        text = " ".join(ev.plaintext.split())
+        if text and not ev.is_drawing and not ev.is_comment and _song_lang_hint(ev.style) == "english" and _is_latin(text):
+            by_style.setdefault(ev.style, []).append((int(ev.start), int(ev.end), text))
+    lines = []
+    for rows in by_style.values():
+        texts = {t for _a, _b, t in rows}
+        word_by_word = sum(" " not in t for t in texts) * 2 > len(texts)
+        open_line = {}
+        for start, end, text in sorted(rows):
+            if word_by_word and " " not in text:
+                continue
+            last = open_line.get(text)
+            if last and start <= last[1] + LYRIC_REPEAT_GAP_MS:
+                last[1] = max(last[1], end)
+            else:
+                open_line[text] = [start, end, text]
+                lines.append(open_line[text])
+    lines = [ln for ln in lines if ln[1] - ln[0] >= LYRIC_MIN_MS]
+    out = []
+    for a in lines:
+        piece = any(b is not a and a[2] in b[2] and len(a[2]) < len(b[2]) and a[0] < b[1] and b[0] < a[1] for b in lines)
+        if not piece and tuple(a) not in out:
+            out.append(tuple(a))
+    return sorted(out)
+
+
+def _release_songs(video):
+    """Every song-family event in the tracks the signs merge would read (dub-titled ones skipped)."""
     songs = []
     dedicated = signs_track_dedicated(video, SUB_LANGS)
     for idx in signs_sub_streams(video, SUB_LANGS):
@@ -795,33 +847,77 @@ def drop_song_cards(video, srt):
             ex = os.path.join(td, "s.ass")
             if extract(video, idx, ex):
                 songs += [ev for ev in pysubs2.load(ex).events if keep_event(ev, not dedicated, dedicated)]
+    return [ev for ev in songs if SONG_FAMILY_STYLE.search(ev.style or "")]
+
+
+def apply_songs(video, srt, out_ass):
+    """Songs with SIGNS_MERGE off (#479). Returns ``(dropped cards, lyric lines)``.
+
+    Whisper's lines inside a song go, and the release's plain English lyrics show at the top in
+    their place. The merge has always done both, but it is off by default (#425), so by default
+    neither happened. The same rule decides which cards go, with one stricter condition: a release
+    with no reference dialogue is left alone, because nothing there tells a spoken line from a lyric.
+
+    An episode with lyrics becomes a small .ass (``Dubtitles`` + ``Lyrics``), because every later
+    stage reads each line of an .srt as dialogue. Any other keeps its .srt, whose remaining blocks
+    are only renumbered. No kept card's text or timing changes."""
+    songs = _release_songs(video)
     spans = _song_spans(songs)
     if not spans:
-        return 0
+        return 0, 0
     with open(srt, encoding="utf-8") as f:
         blocks = re.split(r"\n\s*\n", f.read().strip())
     cards = [ev for ev in pysubs2.load(srt) if not ev.is_comment]
-    if len(blocks) != len(cards):
-        log("  song cards left in place: the .srt does not split into one block per card")
-        return 0
-    if not any(_overlaps_any(ev.start, ev.end, spans) for ev in cards):
-        return 0
     spoken = _reference_dialogue_ms(video)
     if not spoken:
-        log("  song cards left in place: no reference dialogue to tell a line from a lyric")
-        return 0
+        log("  songs left alone: no reference dialogue to tell a line from a lyric")
+        return 0, 0
     keep, _in_song = _song_card_keep(cards, spans, spoken)
     dropped = keep.count(False)
-    if not dropped or dropped == len(cards):
-        return 0
+    if dropped == len(cards):
+        return 0, 0
+    lyrics = plain_lyrics(songs)
+    if lyrics:
+        _write_lyrics_ass(video, [ev for ev, k in zip(cards, keep) if k], lyrics, out_ass)
+        os.remove(srt)
+        return dropped, len(lyrics)
+    if not dropped:
+        return 0, 0
+    if len(blocks) != len(cards):
+        log("  song cards left in place: the .srt does not split into one block per card")
+        return 0, 0
     kept = [b.split("\n", 1)[1] for b, k in zip(blocks, keep) if k]
-    text = "".join(f"{n}\n{b}\n\n" for n, b in enumerate(kept, 1))
-    atomic_write_bytes(srt, text)
+    atomic_write_bytes(srt, "".join(f"{n}\n{b}\n\n" for n, b in enumerate(kept, 1)))
+    _own(srt)
+    return dropped, 0
+
+
+def _own(path):
     try:
-        os.chown(srt, MEDIA_UID, MEDIA_GID)
+        os.chown(path, MEDIA_UID, MEDIA_GID)
     except OSError as e:
-        log(f"chown failed for {srt}: {e}")
-    return dropped
+        log(f"chown failed for {path}: {e}")
+
+
+def _write_lyrics_ass(video, cards, lyrics, out_ass):
+    """The dub cards at the bottom and the lyric lines at the top, in the video's own space."""
+    width, height = video_size(video) or (1920, 1080)
+    subs = pysubs2.SSAFile()
+    subs.info.update({"PlayResX": str(width), "PlayResY": str(height), "WrapStyle": "0", "ScaledBorderAndShadow": "yes"})
+    subs.styles.clear()
+    dub = _dubtitles_style(height, DEFAULT_DUB_FONT)
+    top = dub.copy()
+    top.alignment, top.italic, top.bold = pysubs2.Alignment.TOP_CENTER, True, False
+    top.fontsize = int(dub.fontsize * 0.85)
+    subs.styles["Dubtitles"], subs.styles[LYRICS_STYLE] = dub, top
+    for ev in cards:
+        ev.style, ev.layer = "Dubtitles", 0
+        subs.events.append(ev)
+    for start, end, text in lyrics:
+        subs.events.append(pysubs2.SSAEvent(start=start, end=end, text=text, style=LYRICS_STYLE, layer=1))
+    subs.sort()
+    atomic_write_bytes(out_ass, subs.to_string("ass"))
+    _own(out_ass)
 
 
 def build(video, dub_srt, out_ass):
@@ -1005,19 +1101,7 @@ def build(video, dub_srt, out_ass):
     # The dialogue metrics live in dialogue_style so the merge and the in-place style
     # pass share one definition (51 px at 1080p, MarginV 60 px: a 42-character Arial
     # line fits BBC's 68% width budget). PlayRes units, so they scale with the canvas.
-    met = dialogue_style.metrics(play_y)
-    st = pysubs2.SSAStyle()
-    st.fontname = resolve_dialogue_font(video, loaded_tracks, primary_track)
-    st.fontsize = int(met["fontsize"])
-    st.bold = True
-    st.primarycolor = pysubs2.Color(255, 255, 255)
-    st.outlinecolor = pysubs2.Color(0, 0, 0)
-    st.outline = float(met["outline"])
-    st.shadow = float(met["shadow"])
-    st.backcolor = pysubs2.Color(0, 0, 0, 128)
-    st.alignment = pysubs2.Alignment.BOTTOM_CENTER
-    st.marginv = int(met["marginv"])
-    base.styles["Dubtitles"] = st
+    base.styles["Dubtitles"] = _dubtitles_style(play_y, resolve_dialogue_font(video, loaded_tracks, primary_track))
     dub = pysubs2.load(dub_srt)
     song_spans = _song_spans(kept)
     added = dropped_song = spared_song = 0
@@ -1077,11 +1161,11 @@ def process_one(srt):
                 write_stage(stem, "signs", "build-error", "stale-ass")
                 return "build-error"
         try:
-            dropped = drop_song_cards(video, srt)
-            if dropped:
-                log(f"  dropped {dropped} whisper card(s) inside songs")
+            dropped, lyrics = apply_songs(video, srt, out_ass)
+            if dropped or lyrics:
+                log(f"  songs: dropped {dropped} whisper card(s), showing {lyrics} lyric line(s)")
         except Exception as e:  # noqa: BLE001 - an unreadable track must not hold back the dialogue
-            log(f"WARNING: song cards not checked ({type(e).__name__})")
+            log(f"WARNING: songs not checked ({type(e).__name__})")
         write_stage(stem, "signs", "ok", "disabled")
         return "disabled"
     part = out_ass + ".part"
