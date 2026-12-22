@@ -54,7 +54,7 @@ Measured on 2026-12-21 against official dub captions, on 44 episodes from 11 sho
 | --- | --- |
 | **Docker** | On the machine that can reach your library. The DubTitlerr container itself needs no graphics card. |
 | **Anime with an English dub** | In a folder that holds **only anime**, laid out like `Show Name (Year)/Season 01/… S01E01 …`. |
-| **A speech-to-text server** | A Whisper server with an OpenAI-compatible address that returns word timings. The tested setup is `whisper-large-v3-turbo` through llama-swap and whisper.cpp, on a machine with a graphics card. |
+| **A speech-to-text server** | A Whisper server with an OpenAI-compatible address that returns word timings, such as the [WhisperX server](asr_server/README.md) in this repository. A graphics card makes it fast but is not required: [pick one for your hardware](docs/wiki/Choosing-an-ASR-Model.md#pick-one-for-your-hardware). |
 | **A language model** | One you run yourself, such as llama.cpp, or a hosted service with an API key. |
 
 > [!IMPORTANT]

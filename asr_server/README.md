@@ -4,8 +4,9 @@ Turns dub audio into words for DubTitlerr. It speaks the same `/v1/audio/transcr
 Whisper servers, and it is the most accurate one measured for this project
 ([results](../docs/wiki/Choosing-an-ASR-Model.md)).
 
-**You need** an NVIDIA graphics card with about 3 GB free and the NVIDIA container toolkit. The image is
-large because it holds PyTorch.
+**You need** either an NVIDIA graphics card with about 3 GB free and the NVIDIA container toolkit, or about 4 GB of
+free RAM and more patience. [Which model for which machine](../docs/wiki/Choosing-an-ASR-Model.md#pick-one-for-your-hardware).
+The image is large because it holds PyTorch.
 
 ## Start it
 
@@ -23,7 +24,22 @@ The first start downloads about 2 GB of models. It is ready when this answers `{
 curl http://localhost:8178/health
 ```
 
-Then point DubTitlerr at it: see
+### Without a graphics card
+
+Leave out `--gpus all` and add two options at the end:
+
+```sh
+docker run -d --name dubtitlerr-whisperx --restart unless-stopped \
+  -p 8178:8178 -v whisperx-models:/models dubtitlerr-whisperx --device cpu --compute-type int8
+```
+
+An episode then takes about 6 minutes on a current desktop processor instead of 20 seconds. For a slow processor,
+add `--model small.en`: about half the time, with somewhat more word errors. DubTitlerr waits up to 15 minutes for
+each ten-minute piece of audio; raise `ASR_TIMEOUT` if yours needs longer.
+
+### Connect DubTitlerr
+
+Point DubTitlerr at it: see
 [Point transcription at a server](../docs/wiki/How-To-Guides.md#point-transcription-at-a-server).
 
 > [!WARNING]
@@ -37,9 +53,10 @@ Add these after the image name.
 | --- | --- | --- |
 | `--batch` | `4` | Chunks transcribed at once. `1` saves about 400 MB of graphics memory at almost the same speed. |
 | `--model` | `large-v3-turbo` | Any faster-whisper model. Only turbo has been measured from start to finish. |
-| `--compute-type` | `int8_float16` | Number format on the card. |
+| `--compute-type` | `int8_float16` | Number format. Use `int8` without a graphics card, or if an older card refuses the default. |
+| `--device` | `cuda` | `cpu` runs without a graphics card. |
 
-An episode takes about 20 seconds. One request runs at a time; others wait.
+An episode takes about 20 seconds on a graphics card. One request runs at a time; others wait.
 
 ## What it adds to WhisperX
 

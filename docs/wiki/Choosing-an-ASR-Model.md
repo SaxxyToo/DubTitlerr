@@ -1,6 +1,68 @@
 # Choosing an ASR model
 
-Understanding-oriented. This is the evidence behind `WHISPER_MODEL` and `COMPUTE_TYPE`'s
+ASR is speech recognition: the step that turns the dub audio into words.
+
+## Pick one for your hardware
+
+Use the [WhisperX server](../../asr_server/README.md) in this repository with one of these models:
+
+| Your machine | Model | An episode takes about | Memory it needs |
+| --- | --- | --- | --- |
+| NVIDIA card with 4 GB or more | `large-v3-turbo` | 20 seconds | 3 GB on the card |
+| No graphics card | `large-v3-turbo` | 6 minutes | 4 GB of RAM |
+| No graphics card and a slow processor | `small.en` | half as long as turbo | 4 GB of RAM |
+
+**Turbo is the choice for almost everyone.** It is about as accurate without a graphics card as with one (5.85% and
+6.01% word error on the same six episodes); only the speed changes. The times are for a 24-minute episode on an RTX 5060, and on 8 threads of an i5-14400F. A small
+NAS processor will be slower. Only turbo has been measured in finished subtitles, after repair.
+
+**Short on card memory?** Start the server with `--batch 1`. Turbo then peaks at 2.5 GB instead of 2.9 GB, at nearly
+the same speed and with the same result.
+
+**An older NVIDIA card** may not support the default number format. Add `--compute-type int8`. On the test card it
+gave the same accuracy and memory use; it was not tried on an older one.
+
+### How the models compare
+
+All ran in WhisperX with each show's names in the prompt. Lower word error is better; scores are before repair.
+
+**All 65 test episodes, 12 shows:**
+
+| Model | Word error | Missing words | Names right | Peak card memory |
+| --- | --- | --- | --- | --- |
+| **`large-v3-turbo`** | 6.34% | 3.20% | 76.0% | **2.9 GB** |
+| `medium.en` | 6.30% | 3.54% | 76.3% | 3.9 GB |
+| whisper.cpp with turbo, no names given | 7.18% | 3.73% | 64.5% | |
+
+`medium.en` is level with turbo: the difference is -0.05 points, with a 95% interval of -0.40 to +0.32. It needs
+about 1 GB more, so there is no reason to pick it.
+
+**Six episodes, six shows**, for the models that were not run on all 65:
+
+| Model | Word error | Names right | Episode on the card | Peak card memory | Episode without a card | Peak RAM |
+| --- | --- | --- | --- | --- | --- | --- |
+| `large-v3` | 5.08% | 89.7% | 30 s | 5.4 GB | not run | |
+| `large-v3-turbo` | 6.01% | 83.6% | 17 s | 2.9 GB | 6 min | 3.8 GB |
+| `small.en` | 6.53% | 86.7% | 13 s | 2.4 GB | 3 min | 3.6 GB |
+| `distil-large-v3.5` | 7.24% | 40.5% | not run | | 5 min | 3.5 GB |
+
+Six episodes hold only 195 names, so do not rank models by names here. `medium.en` led turbo on these six and did not
+on 65. The distil score is from the run without a card.
+
+- **`large-v3` may be better, but is not proven.** On the 13 episodes it finished it made fewer word errors than turbo
+  in 12: 8.67% against 9.47%. On the 14th it ran out of memory, on an 8 GB card with 5.9 GB free. Treat it as a
+  model for cards with more than 8 GB until a smaller batch has been tested.
+- **Do not use `distil-large-v3.5`.** It misses fewer words but gets most names wrong.
+- **WhisperX runs only Whisper models.** Parakeet, Canary and Qwen are compared [further down](#the-result).
+
+Memory is the most the whole process was seen using. An idle server shows less, and other programs on the card
+need room too. The raw results are in [#527](https://github.com/SaxxyToo/DubTitlerr/issues/527).
+
+---
+
+## Background
+
+The rest of this page is understanding-oriented. It is the evidence behind `WHISPER_MODEL` and `COMPUTE_TYPE`'s
 defaults (see [Reference](Reference.md#transcription)) — what else was tried, why it lost,
 and what would have to change for the answer to be different.
 
