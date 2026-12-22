@@ -48,56 +48,44 @@ def fuzzy_cutoff(n: int) -> float:
     return 0.95 if n <= 5 else (0.90 if n <= 7 else 0.84)
 
 
-# Wordlist for the English-word gate: the apt `wamerican` dict in the image, plus a
-# bundled fallback shipped in data/ at the repo root (also what the tests use).
+# The English word list: the apt `wamerican` dictionary in the image. Without one the name guards cannot tell
+# `castle` from `Hancock`, so a missing list stops the program (toolcheck reports it at boot).
 WORDLIST_PATH = os.environ.get("WORDLIST_PATH", "/usr/share/dict/american-english")
-_BUNDLED = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "common_words.txt")
 _WORDS: set[str] | None = None
-_HAS_EXTERNAL_WORDS = False
-
-
-def _read_words(path: str) -> set[str]:
-    try:
-        with open(path, encoding="utf-8", errors="ignore") as f:
-            return {ln.strip().lower() for ln in f if ln.strip() and "'" not in ln}
-    except OSError:
-        return set()
-
-
-def _load_words() -> set[str]:
-    global _WORDS, _HAS_EXTERNAL_WORDS
-    if _WORDS is None:
-        external = _read_words(WORDLIST_PATH)
-        _HAS_EXTERNAL_WORDS = bool(external)
-        _WORDS = _read_words(_BUNDLED) | external
-    return _WORDS
-
-
 _ORDINARY: set[str] | None = None
 
 
-_ORDINARY_STATUS: str | None = None  # "ok" | "missing" once ordinary_words() has run
-
-
-def _can_expand_matches() -> bool:
-    """The bundled fallback alone misses too many ordinary words for these extra guesses."""
-    _load_words()
-    return _HAS_EXTERNAL_WORDS
-
-
-def _read_lowercase_entries(path: str) -> set[str] | None:
-    """The lowercase entries of a word list, or None when it cannot be read (distinct from an empty list)."""
+def _read_entries() -> list[str]:
+    """The list's entries as spelled. One with an apostrophe is dropped: a contraction is not a word here."""
     try:
-        with open(path, encoding="utf-8", errors="ignore") as f:
-            return {w for w in (ln.strip() for ln in f) if w and "'" not in w and w == w.lower()}
-    except OSError:
-        return None
+        with open(WORDLIST_PATH, encoding="utf-8", errors="ignore") as f:
+            entries = [w for w in (ln.strip() for ln in f) if w and "'" not in w]
+    except OSError as e:
+        raise RuntimeError(
+            f"word list {WORDLIST_PATH} cannot be read ({e.strerror}): install wamerican or set WORDLIST_PATH"
+        ) from e
+    if not entries:
+        raise RuntimeError(f"word list {WORDLIST_PATH} is empty: install wamerican or set WORDLIST_PATH")
+    return entries
 
 
-def wordlist_status() -> str:
-    """'ok' or 'missing' (the configured word list could not be read, so the guard runs on the bundled list alone)."""
-    ordinary_words()
-    return _ORDINARY_STATUS or "ok"
+def _load_words() -> set[str]:
+    global _WORDS
+    if _WORDS is None:
+        _WORDS = {w.lower() for w in _read_entries()}
+    return _WORDS
+
+
+def ordinary_words() -> set[str]:
+    """The word list's entries that are spelled in LOWERCASE -- ordinary words, as opposed to proper names.
+
+    is_english() lowercases the whole list, which is right for the fuzzy path (a name the dictionary also knows must not be
+    rewritten) but loses the one signal that separates 'castle' from 'Hancock': wamerican spells proper names capitalised
+    and ordinary words lowercase. This keeps the original case and returns only the lowercase entries."""
+    global _ORDINARY
+    if _ORDINARY is None:
+        _ORDINARY = {w for w in _read_entries() if w == w.lower()}
+    return _ORDINARY
 
 
 # #450: the glossary is the source of truth and a person approves what enters it. Nothing learned
@@ -109,29 +97,6 @@ APPROVAL_REASON = "awaiting-approval"
 def proposal(canonical: str, **evidence) -> dict:
     """A queued proposal awaiting a person: ``canonical`` is what accepting it writes."""
     return {"reason": APPROVAL_REASON, "canonical": canonical, **{k: v for k, v in evidence.items() if v is not None}}
-
-
-def ordinary_words() -> set[str]:
-    """The word list's entries that are spelled in LOWERCASE -- ordinary words, as opposed to proper names.
-
-    is_english() lowercases the whole list, which is right for the fuzzy path (a name the dictionary also knows must not be
-    rewritten) but loses the one signal that separates 'castle' from 'Hancock': the production list (wamerican) spells proper
-    names capitalised and ordinary words lowercase. This keeps the original case and returns only the lowercase entries
-    (bundled list included; entries with an apostrophe dropped, as in _read_words)."""
-    global _ORDINARY, _ORDINARY_STATUS
-    if _ORDINARY is None:
-        bundled, listed = _read_lowercase_entries(_BUNDLED), _read_lowercase_entries(WORDLIST_PATH)
-        _ORDINARY = (bundled or set()) | (listed or set())
-        _ORDINARY_STATUS = "ok" if listed is not None else "missing"
-        if listed is None:
-            # Loud once, because the guard degrades quietly otherwise: on the 228-word bundled list it blocks 6 of 119 wrong
-            # writes instead of 99, and the report would look healthy.
-            print(
-                f"word list {WORDLIST_PATH} unreadable: the common-word guard uses the {len(_ORDINARY)}-word bundled list "
-                "(install wamerican or set WORDLIST_PATH)",
-                flush=True,
-            )
-    return _ORDINARY
 
 
 def is_ordinary_word(token: str) -> bool:
@@ -423,7 +388,7 @@ def _fix_token(tok: str, names: list[str], token_fixes: dict) -> tuple[str, int]
             return p_pre + fixed + suffix + p_post, 1
         # Reuse the same English and known-name guards on a bare singular stem.
         # The stem contains no apostrophes, so this cannot recurse again.
-        if suffix.endswith("s") and stem.isalpha() and stem[0].isupper() and _can_expand_matches():
+        if suffix.endswith("s") and stem.isalpha() and stem[0].isupper():
             candidate, changed = _fix_token(stem, names, {})
             if changed:
                 return p_pre + candidate + suffix + p_post, 1
@@ -443,7 +408,7 @@ def _fix_token(tok: str, names: list[str], token_fixes: dict) -> tuple[str, int]
         # ("spandm"/"Spandam") also Metaphones identically.
         return pre + phon + post, 1
     # Four-letter inputs are especially ambiguous. Keep the existing tiers for those.
-    if ONE_INDEL_AUTOFIX and len(core) >= 5 and core.isalpha() and _can_expand_matches():
+    if ONE_INDEL_AUTOFIX and len(core) >= 5 and core.isalpha():
         # A token written like a name, one character from exactly one glossary name: the
         # ratio cutoff above refuses these on short names, and _unique_indel below only
         # covers insertions/deletions. Lowercase keeps the stricter tiers, like the

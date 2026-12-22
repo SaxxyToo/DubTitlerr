@@ -4,6 +4,7 @@ etc., regardless of pytest's import mode / invocation directory."""
 
 import os
 import sys
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "tools"))
@@ -19,7 +20,6 @@ def _fresh_word_list_cache(monkeypatch):
     from dubtitlerr.glossary import glossary
 
     monkeypatch.setattr(glossary, "_ORDINARY", None)
-    monkeypatch.setattr(glossary, "_ORDINARY_STATUS", None)
 
 
 @pytest.fixture(autouse=True)
@@ -56,25 +56,22 @@ def _accounts_are_installed_by_default(request, monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
-def _deterministic_word_list(monkeypatch, tmp_path_factory):
+def _deterministic_word_list(monkeypatch):
     """The word guards must not consult the HOST's /usr/share/dict.
 
-    CI's runner has no wamerican, so glossary.is_ordinary_word()/is_english() run on the
-    bundled 228-word list. A dev box usually has a real list, and that silently changes
-    behaviour: 'government' and 'burn' become ordinary words, which blocks expansions and
-    skips LLM pairs. On this machine that alone turned 31 tests red. Pin an empty list so
-    every host runs the bundled baseline CI runs. test_common_word_guard sets its own.
-    """
+    CI's runner has no wamerican and a dev box usually does, which silently changed behaviour: 'government'
+    and 'burn' become ordinary words, and 31 tests went red on one machine. Every host runs this small fixed
+    list instead. A test about the guard sets its own."""
     from dubtitlerr.glossary import glossary
 
-    empty = tmp_path_factory.mktemp("wordlist") / "empty.txt"
-    empty.write_text("")
+    words = str(Path(__file__).resolve().parent / "tests" / "fixtures" / "common_words.txt")
     # Both, deliberately: the attribute covers modules already imported in this process,
     # and the environment covers the subprocess tests (a child imports glossary fresh and
     # reads WORDLIST_PATH from its environment).
-    monkeypatch.setenv("WORDLIST_PATH", str(empty))
-    monkeypatch.setattr(glossary, "WORDLIST_PATH", str(empty))
-    monkeypatch.setattr(glossary, "_WORDS", None)  # is_english's own cache
+    monkeypatch.setenv("WORDLIST_PATH", words)
+    monkeypatch.setattr(glossary, "WORDLIST_PATH", words)
+    monkeypatch.setattr(glossary, "_WORDS", None)
+    monkeypatch.setattr(glossary, "_ORDINARY", None)
 
 
 @pytest.fixture(autouse=True)

@@ -1,6 +1,6 @@
-# Words capitalized for position/grammar, not proper nouns -- never mine these as
-# glossary name candidates (see mine_glossary.py::COMMON). One word per line,
-# case-insensitive; # comments allowed. Falls back to the inline set if missing.
+# Words that are often capitalised but are not names ("Captain", "Tomorrow"). The glossary miner never
+# proposes them. One word per line, any case. Leave out a word that is also a character's name in some
+# show (Fern, Stark): the miner decides those by how often the word appears in lowercase.
 a
 ah
 all

@@ -25,7 +25,7 @@ import pysubs2
 # The per-episode internal artifacts (words, conf, qc, cuts, stamps, stages ...) live in ONE
 # SQLite store in the config volume, not beside the media (P39). stdlib-only, and it imports
 # nothing from here, so this is a leaf import like atomic_file.
-from dubtitlerr.core import artifact_store, llm_reply, llm_transport, names
+from dubtitlerr.core import artifact_store, data_lists, llm_reply, llm_transport, names
 
 # The heartbeat document (readers here, writers in the shell loops) is stdlib-only for the same
 # reason atomic_file is: the loops' CLI must import it from an app dir with no pysubs2.
@@ -115,36 +115,9 @@ SONG_FAMILY_STYLE = re.compile(
 )
 
 
-# The repo's data/ folder, found from this file -- not the working directory.
-_EXTRAS_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "extras.txt")
-
-
-def load_extras(path=_EXTRAS_PATH):
-    """Load the EXTRA_DIRS set (Plex "local extras" subfolders + creditless/scene clips --
-    never real episodes, often mismatched junk from the scraper -- pruned from library
-    walks) from the single-source-of-truth data file. Falls back to the pre-consolidation hardcoded set if the
-    file is missing/unreadable, so the pipeline still runs correctly without it (e.g. a
-    dev checkout, or an image built before the data file existed)."""
-    try:
-        with open(path) as f:
-            return {ln.strip().lower() for ln in f if ln.strip() and not ln.startswith("#")}
-    except OSError:
-        return {
-            "behind the scenes",
-            "deleted scenes",
-            "featurettes",
-            "interviews",
-            "scenes",
-            "shorts",
-            "trailers",
-            "other",
-            "extras",
-        }
-
-
-# Plex "local extras" subfolders + creditless/scene clips — never real episodes, often
-# mismatched junk from the scraper. Pruned from library walks.
-EXTRA_DIRS = load_extras()
+# Plex "local extras" subfolders + creditless/scene clips — never real episodes, often mismatched junk
+# from the scraper. Pruned from library walks. data/extras.txt; the shell reads the same file (shell/lib.sh).
+EXTRA_DIRS = {d.lower() for d in data_lists.read_list("extras.txt")}
 
 STAMP_SUFFIX = ".dubtitles.done"
 

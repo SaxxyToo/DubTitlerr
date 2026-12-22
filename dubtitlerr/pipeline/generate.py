@@ -60,11 +60,11 @@ except ImportError:  # pragma: no cover - endpoint-only deployments
 
 from dubtitlerr.core import artifact_store, common, media_select, names, reftracks
 from dubtitlerr.core.common import (
+    EXTRA_DIRS,
     STAMP_SUFFIX,
     VIDEO_EXTS,
     atomic_write,
     claim_episode,
-    load_extras,
     out_for,
     read_stamp,
     read_words,
@@ -169,9 +169,6 @@ def __getattr__(name):
     if name in _CONFIG_NAMES:
         return getattr(gc, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
-EXTRA_DIRS = load_extras()  # data/extras.txt is the source (see common.load_extras)
 
 
 class EndpointConfigError(Exception):

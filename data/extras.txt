@@ -1,7 +1,5 @@
-# Plex "local extras" subfolders + creditless/scene clips -- never real episodes,
-# often mismatched junk from the scraper. Pruned from library walks by
-# common.load_extras() (Python) and shell/lib.sh::extras_grep_pattern() (shell).
-# One directory name per line, case-insensitive; # comments allowed.
+# Folders that hold extras, not episodes. Skipped everywhere in the library, by the Python code and by
+# merge_pass.sh. One folder name per line, any case.
 behind the scenes
 deleted scenes
 featurettes

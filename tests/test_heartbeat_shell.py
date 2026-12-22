@@ -39,6 +39,7 @@ pathlib.Path(os.environ["STOP_FLAG"]).touch()
 def _skeleton(tmp_path, with_heartbeat=True):
     app = tmp_path / "app"
     (app / "shell").mkdir(parents=True)
+    shutil.copytree(os.path.join(REPO, "data"), app / "data")
     shutil.copy(os.path.join(REPO, "shell", "lib.sh"), app / "shell" / "lib.sh")
     for pkg in ("", "core", "glossary", "pipeline", "review"):
         (app / "dubtitlerr" / pkg).mkdir(parents=True, exist_ok=True)

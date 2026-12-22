@@ -116,6 +116,7 @@ def _app(tmp_path):
     # would repair the same defects first, so isolate it.
     stage_stub.pass_through(app, "restoration")
     (app / "dubtitlerr" / "core" / "notify.py").write_text(_NOTIFY_STUB)
+    shutil.copytree(REPO / "data", app / "data")
     (app / "shell").mkdir()
     (app / "shell" / "lib.sh").write_text((REPO / "shell" / "lib.sh").read_text())
     return app

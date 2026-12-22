@@ -106,3 +106,15 @@ def test_require_raises_for_a_missing_required_package(monkeypatch):
     with pytest.raises(RuntimeError) as exc:
         toolcheck.require()
     assert "jellyfish" in str(exc.value)
+
+
+def test_main_refuses_without_a_word_list(monkeypatch, capsys, tmp_path):
+    """Without it the name guards cannot tell `castle` from `Hancock`."""
+    from dubtitlerr.glossary import glossary
+
+    _path_with(monkeypatch, set(toolcheck.TOOLS))
+    monkeypatch.setattr(glossary, "WORDLIST_PATH", str(tmp_path / "none"))
+    monkeypatch.setattr(glossary, "_ORDINARY", None)
+    assert toolcheck.main([]) == 1
+    err = capsys.readouterr().err
+    assert "wamerican" in err and "REQUIRED" in err

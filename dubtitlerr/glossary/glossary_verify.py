@@ -467,16 +467,6 @@ def auto_writes(term: str, canon: str) -> bool:
 _gate_noop_logged = False
 
 
-def _common_word_block(blocked: int) -> dict:
-    """The report's common_word block: the count, plus wordlist='missing' when the configured word list could not be read."""
-    from dubtitlerr.glossary import glossary
-
-    block = {"blocked": blocked}
-    if glossary.wordlist_status() == "missing":
-        block["wordlist"] = "missing"
-    return block
-
-
 def write_decision(term: str, canon: str) -> str:
     """'write', 'respelling' or 'common-word'. ONE place for apply_results and the report's counts.
 
@@ -1173,7 +1163,7 @@ def _verify(gloss_path: str, override: str | None = None, force: bool = False) -
         "applied": applied,
         "escalated": len(changed) - applied,
         "no_match": sum(1 for a in results.values() if is_no_match(a)),
-        "common_word": _common_word_block(common_word_blocked),
+        "common_word": {"blocked": common_word_blocked},
         "flagged": len(new.get("flagged", {})),
         **({"archived_flags": archived["counts"]} if archived["archived"] else {}),
         **({"review_policy": archived["tiers"]} if archived.get("tiers") and archived["archived"] else {}),

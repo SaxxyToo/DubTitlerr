@@ -30,7 +30,6 @@ def ordinary_words(monkeypatch):
     """A word list that is present, whatever this machine has: `hawks` is an ordinary
     word, so a mid-sentence `Hawks` is a style cap rather than a name."""
     monkeypatch.setattr(glossary, "_ORDINARY", {"hawks", "war", "water", "young", "matter", "american"})
-    monkeypatch.setattr(glossary, "_ORDINARY_STATUS", "ok")
 
 
 # ---- 1. a period added where the next cue continues the sentence ----
