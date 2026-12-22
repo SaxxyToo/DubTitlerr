@@ -1,0 +1,510 @@
+"""Build a show's glossary from its wiki: one entry per character, place, group or term (#537).
+
+The wiki decides who exists and how they are spelled. The translation subtitles decide which of them
+matter. The stored transcript shows how the speech model mishears them. Everything found is a draft for a
+person to approve; nothing here changes the glossary the pipeline reads.
+
+An entry::
+
+    {"name": "Misa Amane", "kind": "character", "wiki_page": "Misa Amane",
+     "short_names": ["Misa", "Amane"], "also_called": ["Second Kira"], "used": 454, "episodes": 26,
+     "misheard_as": [{"heard": "Amani", "means": "Amane", "times": 17, "confirmed": 20}]}
+
+``kind`` is one of KINDS, or UNDECIDED for a word the subtitles use as a name and the wiki does not have:
+it is left alone until a person says what it is. ``confirmed`` counts the times the subtitle at that moment
+has the name where the transcript has the other word.
+
+Dub captions are never read (#479): ``reftracks.references`` skips them.
+
+    python3 -m dubtitlerr.glossary.wiki_build <glossary.json> <show dir>
+
+writes ``drafts/<show>.json`` beside the glossary.
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import json
+import os
+import re
+import sys
+import time
+import unicodedata
+import urllib.parse
+from dataclasses import dataclass, field
+
+import jellyfish
+
+from dubtitlerr.core import artifact_store, reftracks
+from dubtitlerr.core.atomic_file import atomic_write_bytes
+from dubtitlerr.core.common import log, stop_requested
+from dubtitlerr.glossary import glossary, glossary_verify, mine_glossary, wiki_discover
+
+DRAFT_VERSION = 1
+KINDS = ("character", "place", "group", "term")
+UNDECIDED = "undecided"
+# The wiki categories that list each kind. A page listed twice keeps the first kind.
+CATEGORIES = {
+    "character": ("Characters",),
+    "place": ("Locations", "Places"),
+    "group": ("Organizations", "Groups", "Factions", "Affiliations"),
+    "term": (
+        "Terminology", "Terms", "Magic", "Spells", "Items", "Objects", "Weapons", "Techniques", "Abilities", "Races",
+        "Species", "Rules",
+    ),
+}  # fmt: skip
+_HEADINGS = {c.casefold() for cats in CATEGORIES.values() for c in cats} | {"anime", "manga", "music", "episodes"}
+_SKIP_CATEGORY = re.compile(r"galler|image|file|quote|template|stub|voice|actor|staff|real", re.I)
+CATEGORY_DEPTH = 2
+LISTS_TTL = 7 * 86400
+PAUSE = 0.2  # seconds between wiki requests
+
+WORD = re.compile(r"[^\W\d_][\w'’-]*")
+_SMALL = frozenset("the of and de von van a an to in for no".split())
+_HONORIFIC = re.compile(r"-(san|sama|chan|kun|dono|sensei|senpai|tan)$")
+_MACRONS = str.maketrans("āīūēōĀĪŪĒŌ", "aiueoAIUEO")
+NEAR = 4.0  # seconds either side of a subtitle cue in which the dub says the same line
+
+
+def plain(text: str) -> str:
+    """The text without accents."""
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+
+
+def fold(text: str) -> str:
+    """The key names are compared by: no accents, no case, straight apostrophes."""
+    return plain(text).casefold().replace("’", "'")
+
+
+def base(word: str) -> str:
+    """The word without a possessive ending."""
+    return re.sub(r"'s$|'$", "", word.replace("’", "'"))
+
+
+def _untitled(page: str) -> str:
+    """'Watari (film)' -> 'Watari'."""
+    return re.sub(r"\s*\([^)]*\)", "", page).strip()
+
+
+def _single(name: str) -> bool:
+    return " " not in name
+
+
+# --- The wiki's lists -----------------------------------------------------------------------------
+
+
+def _ask(api: str, query: str) -> dict:
+    """One wiki request, tried three times. Raises when the wiki does not answer: a partial list would
+    silently drop characters."""
+    for attempt in range(3):
+        time.sleep(PAUSE * (1 + 10 * attempt))
+        try:
+            return glossary_verify._http_json(api + "?action=query&format=json&" + query)
+        except Exception:
+            if attempt == 2:
+                raise
+    raise AssertionError("unreachable")
+
+
+def _members(api: str, category: str, depth: int, seen: set) -> list[str]:
+    if category in seen:
+        return []
+    seen.add(category)
+    pages: list[str] = []
+    more = ""
+    while True:
+        query = "list=categorymembers&cmlimit=500&cmtype=page%7Csubcat&cmtitle=" + urllib.parse.quote("Category:" + category)
+        answer = _ask(api, query + more)
+        for m in answer.get("query", {}).get("categorymembers", []):
+            title = m["title"]
+            if m["ns"] == 14:
+                if depth and not _SKIP_CATEGORY.search(title):
+                    pages += _members(api, title.split(":", 1)[1], depth - 1, seen)
+            elif m["ns"] == 0 and "/" not in title and not title.lower().startswith("list of"):
+                pages.append(title)
+        token = answer.get("continue", {}).get("cmcontinue")
+        if not token:
+            return pages
+        more = "&cmcontinue=" + urllib.parse.quote(token)
+
+
+def wiki_pages(api: str) -> dict:
+    """{page title: {"kind", "also": [redirects]}} of every page in the wiki's lists."""
+    pages: dict = {}
+    for kind, categories in CATEGORIES.items():
+        seen: set = set()
+        for category in categories:
+            for title in _members(api, category, CATEGORY_DEPTH, seen):
+                pages.setdefault(title, {"kind": kind, "also": []})
+    titles = list(pages)
+    for i in range(0, len(titles), 40):
+        query = "prop=redirects&rdlimit=500&rdnamespace=0&titles=" + urllib.parse.quote("|".join(titles[i : i + 40]))
+        more = ""
+        while True:
+            answer = _ask(api, query + more)
+            for page in answer.get("query", {}).get("pages", {}).values():
+                if page.get("title") in pages:
+                    pages[page["title"]]["also"] += [r["title"] for r in page.get("redirects", [])]
+            token = answer.get("continue", {}).get("rdcontinue")
+            if not token:
+                break
+            more = "&rdcontinue=" + urllib.parse.quote(token)
+    return pages
+
+
+def _cache(show: str, what: str) -> str:
+    return os.path.join(glossary_verify.CACHE_DIR, re.sub(r"[^A-Za-z0-9]+", "_", show) + f"_{what}.json")
+
+
+def _read(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) and data.get("version") == DRAFT_VERSION else {}
+    except (OSError, ValueError):
+        return {}  # missing, unreadable or older: it is made again
+
+
+def _write(path: str, data: dict) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    text = json.dumps({"version": DRAFT_VERSION, **data}, ensure_ascii=False, indent=1)
+    atomic_write_bytes(path, text.encode("utf-8"))
+
+
+def cached_pages(api: str, show: str) -> dict:
+    """wiki_pages, kept for a week. When the wiki does not answer, the last complete copy is used."""
+    path = _cache(show, "wiki_lists")
+    old = _read(path)
+    if old.get("api") == api and time.time() - old.get("at", 0) < LISTS_TTL:
+        return old["pages"]
+    try:
+        pages = wiki_pages(api)
+    except Exception as e:  # noqa: BLE001 -- any failure to fetch is answered the same way
+        log(f"wiki build: {show}: the wiki's lists could not be read ({type(e).__name__})")
+        return old["pages"] if old.get("api") == api else {}
+    if pages:
+        _write(path, {"api": api, "at": time.time(), "pages": pages})
+    return pages
+
+
+# --- What the show says ---------------------------------------------------------------------------
+
+
+@dataclass
+class Episode:
+    """``cues``: the translation subtitles, ``words``: the raw transcript; both as (start, end, text)."""
+
+    cues: list = field(default_factory=list)
+    words: list = field(default_factory=list)
+
+
+def transcript_words(doc) -> list:
+    """The stored transcript's words. The speech model returns pieces: one without a leading space continues
+    the word before it."""
+    out: list = []
+    for w in (doc or {}).get("words") or []:
+        text = str(w.get("text") or "")
+        if out and text and not text[0].isspace():
+            out[-1][1], out[-1][2] = w.get("end"), out[-1][2] + text
+        elif text.strip():
+            out.append([w.get("start"), w.get("end"), text])
+    return [(a, b, t.strip()) for a, b, t in out if a is not None and b is not None]
+
+
+def episodes(show: str, show_dir: str) -> list[Episode]:
+    """Every episode's subtitles and transcript. Reading subtitles means reading the whole video, so the cues
+    are kept under WIKI_CACHE_DIR and a video is read once; the cache is saved after each one."""
+    path = _cache(show, "subtitle_cues")
+    seen = _read(path).get("episodes", {})
+    out = []
+    for folder, dirs, files in os.walk(show_dir):
+        dirs[:] = sorted(d for d in dirs if d.lower() not in mine_glossary.EXTRA_DIRS)
+        for name in sorted(files):
+            if not name.lower().endswith((".mkv", ".mp4", ".m4v")) or mine_glossary.SKIP_FILE_RE.search(name):
+                continue
+            video = os.path.join(folder, name)
+            words = transcript_words(artifact_store.get_json(os.path.splitext(video)[0], "words"))
+            key = os.path.relpath(video, show_dir)
+            try:
+                st = os.stat(video)
+            except OSError:
+                continue
+            stamp = [st.st_size, int(st.st_mtime), bool(words)]  # with a transcript, dub captions are also told by their words
+            if seen.get(key, {}).get("stamp") != stamp and not stop_requested():
+                tracks = reftracks.references(video, sample_text=" ".join(w[2] for w in words) or None)
+                cues = [[e.start, e.end, e.text] for e in tracks[0].events] if tracks else []
+                if cues:  # none found, or a failed read, is asked again
+                    seen[key] = {"stamp": stamp, "cues": cues}
+                    _write(path, {"episodes": seen})
+            cues = seen.get(key, {}).get("cues", [])
+            if cues:
+                out.append(Episode([tuple(c) for c in cues], words))
+    return out
+
+
+class _Usage:
+    """How the subtitles write each word."""
+
+    def __init__(self, eps: list[Episode]):
+        self.capital: collections.Counter = collections.Counter()
+        self.inside: collections.Counter = collections.Counter()  # with a capital, not first in its sentence
+        self.lower: collections.Counter = collections.Counter()
+        self.where: dict = collections.defaultdict(set)
+        self.written: dict = collections.defaultdict(collections.Counter)
+        self.exact: collections.Counter = collections.Counter()
+        self.texts = []
+        for i, ep in enumerate(eps):
+            for _start, _end, text in ep.cues:
+                for sentence in re.split(r"[.!?…]+|\n", text.replace("\\N", " ")):
+                    for n, m in enumerate(WORD.finditer(sentence)):
+                        word = base(m[0])
+                        key = fold(word)
+                        self.exact[word] += 1
+                        if word[:1].isupper():
+                            self.capital[key] += 1
+                            self.inside[key] += n > 0
+                            self.where[key].add(i)
+                            self.written[key][word] += 1
+                        else:
+                            self.lower[key] += 1
+            self.texts.append(" ".join(fold(" ".join(t.replace("\\N", " ").split())) for _s, _e, t in ep.cues))
+
+    def spelling(self, name: str) -> str:
+        """The wiki's spelling as subtitles write it: no long-vowel marks, and no other accent the subtitles
+        leave out."""
+
+        def one(m):
+            word = m[0].translate(_MACRONS)
+            bare = plain(word)
+            return bare if self.exact[base(bare)] > self.exact[base(word)] else word
+
+        return WORD.sub(one, name)
+
+    def is_name(self, word: str) -> bool:
+        """Used as a name: an English word must be written with a capital inside sentences, and mostly so."""
+        key = fold(word)
+        if not glossary.is_english(key):
+            return self.capital[key] >= 1
+        return self.inside[key] >= 3 and self.lower[key] <= 0.25 * (self.capital[key] + self.lower[key])
+
+    def phrase(self, name: str) -> tuple[int, set]:
+        pattern = re.compile(r"(?<!\w)" + re.escape(fold(name)) + r"(?!\w)")
+        counts = [len(pattern.findall(t)) for t in self.texts]
+        return sum(counts), {i for i, n in enumerate(counts) if n}
+
+
+# --- Entries --------------------------------------------------------------------------------------
+
+
+def _short_names(name: str, kind: str) -> list[str]:
+    """The given name and surname of a character. An English word counts only beside a name that is not one:
+    Light Yagami has both, Demon King has none."""
+    words = name.split()
+    if kind != "character" or not 1 < len(words) < 4 or "'s" in name:
+        return []
+    parts = [w for w in words if len(base(w)) > 2 and w.casefold() not in _SMALL]
+    english = [w for w in parts if glossary.is_english(fold(w))]
+    return [w for w in parts if w not in english or (len(words) == 2 and len(english) == 1)]
+
+
+def _things(pages: dict, usage: _Usage) -> list[dict]:
+    """One record per thing on the wiki. Two pages of one name (a film's version of a character) are one."""
+    out: dict = {}
+    for page, meta in pages.items():
+        name = usage.spelling(_untitled(page))
+        possessive = re.search(r"['’]s ", name)  # "Light's watch", "Kira's Kingdom": about a thing, not its name
+        if not name or name.casefold() in _HEADINGS or (possessive and meta["kind"] != "place"):
+            continue
+        also = []
+        for other in meta.get("also", []):
+            alias = usage.spelling(_untitled(other))
+            swapped = sorted(fold(alias).split()) == sorted(fold(name).split())  # "Yagami Light"
+            if alias and not swapped and fold(alias) not in map(fold, also):
+                also.append(alias)
+        same = out.get(fold(name))
+        if same:
+            same["also"] += [a for a in also if a not in same["also"]]
+            same["page"] = min(same["page"], page, key=len)
+        else:
+            out[fold(name)] = {
+                "name": name,
+                "kind": meta["kind"],
+                "page": page,
+                "also": also,
+                "parts": _short_names(name, meta["kind"]),
+            }
+    return list(out.values())
+
+
+def _used(thing: dict, usage: _Usage, owners: dict) -> dict | None:
+    """The thing's entry when the subtitles use it, else None. A surname two characters share is no evidence
+    for either."""
+    said, count, where = [], 0, set()
+    for form in dict.fromkeys([thing["name"], *thing["also"], *thing["parts"]]):
+        own = form == thing["name"] or len(owners[fold(form)]) == 1
+        if _single(form):
+            if usage.is_name(form):
+                said.append(form)
+                if own:
+                    count += usage.capital[fold(form)]
+                    where |= usage.where[fold(form)]
+        else:
+            n, eps = usage.phrase(form)
+            if n >= (1 if thing["kind"] == "character" else 2):
+                said.append(form)
+                count += n
+                where |= eps
+    if not any(not _single(f) or f == thing["name"] or len(owners[fold(f)]) == 1 for f in said):
+        return None
+    entry = {"name": thing["name"], "kind": thing["kind"], "wiki_page": thing["page"], "used": count, "episodes": len(where)}
+    short = [f for f in said if f in thing["parts"]]
+    also = [f for f in said if f != thing["name"] and f not in thing["parts"]]
+    return {**entry, **({"short_names": short} if short else {}), **({"also_called": also} if also else {})}
+
+
+def forms(entry: dict) -> list[str]:
+    """Every way the entry's name is written."""
+    return [entry["name"], *entry.get("short_names", []), *entry.get("also_called", [])]
+
+
+def _undecided(entries: list[dict], usage: _Usage) -> list[dict]:
+    """Words the subtitles use as names and the wiki's lists do not have."""
+    taken = {fold(w) for e in entries for f in forms(e) for w in f.split()}
+    out = []
+    for key, n in usage.capital.items():
+        word = usage.written[key].most_common(1)[0][0].strip("-")
+        variants = {_HONORIFIC.sub("", key), key + "s", key[:-1] if key.endswith("s") else key, fold(word), key}
+        if n < 2 or len(key) < 3 or not usage.inside[key] or usage.lower[key] > 0.25 * n or variants & taken:
+            continue
+        if "'" in key or key.endswith("-") or word.isupper() or glossary.is_english(key):
+            continue
+        out.append({"name": word, "kind": UNDECIDED, "used": n, "episodes": len(usage.where[key])})
+    return out
+
+
+def _sounds_like(heard: str, name: str) -> bool:
+    if jellyfish.jaro_winkler_similarity(heard, name) >= 0.82:
+        return True
+    if jellyfish.levenshtein_distance(heard, name) <= max(1, len(name) // 4):
+        return True
+    return heard[0] == name[0] and jellyfish.metaphone(heard) == jellyfish.metaphone(name)
+
+
+def _mishearings(entries: list[dict], pages: dict, usage: _Usage, eps: list[Episode]) -> dict:
+    """{heard: (name, confirmed, times)}: words the transcript has where the subtitle has a name.
+
+    A word is never one when it is English, is in the wiki's lists or is used by the subtitles themselves: it
+    may be somebody else."""
+    targets = {}
+    for e in entries:
+        for form in [e["name"], *e.get("short_names", []), *e.get("also_called", [])]:
+            english_ok = e["kind"] == "character" and form not in e.get("also_called", [])
+            if e["kind"] != UNDECIDED and _single(form) and len(form) > 3:
+                if english_ok or not glossary.is_english(fold(form)):
+                    targets[fold(form)] = form
+    listed = {fold(base(w)) for page, meta in pages.items() for t in [page, *meta.get("also", [])] for w in WORD.findall(t)}
+    pairs: dict = collections.defaultdict(collections.Counter)
+    times: collections.Counter = collections.Counter()
+    for ep in eps:
+        words = [(start, base(re.sub(r"^\W+|\W+$", "", text))) for start, _end, text in ep.words]
+        times.update(fold(w) for _s, w in words)
+        for start, end, text in ep.cues:
+            named = {fold(base(w)) for w in WORD.findall(text) if w[:1].isupper()} & targets.keys()
+            if not named:
+                continue
+            near = {(round(s, 1), w) for s, w in words if start - NEAR <= s <= end + NEAR}
+            for name in named - {fold(w) for _s, w in near}:
+                for _s, word in near:
+                    key = fold(word)
+                    if len(key) < 4 or not word[:1].isupper() or key in listed or usage.capital[key] or usage.lower[key]:
+                        continue
+                    if not glossary.is_english(key) and _sounds_like(key, name):
+                        pairs[key][name] += 1
+    out = {}
+    for heard, names in pairs.items():
+        name, n = names.most_common(1)[0]
+        if n >= 2 and n >= 0.7 * sum(names.values()):
+            out[heard] = (targets[name], n, times[heard])
+    return out
+
+
+def build(pages: dict, eps: list[Episode]) -> list[dict]:
+    """The show's entries: by kind, then most used first."""
+    usage = _Usage(eps)
+    things = _things(pages, usage)
+    owners: dict = collections.defaultdict(set)
+    for t in things:
+        for form in {fold(f) for f in [t["name"], *t["also"], *t["parts"]]}:
+            owners[form].add(t["name"])
+    entries = [e for e in (_used(t, usage, owners) for t in things) if e]
+    entries += _undecided(entries, usage)
+    for heard, (name, confirmed, times) in _mishearings(entries, pages, usage, eps).items():
+        for e in entries:  # a surname two characters share is filed under the first, most used one
+            if e["kind"] != UNDECIDED and fold(name) in map(fold, forms(e)):
+                row = {"heard": heard.capitalize(), "means": name, "times": times, "confirmed": confirmed}
+                e.setdefault("misheard_as", []).append(row)
+                break
+    for e in entries:
+        if "misheard_as" in e:
+            e["misheard_as"].sort(key=lambda m: (-m["times"], m["heard"]))
+    order = (*KINDS, UNDECIDED)
+    return sorted(entries, key=lambda e: (order.index(e["kind"]), -e["used"], e["name"]))
+
+
+# --- Draft ----------------------------------------------------------------------------------------
+
+
+def draft_path(gloss_path: str) -> str:
+    folder, name = os.path.split(gloss_path)
+    return os.path.join(folder, "drafts", name)
+
+
+def wiki_doubt(entries: list[dict], show: str, api: str) -> dict:
+    """{} when the wiki knows the show, else {"better_wiki": api or None}: most of the names the subtitles use
+    are not on it, so it is likely a stub or another show's. A person decides; the wiki is not switched here."""
+    used: collections.Counter = collections.Counter()
+    for e in entries:
+        used[e["kind"] == UNDECIDED] += e["used"]
+    if used[True] <= used[False]:
+        return {}
+    better = [c["api"] for c in wiki_discover.discover(show) if c["api"] != api and wiki_discover.big_enough(c)]
+    return {"better_wiki": better[0] if better else None}
+
+
+def run(gloss_path: str, show_dir: str) -> dict:
+    """Write the show's draft; returns a report of counts."""
+    try:
+        with open(gloss_path, encoding="utf-8") as f:
+            cfg = json.load(f)
+    except (OSError, ValueError) as e:
+        return {"note": f"load-failed: {type(e).__name__}"}
+    show = cfg.get("show") or os.path.basename(gloss_path)[:-5]
+    api = glossary_verify.resolve_wiki(show, cfg.get("wiki"))
+    pages = cached_pages(api, show) if api else {}
+    if not pages:
+        return {"show": show, "wiki": api, "note": "no wiki lists"}
+    eps = episodes(show, show_dir)
+    if not eps:
+        return {"show": show, "wiki": api, "pages": len(pages), "note": "no translation subtitles"}
+    entries = build(pages, eps)
+    doubt = wiki_doubt(entries, show, api)
+    if doubt:
+        log(f"wiki build: {show}: most names in the subtitles are not on {api}; better: {doubt['better_wiki'] or 'none found'}")
+    _write(draft_path(gloss_path), {"show": show, "wiki": api, "episodes": len(eps), **doubt, "entries": entries})
+    counts = collections.Counter(e["kind"] for e in entries)
+    heard = sum(len(e.get("misheard_as", [])) for e in entries)
+    return {"show": show, "wiki": api, "pages": len(pages), "episodes": len(eps), **counts, "misheard": heard, **doubt}
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Draft a show's glossary from its wiki.")
+    ap.add_argument("glossary")
+    ap.add_argument("show_dir")
+    a = ap.parse_args(argv)
+    log("wiki build: " + json.dumps(run(a.glossary, a.show_dir), ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
