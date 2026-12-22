@@ -9,9 +9,9 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 
 import pytest
-import tomllib  # both files this reads are TOML; stdlib since 3.11 (ruff files it here: target-version is py39)
 
 import dubtitlerr
 from dubtitlerr.review import review_api_v1

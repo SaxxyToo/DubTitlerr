@@ -11,10 +11,10 @@ dynamic = ["version"]
 # scripts/check.sh. The floor used to be 3.11 while CI also ran 3.13 and the image ran 3.11,
 # which made the lockfile resolve two different pysubs2 versions (1.8.1 below 3.12, 1.9.x at
 # or above) and left the shipped image running a dependency its own test lane never saw.
-# tests/test_python_version.py fails if this, the Dockerfile and CI drift apart again.
+# tests/test_build_versions.py fails if this, the Dockerfile and CI drift apart again.
 requires-python = ">=3.13"
 # Local ASR (faster-whisper -> CTranslate2) is deliberately NOT a base dependency: the
-# pipeline imports it lazily (ASR_BACKEND=local only) and the endpoint-only lite image, CI
+# pipeline imports it lazily (ASR_BACKEND=local only) and the image, which has no local ASR, CI
 # and most contributors never need the multi-hundred-MB native stack. Install it with the
 # `local` extra: pip install -e ".[dev,local]".
 dependencies = ["pysubs2>=1.7", "jellyfish>=1.0"]
@@ -34,16 +34,15 @@ Issues = "https://github.com/SaxxyToo/DubTitlerr/issues"
 # comparison tests and passes, so the harness that decides whether a change helped was
 # never exercised.
 dev = ["pytest", "ruff", "rapidfuzz>=3.0"]
-# faster-whisper for ASR_BACKEND=local (in-process transcription). The lite image and a
-# contributor's first `pip install -e ".[dev]"` skip it; a machine that runs the local
-# backend installs `.[local]` (or the builder image, which ships it already).
+# faster-whisper for ASR_BACKEND=local (in-process transcription). The published image never
+# ships it and a contributor's first `pip install -e ".[dev]"` skips it; only a source checkout
+# that runs the local backend installs `.[local]`.
 local = ["faster-whisper>=1.2"]
-# analysis: tools/ scripts only (timing_compare.py's --vad webrtcvad backend), never
-# imported by the live pipeline. Split out because webrtcvad is a C-extension with no
-# prebuilt wheel for this repo's py3.14 dev venv (see tools/vad.py's module docstring) --
-# `pip install -e .[dev]` must keep working without it. `--vad ffmpeg-silencedetect` is
-# the dep-free fallback when this extra isn't installed.
-analysis = ["webrtcvad>=2.0"]
+# analysis: tools/ scripts only (timing_compare.py's --vad backend, speech_audit.py), never
+# imported by the live pipeline. The `-wheels` build of webrtcvad: the original is sdist-only
+# and its setup needs pkg_resources, which current setuptools no longer ships. Without it,
+# `--vad ffmpeg-silencedetect` is the dependency-free fallback.
+analysis = ["webrtcvad-wheels>=2.0.14"]
 
 # The test and lint tools live here (PEP 735 dependency groups) so uv.lock is the single place
 # their versions are written. CI and scripts/check.sh used to carry four hand-typed `==` pins
@@ -87,10 +86,6 @@ precision = 1
 
 [tool.ruff]
 line-length = 130
-# Deliberately py39 while the runtime floor is 3.13: raising it turns on 71 pyupgrade
-# suggestions across the tree (zip(strict=), etc.) that need behaviour review. Raise it in a
-# dedicated PR, not a metadata edit.
-target-version = "py39"
 # Design docs hand-align the comments in their illustrative Python blocks; ruff
 # formats code inside Markdown fences by default and collapses that alignment.
 # The real .py files are still formatted -- only prose documents are exempt.
@@ -100,7 +95,9 @@ extend-exclude = ["*.md"]
 select = ["E", "F", "I", "W", "UP", "B", "SIM115", "C901", "BLE001", "RUF100", "S110", "S112"]
 # The existing scripts use a deliberate terse one-liner house style
 # (`if x: return`, `a; b`). Keep the real-bug rules; don't fight the style.
-ignore = ["E701", "E702"]
+# B905 wants strict= on every zip(). The product's sites were read one by one (#532): each pairs
+# lists of equal length by construction or behind a length check, or wants the shorter one.
+ignore = ["E701", "E702", "B905"]
 # SIM115 ("use a context manager for opening files") is gated so the class cannot grow back:
 # CodeQL's quality pack used to catch it and no longer runs here (see .github/workflows/codeql.yml),
 # which left nothing watching it at all. The 43 product sites that predate the gate carry a bare
@@ -136,49 +133,3 @@ ignore = ["E701", "E702"]
 # while they wait for decomposition. Lower the ceiling in the same PR that splits one, never raise it.
 [tool.ruff.lint.mccabe]
 max-complexity = 70
-
-[tool.ruff.format]
-# `ruff format --check .` is a gate in CI and scripts/check.sh. This exclude list is a
-# BASELINE, not policy: these files predate the gate and wait for a dedicated reformat PR
-# (2013 changed lines -- a mechanical sweep that size would collide with every open branch).
-# Shrink it, never grow it: format a file you are already editing and delete its line here.
-# A new file must be formatted.
-exclude = [
-    "dubtitlerr/core/atomic_file.py",
-    "dubtitlerr/core/heartbeat.py",
-    "dubtitlerr/core/notify.py",
-    "dubtitlerr/glossary/glossary_acquire.py",
-    "dubtitlerr/pipeline/boilerplate.py",
-    "dubtitlerr/review/review_apply.py",
-    "dubtitlerr/review/review_auth.py",
-    "dubtitlerr/review/review_status.py",
-    "dubtitlerr/review/review_webhooks.py",
-    "dubtitlerr/settings/settings_api.py",
-    "dubtitlerr/settings/settings_notifications.py",
-    "tests/test_acquire_cache.py",
-    "tests/test_asr_bakeoff.py",
-    "tests/test_boilerplate.py",
-    "tests/test_decisions.py",
-    "tests/test_gate_fix_merge.py",
-    "tests/test_generate_only_re.py",
-    "tests/test_gen_loop_requests.py",
-    "tests/test_gen_loop_runtime_env.py",
-    "tests/test_gen_loop_set_e.py",
-    "tests/test_glossary_acquire.py",
-    "tests/test_glossary_consequences.py",
-    "tests/test_merge_pass_runtime_env.py",
-    "tests/test_public_repo_hygiene.py",
-    "tests/test_references_report.py",
-    "tests/test_reftracks.py",
-    "tests/test_render_readme_table.py",
-    "tests/test_repair_dub_vouched.py",
-    "tests/test_repair_transport_retry.py",
-    "tests/test_review_settings.py",
-    "tests/test_review_webhooks.py",
-    "tests/test_settings_secret_leaks.py",
-    "tools/asr_bakeoff.py",
-    "tools/glossary_score.py",
-    "tools/references_report.py",
-    "tools/timing_compare.py",
-    "tools/vad.py",
-]

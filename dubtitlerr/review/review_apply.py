@@ -69,6 +69,7 @@ def _write_srt(path: str, rows: list, texts: list) -> None:
     Each entry in ``texts`` is either a plain string (one cue, ``rows[i]``'s own timing) or
     a 2-tuple of card_split's two piece-dicts (two cues) -- see apply_episode. conf.json is
     never touched either way; the split exists only in this write."""
+
     def render(f):
         i = 0
         for c, t in zip(rows, texts):

@@ -12,8 +12,7 @@ import ast
 import fnmatch
 import os
 import re
-
-import tomllib  # stdlib since 3.11; ruff files it as third-party because target-version is py39
+import tomllib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # modules gen_loop.sh / container_run.sh actually run inside the container (as `python3 -m ...`)

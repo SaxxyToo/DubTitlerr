@@ -11,7 +11,7 @@ Coverage map (see the U3 report for the authoritative PENDING list):
     tests/test_generate.py uses to stub faster_whisper. This validates OUR integration
     code (frame count, is_speech call arguments, aggressiveness passthrough, exception
     handling, ratio aggregation) -- it is NOT a test of real webrtcvad's actual voice
-    classification, which this dev venv cannot install (py3.14, no prebuilt wheel; see
+    classification, which this dev venv cannot install (the optional `analysis` extra; see
     tools/vad.py's module docstring). PENDING manual verification on the server.
   - `_vad_probe_ffmpeg_silencedetect`'s and `vad_probe`'s real subprocess.run(["ffmpeg", ...])
     call is NOT exercised here (matches the project convention of tests/test_mux.py /
@@ -211,7 +211,7 @@ def _install_fake_webrtcvad(monkeypatch, vad_cls=_FakeVad):
 
 def test_vad_probe_webrtcvad_unavailable_in_this_dev_venv():
     """Documents the real, current environment fact (not a mock): webrtcvad fails to
-    import here (py3.14, no prebuilt wheel), so tools.vad.webrtcvad is None at import
+    import here (the optional `analysis` extra), so tools.vad.webrtcvad is None at import
     time, and the guard in _vad_probe_webrtcvad must degrade to None, not raise."""
     assert vad.webrtcvad is None
 

@@ -166,8 +166,7 @@ def _parser():
     parser.add_argument("--shows", type=int, help="sweep-end: shows this sweep ran")
     parser.add_argument("--failed", type=int, help="sweep-end/merge-end: failures this pass recorded")
     parser.add_argument("--delivered", type=int, help="merge-end: episodes this pass delivered")
-    parser.add_argument("--parked", type=int,
-                        help="merge-end: episodes whose gate_fix give-up still stands")
+    parser.add_argument("--parked", type=int, help="merge-end: episodes whose gate_fix give-up still stands")
     parser.add_argument("--loop", choices=["generate", "merge"], help="who is reporting (default: from the event)")
     return parser
 

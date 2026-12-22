@@ -19,7 +19,6 @@ _ax.register(lambda: _os.environ.get("RUN_REPORT") and open(_os.environ["RUN_REP
 """
 
 
-
 def _setup_app(tmp_path):
     app = tmp_path / "app"
     (app / "shell").mkdir(parents=True, exist_ok=True)
@@ -73,15 +72,17 @@ else:
     requests_dir.mkdir(parents=True)
     req_file = requests_dir / "20261012T100000Z-11111111.json"
     req_file.write_text(
-        json.dumps({
-            "id": "20261012T100000Z-11111111",
-            "show": "Frieren",
-            "season": 1,
-            "episode_re": "E01",
-            "generate_only_re": r"Frieren.*S01E01",
-            "require_eng": 0,
-            "status": "pending",
-        })
+        json.dumps(
+            {
+                "id": "20261012T100000Z-11111111",
+                "show": "Frieren",
+                "season": 1,
+                "episode_re": "E01",
+                "generate_only_re": r"Frieren.*S01E01",
+                "require_eng": 0,
+                "status": "pending",
+            }
+        )
     )
 
     env = {k: v for k, v in os.environ.items() if k not in ("REQUIRE_ENG", "WATCH_QUEUE_WINDOW_DAYS")}
@@ -142,15 +143,17 @@ pathlib.Path(os.environ["STOP_FLAG"]).touch()
     requests_dir.mkdir(parents=True)
     req_file = requests_dir / "20261012T100000Z-22222222.json"
     req_file.write_text(
-        json.dumps({
-            "id": "20261012T100000Z-22222222",
-            "show": "Frieren",
-            "season": 1,
-            "episode_re": "E01",
-            "generate_only_re": r"Frieren.*S01E01",
-            "require_eng": 1,
-            "status": "pending",
-        })
+        json.dumps(
+            {
+                "id": "20261012T100000Z-22222222",
+                "show": "Frieren",
+                "season": 1,
+                "episode_re": "E01",
+                "generate_only_re": r"Frieren.*S01E01",
+                "require_eng": 1,
+                "status": "pending",
+            }
+        )
     )
 
     env = {k: v for k, v in os.environ.items() if k not in ("REQUIRE_ENG", "WATCH_QUEUE_WINDOW_DAYS")}
@@ -204,23 +207,27 @@ pathlib.Path(os.environ["STOP_FLAG"]).touch()
     requests_dir.mkdir(parents=True)
     req_file = requests_dir / "20261012T100000Z-33333333.json"
     req_file.write_text(
-        json.dumps({
-            "id": "20261012T100000Z-33333333",
-            "show": "Frieren",
-            "generate_only_re": r"Frieren.*S01E01",
-            "status": "pending",
-        })
+        json.dumps(
+            {
+                "id": "20261012T100000Z-33333333",
+                "show": "Frieren",
+                "generate_only_re": r"Frieren.*S01E01",
+                "status": "pending",
+            }
+        )
     )
 
     # Schedule window closed: 00:00 to 00:01 in UTC
     schedule_file = config_dir / "schedule.json"
     schedule_file.write_text(
-        json.dumps({
-            "enabled": True,
-            "open": "00:00",
-            "close": "00:01",
-            "tz": "UTC",
-        })
+        json.dumps(
+            {
+                "enabled": True,
+                "open": "00:00",
+                "close": "00:01",
+                "tz": "UTC",
+            }
+        )
     )
 
     stop_file = tmp_path / "stop"
@@ -275,7 +282,7 @@ pathlib.Path(r"{call_log}").write_text("called")
     requests_dir.mkdir(parents=True)
 
     # Calculate open and closed windows relative to now in UTC
-    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    now_utc = datetime.datetime.now(datetime.UTC)
     closed_open = (now_utc + datetime.timedelta(hours=2)).strftime("%H:%M")
     closed_close = (now_utc + datetime.timedelta(hours=3)).strftime("%H:%M")
     open_open = (now_utc - datetime.timedelta(hours=2)).strftime("%H:%M")
@@ -284,12 +291,14 @@ pathlib.Path(r"{call_log}").write_text("called")
     # Schedule window closed
     schedule_file = config_dir / "schedule.json"
     schedule_file.write_text(
-        json.dumps({
-            "enabled": True,
-            "open": closed_open,
-            "close": closed_close,
-            "tz": "UTC",
-        })
+        json.dumps(
+            {
+                "enabled": True,
+                "open": closed_open,
+                "close": closed_close,
+                "tz": "UTC",
+            }
+        )
     )
 
     stop_file = tmp_path / "stop"
@@ -315,12 +324,14 @@ pathlib.Path(r"{call_log}").write_text("called")
 
         # Open the schedule window and verify generate.py IS called
         schedule_file.write_text(
-            json.dumps({
-                "enabled": True,
-                "open": open_open,
-                "close": open_close,
-                "tz": "UTC",
-            })
+            json.dumps(
+                {
+                    "enabled": True,
+                    "open": open_open,
+                    "close": open_close,
+                    "tz": "UTC",
+                }
+            )
         )
         deadline = time.monotonic() + 30.0
         while time.monotonic() < deadline:
@@ -386,12 +397,14 @@ else:
         # Submit request WHILE loop is idle
         req_file = requests_dir / "20261012T100000Z-44444444.json"
         req_file.write_text(
-            json.dumps({
-                "id": "20261012T100000Z-44444444",
-                "show": "Frieren",
-                "generate_only_re": r"Frieren.*S01E01",
-                "status": "pending",
-            })
+            json.dumps(
+                {
+                    "id": "20261012T100000Z-44444444",
+                    "show": "Frieren",
+                    "generate_only_re": r"Frieren.*S01E01",
+                    "status": "pending",
+                }
+            )
         )
 
         # Poll for request completion with a generous deadline (30s)
@@ -414,10 +427,13 @@ def test_effective_env_content_and_masking(tmp_path):
     # Mutation caught: effective.env not written at sweep start or
     # secret environment variables leaked into effective.env.
     app = _setup_app(tmp_path)
-    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(REPORT_OK + """\
+    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(
+        REPORT_OK
+        + """\
 import os, pathlib
 pathlib.Path(os.environ["STOP_FLAG"]).touch()
-""")
+"""
+    )
 
     anime = tmp_path / "anime"
     (anime / "Frieren").mkdir(parents=True)
@@ -465,10 +481,13 @@ def test_recovery_of_running_file(tmp_path):
     # Mutation caught: interrupted/crashed .running file is not moved to
     # failed/ with 'interrupted by restart' on startup.
     app = _setup_app(tmp_path)
-    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(REPORT_OK + """\
+    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(
+        REPORT_OK
+        + """\
 import os, pathlib
 pathlib.Path(os.environ["STOP_FLAG"]).touch()
-""")
+"""
+    )
 
     anime = tmp_path / "anime"
     (anime / "Frieren").mkdir(parents=True)
@@ -479,11 +498,13 @@ pathlib.Path(os.environ["STOP_FLAG"]).touch()
     requests_dir.mkdir(parents=True)
     running_file = requests_dir / "20261012T100000Z-55555555.running"
     running_file.write_text(
-        json.dumps({
-            "id": "20261012T100000Z-55555555",
-            "show": "Frieren",
-            "status": "running",
-        })
+        json.dumps(
+            {
+                "id": "20261012T100000Z-55555555",
+                "show": "Frieren",
+                "status": "running",
+            }
+        )
     )
 
     env = {k: v for k, v in os.environ.items() if k not in ("REQUIRE_ENG", "WATCH_QUEUE_WINDOW_DAYS")}
@@ -516,10 +537,13 @@ def test_hostile_show_name_rejected_by_loop(tmp_path):
     # Mutation caught: hostile show name with newline/PATH injection
     # executes in shell or passes into gen_loop without rejection.
     app = _setup_app(tmp_path)
-    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(REPORT_OK + """\
+    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(
+        REPORT_OK
+        + """\
 import os, pathlib
 pathlib.Path(os.environ["STOP_FLAG"]).touch()
-""")
+"""
+    )
 
     anime = tmp_path / "anime"
     (anime / "Frieren").mkdir(parents=True)
@@ -530,12 +554,14 @@ pathlib.Path(os.environ["STOP_FLAG"]).touch()
     requests_dir.mkdir(parents=True)
     hostile_file = requests_dir / "20261012T100000Z-66666666.json"
     hostile_file.write_text(
-        json.dumps({
-            "id": "20261012T100000Z-66666666",
-            "show": "Frieren\nPATH=/evil",
-            "generate_only_re": r"Frieren.*S01E01",
-            "status": "pending",
-        })
+        json.dumps(
+            {
+                "id": "20261012T100000Z-66666666",
+                "show": "Frieren\nPATH=/evil",
+                "generate_only_re": r"Frieren.*S01E01",
+                "status": "pending",
+            }
+        )
     )
 
     env = {k: v for k, v in os.environ.items() if k not in ("REQUIRE_ENG", "WATCH_QUEUE_WINDOW_DAYS")}
@@ -587,18 +613,23 @@ sys.exit(res.returncode)
     requests_dir.mkdir(parents=True)
     req_file = requests_dir / "20261012T100000Z-77777777.json"
     req_file.write_text(
-        json.dumps({
-            "id": "20261012T100000Z-77777777",
-            "show": "Frieren",
-            "generate_only_re": r"Frieren.*S01E01",
-            "status": "pending",
-        })
+        json.dumps(
+            {
+                "id": "20261012T100000Z-77777777",
+                "show": "Frieren",
+                "generate_only_re": r"Frieren.*S01E01",
+                "status": "pending",
+            }
+        )
     )
 
-    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(REPORT_OK + """\
+    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(
+        REPORT_OK
+        + """\
 import os, pathlib
 pathlib.Path(os.environ["STOP_FLAG"]).touch()
-""")
+"""
+    )
 
     env = {k: v for k, v in os.environ.items() if k not in ("REQUIRE_ENG", "WATCH_QUEUE_WINDOW_DAYS")}
     env.update(
@@ -653,21 +684,25 @@ sys.exit(res.returncode)
     requests_dir.mkdir(parents=True)
     req1 = requests_dir / "20261012T100000Z-11111111.json"
     req1.write_text(
-        json.dumps({
-            "id": "20261012T100000Z-11111111",
-            "show": "Frieren",
-            "generate_only_re": r"Frieren.*S01E01",
-            "status": "pending",
-        })
+        json.dumps(
+            {
+                "id": "20261012T100000Z-11111111",
+                "show": "Frieren",
+                "generate_only_re": r"Frieren.*S01E01",
+                "status": "pending",
+            }
+        )
     )
     req2 = requests_dir / "20261012T100000Z-22222222.json"
     req2.write_text(
-        json.dumps({
-            "id": "20261012T100000Z-22222222",
-            "show": "Frieren",
-            "generate_only_re": r"Frieren.*S01E02",
-            "status": "pending",
-        })
+        json.dumps(
+            {
+                "id": "20261012T100000Z-22222222",
+                "show": "Frieren",
+                "generate_only_re": r"Frieren.*S01E02",
+                "status": "pending",
+            }
+        )
     )
 
     env = {k: v for k, v in os.environ.items() if k not in ("REQUIRE_ENG", "WATCH_QUEUE_WINDOW_DAYS")}
@@ -697,10 +732,13 @@ sys.exit(res.returncode)
 def test_loop_newline_injection_does_not_move_victim(tmp_path):
     # H1: A hostile request injecting a newline and PATH=victim must not move or unlink the victim.
     app = _setup_app(tmp_path)
-    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(REPORT_OK + """\
+    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(
+        REPORT_OK
+        + """\
 import os, pathlib
 pathlib.Path(os.environ["STOP_FLAG"]).touch()
-""")
+"""
+    )
 
     victim = tmp_path / "victim.json"
     victim.write_text('{"secret": "data"}\n')
@@ -714,12 +752,14 @@ pathlib.Path(os.environ["STOP_FLAG"]).touch()
     requests_dir.mkdir(parents=True)
     bad_req = requests_dir / "20261012T100000Z-11111111.json"
     bad_req.write_text(
-        json.dumps({
-            "id": "20261012T100000Z-11111111",
-            "show": "Frieren",
-            "generate_only_re": f"E01\nPATH={victim}\nSHOW=..",
-            "status": "pending",
-        })
+        json.dumps(
+            {
+                "id": "20261012T100000Z-11111111",
+                "show": "Frieren",
+                "generate_only_re": f"E01\nPATH={victim}\nSHOW=..",
+                "status": "pending",
+            }
+        )
     )
 
     env = {k: v for k, v in os.environ.items() if k not in ("REQUIRE_ENG", "WATCH_QUEUE_WINDOW_DAYS")}
@@ -786,11 +826,13 @@ else:
     requests_dir.mkdir(parents=True)
     req = requests_dir / "20261012T100000Z-99999999.json"
     req.write_text(
-        json.dumps({
-            "id": "20261012T100000Z-99999999",
-            "show": "Frieren",
-            "status": "pending",
-        })
+        json.dumps(
+            {
+                "id": "20261012T100000Z-99999999",
+                "show": "Frieren",
+                "status": "pending",
+            }
+        )
     )
 
     env = {k: v for k, v in os.environ.items() if k not in ("REQUIRE_ENG", "WATCH_QUEUE_WINDOW_DAYS")}
@@ -822,10 +864,13 @@ else:
 def test_drain_requests_invokes_prune(tmp_path):
     # L3: Prune is invoked during drain_requests once per sweep
     app = _setup_app(tmp_path)
-    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(REPORT_OK + """\
+    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(
+        REPORT_OK
+        + """\
 import os, pathlib
 pathlib.Path(os.environ["STOP_FLAG"]).touch()
-""")
+"""
+    )
 
     anime = tmp_path / "anime"
     (anime / "Frieren").mkdir(parents=True)
@@ -893,19 +938,24 @@ sys.exit(res.returncode)
     requests_dir.mkdir(parents=True)
     real_req = requests_dir / "20261012T100000Z-12341234.json"
     real_req.write_text(
-        json.dumps({
-            "id": "20261012T100000Z-12341234",
-            "show": "Frieren",
-            "generate_only_re": r"Frieren.*S01E01",
-            "status": "pending",
-        })
+        json.dumps(
+            {
+                "id": "20261012T100000Z-12341234",
+                "show": "Frieren",
+                "generate_only_re": r"Frieren.*S01E01",
+                "status": "pending",
+            }
+        )
     )
 
-    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(REPORT_OK + """\
+    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(
+        REPORT_OK
+        + """\
 import os, pathlib
 if not os.environ.get("GENERATE_ONLY_RE"):
     pathlib.Path(os.environ["STOP_FLAG"]).touch()
-""")
+"""
+    )
 
     env = {k: v for k, v in os.environ.items() if k not in ("REQUIRE_ENG", "WATCH_QUEUE_WINDOW_DAYS")}
     env.update(
@@ -952,10 +1002,13 @@ if len(sys.argv) > 1 and sys.argv[1] == "start" and res.returncode == 0:
 sys.exit(res.returncode)
 """)
 
-    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(REPORT_OK + f"""\
+    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(
+        REPORT_OK
+        + f"""\
 import pathlib
 pathlib.Path(r"{gen_called}").touch()
-""")
+"""
+    )
 
     anime = tmp_path / "anime"
     (anime / "Frieren").mkdir(parents=True)
@@ -966,12 +1019,14 @@ pathlib.Path(r"{gen_called}").touch()
     requests_dir.mkdir(parents=True)
     req_file = requests_dir / "20261012T100000Z-55555555.json"
     req_file.write_text(
-        json.dumps({
-            "id": "20261012T100000Z-55555555",
-            "show": "Frieren",
-            "generate_only_re": r"Frieren.*S01E01",
-            "status": "pending",
-        })
+        json.dumps(
+            {
+                "id": "20261012T100000Z-55555555",
+                "show": "Frieren",
+                "generate_only_re": r"Frieren.*S01E01",
+                "status": "pending",
+            }
+        )
     )
 
     env = {k: v for k, v in os.environ.items() if k not in ("REQUIRE_ENG", "WATCH_QUEUE_WINDOW_DAYS")}
@@ -1041,12 +1096,14 @@ else:
     requests_dir.mkdir(parents=True)
     req_file = requests_dir / "20261012T100000Z-88888888.json"
     req_file.write_text(
-        json.dumps({
-            "id": "20261012T100000Z-88888888",
-            "show": "Frieren",
-            "generate_only_re": r"Frieren.*S01E01",
-            "status": "pending",
-        })
+        json.dumps(
+            {
+                "id": "20261012T100000Z-88888888",
+                "show": "Frieren",
+                "generate_only_re": r"Frieren.*S01E01",
+                "status": "pending",
+            }
+        )
     )
 
     env = {k: v for k, v in os.environ.items() if k not in ("REQUIRE_ENG", "WATCH_QUEUE_WINDOW_DAYS")}
@@ -1182,7 +1239,9 @@ def test_every_resume_pass_of_a_request_shares_one_start_time(tmp_path):
     seen = tmp_path / "since.txt"
     count = tmp_path / "count.txt"
     show_dir = tmp_path / "anime" / "Frieren"
-    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(REPORT_OK + f"""\
+    (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(
+        REPORT_OK
+        + f"""\
 import os, sys, pathlib
 if not os.environ.get("RUN_REPORT"):
     pathlib.Path(os.environ["STOP_FLAG"]).touch()
@@ -1193,7 +1252,8 @@ with open(r"{seen}", "a") as f:
     f.write(os.environ["REQUEST_SINCE"] + "\\n")
 (pathlib.Path(r"{show_dir}") / f"Frieren - S01E0{{n}}.eng.dubtitles.srt").touch()  # progress
 sys.exit(1 if n == 1 else 0)  # crash once, then finish
-""")
+"""
+    )
     env, requests_dir = _request_env(tmp_path, app, "20261018T100000Z-5a5a5a5a")
     proc = subprocess.run(
         ["sh", str(REPO / "gen_loop.sh")], env=env, cwd=env["APP_DIR"], capture_output=True, text=True, timeout=60

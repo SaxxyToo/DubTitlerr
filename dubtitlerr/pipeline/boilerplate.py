@@ -158,8 +158,9 @@ def drop_indices(cards: list[dict], rec=None) -> tuple[set[int], list[dict]]:
                     run=run,
                 )
             else:
-                rec.event(reason="boilerplate", card_index=index, start=c.get("start"),
-                          end=c.get("end"), text=audit["text"], run=run)
+                rec.event(
+                    reason="boilerplate", card_index=index, start=c.get("start"), end=c.get("end"), text=audit["text"], run=run
+                )
     if rec is not None:
         rec.count("dropped_boilerplate", len(drops))
         if mid:

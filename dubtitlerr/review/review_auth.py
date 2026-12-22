@@ -996,9 +996,7 @@ def api_key_info() -> dict:
     legacy = state == "missing" and _legacy_allowed()
     rotated_at = None
     try:
-        rotated_at = datetime.datetime.fromtimestamp(
-            os.path.getmtime(apikey_path()), datetime.timezone.utc
-        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        rotated_at = datetime.datetime.fromtimestamp(os.path.getmtime(apikey_path()), datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     except OSError:
         # No api-key file: `rotated_at` stays None, which the UI shows as 'never rotated'.
         pass

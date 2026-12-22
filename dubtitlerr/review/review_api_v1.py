@@ -91,7 +91,7 @@ def _iso(at):
     at = _num(at)
     if at is None or at <= 0:
         return None
-    return datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.datetime.fromtimestamp(at, datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _split(stem):

@@ -1157,6 +1157,7 @@ def _write_json(path: str, obj) -> None:
     Japanese names, can raise mid-write under a locale-derived encoding -- either way the
     curated glossary is gone. The tmp+replace dance means a failed write leaves the
     original untouched; explicit encoding='utf-8' removes the locale dependency."""
+
     def render(f):
         json.dump(obj, f, indent=2, ensure_ascii=False)
         f.write("\n")  # POSIX line: prettier flags a glossary without it
@@ -1408,9 +1409,7 @@ def _acquire(gloss_path: str, show_dir: str, apply: bool = False, override: str 
         try:
             cands_b = glossary_verify.candidates(term, titles)
             # acquire may run on a different backend than verify (ACQUIRE_BACKEND, or local under decision verify)
-            adj = glossary_verify.adjudicate_journaled(
-                term, cands_b, show, journal, backend=glossary_verify.acquire_backend()
-            )
+            adj = glossary_verify.adjudicate_journaled(term, cands_b, show, journal, backend=glossary_verify.acquire_backend())
         except Exception as e:  # noqa: BLE001
             log("acquire: adjudicate failed:", term, e)
             continue
@@ -1478,11 +1477,7 @@ def _acquire(gloss_path: str, show_dir: str, apply: bool = False, override: str 
         "known": len(known),
         "flagged": len(flag_props),
         **({"archived_flags": archived["counts"]} if archived["archived"] else {}),
-        **(
-            {"review_policy": archived["tiers"]}
-            if archived.get("tiers") and archived["archived"]
-            else {}
-        ),
+        **({"review_policy": archived["tiers"]} if archived.get("tiers") and archived["archived"] else {}),
         "dry_run": not apply,
         "scope": len(scope),
         "scope_episodes": [os.path.basename(s) for s in scope],
@@ -1698,7 +1693,7 @@ def main():
             if item["canonical"]:
                 effect = accept_effect(item["term"], item)
                 if effect == "hard_fix":
-                    log(f"  y rewrites every \"{item['term']}\" in this show")
+                    log(f'  y rewrites every "{item["term"]}" in this show')
                 elif effect == "additive":
                     log("  y adds it as a name only")
                 ans = input("  accept this fix? [y/N/q] ").strip().lower()

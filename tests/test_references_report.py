@@ -61,17 +61,13 @@ ASS_HEADER = (
 
 def _ass(lines):
     body = "".join(
-        f"Dialogue: 0,0:00:{i * 2:02d}.00,0:00:{i * 2 + 1:02d}.00,Default,,0,0,0,,{line}\n"
-        for i, line in enumerate(lines)
+        f"Dialogue: 0,0:00:{i * 2:02d}.00,0:00:{i * 2 + 1:02d}.00,Default,,0,0,0,,{line}\n" for i, line in enumerate(lines)
     )
     return ASS_HEADER + body
 
 
 def _srt(lines):
-    return "\n".join(
-        f"{i}\n00:00:{i * 2 - 2:02d},000 --> 00:00:{i * 2 - 1:02d},000\n{line}\n"
-        for i, line in enumerate(lines, 1)
-    )
+    return "\n".join(f"{i}\n00:00:{i * 2 - 2:02d},000 --> 00:00:{i * 2 - 1:02d},000\n{line}\n" for i, line in enumerate(lines, 1))
 
 
 def _write(tmp_path, name, text):
@@ -116,8 +112,15 @@ def _episode(root, show, name, tmp_path, subs, *, audio=True):
 def _track(role, provenance=reftracks.PROVENANCE_NATIVE, events=1, codec="ass"):
     ev = tuple(reftracks.Event(float(i), float(i) + 1, "x") for i in range(events))
     return reftracks.Track(
-        index=2, codec=codec, lang="eng", title="t", provenance=provenance,
-        role=role, role_confirmed=True, role_overlap=None, events=ev,
+        index=2,
+        codec=codec,
+        lang="eng",
+        title="t",
+        provenance=provenance,
+        role=role,
+        role_confirmed=True,
+        role_overlap=None,
+        events=ev,
     )
 
 
@@ -169,7 +172,8 @@ def test_route_unfillable_without_audio():
 def test_pgs_only_is_no_text_track(monkeypatch):
     """Bitmap codecs are ignored by the classifier -- a PGS-only episode has no reference."""
     monkeypatch.setattr(
-        reftracks, "_probe",
+        reftracks,
+        "_probe",
         lambda video: [{"index": 2, "codec_name": "hdmv_pgs_subtitle", "tags": {"language": "eng"}}],
     )
     assert reftracks.classify("whatever.mkv") == []
@@ -179,7 +183,8 @@ def test_pgs_only_is_no_text_track(monkeypatch):
 def test_pgs_only_episode_reports_none_but_lists_the_stream(monkeypatch, tmp_path):
     """The metadata report must keep the bitmap stream visible (PGS-only != no subtitles)."""
     monkeypatch.setattr(
-        rr, "probe_subtitle_streams",
+        rr,
+        "probe_subtitle_streams",
         lambda video: [{"index": 2, "codec_name": "hdmv_pgs_subtitle", "tags": {"language": "eng", "title": ""}}],
     )
     monkeypatch.setattr(rr, "probe_audio", lambda video: True)
@@ -253,7 +258,10 @@ def library(tmp_path_factory):
     alpha = _episode(root, "Alpha Dub Show (2020) [tvdbid-1]", "Alpha - S01E01", work, [(dub_srt, "eng", "Dub")])
     _episode(root, "Bravo Trans Show (2021) [tvdbid-2]", "Bravo - S01E01", work, [(trans_ass, "eng", "Full Subtitles [GJM]")])
     _episode(
-        root, "Charlie Both Show (2022) [tvdbid-3]", "Charlie - S01E01", work,
+        root,
+        "Charlie Both Show (2022) [tvdbid-3]",
+        "Charlie - S01E01",
+        work,
         [(dub_ass, "eng", "English (Dubtitle)"), (trans_ass, "eng", "English")],
     )
     _episode(root, "Delta Ours Show (2023) [tvdbid-4]", "Delta - S01E01", work, [(ours_ass, "eng", common.TRACK_NAME)])
@@ -270,8 +278,17 @@ def library(tmp_path_factory):
 
 
 def _run(root, out, *extra):
-    cmd = [sys.executable, os.path.join(REPO, "tools", "references_report.py"),
-           "--root", str(root), "--json", str(out), "--jobs", "2", *extra]
+    cmd = [
+        sys.executable,
+        os.path.join(REPO, "tools", "references_report.py"),
+        "--root",
+        str(root),
+        "--json",
+        str(out),
+        "--jobs",
+        "2",
+        *extra,
+    ]
     return subprocess.run(cmd, capture_output=True, text=True, cwd=REPO)
 
 
@@ -355,8 +372,9 @@ def test_scan_does_not_write_under_the_root(library):
     root, out, d = library
 
     def snapshot(base):
-        return sorted((p, os.stat(p).st_mtime_ns) for p, _dirs, files in os.walk(base) for p in
-                      [os.path.join(p, f) for f in files])
+        return sorted(
+            (p, os.stat(p).st_mtime_ns) for p, _dirs, files in os.walk(base) for p in [os.path.join(p, f) for f in files]
+        )
 
     before = snapshot(root)
     proc = _run(root, out, "--verify-content")

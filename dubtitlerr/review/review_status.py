@@ -130,22 +130,13 @@ def _inspect_episode(stem: str, open_entries, stores: dict) -> dict:
         tv = common._tier_version(stamp, "transcribe_version")
         xv = common._tier_version(stamp, "text_version")
         text_version = xv
-        is_stale = (
-            tv is None
-            or tv < common.TRANSCRIBE_VERSION
-            or xv is None
-            or xv < common.TEXT_VERSION
-        )
+        is_stale = tv is None or tv < common.TRANSCRIBE_VERSION or xv is None or xv < common.TEXT_VERSION
         mtime = _num(stamp.get("mtime"))
         is_muxed = bool(stamp.get("muxed"))
 
     # 3. Stages records (store kind "stages") - read ONCE, normalised (H2)
     stages_raw = common.read_stages(stem)
-    stages = (
-        {k: v for k, v in stages_raw.items() if isinstance(v, dict)}
-        if isinstance(stages_raw, dict)
-        else {}
-    )
+    stages = {k: v for k, v in stages_raw.items() if isinstance(v, dict)} if isinstance(stages_raw, dict) else {}
 
     # 4. Repair summary (store kind repair-summary) - read directly
     repair_model = _read_repair_summary(stem)

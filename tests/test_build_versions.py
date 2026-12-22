@@ -14,9 +14,8 @@ back:
 """
 
 import re
+import tomllib
 from pathlib import Path
-
-import tomllib  # stdlib since 3.11; ruff files it as third-party because target-version is py39
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -117,3 +116,18 @@ def test_the_uv_version_is_the_one_ci_installs():
         re.findall(r"pip install uv==(\d+\.\d+\.\d+)", (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
     )
     assert installed == {image.group(1)}, f"CI installs uv {sorted(installed)}, the image reads the lock with {image.group(1)}"
+
+
+def test_files_the_build_config_points_at_exist():
+    """pyproject.toml and the Dockerfile both sent readers to a test file that had been renamed."""
+    for name in ("pyproject.toml", "Dockerfile"):
+        for ref in re.findall(
+            r"\b(?:tests|tools|scripts|dubtitlerr)/[\w/]+\.(?:py|sh)\b", (ROOT / name).read_text(encoding="utf-8")
+        ):
+            assert (ROOT / ref).is_file(), f"{name} mentions {ref}, which does not exist"
+
+
+def test_the_vulnerability_scan_reads_every_lockfile():
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    for lock in ("uv.lock", "web/package-lock.json"):
+        assert (ROOT / lock).is_file() and f"--lockfile=./{lock}" in ci, f"osv-scan does not read {lock}"

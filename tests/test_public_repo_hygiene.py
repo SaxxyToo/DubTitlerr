@@ -212,9 +212,7 @@ def test_release_publish_jobs_are_gated_by_reusable_ci():
         assert ci_callers <= needs, (
             f"release {name} job must need reusable CI caller(s) {sorted(ci_callers)}; found {sorted(needs)}"
         )
-        assert any(dockerfile in line for line in job), (
-            f"release {name} job must build {dockerfile}"
-        )
+        assert any(dockerfile in line for line in job), f"release {name} job must build {dockerfile}"
 
 
 def test_reusable_ci_concurrency_isolated_from_direct_trigger():

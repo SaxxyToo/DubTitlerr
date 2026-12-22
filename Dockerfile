@@ -23,7 +23,7 @@
 # reviewed PR instead of them moving on their own.
 #
 # One interpreter everywhere: this base, pyproject's requires-python, CI's test job and
-# scripts/check.sh are all 3.13. tests/test_python_version.py fails if they drift apart.
+# scripts/check.sh are all 3.13. tests/test_build_versions.py fails if they drift apart.
 
 FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS review-ui
 WORKDIR /ui

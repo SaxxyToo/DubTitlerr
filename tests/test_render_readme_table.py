@@ -343,9 +343,7 @@ def test_publish_updates_the_readme_table_and_commits_it(tmp_path):
     core = ("__init__.py", "common.py", "atomic_file.py", "heartbeat.py", "media_types.py", "artifact_store.py")
     core += ("llm_reply.py", "llm_transport.py", "names.py")
     for name in core:
-        shutil.copy(
-            os.path.join(ROOT, "dubtitlerr", "core", name), tmp_path / "dubtitlerr" / "core" / name
-        )
+        shutil.copy(os.path.join(ROOT, "dubtitlerr", "core", name), tmp_path / "dubtitlerr" / "core" / name)
 
     proc = _run_publish(subs, tmp_path, PUBLISH_APPLY="1")
 

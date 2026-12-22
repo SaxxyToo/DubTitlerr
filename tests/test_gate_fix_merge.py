@@ -85,8 +85,7 @@ def _t(sec):
 
 
 def _ass(cues):
-    return ASS_HEAD + "\n".join(
-        f"Dialogue: 0,{_t(s)},{_t(e)},Dubtitles,,0,0,0,,{t}" for s, e, t in cues) + "\n"
+    return ASS_HEAD + "\n".join(f"Dialogue: 0,{_t(s)},{_t(e)},Dubtitles,,0,0,0,,{t}" for s, e, t in cues) + "\n"
 
 
 def _padded(body, start=100.0, end=116.94):
@@ -97,8 +96,12 @@ def _padded(body, start=100.0, end=116.94):
 
 
 def _words(sentence, start=100.0, step=0.31):
-    return {"words": [{"text": w, "start": start + i * step, "end": start + 0.3 + i * step,
-                       "prob": 0.9} for i, w in enumerate(sentence.split())]}
+    return {
+        "words": [
+            {"text": w, "start": start + i * step, "end": start + 0.3 + i * step, "prob": 0.9}
+            for i, w in enumerate(sentence.split())
+        ]
+    }
 
 
 def _app(tmp_path):
@@ -107,10 +110,8 @@ def _app(tmp_path):
         return app  # the second pass over the same episode reuses the same app + library
     app.mkdir(parents=True)
     shutil.copytree(REPO / "dubtitlerr", app / "dubtitlerr")
-    for name, script in (("repair", "repair.py"), ("signs", "dub_signs_merge.py"),
-                         ("mux", "mux.py")):
-        (app / "dubtitlerr" / "pipeline" / script).write_text(
-            _STAGE_STUB.format(repo=str(REPO), name=name))
+    for name, script in (("repair", "repair.py"), ("signs", "dub_signs_merge.py"), ("mux", "mux.py")):
+        (app / "dubtitlerr" / "pipeline" / script).write_text(_STAGE_STUB.format(repo=str(REPO), name=name))
     # These tests supply deliberately unpresentable text and drive gate_fix: P31's restoration
     # would repair the same defects first, so isolate it.
     stage_stub.pass_through(app, "restoration")
@@ -134,6 +135,7 @@ def _run(tmp_path, cues, words=None, **extra_env):
     app = _app(tmp_path)
     _STORE["path"] = str(tmp_path / "config" / "artifacts.db")
     from dubtitlerr.core import artifact_store
+
     library = tmp_path / "library"
     stem = library / "Show" / "ep01"
     stem.parent.mkdir(parents=True, exist_ok=True)
@@ -145,19 +147,24 @@ def _run(tmp_path, cues, words=None, **extra_env):
     (tmp_path / "notify.log").write_text("")  # each pass reports only its own notifications
     env = dict(os.environ)
     env["PATH"] = str(_fake_bin(tmp_path)) + os.pathsep + env["PATH"]
-    env.update(MERGE_ROOTS=str(library), APP_DIR=str(app), PYTHONPATH=str(app),
-               CONFIG_DIR=str(tmp_path / "config"),
-               ARTIFACT_STORE=str(tmp_path / "config" / "artifacts.db"),
-               CALLLOG=str(tmp_path / "calls.log"), NOTIFYLOG=str(tmp_path / "notify.log"))
+    env.update(
+        MERGE_ROOTS=str(library),
+        APP_DIR=str(app),
+        PYTHONPATH=str(app),
+        CONFIG_DIR=str(tmp_path / "config"),
+        ARTIFACT_STORE=str(tmp_path / "config" / "artifacts.db"),
+        CALLLOG=str(tmp_path / "calls.log"),
+        NOTIFYLOG=str(tmp_path / "notify.log"),
+    )
     env.update(extra_env)
-    res = subprocess.run(["/bin/sh", str(REPO / "merge_pass.sh")], env=env,
-                         cwd=str(library), capture_output=True, text=True, timeout=120)
+    res = subprocess.run(
+        ["/bin/sh", str(REPO / "merge_pass.sh")], env=env, cwd=str(library), capture_output=True, text=True, timeout=120
+    )
     calls = [ln for ln in (tmp_path / "calls.log").read_text().split("\n") if ln]
     log = tmp_path / "notify.log"
     sent = []
     if log.exists():
-        sent = [json.loads(ln) for ln in log.read_text().splitlines()
-                if json.loads(ln)[:1] == ["send"]]
+        sent = [json.loads(ln) for ln in log.read_text().splitlines() if json.loads(ln)[:1] == ["send"]]
     return res, calls, sent, str(stem)
 
 
@@ -193,8 +200,7 @@ def test_a_fixable_refusal_is_normalized_and_delivered(tmp_path):
 
 def test_the_fixed_file_is_what_got_muxed(tmp_path):
     """The re-gate runs on the file, so the card that reaches mux is a legal one."""
-    res, calls, _, stem = _run(tmp_path, _padded(SENTENCE), words=_words(SENTENCE),
-                              NOTIFY_SUBSCRIBED="1")
+    res, calls, _, stem = _run(tmp_path, _padded(SENTENCE), words=_words(SENTENCE), NOTIFY_SUBSCRIBED="1")
     text = open(stem + ".eng.dubtitles.ass.work", encoding="utf-8-sig").read()
     assert "0:01:43" in text or "0:01:42" in text, "the 16.94 s card was ended near its speech"
     assert _has_done(stem), res.stdout
@@ -260,8 +266,7 @@ def test_a_changed_attempt_stamp_retries_the_parked_episode_exactly_once(tmp_pat
     assert "attempt stamp changed" in res.stdout, res.stdout
     assert calls == []
     assert _audit_attempts(stem) == 2, "the stale verdict bought exactly one new attempt"
-    assert _park(stem)["attempt_stamp"] == doc["attempt_stamp"] | {
-        "gate_fix_epoch": doc["attempt_stamp"]["gate_fix_epoch"] + 1}
+    assert _park(stem)["attempt_stamp"] == doc["attempt_stamp"] | {"gate_fix_epoch": doc["attempt_stamp"]["gate_fix_epoch"] + 1}
     # Older signature: the same refusal is not re-notified.
     assert _refusals(sent) == [], sent
 
@@ -280,8 +285,7 @@ def test_a_run_request_created_after_the_park_retries_it_once(tmp_path):
     rdir.mkdir()
     (rdir / "req.json").write_text(json.dumps({"show": "Show"}))
 
-    res, calls, _, _ = _run(tmp_path, _padded(blob, end=101.32), NOTIFY_SUBSCRIBED="0",
-                            REQUESTS_DIR=str(rdir))
+    res, calls, _, _ = _run(tmp_path, _padded(blob, end=101.32), NOTIFY_SUBSCRIBED="0", REQUESTS_DIR=str(rdir))
     assert "retry: parked ep01" in res.stdout, res.stdout
     assert "run request" in res.stdout, res.stdout
     assert calls == []
@@ -289,11 +293,9 @@ def test_a_run_request_created_after_the_park_retries_it_once(tmp_path):
     assert _park(stem)["at"] > (rdir / "req.json").stat().st_mtime
 
     # The re-park is newer than the request: the next pass skips without another request.
-    res2, _, _, _ = _run(tmp_path, _padded(blob, end=101.32), NOTIFY_SUBSCRIBED="0",
-                         REQUESTS_DIR=str(rdir))
+    res2, _, _, _ = _run(tmp_path, _padded(blob, end=101.32), NOTIFY_SUBSCRIBED="0", REQUESTS_DIR=str(rdir))
     assert "skip: parked ep01" in res2.stdout, res2.stdout
     assert _audit_attempts(stem) == 2, res2.stdout
-
 
 
 def test_an_unusable_park_record_keeps_the_park_and_is_reported_as_an_error(tmp_path):
@@ -346,10 +348,10 @@ def test_a_missing_gate_fix_module_stops_the_pass_before_the_loop(tmp_path):
     (library / "Show" / "ep01.eng.dubtitles.ass.work").write_text(_ass(_padded(SENTENCE)))
     env = dict(os.environ)
     env["PATH"] = str(_fake_bin(tmp_path)) + os.pathsep + env["PATH"]
-    env.update(MERGE_ROOTS=str(library), APP_DIR=str(app), PYTHONPATH=str(app),
-               CONFIG_DIR=str(tmp_path / "config"))
-    res = subprocess.run(["/bin/sh", str(REPO / "merge_pass.sh")], env=env,
-                         cwd=str(library), capture_output=True, text=True, timeout=120)
+    env.update(MERGE_ROOTS=str(library), APP_DIR=str(app), PYTHONPATH=str(app), CONFIG_DIR=str(tmp_path / "config"))
+    res = subprocess.run(
+        ["/bin/sh", str(REPO / "merge_pass.sh")], env=env, cwd=str(library), capture_output=True, text=True, timeout=120
+    )
     assert res.returncode != 0
     assert "gate_fix.py" in res.stdout + res.stderr
     assert "MERGE PASS COMPLETE" not in res.stdout

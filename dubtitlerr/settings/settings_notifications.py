@@ -129,7 +129,5 @@ def rules():
         "kinds": list(KINDS),
         "kind_labels": dict(KIND_LABELS),
         "triggers": list(EVENTS),
-        "fields": {
-            kind: {"visible": list(VISIBLE_FIELDS[kind]), "secret": list(SECRET_FIELDS[kind])} for kind in KINDS
-        },
+        "fields": {kind: {"visible": list(VISIBLE_FIELDS[kind]), "secret": list(SECRET_FIELDS[kind])} for kind in KINDS},
     }

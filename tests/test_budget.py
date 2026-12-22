@@ -16,7 +16,7 @@ import pytest
 
 from dubtitlerr.pipeline import budget
 
-UTC = datetime.timezone.utc
+UTC = datetime.UTC
 CHI = zoneinfo.ZoneInfo("America/Chicago")
 
 

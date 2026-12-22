@@ -404,9 +404,7 @@ def test_segment_from_words_keeps_contiguous_speech_together():
 
 
 def test_endpoint_spec_splits_the_url_from_its_label():
-    url, label = ab.parse_endpoint_spec(
-        "endpoint:http://127.0.0.1:11434/v1/audio/transcriptions@whispercpp-turbo-f16"
-    )
+    url, label = ab.parse_endpoint_spec("endpoint:http://127.0.0.1:11434/v1/audio/transcriptions@whispercpp-turbo-f16")
     assert url == "http://127.0.0.1:11434/v1/audio/transcriptions"
     assert label == "whispercpp-turbo-f16"
 
@@ -559,6 +557,7 @@ def test_run_endpoint_transcribes_through_the_real_http_path(tmp_path, monkeypat
     try:
         wav = _tiny_wav(tmp_path / "a.wav")
         monkeypatch.setattr(ab, "_extract_dub_wav", lambda video, td: wav)
+
         # The mp3 encode is the one shared production step that needs a real ffmpeg; the
         # POST is exercised over a REAL socket, which is the point of this test.
         def _fake_mp3(w, path):

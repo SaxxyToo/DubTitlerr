@@ -214,9 +214,7 @@ def _load(config_dir=None):
     if isinstance(secrets_doc, dict):
         raw_secrets = secrets_doc.get("notifications")
         if isinstance(raw_secrets, dict):
-            secrets = {
-                name: fields for name, fields in raw_secrets.items() if isinstance(name, str) and isinstance(fields, dict)
-            }
+            secrets = {name: fields for name, fields in raw_secrets.items() if isinstance(name, str) and isinstance(fields, dict)}
     return providers, secrets
 
 

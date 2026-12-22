@@ -49,7 +49,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from dubtitlerr.core.atomic_file import atomic_write
 
@@ -188,7 +188,7 @@ def _jellyfin_ts(value) -> int:
     except ValueError:
         return 0
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     return int(dt.timestamp())
 
 

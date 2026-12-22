@@ -29,8 +29,8 @@ Nothing here is wired into a stage. It reports; a later PR applies.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 # Any override block. Its contents are never text, so no rule may see them.
 _TAG = re.compile(r"\{[^}]*\}")

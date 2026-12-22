@@ -405,21 +405,21 @@ def ledger_path(environ=None) -> str:
 def _tz(name: str):
     name = (name or DEFAULT_TIMEZONE).strip() or DEFAULT_TIMEZONE
     try:
-        return datetime.timezone.utc if name.upper() in ("UTC", "Z") else __import__("zoneinfo").ZoneInfo(name)
+        return datetime.UTC if name.upper() in ("UTC", "Z") else __import__("zoneinfo").ZoneInfo(name)
     except Exception as e:  # any invalid zone name is a config error
         raise BudgetError(f"unknown budget timezone {name!r}") from e
 
 
 def _now(at=None) -> datetime.datetime:
     if at is None:
-        return datetime.datetime.now(datetime.timezone.utc)
+        return datetime.datetime.now(datetime.UTC)
     if isinstance(at, datetime.datetime):
-        return at if at.tzinfo is not None else at.replace(tzinfo=datetime.timezone.utc)
+        return at if at.tzinfo is not None else at.replace(tzinfo=datetime.UTC)
     text = str(at).strip()
     if text.endswith("Z"):
         text = text[:-1] + "+00:00"
     dt = datetime.datetime.fromisoformat(text)
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=datetime.timezone.utc)
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=datetime.UTC)
 
 
 def _periods(at: datetime.datetime, tz) -> tuple[str, str]:
