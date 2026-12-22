@@ -701,3 +701,16 @@ def test_e2e_lineage_lets_a_no_subtitles_arm_differ_but_not_carry_tracks():
     bad = {"s": {"refs": 2, "refs_fp": "empty", "no_subtitles": True}}
     with pytest.raises(SystemExit, match="recorded reference tracks"):
         e2e.validate_lineage({"main": main, "bad": bad}, ["main", "bad"], ["s"])
+
+
+def test_e2e_reference_stand_in_accepts_the_pipeline_call():
+    """#481 added include_captions; a stand-in that rejects it made every episode unanchored."""
+    import inspect
+
+    from dubtitlerr.core import reftracks
+    from tools.gold import e2e
+
+    stand_in = e2e._fixed_references(["t"])
+    kwargs = {p: None for p in inspect.signature(reftracks.references).parameters if p != "video"}
+    assert stand_in("video.mkv", **kwargs) == ["t"]
+    assert stand_in("video.mkv", sample_text="x", include_captions=True) == ["t"]

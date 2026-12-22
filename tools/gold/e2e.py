@@ -311,6 +311,19 @@ def cmd_subset(a):
     return 0
 
 
+def _fixed_references(tracks):
+    """Stand-in for ``reftracks.references`` that returns this episode's chosen tracks.
+
+    It takes any arguments, so a new keyword in the pipeline's call (``include_captions``, #481)
+    cannot turn into an exception that repair catches as "unanchored".
+    """
+
+    def references(video, *args, **kwargs):
+        return list(tracks)
+
+    return references
+
+
 def cmd_run(a):
     validate_arm(a.arm)
     sb_root = prepare_arm_dir(a.workdir, a.arm)
@@ -374,7 +387,7 @@ def cmd_run(a):
         isolation_check(tracks, gold)
         repair.find_video = lambda s, v=video_of[stem]: v
         repair.glossary_for = lambda v, gl=gl: gl
-        reftracks.references = lambda v, sample_text=None, sub_langs=None, t=tracks: list(t)
+        reftracks.references = _fixed_references(tracks)
         t0 = time.time()
         outcome = repair.process(sb)
         summ = artifact_store.get_json(sb, "repair-summary") or {}
