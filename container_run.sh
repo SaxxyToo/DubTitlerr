@@ -283,6 +283,7 @@ if stop_requested; then
 		fi
 		break
 	done
+	[ -z "$backup_pid" ] || wait "$backup_pid" # it ends at the flag; a backup being written is finished first
 	echo "soft stop complete $(date)"
 	exit 0
 fi

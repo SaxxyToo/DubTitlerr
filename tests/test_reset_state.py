@@ -192,7 +192,7 @@ def test_the_library_folder_or_a_season_never_counts_as_a_show(tmp_path):
     assert len(reset_state.stems_in_scope(SHOW, None)) == 3
     assert reset_state.stems_in_scope("media", None) == []
     assert reset_state.stems_in_scope(tmp_path.name, None) == []
-    for name in ("Season 01", "Specials", "..", "."):
+    for name in ("Season 01", "Specials", "..", ".", "a\\b", " "):
         with pytest.raises(SystemExit):
             reset_state.main(["--show", name])
 
@@ -249,3 +249,12 @@ def test_an_unfinished_subtitle_under_the_output_root_is_moved_too(tmp_path, mon
     open(work, "w").close()
     reset_state.run(_args(tmp_path, apply=True))
     assert not os.path.exists(work)
+
+
+def test_a_reset_says_how_many_episodes_it_left_out(tmp_path):
+    _seed(_ep(tmp_path, SHOW, 1, 1))
+    _seed(str(tmp_path / "media" / SHOW / "OVA" / "o1"))
+    report = reset_state.run(_args(tmp_path))
+    assert (report["episodes"], report["episodes_left_out"]) == (1, 1)
+    report = reset_state.run(_args(tmp_path, show="media"))
+    assert (report["episodes"], report["episodes_left_out"]) == (0, 2)
