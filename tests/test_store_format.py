@@ -122,16 +122,17 @@ def test_small_payloads_stay_plain_for_the_sqlite_cli():
 
 
 def test_incompressible_payloads_stay_plain():
-    noise = os.urandom(4096)
+    noise = b"\x01" + os.urandom(4095)  # not NUL: a payload that starts with NUL is always packed
     store.put("/m/show/ep01", "words", noise)
     assert _raw_rows(store.store_path())[("/m/show/ep01", "words")] == noise
     assert store.get("/m/show/ep01", "words") == noise
 
 
 def test_a_payload_starting_with_nul_cannot_be_mistaken_for_compressed_data():
-    tricky = store.MAGIC + b"not zlib"
-    store.put("/m/show/ep01", "stages", tricky)
-    assert store.get("/m/show/ep01", "stages") == tricky
+    for tricky in (store.MAGIC + b"not zlib", b"\x00" + os.urandom(4095)):
+        store.put("/m/show/ep01", "stages", tricky)
+        assert _raw_rows(store.store_path())[("/m/show/ep01", "stages")].startswith(store.MAGIC)
+        assert store.get("/m/show/ep01", "stages") == tricky
 
 
 def test_jsonl_appends_and_read_modify_write_work_on_compressed_rows():
