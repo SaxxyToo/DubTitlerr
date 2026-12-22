@@ -93,9 +93,10 @@ def _check_show(show):
     """Resolve ``show`` against the server-side list. Anything that could be a path never reaches the disk."""
     if not isinstance(show, str) or not show or show in (".", "..") or any(c in show for c in "/\\\x00"):
         raise _Refused(400, "invalid show")
-    if show not in list_shows():
+    known = next((name for name in list_shows() if name == show), None)
+    if known is None:
         raise _Refused(404, "no such glossary")
-    return show
+    return known  # the server's own string: request text never becomes part of a path
 
 
 def _load(show):
