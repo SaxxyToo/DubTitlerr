@@ -9,12 +9,6 @@ from dubtitlerr.glossary import glossary_acquire as ga
 from dubtitlerr.glossary import glossary_verify as gv
 
 
-@pytest.fixture(autouse=True)
-def small_arcs_allowed(monkeypatch):
-    """These fixtures' arcs are tiny; the minimum-size rule (ARC_MIN_TITLES) has its own tests."""
-    monkeypatch.setenv("ARC_MIN_TITLES", "1")
-
-
 def high(canon):
     return {"canonical": canon, "confidence": "high", "dub_note": ""}
 
@@ -29,14 +23,6 @@ def flagged_by(monkeypatch, reason):
         monkeypatch.setattr(glossary, "_ORDINARY", {"drake"})
         term, canon = "Drake", "X Drake"
         g = base(names=[term])
-    elif reason == "not-in-arc-pages":
-        monkeypatch.setenv("VERIFY_ARC_GATE", "1")
-        term, canon = "Weevil", "Edward Weevil"
-        g = base(
-            names=[term],
-            arc_titles={"Wano": ["Kaido"]},
-            arc_coverage={a: {"titles": len(t), "redirects": True} for a, t in {"Wano": ["Kaido"]}.items()},
-        )
     else:  # respelling-needs-review, from the whole-word guard: a LONGER form (a same-length one is a hard fix, see F6)
         term, canon = "D", "Monkey D. Luffy"
         g = base(names=[term])
@@ -45,7 +31,7 @@ def flagged_by(monkeypatch, reason):
     return out, term, canon
 
 
-@pytest.mark.parametrize("reason", ["common-word", "not-in-arc-pages", "respelling-needs-review"])
+@pytest.mark.parametrize("reason", ["common-word", "respelling-needs-review"])
 def test_accepting_a_flagged_expansion_writes_it_like_apply_results(monkeypatch, reason):
     g, term, canon = flagged_by(monkeypatch, reason)
     out = ga.record_decision(g, term, accept=True)
@@ -56,17 +42,16 @@ def test_accepting_a_flagged_expansion_writes_it_like_apply_results(monkeypatch,
     assert not [i for i in ga.review_items(out) if i["term"] == term]  # the reviewer is not asked again
 
 
-@pytest.mark.parametrize("reason", ["common-word", "not-in-arc-pages", "respelling-needs-review"])
+@pytest.mark.parametrize("reason", ["common-word", "respelling-needs-review"])
 def test_the_written_form_is_the_one_apply_results_writes(monkeypatch, reason):
     g, term, canon = flagged_by(monkeypatch, reason)
     written = ga.record_decision(g, term, accept=True)
-    monkeypatch.delenv("VERIFY_ARC_GATE", raising=False)
     monkeypatch.setattr(gv, "write_decision", lambda *a: "write")
     reference = gv.apply_results(base(names=[term]), {term: high(canon)})  # the ungated write
     assert written["names"] == reference["names"] and written["phrases"] == reference["phrases"]
 
 
-@pytest.mark.parametrize("reason", ["common-word", "not-in-arc-pages", "respelling-needs-review"])
+@pytest.mark.parametrize("reason", ["common-word", "respelling-needs-review"])
 def test_rejecting_is_unchanged_the_term_is_marked_correct_and_nothing_is_written(monkeypatch, reason):
     g, term, canon = flagged_by(monkeypatch, reason)
     out = ga.record_decision(g, term, accept=False)

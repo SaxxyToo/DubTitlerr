@@ -59,13 +59,6 @@ def test_a_glyph_only_proposal_is_refused_as_unchanged(orig, new):
     assert not repair.accept_repair(orig, new, "", 6.0, GL)
 
 
-def test_the_punct_case_flag_does_not_revive_glyph_churn(monkeypatch):
-    """The relaxed punctuation/case path folds the curly apostrophe itself, so without an
-    explicit check it would call a glyph swap a punctuation addition and admit it."""
-    monkeypatch.setenv("REPAIR_ACCEPT_PUNCT_CASE_ONLY", "1")
-    assert repair.rejecting_guard("You're hurt.", "You\u2019re hurt.", "", 6.0, GL) == "unchanged"
-
-
 def test_fold_glyphs_touches_only_the_lookalikes():
     assert repair.fold_glyphs("You\u2019re \u201clate\u201d, aren't") == "You're \"late\", aren't"
     assert repair.fold_glyphs(None) == ""

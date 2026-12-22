@@ -24,8 +24,6 @@ Rules, deliberately the same ones acquire_cache learned the hard way:
   * PROVENANCE. Each line records what the answer depended on (the show, the candidate list or both context lists as hashes, the
     backend, the model, the prompt version, the decision threshold). A line whose provenance differs from the current request is
     IGNORED, not deleted; an unrelated edit does not invalidate anything, a changed input is never served stale.
-    VERIFY_NO_JOURNAL=1
-    / ACQUIRE_NO_CACHE=1 re-evaluate everything.
   * Crash safety. One os.write per line under O_APPEND, fsynced; appenders hold a shared flock, compaction an exclusive one, so no
     line is lost to a concurrent rewrite. A torn last line (the process died mid-write) is skipped on load and the next append
     starts on its own line (the unresolved.py pattern). A corrupt or unreadable journal is logged once and the run carries on

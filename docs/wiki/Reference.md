@@ -937,7 +937,6 @@ re-transcription, not a text-tier rebuild.
 | `REPAIR_LLAMACPP_URL`                | `http://127.0.0.1:8090/v1/chat/completions`        | llama.cpp chat endpoint. The server behind it **must** be started with `--jinja`, or `chat_template_kwargs.enable_thinking=false` is silently ignored and a thinking-capable model burns its whole budget on reasoning and returns empty content                                                                    |
 | `OLLAMA_URL`                         | `http://127.0.0.1:11434/api/generate`              | Ollama endpoint                                                                                                                                                                                                                                                                                                     |
 | `REPAIR_MODEL_SECONDARY`             | _(same as primary)_                                | Second-opinion model for name changes                                                                                                                                                                                                                                                                               |
-| `REPAIR_UNANCHORED` | _(off)_ | Repair lines that no reference overlaps, on every show. The reference install turned it on on 2026-09-06. Prefer the per-show `unanchored_repair` glossary field: on episodes that have a subtitle track the global setting gained nothing on the gold set and cost more calls. |
 | `LOGPROB_MIN`                        | `-0.4`                                             | Below this average logprob, a line is a repair target                                                                                                                                                                                                                                                               |
 | `NSP_MAX`                            | `0.5`                                              | Above this no-speech probability, a line is skipped                                                                                                                                                                                                                                                                 |
 | `LEN_RATIO_MIN` / `LEN_RATIO_MAX`    | `0.6` / `1.5`                                      | Accepted length change                                                                                                                                                                                                                                                                                              |
@@ -966,8 +965,6 @@ re-transcription, not a text-tier rebuild.
 | `REPAIR_MAX_CONSECUTIVE_UNREACHABLE` | `5`                                                | This many failures in a row count as an outage and end the episode                                                                                                                                                                                                                                                  |
 | `REPAIR_TRANSPORT_RETRIES`           | `2` (0 to 5)                                       | Retries on the `openai` backend after a failure that is known to happen before the request is sent: connection refused, DNS, connect timeout. A read timeout or a dropped connection after sending is never retried, because the provider may already have the request. `0` turns it off                            |
 | `REPAIR_AUTO_DISMISS_WORDS`          | `6`                                                | A repair or punctuation proposal a guard refused that changes more than this many words is still written to the queue file, marked `dismissed`, but the primary review view skips it. `off` turns it off. Words added plus words dropped are counted, so re-spacing a known phrase counts as no change                                      |
-| `REPAIR_ACCEPT_PUNCT_CASE_ONLY`      | _(off)_                                            | `1` lets a proposal that only **adds** a `.` or `,` (and makes a safe case change) skip the "one more visible character" layout check. It never accepts removed or changed punctuation. Added commas can still change meaning, so audit a sample before you rely on it                                              |
-| `REPAIR_GUARD_TERMINAL_PUNCT`        | _(off)_                                            | `1` refuses a proposal that adds or removes a terminal `?`, swaps `!` and `?`, or turns a trailing ellipsis into `.` or `!`. On 451 real pairs it refused 21, and most of those were corrections, so it is off                                                                                                      |
 
 **When repair refuses an episode.** Repair leaves the `.srt` as it was, records
 `backend-unreachable`, and retries the episode on a later pass when:
@@ -1024,7 +1021,6 @@ than "done, 12 delivered".
 | `ACQUIRE_MIN_SIM`    | `0.72`                             | Similarity floor for a candidate match                                                                   |
 | `ACQUIRE_UNSEEN_SIM` | `0.98`                             | Similarity above which a term counts as already known                                                    |
 | `ACQUIRE_GROWTH_MAX` | `2`                                | Cap on glossary growth per pass                                                                          |
-| `ACQUIRE_NO_CACHE`   | _(unset)_                          | Bypass the acquire cache on dry runs                                                                     |
 | `VERIFY_MODEL`       | `qwen3:8b`                         | Adjudication model for wiki verification                                                                 |
 | `VERIFY_BACKEND`     | _(unset)_                          | Backend for verification and acquisition. See [Decision backend](#decision-backend) for what unset means |
 | `VERIFY_WORKERS`     | `4`                                | Concurrent wiki lookups                                                                                  |
@@ -1042,9 +1038,6 @@ Jev decision backend wrote 87 expansions of which 45% were right; with both guar
 
 | Var                               | Default | Meaning                                                                                                                                                                                                                                                                                                                    |
 | --------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `VERIFY_COMMON_WORD_ARC_RESCUE`   | _(off)_ | `1` lifts a common-word block when the title is on an arc page. On the audit set it let 58 of 99 wrong writes back in, because ordinary words sit on arc pages, so it stays off                                                                                                                                            |
-| `VERIFY_QUEUE_NO_MATCH`           | `0`     | A term with no wiki candidate is recorded in `verified` and counted (`no_match` in the report) but not flagged. `1` flags each one. On the One Pace rebuild this removed 578 of 687 queue items, none of which carried a decision                                                                                          |
-| `VERIFY_REFUSE_EXIT`              | _(off)_ | `1` makes a refused `--tag-arcs`, verify or acquire run exit 2 instead of 0. `gen_loop.sh` treats any non-zero exit except 124 as "continuing", so inside the loop it only shows up in the log                                                                                                                             |
 
 `GLOSSARY_APPROVAL=1` (default off) makes every glossary change wait for a person. Acquire,
 verify, the miner and the review policy's automatic tier then leave an `awaiting-approval` flag
@@ -1096,21 +1089,12 @@ model unless you set `ACQUIRE_BACKEND=decision`.
 At the end of a run verify prints one line, for example
 `decision backend: model=typesafe/jev calls=986 ok=985 failures=1 fallbacks=0 pending=1`.
 
-### Arc tags and wiki scope
-
-The arc stage fetches the wiki pages for each arc (or, for shows with no arc names, a scope you
-configure) and stores the titles in the glossary. Names are then tagged with their arcs, which
-puts the current arc's names first in the repair prompt, and the titles can gate verify's writes.
-See [Glossary file](#glossary-file) for the stored keys.
+### Wiki fetching
 
 | Var                 | Default                     | Meaning                                                                                                                                                                                                                                                             |
 | ------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GLOSSARY_ARC_TAGS` | `0` (read by `gen_loop.sh`) | `1` runs the `--tag-arcs` pass for each show, between acquire and verify                                                                                                                                                                                  |
-| `ARC_TAGS_TIMEOUT`  | `600`                       | Seconds one `--tag-arcs` run may take                                                                                                                                                                                                                               |
-| `ARC_MIN_TITLES`    | `10`                        | An arc with fewer wiki titles counts as missing. The smallest real One Piece arc has 38                                                                                                                                                                             |
-| `VERIFY_ARC_GATE`   | _(off)_                     | `1` flags a would-be write whose title is on no arc page (`not-in-arc-pages`). It does nothing, and says so once, unless every arc of the show has stored titles with finished redirects. On the audit set it blocked 45 of 119 wrong writes and 8 of 42 right ones |
-| `WIKI_HOST_ALLOW`   | _(unset)_                   | Legacy, no longer consulted: `wiki_scope` accepts any public https host whose URL ends in `api.php` (P22). Kept so an existing config still validates                                                                                                               |
-| `WIKI_ALLOW_HTTP`   | _(unset)_                   | `1` lets `glossary_verify` fetch an `http://` wiki, for tests. `wiki_scope` is always https                                                                                                                                                                         |
+| `WIKI_HOST_ALLOW`   | _(unset)_                   | Legacy, no longer consulted. Kept so an existing config still validates                                                                                                               |
+| `WIKI_ALLOW_HTTP`   | _(unset)_                   | `1` lets `glossary_verify` fetch an `http://` wiki, for tests.                                                                                                                                                                         |
 | `WIKI_MIN_ARTICLES` | `50`                        | A wiki found automatically must hold at least this many articles, so a small wiki that shares the show's name is skipped for the next candidate. A wiki set by hand is used as given; the glossary audit warns when a stored wiki is smaller (#349)                 |
 
 Every wiki fetch is https-only. A redirect to another scheme is refused before the request is made.
@@ -1235,7 +1219,7 @@ After a save that changed a restart-only row the page offers **Restart Now** and
 
 #### Rows that stay read-only
 
-Eleven rows stay read-only because the running processes cannot honour an edit, and each row says why:
+Nine rows stay read-only because the running processes cannot honour an edit, and each row says why:
 
 | Row | Why it stays read-only |
 | --- | --- |
@@ -1243,7 +1227,6 @@ Eleven rows stay read-only because the running processes cannot honour an edit, 
 | `DECISIONS_DIR`, `REQUESTS_DIR`, `SCHEDULE_FILE`, `HEARTBEAT_PATH`, `RESCAN_INTERVAL`, `GLOSSARY_LOCK_WAIT` | The web server is long-lived and reads these at startup, while the loops re-read them at every boundary. A saved value would reach the loops but not the server until the container restarts, so the two would disagree about where requests, verdicts, the schedule or the heartbeat live, or about how long a glossary lock waits. |
 | `WIKI_ALLOW_HTTP` | The web server checks a glossary's `wiki` URL against it in the running process, so a saved value would not reach that check until a restart. |
 | `WIKI_HOST_ALLOW` | No stage reads this value; it is listed for documentation only. |
-| `ACQUIRE_NO_CACHE`, `VERIFY_NO_JOURNAL` | These read presence, not truth: any exported value, including `0`, turns the cache or the journal off. A stored "off" could therefore never be turned back on from the page. |
 
 Everything else in this section's tables is editable from the Settings page. A value saved there takes effect at the boundary the row shows.
 
@@ -1376,13 +1359,7 @@ python3 -m dubtitlerr.core.notify subscribed --event episode.delivered   # exit 
 | `acquired`           | object | Provenance of each name acquisition or a human review wrote                                                                                                               |
 | `review_rulings`     | object | Durable review verdicts, keyed by the casefolded term: `{decision: "dismiss"\|"apply", reason, canonical, by: "auto"\|"operator", policy}`. A dismissed variant never re-queues |
 | `review_policy`      | object | Last per-tier counter snapshot written by the review policy (P33 reads this)                                                                                              |
-| `arc_titles`         | object | Arc name (or `scope:<rung>:<season>`) to the wiki titles stored for it. Written by `--tag-arcs`                                                                           |
-| `arc_coverage`       | object | Per arc: how many titles, whether redirects finished, whether it is waived or stale. The gate trusts this                                                                 |
-| `arc_titles_missing` | list   | Arcs whose fetch came back empty, partial or under `ARC_MIN_TITLES`. While it is non-empty the arc gate does nothing                                                      |
-| `arc_tags`           | object | Lower-cased name to the arcs it belongs to                                                                                                                                |
-| `arc_aliases`        | object | `{"Water Seven": "Water 7"}`: the wiki page to fetch for a season whose arc has another name. You write it                                                                |
-| `arc_waived`         | list   | Seasons you accept as covered with no wiki titles, such as seasons that are not arcs. You write it                                                                        |
-| `wiki_scope`         | object | Scope for a show with no arc names. See [Wiki scope](#wiki-scope)                                                                                                         |
+| `arc_tags`           | object | Lower-cased name to the arcs it belongs to. Nothing writes it any more; repair still lists a tagged name first in its arc                                                 |
 | `titles_source`      | string | `anilist`: the spelling universe (cast + episode titles) comes from AniList instead of the wiki page list, so a show with no wiki — or a wiki whose episode pages do not exist yet — still gets one. Unset keeps the wiki. Used only when AniList answers; an empty answer never removes the wiki's |
 | `anilist_id`         | int    | Explicit AniList anime id, the way out of an ambiguous title (two same-titled candidates). Set by hand                                                                    |
 
@@ -1392,49 +1369,21 @@ python3 -m dubtitlerr.core.notify subscribed --event episode.delivered   # exit 
 | --------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
 | `respelling-needs-review`   | The model picked a different spelling, or a same-length expansion the whole-word guard refused                  | Writes the fix                      |
 | `common-word`               | An ordinary one-word term the model wants to expand                                                             | Writes the expansion to `phrases`   |
-| `not-in-arc-pages`          | The title is on no arc page (only with `VERIFY_ARC_GATE=1`)                                                     | Writes the expansion to `phrases`   |
+| `not-in-arc-pages`          | The title is on no arc page, in glossaries written by an older version                                          | Writes the expansion to `phrases`   |
 | `expansion-guarded`         | An expansion a guard blocked, in glossaries written by an older version                                        | Writes the expansion to `phrases`   |
 | `low-confidence`            | The model had a candidate and was not sure                                                                      | Accepts the candidate               |
 | `possessive_floor_crossing` | A possessive form that crossed the mining floor                                                                 | Keeps both forms                    |
 | `unseen-needs-evidence`     | A real spelling difference the transcript never corroborates                                                    | Accepts the candidate               |
 | `conflicts-with-curated-fix`| The proposal disagrees with a fix a person owns                                                                 | Overrides the curated fix           |
 | `no-wiki-match`             | A tier-B candidate from a different lookup, not on this wiki's title list                                       | Accepts the candidate               |
-| `no-match`                  | No candidate. Not queued unless `VERIFY_QUEUE_NO_MATCH=1`                                                       | Marks the term correct as it stands |
+| `no-match`                  | No candidate. Not queued; only in glossaries written by an older version                                        | Marks the term correct as it stands |
 
 `--review` lists decisions first, in that order, and collapses the no-match terms into one line;
 `--review --all` lists them too, and `--review --prune-no-match` removes the stored ones.
 An answer is applied only to the proposal the human saw: if the term was flagged again with a
 different canonical before the answer could be written, the answer is skipped and logged.
 
-### Wiki scope
-
-A show whose seasons carry no arc names (Naruto, Pokémon, a one-season show) gets its spelling
-universe from a `wiki_scope` block in its glossary. `--tag-arcs` resolves one scope per library
-season, or one for the whole show, and stores only **complete** results: a failed request, a
-partial listing or an unparseable table stores nothing. The library files need an `SxxExx` tag in
-their names for the season and episode scopes.
-
-| Rung          | Reads                                                                                                                                       | Use for                                           |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| `arc_index`   | An index page with one table per part (arc, chapters, episodes). Library episodes are mapped to the table's numbering with `season_offsets` | Naruto, Naruto Shippuden                          |
-| `season_page` | One wiki page per season, with episode codes and episode titles dropped                                                                     | Pokémon (`S01` to `S25` on Bulbapedia)            |
-| `whole_wiki`  | Every page of the wiki, with chapter, volume and episode pages dropped                                                                      | One-season shows (Marriagetoxin, Chainsmoker Cat) |
-
-```json
-{
-  "wiki_scope": {
-    "rung": "arc_index",
-    "wiki": "https://naruto.fandom.com/api.php",
-    "index_page": "Plot of Naruto",
-    "part": "Part II",
-    "season_offsets": { "2": 32, "3": 53 }
-  }
-}
-```
-
-A whole-wiki scope tags no names and is left out of the arc gate's universe, because it contains
-every page verify could propose. Do not rely on a wiki's `Category:Characters`: Chainsmoker Cat's
-has one member of 33. The full key list is in the docstring of `wiki_scope.py`.
+### Wiki address
 
 The `wiki` URL is not Fandom-only: any public https MediaWiki `api.php` works, Wikipedia included
 (`https://en.wikipedia.org/w/api.php`). Automatic probing still suggests `*.fandom.com` candidates

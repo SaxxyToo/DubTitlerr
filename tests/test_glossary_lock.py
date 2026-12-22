@@ -139,12 +139,6 @@ def test_verify_skips_when_the_glossary_is_busy(tmp_path, monkeypatch):
     assert rep["note"] == "glossary busy: verify skipped" and open(path).read() == before
 
 
-def test_tag_arcs_skips_when_the_glossary_is_busy(tmp_path):
-    path = write(tmp_path / "S.json")
-    with Holder(path):
-        assert gv.tag_arcs(path, str(tmp_path))["note"] == "glossary busy: tag-arcs skipped"
-
-
 def test_acquire_apply_skips_when_busy_but_a_dry_run_does_not(tmp_path, monkeypatch):
     path = write(tmp_path / "S.json")
     with Holder(path):

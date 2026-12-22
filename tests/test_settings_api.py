@@ -78,11 +78,11 @@ def test_a_reset_that_the_builder_has_not_seen_yet_is_pending(env, tmp_path):
 
 
 def test_merge_scope_keys_are_compared_with_the_merge_report(env, tmp_path):
-    stored(env, REPAIR_UNANCHORED=True)
-    (tmp_path / "effective.env").write_text("REPAIR_UNANCHORED=1\n")
-    assert values(env)["values"]["REPAIR_UNANCHORED"]["pending"] is True
-    (tmp_path / "merge-effective.env").write_text("REPAIR_UNANCHORED=1\n")
-    assert values(env)["values"]["REPAIR_UNANCHORED"]["pending"] is False
+    stored(env, MUX_KEEP_ALL_SUBS=True)
+    (tmp_path / "effective.env").write_text("MUX_KEEP_ALL_SUBS=1\n")
+    assert values(env)["values"]["MUX_KEEP_ALL_SUBS"]["pending"] is True
+    (tmp_path / "merge-effective.env").write_text("MUX_KEEP_ALL_SUBS=1\n")
+    assert values(env)["values"]["MUX_KEEP_ALL_SUBS"]["pending"] is False
 
 
 def test_a_restart_key_is_pending_until_the_process_runs_with_it(env):

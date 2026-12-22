@@ -593,7 +593,6 @@ def test_write_effective_env_and_cli(tmp_path, capsys):
         "VERIFY_BACKEND": "internal",
         "VERIFY_OTHER": "sk-proj-1234567890abcdef123",
         "REQUIRE_ENG": "1",
-        "GLOSSARY_ARC_TAGS": "1",
         "RESCAN_INTERVAL": "21600",
         "MERGE_WINDOW": "02:00-06:00",
         "ANIME_ORDER": "/config/anime_order.txt",
@@ -614,7 +613,6 @@ def test_write_effective_env_and_cli(tmp_path, capsys):
     assert "REPAIR_LLAMACPP_URL=http://desk-gpu:8090/v1\n" in content
     assert "VERIFY_BACKEND=internal\n" in content
     assert "REQUIRE_ENG=1\n" in content
-    assert "GLOSSARY_ARC_TAGS=1\n" in content
     assert "RESCAN_INTERVAL=21600\n" in content
     assert "MERGE_WINDOW=02:00-06:00\n" in content
     assert "ANIME_ORDER=/config/anime_order.txt\n" in content

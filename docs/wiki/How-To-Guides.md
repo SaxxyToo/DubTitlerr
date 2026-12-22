@@ -49,12 +49,8 @@ of truth and is the way to set it from a script.
 `Zoro`. Review the results rather than turning this on and walking away. Reasoning:
 [Why it works this way](Why-It-Works-This-Way.md#anchored-and-unanchored-repair).
 
-There is also a global `REPAIR_UNANCHORED` setting, off by default. The reference install turned it
-on library-wide on 2026-09-06 (see the v10 note in `dubtitlerr/core/common.py`), so results reported
-from that install may include it. Prefer the per-show field. On the gold set, turning it on for
-episodes that do have a subtitle track gained nothing and cost more model calls. If an unanchored
-repair ships something wrong, reject that line on the review page and apply decisions; that is
-recorded and replayed, where disabling the setting would undo every repair.
+If an unanchored repair ships something wrong, reject that line on the review page and apply
+decisions; that is recorded and replayed.
 
 ---
 
@@ -604,66 +600,6 @@ they do have a reference, which is a different question from having none.
 **What to expect.** On the Wano run, about four in five rejections were right, so the queue is
 mostly confirming a guard. The ones worth finding are casing, punctuation and single-name
 respellings. See [Why the queues are smaller](Why-It-Works-This-Way.md#why-the-queues-are-smaller).
-
----
-
-## Give a show without arc names a wiki scope
-
-**Problem:** the arc stage names each season's arc from its `season.nfo`. Most shows have no such
-name, so the stage has nothing to scope the wiki lookup by.
-
-**1. Pick the rung that fits the wiki.**
-
-| The wiki has                                      | Use           |
-| ------------------------------------------------- | ------------- |
-| An index page with arcs and their episode numbers | `arc_index`   |
-| One page per season                               | `season_page` |
-| Little structure, or the show has one season      | `whole_wiki`  |
-
-**2. Add a `wiki_scope` block to the show's glossary.** For Naruto Shippuden:
-
-```json
-{
-  "wiki_scope": {
-    "rung": "arc_index",
-    "wiki": "https://naruto.fandom.com/api.php",
-    "index_page": "Plot of Naruto",
-    "part": "Part II",
-    "season_offsets": { "2": 32, "3": 53 }
-  }
-}
-```
-
-The wiki's table restarts its episode numbers in each part, so `part` is required when the page
-has several, and `season_offsets` maps your season's episode numbers to the table's. Library
-seasons often do not line up with the wiki's arcs, so the scope is picked by episode number.
-
-**3. Check the file names.** Season and episode scopes read `SxxExx` from the video file names. A
-file without one gets no scope.
-
-**4. Tag once by hand and read the result.**
-
-```sh
-python3 -m dubtitlerr.glossary.glossary_verify "/config/glossaries/<Show>.json" --tag-arcs
-```
-
-The glossary now has `arc_titles` and `arc_coverage`. A scope that failed, came back partial or
-could not be parsed stores nothing and appears in `arc_titles_missing`. Fix that before you rely
-on the stored titles. Set `GLOSSARY_ARC_TAGS=1` to run the same step every night.
-
-**5. For a show that has arcs but some seasons that are not arcs**, tell the stage what to do with
-them. One Pace's `Gaimon` and `Water Seven` seasons are the examples: Gaimon has no wiki arc page,
-and Water Seven's page is named `Water 7`.
-
-```json
-{
-  "arc_aliases": { "Water Seven": "Water 7", "Fishman Island": "Fish-Man Island" },
-  "arc_waived": ["Gaimon", "The Adventures of Buggy's Crew", "The Trials of Koby-Meppo"]
-}
-```
-
-`VERIFY_ARC_GATE=1` stays off until `arc_titles_missing` is empty. On the audit set the gate stopped
-45 of 119 wrong writes and 8 of 42 right ones, so it is the weaker of the two write guards.
 
 ---
 

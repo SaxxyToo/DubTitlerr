@@ -244,8 +244,7 @@ rewording. So nothing is accepted automatically. Two things did come out of it.
   recorded and now hidden from the default view.
 - Seven of the 100 changed no word at all, only a comma or a capital, and were refused anyway. The
   check that stops a repair from making a crowded card worse treats one added period as one more
-  visible character. An opt-in setting, `REPAIR_ACCEPT_PUNCT_CASE_ONLY`, relaxes it for added `.`
-  and `,` only.
+  visible character.
 
 ### Punctuation that changes meaning
 
@@ -254,10 +253,8 @@ cannot tell them apart, and in a set of 60 invented pairs 33 pass it today. Refu
 or changed mark would be worse: on the real Wano repairs about half the accepted ones changed a
 mark, and a hand-judged sample of 40 found 30 harmless, 7 that shifted the tone and 3 that also
 changed words. At least four of those seven were improvements. So there is no general guard.
-`REPAIR_GUARD_TERMINAL_PUNCT` refuses the narrow case of a flipped `?`, a swapped `!` and `?`, or an
-ellipsis turned into a stop. On 451 real pairs it refused 21, and most were corrections of a stray
-`?`, so it is off. If you turn on `REPAIR_ACCEPT_PUNCT_CASE_ONLY`, audit a sample of what it
-accepted first.
+A narrower guard, for a flipped `?`, a swapped `!` and `?` or an ellipsis turned into a stop, was tried
+and removed: on 451 real pairs it refused 21, and most were corrections of a stray `?`.
 
 ---
 

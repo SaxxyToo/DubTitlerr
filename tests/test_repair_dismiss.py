@@ -1,5 +1,5 @@
 """Part A: a rejected repair that changed many words is recorded but dismissed from the queue (REPAIR_AUTO_DISMISS_WORDS).
-Part B: which guard rejects a punctuation/case-only proposal, the 'guard' key, and REPAIR_ACCEPT_PUNCT_CASE_ONLY.
+Part B: which guard rejects a punctuation/case-only proposal, and the 'guard' key.
 
 Synthetic lines only; the one word-count rule is unresolved.word_changes."""
 
@@ -197,15 +197,12 @@ def test_a_human_verdict_on_a_dismissed_pair_still_applies(monkeypatch):
 SHORT = "Let's see what the cards say"
 # 88 characters: a card already over the 84-character ceiling (reading speed is not judged, #408)
 DENSE = "Let's see what the cards say about all of this, and then we can decide what we should do"
-# 84 characters: exactly at the ceiling, so one more character is a fault the card did not have
-EDGE = "Let's see what the cards say about all of this, and then we can decide what we'll do"
 GL = glossary.load_dict({"names": ["Kaido"]})
 
 
 def test_the_guard_that_rejects_a_punctuation_only_proposal_on_a_dense_card_is_fits_card(monkeypatch):
     """Evidence: an already-over-ceiling card may not get worse in ANY dimension, and one added '.' is one more
     visible character."""
-    monkeypatch.delenv("REPAIR_ACCEPT_PUNCT_CASE_ONLY", raising=False)
     assert unresolved.word_changes(DENSE, DENSE + ".") == 0
     assert repair.rejecting_guard(DENSE, DENSE + ".", "", 1.5, GL) == "fits_card"
     assert not repair.accept_repair(DENSE, DENSE + ".", "", 1.5, GL)
@@ -213,7 +210,6 @@ def test_the_guard_that_rejects_a_punctuation_only_proposal_on_a_dense_card_is_f
 
 
 def test_a_case_only_proposal_is_rejected_as_nothing_changed(monkeypatch):
-    monkeypatch.delenv("REPAIR_ACCEPT_PUNCT_CASE_ONLY", raising=False)
     assert repair.rejecting_guard("kaido's business", "Kaido's business", "", 6.0, GL) == "unchanged"
 
 
@@ -231,86 +227,16 @@ def test_rejecting_guard_names_the_guard(monkeypatch, orig, new, ref, dur, gl, g
 
 
 def test_accept_repair_is_exactly_the_guard_being_none(monkeypatch):
-    monkeypatch.delenv("REPAIR_ACCEPT_PUNCT_CASE_ONLY", raising=False)
     for orig, new, dur in (("a b", "a b c d e f g", 6.0), (DENSE, DENSE + ".", 1.5), (DENSE, DENSE + ".", 6.0), ("x", "y", 6.0)):
         assert repair.accept_repair(orig, new, "", dur, GL) is (repair.rejecting_guard(orig, new, "", dur, GL) is None)
 
 
 def test_the_rejected_entry_records_the_guard_that_fired(tmp_path, monkeypatch):
-    monkeypatch.delenv("REPAIR_ACCEPT_PUNCT_CASE_ONLY", raising=False)
     stem, _ = _episode(tmp_path, monkeypatch, BIG, HUGE)
     (entry,) = unresolved.items(stem)
     assert entry["guard"] == "length_ratio"
 
 
-def test_with_the_flag_a_punctuation_only_proposal_passes_on_a_dense_card(monkeypatch):
-    monkeypatch.setenv("REPAIR_ACCEPT_PUNCT_CASE_ONLY", "1")
-    assert (
-        repair.rejecting_guard(DENSE, DENSE + ".", "", 1.5, GL) is None
-    )  # no NEW kind of layout fault: the card was already over the ceiling
-
-
-def test_with_the_flag_a_proposal_that_creates_a_new_fault_is_still_rejected(monkeypatch):
-    monkeypatch.setenv("REPAIR_ACCEPT_PUNCT_CASE_ONLY", "1")
-    # 84 characters fit; one more character is over the ceiling: a fault the card did not have
-    assert repair.rejecting_guard(EDGE, EDGE + ".", "", 1.7, GL) == "fits_card"
-
-
-def test_with_the_flag_a_case_only_proposal_is_accepted(monkeypatch):
-    monkeypatch.setenv("REPAIR_ACCEPT_PUNCT_CASE_ONLY", "1")
-    assert repair.rejecting_guard("kaido's business", "Kaido's business", "", 6.0, GL, prev_text="") is None
-    assert repair.rejecting_guard("same line", "same line", "", 6.0, GL) == "unchanged"  # identical is still nothing
-
-
-def test_with_the_flag_a_proposal_that_also_changes_words_gets_no_leniency(monkeypatch):
-    monkeypatch.setenv("REPAIR_ACCEPT_PUNCT_CASE_ONLY", "1")
-    assert repair.rejecting_guard(DENSE, DENSE + " now.", "", 1.5, GL) == "fits_card"
-
-
 def test_the_other_guards_still_apply_to_a_punctuation_only_proposal(monkeypatch):
-    monkeypatch.setenv("REPAIR_ACCEPT_PUNCT_CASE_ONLY", "1")
     # a flood of punctuation changes no word but is still an unreasonable edit: the length band applies
     assert repair.rejecting_guard("go now", "go, now!!!!!!!!!!!!!!!!!!!!", "", 6.0, GL) == "length_ratio"
-
-
-def test_the_summary_counts_the_newly_accepted_proposals_only_when_the_flag_is_on(tmp_path, monkeypatch):
-    def run(name):
-        sub = tmp_path / name
-        sub.mkdir()
-        stem = str(sub / "ep")
-        conf = stem + repair.CONF_SUFFIX
-        _write_conf(
-            conf,
-            stem + repair.SRT_SUFFIX,
-            [{"start": 0.0, "end": 1.5, "text": DENSE, "avg_logprob": -0.6, "no_speech_prob": 0.1}],
-        )
-        monkeypatch.setattr(repair, "find_video", lambda s: str(sub / "ep.mkv"))
-        monkeypatch.setattr(repair, "glossary_for", lambda video: glossary.load_dict({}))
-        monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, 1.5, "the official sub")]))
-        monkeypatch.setattr(repair, "llm", lambda prompt, model=None: DENSE + ".")
-        repair.process(conf)
-        return artifact_store.get_json(stem, "repair-summary")
-
-    monkeypatch.delenv("REPAIR_ACCEPT_PUNCT_CASE_ONLY", raising=False)
-    off = run("off")
-    assert "accepted_punct_case_only" not in off and off["repaired"] == 0 and off["rejected_guard"] == 1
-    monkeypatch.setenv("REPAIR_ACCEPT_PUNCT_CASE_ONLY", "1")
-    on = run("on")
-    assert on["accepted_punct_case_only"] == 1 and on["repaired"] == 1 and on["rejected_guard"] == 0
-
-
-def test_a_punctuation_only_repair_the_guards_would_have_admitted_anyway_is_not_counted(tmp_path, monkeypatch):
-    """The counter is for proposals the flag rescued: on a roomy card the same edit passes without it."""
-    monkeypatch.setenv("REPAIR_ACCEPT_PUNCT_CASE_ONLY", "1")
-    stem = str(tmp_path / "ep")
-    conf = stem + repair.CONF_SUFFIX
-    _write_conf(
-        conf, stem + repair.SRT_SUFFIX, [{"start": 0.0, "end": 6.0, "text": SHORT, "avg_logprob": -0.6, "no_speech_prob": 0.1}]
-    )
-    monkeypatch.setattr(repair, "find_video", lambda s: str(tmp_path / "ep.mkv"))
-    monkeypatch.setattr(repair, "glossary_for", lambda video: glossary.load_dict({}))
-    monkeypatch.setattr(repair, "reference_tracks", repair_ref_stub.stub([(0.0, 6.0, "the official sub")]))
-    monkeypatch.setattr(repair, "llm", lambda prompt, model=None: SHORT + ".")
-    repair.process(conf)
-    summary = artifact_store.get_json(stem, "repair-summary")
-    assert summary["repaired"] == 1 and summary["accepted_punct_case_only"] == 0

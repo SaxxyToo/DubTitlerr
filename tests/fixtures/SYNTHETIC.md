@@ -15,4 +15,3 @@ words a test asserts on. Credit headers and project-file paths are blanked.
 
 Do not add real captures. A new fixture is either written by hand or converted the same way
 before it is committed. Short quotes inside a test are fine; whole episodes are not.
-`plot_of_naruto.wikitext` is fan-wiki text under CC BY-SA, not subtitle text.

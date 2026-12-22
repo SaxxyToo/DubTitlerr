@@ -36,16 +36,16 @@ def run(cfg, *args, env=None):
 
 
 def test_gen_scope_exports_the_stored_gen_keys_and_nothing_else(cfg):
-    save(cfg, {"WHISPER_BEAM_SIZE": 5, "REQUIRE_ENG": False, "REPAIR_UNANCHORED": True, "REVIEW_PORT": 9000})
+    save(cfg, {"WHISPER_BEAM_SIZE": 5, "REQUIRE_ENG": False, "MUX_KEEP_ALL_SUBS": True, "REVIEW_PORT": 9000})
     res = run(cfg, "export", "--scope", "gen", "--plain")
     assert res.returncode == 0 and res.stderr == ""
     assert sorted(res.stdout.splitlines()) == ["REQUIRE_ENG=0", "WHISPER_BEAM_SIZE=5"]
 
 
 def test_merge_scope_adds_the_merge_keys_and_secrets_for_its_scope(cfg):
-    save(cfg, {"WHISPER_BEAM_SIZE": 5, "REPAIR_UNANCHORED": True, "REVIEW_PORT": 9000}, {"PLEX_TOKEN": "tok en'$(x)"})
+    save(cfg, {"WHISPER_BEAM_SIZE": 5, "MUX_KEEP_ALL_SUBS": True, "REVIEW_PORT": 9000}, {"PLEX_TOKEN": "tok en'$(x)"})
     lines = run(cfg, "export", "--scope", "merge").stdout.splitlines()
-    assert "export REPAIR_UNANCHORED=1" in lines and "export WHISPER_BEAM_SIZE=5" in lines
+    assert "export MUX_KEEP_ALL_SUBS=1" in lines and "export WHISPER_BEAM_SIZE=5" in lines
     assert "export PLEX_TOKEN='tok en'\"'\"'$(x)'" in lines
     assert not any("REVIEW_PORT" in line for line in lines)
 
@@ -74,7 +74,7 @@ def test_reset_to_init_restores_or_unsets_every_unstored_key_of_the_scope(cfg):
 def test_the_snapshot_covers_every_gen_registry_key(cfg):
     out = run(cfg, "snapshot", "--scope", "gen").stdout
     assert '_INIT_REQUIRE_ENG="${REQUIRE_ENG:-}"\n_HAS_INIT_REQUIRE_ENG="${REQUIRE_ENG+1}"\n' in out
-    assert "REPAIR_UNANCHORED" not in out and "PLEX_TOKEN" in out
+    assert "MUX_KEEP_ALL_SUBS" not in out and "PLEX_TOKEN" in out
 
 
 def test_reset_to_init_round_trips_through_a_real_shell(cfg):

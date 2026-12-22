@@ -1587,7 +1587,7 @@ def test_end_to_end_admission_tagging_and_repair_weighting(tmp_path, monkeypatch
         return set(), [], pages
 
     monkeypatch.setattr(ga.glossary_verify, "episode_page_titles", fake_pages)
-    # No ACQUIRE_NO_CACHE needed here: acquire_cache only memoises escalate()'s LLM
+    # acquire_cache only memoises escalate()'s LLM
     # adjudication now (tested in test_acquire_cache.py), never a proposal's final verdict,
     # so the dry run below and the apply run after it independently re-derive "Hazzard" as
     # a proposal -- see test_a_dry_run_and_an_apply_run_propose_the_same_terms for the
