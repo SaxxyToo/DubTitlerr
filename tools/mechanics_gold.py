@@ -64,7 +64,8 @@ from tools.gold import manifest as mf
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MANIFEST = os.path.join(REPO, "tools", "gold", "gold_set.json")
-MEDIA_ROOTS = ("/mnt/saxro-media/anime-tv", "/mnt/saxro-media/tvshows", "/mnt/saxro-media/tv")
+# Media roots to search: one or more --media-root, else MEDIA_ROOTS (colon-separated).
+MEDIA_ROOTS: tuple[str, ...] = tuple(r for r in os.environ.get("MEDIA_ROOTS", "").split(os.pathsep) if r)
 TEXT_CODECS = {"ass": ".ass", "ssa": ".ssa", "subrip": ".srt", "mov_text": ".srt", "webvtt": ".vtt"}
 SIDECARS = (".eng.dubtitles.ass", ".eng.dubtitles.srt")
 
@@ -263,8 +264,14 @@ def main(argv=None) -> int:
     parser.add_argument("--mode", default="gold", choices=("gold", "sourced"), help="which reference lane")
     parser.add_argument("--subset", default="e2e", help="e2e | wide | asr | all (gold mode)")
     parser.add_argument("--limit", type=int, default=0, help="stop after this many episodes")
+    parser.add_argument("--media-root", action="append", help="library folder to search; repeatable")
     parser.add_argument("--json", dest="json_path", help="write the per-episode result here")
     args = parser.parse_args(argv)
+    global MEDIA_ROOTS
+    if args.media_root:
+        MEDIA_ROOTS = tuple(args.media_root)
+    if not MEDIA_ROOTS:
+        parser.error("give --media-root (repeatable) or set MEDIA_ROOTS")
 
     os.makedirs(args.cache, mode=0o700, exist_ok=True)
     if args.mode == "sourced":

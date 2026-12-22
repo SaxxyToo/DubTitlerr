@@ -26,7 +26,7 @@ is a collision. Signs drawn by `\\p` (vector) are skipped: their box is the path
 
 Usage
 -----
-    python3 tools/signs_collision.py /mnt/saxro-media --name "*.eng.dubtitles.ass"
+    python3 tools/signs_collision.py "/media/Anime Library" --name "*.eng.dubtitles.ass"
 """
 
 from __future__ import annotations
