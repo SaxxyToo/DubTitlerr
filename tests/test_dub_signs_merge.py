@@ -1,6 +1,7 @@
 """Unit tests for dub_signs_merge.py: keep_event() classifier + build() layer ordering."""
 
 import os
+from types import SimpleNamespace
 
 import pysubs2
 import pytest
@@ -2232,3 +2233,69 @@ def test_with_signs_off_an_unreadable_track_does_not_hold_the_episode(tmp_path, 
 
     monkeypatch.setattr(dsm, "extract", boom)
     assert dsm.process_one(srt) == "disabled" and open(srt, "rb").read() == before
+
+
+# --- more signs and songs from the release's own tracks (#454) ---
+
+
+def test_plain_lyrics_takes_an_unlabelled_song_only_when_it_reads_as_english():
+    english = ["The night is falling on the town", "And I will wait for you", "Nothing can hold me now"]
+    romaji = ["Yoru ga kuru made", "Kimi to aruku michi", "Sora wa takaku hikaru"]
+    rows = lambda lines, style: [_lyric(5000 * i, 5000 * i + 3000, t, style) for i, t in enumerate(lines)]  # noqa: E731
+    assert [t for _a, _b, t in dsm.plain_lyrics(rows(english, "Death Note OP"))] == english
+    assert dsm.plain_lyrics(rows(romaji, "Death Note OP")) == []
+    assert dsm.plain_lyrics(rows(english, "OP Romaji")) == [], "a label beats the guess"
+    assert dsm.plain_lyrics(rows(english[:2], "ED")) == [], "too little to tell a language from"
+
+
+def test_a_font_name_is_not_a_romaji_song():
+    assert dsm._song_lang_hint("sign_TimesNewRoman") is None
+    assert dsm._song_lang_hint("OP Roma") == "romaji"
+
+
+@pytest.mark.parametrize(
+    ("text", "style", "sign"),
+    [
+        ("NORTH GATE", "Default", True),  # capitals the dub does not say
+        ("GO HOME NOW", "Default", False),  # the dub says it
+        ("LOOK OUT!", "Default", False),  # a shout
+        ("{\\an8}A quiet caption", "Default", False),  # lifted, but the dub is speaking
+        ("{\\move(1,1,2,2)}Something else", "Default", False),  # an effect on a spoken line
+        ("{\\pos(5,5)}Placed text", "Default", True),
+        ("{\\pos(5,5)}Go home now", "Default", False),
+        ("{\\pos(5,5)}Go home now", "Signs", True),  # a sign the dub reads aloud is still a sign
+        ("Plain words", "Default", False),
+    ],
+)
+def test_dialogue_track_signs(text, style, sign):
+    spoken = [(1000, 3000, {"go", "home", "now"})]
+    assert dsm._dialogue_track_sign(pysubs2.SSAEvent(start=1000, end=3000, text=text, style=style), spoken) is sign
+
+
+def test_a_lifted_line_counts_when_the_dub_is_silent():
+    ev = pysubs2.SSAEvent(start=9000, end=11000, text="{\\an8}A quiet caption", style="Default")
+    assert dsm._dialogue_track_sign(ev, [(1000, 3000, {"go"})])
+
+
+def test_extra_signs_never_repeat_or_crowd_a_shown_one():
+    shown = [(10000, 12000, "Station")]
+    extra = [(11000, 13000, "Other"), (13000, 14000, "Station"), (40000, 42000, "Station"), (20000, 21000, "New")]
+    assert dsm._add_signs(shown, extra) == [shown[0], (20000, 21000, "New"), (40000, 42000, "Station")]
+
+
+def test_signs_come_from_the_dialogue_track_too(tmp_path, monkeypatch):
+    from dubtitlerr.core import reftracks
+
+    srt, ass = _song_case(tmp_path, monkeypatch, spoken=[(1000, 3000)])
+    asked = {}
+
+    def references(video, sample_text=None, **kwargs):
+        asked["sample"] = sample_text
+        return [SimpleNamespace(index=7)]
+
+    monkeypatch.setattr(reftracks, "references", references)
+    sign = pysubs2.SSAEvent(start=40000, end=42000, text="NORTH GATE", style="Default")
+    monkeypatch.setattr(dsm, "_load_stream_events", lambda video, idx: [sign] if idx == 7 else [])
+    assert dsm.process_one(srt) == "disabled"
+    assert [e.plaintext for e in pysubs2.load(ass).events if e.style == "Signs"] == ["NORTH GATE"]
+    assert "Before it." in asked["sample"], "untitled dub captions are found by comparing words (#479)"
