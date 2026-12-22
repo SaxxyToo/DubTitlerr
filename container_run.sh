@@ -59,7 +59,7 @@ if [ -f "$APP_DIR/dubtitlerr/core/toolcheck.py" ] && ! python3 -m dubtitlerr.cor
 fi
 # Persisted processing state (running / paused / stopped). The file lives in the config volume,
 # so it survives a recreate; container_run.sh materialises `paused` when it is absent BEFORE any
-# loop starts. That is the requirement Michael stated on 2026-11-19: starting the app must not
+# loop starts. That is the owner requirement of 2026-11-19: starting the app must not
 # start it on the library. PROCESSING_BOOT_DEFAULT only covers a file deleted mid-run.
 : "${PROCESSING_STATE_FILE:=$CONFIG_DIR/processing.json}"
 export PROCESSING_STATE_FILE

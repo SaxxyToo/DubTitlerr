@@ -1068,7 +1068,7 @@ def _signature(fails, artifact):
 #
 # A give-up is deterministic: the same artifact, words and code produce the same refusal
 # forever. Re-running it every merge pass (every MERGE_INTERVAL) burns the episode's slot
-# and proves nothing -- Michael, on four episodes churning every ~10 minutes: "no point in
+# and proves nothing -- the owner, on four episodes churning every ~10 minutes: "no point in
 # it constantly trying over and over again." So the verdict is persisted WITH the code that
 # produced it, and the pass skips it until one of two things changes:
 #
