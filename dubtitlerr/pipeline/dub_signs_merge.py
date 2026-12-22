@@ -53,6 +53,7 @@ from dubtitlerr.core.common import (
     MEDIA_UID,
     POSITIONED,
     SONG_FAMILY_STYLE,
+    _load_stream_events,
     dialogue_intervals,
     find_video,
     log,
@@ -541,7 +542,7 @@ def _song_lang_hint(style):
     if not style:
         return None
     s = style.lower()
-    if re.search(r"romaji|romanized|roma", s):
+    if re.search(r"romaji|romanized|roma(?!n)", s):
         return "romaji"
     if re.search(r"english|translation|trans|eng", s):
         return "english"
@@ -842,10 +843,35 @@ def _english_lyric_style(style):
     return _song_lang_hint(style) == "english" or bool(_ENGLISH_LYRIC.search(style or ""))
 
 
+# Words that make a lyric English. Measured over every OP/ED style in the gold set: at least 60% of
+# an English song's lines hold one, against at most 45% of a romaji song's.
+_ENGLISH_WORDS = frozenset(
+    "the a an of to in is are was i i'm you your my me we it and that this for on with not don't be will all have can no "
+    "what so but as if at from when just like never now our its i'll there up let".split()
+)
+LYRIC_ENGLISH_LINES = 0.55
+LYRIC_ENGLISH_WORDS = 0.2
+LYRIC_MIN_LINES = 3  # fewer distinct lines are too little to tell a language from
+
+
+def _reads_as_english(lines):
+    """True when a song whose style names no language ("Death Note OP") has English lyrics."""
+    lines = {ln for ln in lines if " " in ln}
+    words = [re.findall(r"[a-z']+", ln.lower().replace("\u2019", "'")) for ln in lines]
+    total = sum(map(len, words))
+    if len(lines) < LYRIC_MIN_LINES or not total:
+        return False
+    return (
+        sum(any(w in _ENGLISH_WORDS for w in ws) for ws in words) >= LYRIC_ENGLISH_LINES * len(lines)
+        and sum(w in _ENGLISH_WORDS for ws in words for w in ws) >= LYRIC_ENGLISH_WORDS * total
+    )
+
+
 def plain_lyrics(events):
     """``[(start, end, text)]``: one track's English lyric lines, each once, in time order.
 
-    Only styles the release itself labels English ("ED01 Eng", "OP - English", "Op TL") count. A
+    A style counts when the release labels it English ("ED01 Eng", "OP - English", "Op TL"), or
+    names no language and its lines read as English ("Death Note OP"). Romaji never does. A
     lyric is drawn as many events -- outline layers, clipped colour bands, frames -- so repeats of
     one text merge into one line, and drawings go. A style that is mostly single words is a song
     animated word by word: only its whole lines are kept. A piece of a longer line on screen at the
@@ -853,11 +879,13 @@ def plain_lyrics(events):
     by_style = {}
     for ev in events:
         text = _visible(ev)
-        if text and SONG_FAMILY_STYLE.search(ev.style or "") and _english_lyric_style(ev.style):
+        if text and SONG_FAMILY_STYLE.search(ev.style or "") and _song_lang_hint(ev.style) in (None, "english"):
             by_style.setdefault(ev.style, []).append((int(ev.start), int(ev.end), text, 0))
     lines = []
-    for rows in by_style.values():
+    for style, rows in by_style.items():
         texts = {r[2] for r in rows}
+        if not _english_lyric_style(style) and not _reads_as_english(texts):
+            continue
         word_by_word = sum(" " not in t for t in texts) * 2 > len(texts)
         lines += _merge_repeats([r for r in rows if " " in r[2] or not word_by_word])
     out = set()
@@ -907,16 +935,99 @@ def plain_signs(events, cards):
     return out
 
 
-def _release_tracks(video):
+TOP_PLACED = re.compile(r"\\an?[789](?!\d)")
+SPOKEN_NEAR_MS = 1500  # a dub line this close to a caption can be the dub saying it
+SPOKEN_SHARE = 0.5
+
+
+def _spoken_words(cards):
+    return [(c.start, c.end, set(_plain_words(c.text))) for c in cards]
+
+
+def _dub_says(ev, spoken):
+    """True when at least half the event's words are in the dub's lines around then.
+    ``spoken`` is ``[(start_ms, end_ms, words)]``."""
+    words = _plain_words(ev.text)
+    near = set().union(*(w for a, b, w in spoken if b > ev.start - SPOKEN_NEAR_MS and a < ev.end + SPOKEN_NEAR_MS))
+    return bool(words) and sum(w in near for w in words) >= SPOKEN_SHARE * len(words)
+
+
+def _dialogue_track_sign(ev, spoken):
+    """True for a sign or song line in a track that also carries dialogue. A line on a
+    dialogue-named style that the dub says, or that is only animated while the dub is speaking, is
+    speech with an effect on it, not a sign: \\t or
+    \\move on "Default" put 19 spoken lines at the top of Hell's Paradise and The Apothecary Diaries."""
+    if keep_event(ev, True):
+        if not WEAK_DROP_STYLE.search(ev.style or ""):
+            return True
+        placed = _get_pos(ev.text) or not _overlaps_any(ev.start, ev.end, [(a, b) for a, b, _w in spoken])
+        return bool(placed) and not _dub_says(ev, spoken)
+    return not ev.is_comment and _unmarked_sign(ev, spoken)
+
+
+def _unmarked_sign(ev, spoken):
+    """True for on-screen text a dialogue track carries with no sign markup.
+
+    Translators write it in capitals or lift it to the top. Neither is proof alone: over the gold
+    set the dub speaks half the lifted lines, which are dialogue moved clear of something. So a
+    line counts only when the dub does not say it: capitals when their words are not in the dub's
+    lines around then (and it is no shout), a lifted line only when the dub is silent under it."""
+    text = _visible(ev)
+    letters = [ch for ch in text if ch.isalpha()]
+    capitals = len(letters) >= 3 and all(ch.isupper() for ch in letters) and not text.endswith("!")
+    if not capitals and not TOP_PLACED.search(ev.text):
+        return False
+    if not _plain_words(ev.text) or _dub_says(ev, spoken):
+        return False
+    return capitals or not _overlaps_any(ev.start, ev.end, [(a, b) for a, b, _w in spoken])
+
+
+def _dialogue_track_events(video, cards):
+    """Each translation track's sign, song and unmarked on-screen-text events.
+
+    A release's signs track is often not the whole story, and many releases have none: their
+    dialogue track carries the rest. Dub captions are never read (#479)."""
+    from dubtitlerr.core import reftracks
+
+    try:
+        refs = reftracks.references(video, sample_text=" ".join(c.plaintext for c in cards))
+    except Exception as e:  # noqa: BLE001 - extra signs must not fail the episode
+        log(f"  WARNING: translation tracks not read for signs ({type(e).__name__})")
+        return []
+    spoken = _spoken_words(cards)
+    return [[ev for ev in _load_stream_events(video, r.index) if _dialogue_track_sign(ev, spoken)] for r in refs]
+
+
+def _add_signs(shown, extra):
+    """``shown`` plus the ``extra`` blocks that neither share the screen with one nor repeat it."""
+    out = list(shown)
+    for a, b, text in extra:
+        same = _normalize_sign_plaintext(text)
+        clash = any(
+            a < y + TOP_REPEAT_GAP_MS
+            and x < b + TOP_REPEAT_GAP_MS
+            or abs(a - x) < 10 * TOP_REPEAT_GAP_MS
+            and same in _normalize_sign_plaintext(t)
+            for x, y, t in shown
+        )
+        if not clash:
+            out.append((a, b, text))
+    return sorted(out)
+
+
+def _release_tracks(video, cards):
     """The kept events of each track the signs merge would read (dub-titled ones are skipped)."""
-    tracks = []
+    tracks, spoken = [], _spoken_words(cards)
     dedicated = signs_track_dedicated(video, SUB_LANGS)
     for idx in signs_sub_streams(video, SUB_LANGS):
         with tempfile.TemporaryDirectory() as td:
             ex = os.path.join(td, "s.ass")
             try:
                 if extract(video, idx, ex):
-                    tracks.append([ev for ev in pysubs2.load(ex).events if keep_event(ev, not dedicated, dedicated)])
+                    events = pysubs2.load(ex).events
+                    tracks.append(
+                        [ev for ev in events if (keep_event(ev, False, True) if dedicated else _dialogue_track_sign(ev, spoken))]
+                    )
             except Exception as e:  # noqa: BLE001 - one bad track must not hide the others' signs
                 log(f"  WARNING: subtitle track {idx} not read ({type(e).__name__})")
     return tracks
@@ -939,9 +1050,11 @@ def apply_songs_and_signs(video, srt, out_ass):
     An episode with anything at the top becomes a small .ass (``Dubtitles``, ``Lyrics``,
     ``Signs``), because every later stage reads each line of an .srt as dialogue. Any other keeps
     its .srt, whose remaining blocks are only renumbered. No kept card's text or timing changes."""
-    tracks = _release_tracks(video)
     cards = [ev for ev in pysubs2.load(srt) if not ev.is_comment]
-    signs = _fullest([plain_signs(t, cards) for t in tracks])
+    tracks = _release_tracks(video, cards)
+    dialogue = _dialogue_track_events(video, cards)
+    signs = _add_signs(_fullest([plain_signs(t, cards) for t in tracks]), _fullest([plain_signs(t, cards) for t in dialogue]))
+    tracks += dialogue
     spans = _song_spans([ev for t in tracks for ev in t])
     keep, lyrics = [True] * len(cards), []
     spoken = _reference_dialogue_ms(video) if spans else []
