@@ -129,6 +129,9 @@ def _fake_bin(tmp_path):
         p = bindir / name
         p.write_text("#!/bin/sh\nexit 0\n")
         p.chmod(0o755)
+    probe = bindir / "ffprobe"  # the videos here are empty files: say how long they are
+    probe.write_text('#!/bin/sh\necho "$FAKE_LENGTH"\n')
+    probe.chmod(0o755)
     return bindir
 
 
@@ -156,6 +159,7 @@ def _run(tmp_path, cues, words=None, **extra_env):
         ARTIFACT_STORE=str(tmp_path / "config" / "artifacts.db"),
         CALLLOG=str(tmp_path / "calls.log"),
         NOTIFYLOG=str(tmp_path / "notify.log"),
+        FAKE_LENGTH=str(cues[-1][1]),
     )
     env.update(extra_env)
     res = subprocess.run(
@@ -356,3 +360,22 @@ def test_a_missing_gate_fix_module_stops_the_pass_before_the_loop(tmp_path):
     assert res.returncode != 0
     assert "gate_fix.py" in res.stdout + res.stderr
     assert "MERGE PASS COMPLETE" not in res.stdout
+
+
+def test_an_unreadable_length_holds_the_episode_until_it_can_be_read(tmp_path):
+    """#557: without the length nobody can say the subtitles reach the end. A share that was slow for a
+    moment must not hold a good episode for good."""
+    cues = [(float(i), float(i) + 1.0, f"Line number {i} is spoken here.") for i in range(8)]
+    res, calls, sent, stem = _run(tmp_path, cues, NOTIFY_SUBSCRIBED="1", FAKE_LENGTH="N/A")
+    assert calls == [], res.stdout
+    assert not _has_done(stem)
+    assert "length could not be read" in _park(stem)["summary"]
+    assert len(_refusals(sent)) == 1
+
+    res, calls, sent, stem = _run(tmp_path, cues, NOTIFY_SUBSCRIBED="1", FAKE_LENGTH="N/A")
+    assert (calls, _refusals(sent), _audit_attempts(stem)) == ([], [], 1), res.stdout
+
+    res, calls, _, stem = _run(tmp_path, cues)
+    assert calls == ["mux ep01"], res.stdout
+    assert _has_done(stem)
+    assert not _park(stem)
