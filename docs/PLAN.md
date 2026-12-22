@@ -140,9 +140,9 @@ headline score under rule 3.
    subtitles (#407). Tried and not shipped: a names prompt on the main transcription, which raised
    word errors by about 1.5 points (#450). Open (#339): names whisper heard as another word or dropped,
    and names no glossary lists. The owner reviews each show's names through glossary approval.
-7. **Punctuation** (measure 3; #351). **In progress:** the translation's text as context for the
-   punctuation pass. Its line-end timing was tried as a rule and failed, with about 13 wrong hints
-   for every right one.
+7. **Punctuation** (measure 3; #351). Done: the translation's text as context for the restore pass
+   gave no gain (sentence ends 92.7% against 92.6%), so nothing changed. Both punctuation calls
+   stay: the second, on finished cards, still removes about 1 sentence-end error per 100 (#512).
 8. **Presentation and delivery** (measure 4). Done: lyrics and on-screen text at the top (#497,
    #501). Open: translation-track cue timing as a check on our card timing, and signs that overlap
    dialogue when the full merge is on (#454).
@@ -236,6 +236,7 @@ come from the owner's plan interview on 2026-12-20 (#388) unless dated otherwise
 | 2026-12-21 | **Skip rule:** a track is skipped if a Dub/Dubbed/Dubtitle/SDH/CC title or a measured overlap ≥ 0.55 marks it as dub captions. `.dub.en.*` files are left untouched and never read. No translation track: whisper and repair unanchored, still published. |
 | 2026-12-21 | **English originals:** their English captions may be a repair reference (the one exception). |
 | 2026-12-21 | **Scoring:** headline score plus a no-subtitles row; caption-lane rows dropped. Lane episodes already in the library are rebuilt by the #450 clean re-run. |
+| 2026-12-21 | **Pipeline order reviewed and kept (#512).** Rebuilding cards before repair looked better on transcripts without the punctuation pass, but made no difference on the full chain (22 episodes). Fixing names on whole sentences instead of lines gains 0.007 points: fold it in if the card builder is ever rewritten, not before. |
 | 2026-12-21 | **Bazarr panel** lists every subtitle, with dub captions marked "not used". |
 | 2026-12-20 | **Signs and songs are not a requirement.** The full merge is optional and off by default (#425). With it off, lyrics and translated on-screen text show at the top as plain text (#497, #501). |
 | 2026-12-20 | **Local whisper stays the speech model.** No paid audio model, as transcriber or as a second opinion (#397). |
