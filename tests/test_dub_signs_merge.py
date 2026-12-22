@@ -2201,6 +2201,71 @@ def test_plain_lyrics_keeps_only_english_text():
     assert dsm.plain_lyrics([_lyric(0, 3000, "{\\p1}m 0 0 l 9 9{\\p0}")]) == []
 
 
+def _sign(start, end, text, style="Signs", y=None):
+    place = f"{{\\pos(400,{y})}}" if y is not None else ""
+    return pysubs2.SSAEvent(start=start, end=end, text=place + text, style=style)
+
+
+def test_plain_signs_joins_the_pieces_of_one_card_top_to_bottom():
+    card = [
+        _sign(1000, 6000, "The first wall is far away,\\Nand the second is close.", y=300),
+        _sign(1000, 6000, "Public Information", y=100),
+        _sign(1100, 6000, "bbbbbbbbbbbb", y=200),
+        _sign(1000, 6000, "About the Walls", y=200),
+        _sign(1000, 6000, "Public Information", y=101),  # a second layer
+    ]
+    assert dsm.plain_signs(card, []) == [
+        (1000, 6000, "Public Information\\NAbout the Walls\\NThe first wall is far away, and the second is close.")
+    ]
+
+
+def test_plain_signs_never_stacks_more_than_two_blocks():
+    signs = [_sign(1000 * i, 20000, f"Sign number {i}") for i in range(5)]
+    assert [a for a, _b, _t in dsm.plain_signs(signs, [])] == [0, 1000]
+
+
+def test_a_signs_track_that_is_really_dialogue_gives_nothing():
+    lines = [_sign(4000 * i, 4000 * i + 2000, f"Spoken line {i}") for i in range(10)]
+    cards = [pysubs2.SSAEvent(start=4000 * i, end=4000 * i + 2000, text="x") for i in range(10)]
+    assert dsm.plain_signs(lines, cards) == []
+    assert len(dsm.plain_signs(lines[:2], cards)) == 2
+
+
+def test_with_signs_off_one_releases_signs_show_and_the_srt_goes(tmp_path, monkeypatch):
+    """Two releases' versions of the same signs in one video: the fuller one shows, alone."""
+    srt, ass = _song_case(tmp_path, monkeypatch, spoken=[])
+
+    def extract(video, idx, out):
+        subs = pysubs2.SSAFile()
+        subs.events = [_sign(5000, 8000, {2: "Tokyo", 3: "Tokyo Station"}[idx], "Default")]
+        subs.save(out)
+        return True
+
+    monkeypatch.setattr(dsm, "signs_sub_streams", lambda video, langs: [2, 3])
+    monkeypatch.setattr(dsm, "extract", extract)
+    assert dsm.process_one(srt) == "disabled" and not os.path.exists(srt)
+    subs = pysubs2.load(ass)
+    assert [e.plaintext for e in subs.events if e.style == "Signs"] == ["Tokyo Station"]
+    assert sum(e.style == "Dubtitles" for e in subs.events) == 4, "no reference dialogue: every card stays"
+
+
+def test_with_signs_off_one_bad_track_does_not_hide_the_others(tmp_path, monkeypatch):
+    srt, ass = _song_case(tmp_path, monkeypatch, spoken=[])
+
+    def extract(video, idx, out):
+        if idx == 2:
+            raise OSError("bad track")
+        subs = pysubs2.SSAFile()
+        subs.events = [_sign(5000, 8000, "Tokyo Station", "Default")]
+        subs.save(out)
+        return True
+
+    monkeypatch.setattr(dsm, "signs_sub_streams", lambda video, langs: [2, 3])
+    monkeypatch.setattr(dsm, "extract", extract)
+    assert dsm.process_one(srt) == "disabled"
+    assert [e.plaintext for e in pysubs2.load(ass).events if e.style == "Signs"] == ["Tokyo Station"]
+
+
 def test_plain_lyrics_drops_words_animated_one_by_one():
     words = [_lyric(300 * i, 300 * i + 900, w, "ED_ENG") for i, w in enumerate(["Look", "at", "that", "sky"])]
     assert dsm.plain_lyrics(words) == []
