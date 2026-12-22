@@ -97,6 +97,15 @@ skipped too; that is the price of never letting dub captions in. Signs-track sel
 dub-titled tracks the same way. On an English-original show the captions are allowed and rank
 first, for the reasons in Design decisions §6.
 
+### Picture-based subtitles are read when there is no text
+
+Blu-ray releases often ship their English subtitles only as pictures (PGS). When an episode has no
+usable text track, Tesseract reads them on the CPU: about 10 s an episode, plus reading the file. The
+text is then used like any other translation, for repair and for the signs at the top. Dub-titled
+picture tracks are skipped like dub-titled text. On three episodes with both forms, 1.2-2.7% of the
+words came out wrong, so a real text track always comes first, and the glossary never learns names
+directly from pictures. The text is stored as `picture-text` and read again only when the video file changes.
+
 ### Our own output is never a reference
 
 The pipeline writes `<stem><SIDECAR_SUFFIX>.*` sidecars (default `.eng.dubtitles`) and muxes a track titled `"Dubtitles"`. Neither is ever

@@ -2299,3 +2299,21 @@ def test_signs_come_from_the_dialogue_track_too(tmp_path, monkeypatch):
     assert dsm.process_one(srt) == "disabled"
     assert [e.plaintext for e in pysubs2.load(ass).events if e.style == "Signs"] == ["NORTH GATE"]
     assert "Before it." in asked["sample"], "untitled dub captions are found by comparing words (#479)"
+
+
+def test_a_picture_signs_track_gives_only_what_the_dub_does_not_say(tmp_path, monkeypatch):
+    srt, ass = _song_case(tmp_path, monkeypatch, spoken=[(1000, 3000)])
+
+    def extract(video, idx, out):
+        subs = pysubs2.SSAFile()
+        subs.events = [
+            pysubs2.SSAEvent(start=1000, end=3000, text="Before it."),
+            pysubs2.SSAEvent(start=40000, end=42000, text="North Gate"),
+        ]
+        subs.save(out)
+        return True
+
+    monkeypatch.setattr(dsm, "extract", extract)
+    monkeypatch.setattr(dsm.picture_subs, "is_picture", lambda video, idx: True)
+    assert dsm.process_one(srt) == "disabled"
+    assert [e.plaintext for e in pysubs2.load(ass).events if e.style == "Signs"] == ["North Gate"]

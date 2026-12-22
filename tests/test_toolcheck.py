@@ -21,7 +21,7 @@ def _path_with(monkeypatch, present):
 def test_missing_tools_names_only_what_is_absent(monkeypatch):
     _path_with(monkeypatch, {"ffmpeg", "mkvmerge"})
     missing = toolcheck.missing_tools()
-    assert set(missing) == {"ffprobe", "bsdtar"}
+    assert set(missing) == {"ffprobe", "bsdtar", "tesseract"}
 
 
 def test_missing_tools_is_empty_when_everything_is_present(monkeypatch):

@@ -32,6 +32,7 @@ WHY_ENGLISH_ORIGINAL = "repair reference (English-original show: its English cap
 WHY_DUB = "dub captions: scoring only, never used (#479)"
 WHY_OURS = "our own dubtitle track"
 WHY_SIGNS = "signs and songs: the signs merge may carry it"
+WHY_UNREAD = "pictures, not text: read when the episode is next repaired"
 WHY_EXTERNAL = "external file: the pipeline reads embedded tracks only"
 WHY_EXTERNAL_DUB = "external dub captions: never read (#479)"
 
@@ -58,12 +59,12 @@ def _sample_text(stem: str) -> str | None:
 
 def embedded(video: str, stem: str) -> list[dict]:
     """One row per embedded text subtitle track, with whether repair uses it and why."""
-    from dubtitlerr.core import reftracks
+    from dubtitlerr.core import picture_subs, reftracks
     from dubtitlerr.pipeline.repair_reference import captions_allowed
 
     english_original = captions_allowed(video)
     rows = []
-    for t in reftracks.classify(video, sample_text=_sample_text(stem)):
+    for t in reftracks.classify(video, sample_text=_sample_text(stem), read_pictures=False):
         if t.provenance == reftracks.PROVENANCE_OURS:
             status, why = NOT_USED, WHY_OURS
         elif t.role == reftracks.ROLE_SIGNS:
@@ -72,6 +73,8 @@ def embedded(video: str, stem: str) -> list[dict]:
             status, why = NOT_USED, WHY_DUB
         elif t.dub_like:
             status, why = USED, WHY_ENGLISH_ORIGINAL
+        elif t.codec == picture_subs.CODEC and not t.events:
+            status, why = NOT_USED, WHY_UNREAD
         else:
             status, why = USED, WHY_REFERENCE
         rows.append(

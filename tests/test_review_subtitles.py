@@ -34,7 +34,7 @@ TRACKS = [
 def _rows(monkeypatch, english_original=False):
     from dubtitlerr.pipeline import repair_reference
 
-    monkeypatch.setattr(reftracks, "classify", lambda video, sample_text=None: list(TRACKS))
+    monkeypatch.setattr(reftracks, "classify", lambda video, sample_text=None, read_pictures=True: list(TRACKS))
     monkeypatch.setattr(repair_reference, "captions_allowed", lambda video: english_original)
     monkeypatch.setattr(rs, "_sample_text", lambda stem: None)
     return {r["index"]: r for r in rs.embedded("/m/Show/Season 1/ep.mkv", "/m/Show/Season 1/ep")}

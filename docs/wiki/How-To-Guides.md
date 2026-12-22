@@ -103,7 +103,7 @@ It prints per-show counts and writes the JSON. Each episode gets one **axis** an
 | `native-translation` | a native English translation: repair can use it             | `generate` |
 | `both`               | a translation and a dub-caption track: only the first is used | `generate` |
 | `native-dub`         | dub captions only: skipped, so there is nothing to anchor on | `generate` |
-| `none`               | no native English dialogue text (PGS-only, signs/ours only) | `generate` |
+| `none`               | no native English dialogue text (picture-based only, signs/ours only) | `generate` |
 
 `unfillable` is the other route, for an episode with no readable audio stream to transcribe. Dub
 captions never change the route (#479).

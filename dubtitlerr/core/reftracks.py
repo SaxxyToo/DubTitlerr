@@ -78,7 +78,8 @@ right for fansub tracks but deletes real dub-caption tracks whose style is calle
 the exact tracks this module exists to find. Signs/songs are excluded by style
 name (sign|song|karaoke|lyric|romaji|kashi|insert|credit, plus the shared OP/ED
 token rule), by karaoke and drawing tags, and by ``\pos``/``\move``; top-positioned
-``\an`` dialogue is kept. Bitmap codecs (PGS, VobSub) are not text and are ignored;
+``\an`` dialogue is kept. Picture tracks (PGS) are read with Tesseract, but only when no
+usable text track exists (``core/picture_subs.py``, #454); VobSub is ignored;
 a per-stream extraction/parse failure skips that track and is never fatal.
 
 Only streams in ``sub_langs`` (default ``common.SUB_LANGS``) are considered:
@@ -97,6 +98,7 @@ from dataclasses import dataclass, replace
 
 import pysubs2
 
+from dubtitlerr.core import picture_subs
 from dubtitlerr.core.common import (
     DROP_STYLE,
     KARAOKE,
@@ -139,6 +141,10 @@ OVERLAP_KEEP_MIN = 0.30
 # Below this many distinct sample words the score is noise (a stub transcript, a
 # single card), so the title prior stands rather than flipping the role.
 MIN_SAMPLE_TOKENS = 40
+
+# A text track with fewer dialogue lines than this does not stand in for the episode's subtitles, so
+# picture tracks are still read.
+MIN_DIALOGUE_LINES = 50
 
 _TOKEN = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
 
@@ -359,13 +365,44 @@ def title_role(title: str) -> tuple[str, bool]:
     return ROLE_TRANSLATION, False
 
 
-def classify(video: str, sample_text: str | None = None, sub_langs=None) -> list[Track]:
+def _measured_role(title, events, sample_text, provenance=PROVENANCE_NATIVE):
+    """``(role, confirmed, overlap)``: the title's role, checked against the transcript's wording."""
+    role, confirmed = title_role(title)
+    overlap = None
+    if sample_text is not None and provenance == PROVENANCE_NATIVE and role != ROLE_SIGNS:
+        overlap = overlap_score(events, sample_text)
+        if overlap is not None:
+            if confirmed and role == ROLE_DUB:
+                # explicit Dub/Dubtitle title: only a decisive low score overturns it
+                role = ROLE_DUB if overlap >= OVERLAP_KEEP_MIN else ROLE_TRANSLATION
+            else:
+                role = ROLE_DUB if overlap >= OVERLAP_MIN else ROLE_TRANSLATION
+            confirmed = True
+    return role, confirmed, overlap
+
+
+def _picture_tracks(video, sample_text, langs, read) -> list[Track]:
+    """The video's picture-based subtitles as tracks. One that has not been read has no events."""
+    out = []
+    for t in picture_subs.tracks(video, read=read):
+        if t.lang not in langs:
+            continue
+        events = _dialogue_events(picture_subs.to_subs(t))
+        role, confirmed, overlap = (ROLE_SIGNS, True, None) if t.signs else _measured_role(t.title, events, sample_text)
+        out.append(Track(t.index, picture_subs.CODEC, t.lang, t.title, PROVENANCE_NATIVE, role, confirmed, overlap, events))
+    return out
+
+
+def classify(video: str, sample_text: str | None = None, sub_langs=None, read_pictures=True) -> list[Track]:
     """Classify every text subtitle track of ``video`` that could be a reference.
 
     Returns one :class:`Track` per accepted-language text stream (including ``ours``
     and ``signs``, which callers filter on ``is_reference``), in ffprobe order. A
     stream that fails to extract or parse is skipped. ``sample_text`` is the dub ASR
     transcript: when given, its word-bigram overlap confirms or overrides the role.
+
+    Without a usable text track, the picture-based ones are read instead. ``read_pictures=False``
+    lists them but only uses text already stored, for a caller who cannot wait.
     """
     langs = SUB_LANGS if sub_langs is None else sub_langs
     tracks: list[Track] = []
@@ -382,17 +419,7 @@ def classify(video: str, sample_text: str | None = None, sub_langs=None) -> list
             continue
         events = _dialogue_events(subs)
         provenance = PROVENANCE_OURS if is_our_track(title) else PROVENANCE_NATIVE
-        role, confirmed = title_role(title)
-        overlap = None
-        if sample_text is not None and provenance == PROVENANCE_NATIVE and role != ROLE_SIGNS:
-            overlap = overlap_score(events, sample_text)
-            if overlap is not None:
-                if confirmed and role == ROLE_DUB:
-                    # explicit Dub/Dubtitle title: only a decisive low score overturns it
-                    role = ROLE_DUB if overlap >= OVERLAP_KEEP_MIN else ROLE_TRANSLATION
-                else:
-                    role = ROLE_DUB if overlap >= OVERLAP_MIN else ROLE_TRANSLATION
-                confirmed = True
+        role, confirmed, overlap = _measured_role(title, events, sample_text, provenance)
         tracks.append(
             Track(
                 index=st["index"],
@@ -406,6 +433,8 @@ def classify(video: str, sample_text: str | None = None, sub_langs=None) -> list
                 events=events,
             )
         )
+    if not any(t.is_reference and not t.dub_like and len(t.events) >= MIN_DIALOGUE_LINES for t in tracks):
+        tracks += _picture_tracks(video, sample_text, langs, read_pictures)
     return tracks
 
 

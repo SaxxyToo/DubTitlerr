@@ -1192,6 +1192,8 @@ def _signs_plan(video, sub_langs):
     names itself as the signs/forced track is the curated list, read whole (``text`` is True
     so the merge can lift its unplaced lines clear of the dialogue). A text DIALOGUE track is
     never read: plain text carries no style to tell its signs from its dialogue.
+
+    Last, a picture-based (PGS) track that names itself as signs, read by picture_subs (#454).
     """
     langs = set(sub_langs) | {"zxx"}
     tracks = _probe_sub_tracks(video, langs)
@@ -1210,7 +1212,14 @@ def _signs_plan(video, sub_langs):
             return [text_named[0]], True, True
     from dubtitlerr.core import reftracks  # reftracks imports this module
 
-    return [idx for idx, title in in_scope if not reftracks.dub_like_title(title)], False, False
+    mixed = [idx for idx, title in in_scope if not reftracks.dub_like_title(title)]
+    if not mixed:
+        from dubtitlerr.core import picture_subs  # imports this module
+
+        pictures = picture_subs.signs_track(video)
+        if pictures is not None:
+            return [pictures], True, True
+    return mixed, False, False
 
 
 def signs_sub_streams(video, sub_langs):
@@ -1250,7 +1259,11 @@ def extract_sub(video, idx, out):
             stdin=subprocess.DEVNULL,
             timeout=180,
         )
-    return os.path.exists(out) and os.path.getsize(out) > 0
+    if os.path.exists(out) and os.path.getsize(out) > 0:
+        return True
+    from dubtitlerr.core import picture_subs  # imports this module
+
+    return picture_subs.save(video, idx, out)
 
 
 def is_dialogue_event(ev: "pysubs2.SSAEvent", txt: str | None = None) -> bool:

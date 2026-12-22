@@ -57,9 +57,10 @@ ENV PYTHONUNBUFFERED=1 \
 # wamerican: the common-word guard (glossary.py, punctuation.py) reads /usr/share/dict.
 # tzdata: MERGE_WINDOW and the schedule window read local time.
 # libarchive-tools: bsdtar, for the .rar archives Jimaku entries ship (core/refs/acquire.py).
+# tesseract-ocr: reads picture-based (PGS) subtitles (core/picture_subs.py).
 # hadolint ignore=DL3008,DL3013
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg mkvtoolnix libarchive-tools ca-certificates wamerican tzdata util-linux \
+ && apt-get install -y --no-install-recommends ffmpeg mkvtoolnix libarchive-tools tesseract-ocr ca-certificates wamerican tzdata util-linux \
  && rm -rf /var/lib/apt/lists/*
 
 # jellyfish is not optional: glossary.py's phonetic name tier switches itself off when the

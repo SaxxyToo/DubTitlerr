@@ -13,6 +13,8 @@ Tiers, because the requirements are not equally strict:
   OPTIONAL  bsdtar — only opens the .rar reference packs Jimaku ships (core/refs/acquire.py
             raises a scoped JimakuError per archive and moves on). Losing it costs those
             candidates, not the library: reported, never fatal.
+            tesseract — reads picture-based subtitles (core/picture_subs.py). Without it those
+            episodes are treated as having no subtitles.
 
   the word list  (glossary.WORDLIST_PATH, apt wamerican) — the name guards tell ordinary words
             from names with it.
@@ -23,7 +25,7 @@ Tiers, because the requirements are not equally strict:
             the phonetic tier and every far mishear (Spondum -> Spandam) goes uncorrected.
 
 The container image installs all of it (Dockerfile: ffmpeg, mkvtoolnix, libarchive-tools,
-jellyfish). A host install needs the same; this module only says which piece is missing.
+tesseract-ocr, jellyfish). A host install needs the same; this module only says which piece is missing.
 """
 
 from __future__ import annotations
@@ -40,6 +42,7 @@ REQUIRED: dict[str, str] = {
 }
 OPTIONAL: dict[str, str] = {
     "bsdtar": "opening the .rar reference packs Jimaku ships (libarchive-tools); those candidates are skipped",
+    "tesseract": "reading picture-based subtitles (tesseract-ocr); those episodes get no signs and no repair reference",
 }
 TOOLS: dict[str, str] = {**REQUIRED, **OPTIONAL}
 
@@ -99,7 +102,7 @@ def require(tools: dict[str, str] | None = None) -> None:
             "missing external tool(s):\n"
             f"{describe(missing)}\n"
             "  The container image installs these (Dockerfile: ffmpeg, mkvtoolnix, "
-            "libarchive-tools). On a host install, install the same packages or put a static "
+            "libarchive-tools, tesseract-ocr). On a host install, install the same packages or put a static "
             "build on PATH."
         )
     missing_pkgs = missing_modules(REQUIRED_MODULES)
