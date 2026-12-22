@@ -31,7 +31,7 @@ import jellyfish
 
 from dubtitlerr.core import acquire_cache, adjudication_journal, artifact_store
 from dubtitlerr.core.common import MODE_KEEP, atomic_write, find_video, llm_chat, log, read_conf, stop_requested
-from dubtitlerr.glossary import glossary, glossary_verify, mine_glossary
+from dubtitlerr.glossary import anilist_titles, glossary, glossary_verify, mine_glossary
 from dubtitlerr.pipeline import ordering
 
 _DISAMBIG_RE = re.compile(r"\s*\([^)]*\)\s*$")
@@ -1174,6 +1174,7 @@ def _write_json(path: str, obj) -> None:
     Japanese names, can raise mid-write under a locale-derived encoding -- either way the
     curated glossary is gone. The tmp+replace dance means a failed write leaves the
     original untouched; explicit encoding='utf-8' removes the locale dependency."""
+
     def render(f):
         json.dump(obj, f, indent=2, ensure_ascii=False)
         f.write("\n")  # POSIX line: prettier flags a glossary without it
@@ -1191,22 +1192,56 @@ def _format_episode_page(pattern: str, **kw) -> str | None:
         return None
 
 
+TITLES_SOURCE_KEY = "titles_source"  # glossary field: where the spelling universe comes from
+TITLES_SOURCE_ANILIST = "anilist"  # AniDB/AniList ids and cast: anilist_titles.universe()
+METHOD_ANILIST = "anilist"
+_SHOW_YEAR = re.compile(r"[(\[]((?:19|20)\d\d)[)\]]")
+
+
+def _anilist_universe(gloss: dict, show: str, detail: dict) -> tuple[set[str], str]:
+    """(terms, method) from AniList for a glossary that declares ``titles_source: anilist``.
+
+    The explicit ``anilist_id`` wins; otherwise the show name is resolved by a strict title match
+    (see ``anilist_titles.resolve``), with the year from the show key when it carries one. An empty
+    answer is reported, never guessed: the caller then falls back to the wiki path it would have
+    taken anyway, so declaring the source can only add a universe, never remove one.
+    """
+    name = gloss.get("show") or show
+    m = _SHOW_YEAR.search(name or "")
+    terms, meta = anilist_titles.universe(
+        show=name,
+        year=int(m.group(1)) if m else None,
+        explicit_id=gloss.get("anilist_id"),
+    )
+    detail["anilist"] = meta
+    return terms, (METHOD_ANILIST if terms else METHOD_ANILIST + "-empty")
+
+
 def episode_admission_titles(
     video: str, gloss: dict, wiki_api: str, show: str, source_episodes_fn=None
 ) -> tuple[set[str] | None, str, dict]:
-    """The per-episode wiki title set [S-7], or None ("unscoped") when neither
-    episode_page_pattern field is declared -- today's behaviour, unchanged. Tries
-    episode_page_pattern_absolute (via source_episodes() + episode_page_titles) first,
-    then episode_page_pattern_relative (via the episode's own SxxExx) when absolute
-    yields nothing; falls back to the franchise-wide allpages set -- logged via
-    `method`, never silent -- when neither resolves, when the episode has no SxxExx at
-    all, or when neither pattern field is declared. `detail` carries nfo_present/
-    nfo_parsed/partial_pages for the caller's report."""
+    """The per-episode title set [S-7], or None ("unscoped") when no source is declared --
+    today's behaviour, unchanged. Tries episode_page_pattern_absolute (via source_episodes() +
+    episode_page_titles) first, then episode_page_pattern_relative (via the episode's own SxxExx)
+    when absolute yields nothing; falls back to the franchise-wide set -- logged via `method`, never
+    silent -- when neither resolves, when the episode has no SxxExx at all, or when no per-episode
+    pattern is declared.
+
+    The franchise-wide set is the wiki's allpages by default. A glossary declaring
+    ``titles_source: anilist`` asks AniList instead (cast + episode titles, no wiki needed); that
+    answer is used only when it is non-empty, so the source can add a universe but never mask the
+    wiki's. ``detail`` carries nfo_present/nfo_parsed/partial_pages, and ``detail["anilist"]`` the
+    resolution method and counts when that source was asked."""
     source_episodes_fn = source_episodes_fn or glossary.source_episodes
     detail = {"nfo_present": False, "nfo_parsed": False, "partial_pages": []}
     pat_abs = gloss.get("episode_page_pattern_absolute")
     pat_rel = gloss.get("episode_page_pattern_relative")
+    wants_anilist = gloss.get(TITLES_SOURCE_KEY) == TITLES_SOURCE_ANILIST
     if not pat_abs and not pat_rel:
+        if wants_anilist:
+            terms, method = _anilist_universe(gloss, show, detail)
+            if terms:
+                return terms, method, detail
         return None, "unscoped", detail
     ek = ordering.episode_key(video)
     if pat_abs:
@@ -1227,6 +1262,10 @@ def episode_admission_titles(
             union, _resolved, _failed = glossary_verify.episode_page_titles(wiki_api, show, [page])
             if union:
                 return union, "relative", detail
+    if wants_anilist:
+        terms, method = _anilist_universe(gloss, show, detail)
+        if terms:
+            return terms, method, (detail | {"nfo_tag_missing": not ek})
     if not ek:
         return set(glossary_verify.fetch_titles(wiki_api, show)), "no-episode-tag", detail
     return set(glossary_verify.fetch_titles(wiki_api, show)), "fallback-allpages", detail
@@ -1308,7 +1347,11 @@ def _acquire(gloss_path: str, show_dir: str, apply: bool = False, override: str 
     # code existed).
     nfo_present = nfo_parsed = nfo_missing = nfo_parse_failed = 0
     fallback_episodes: list = []
-    admission_active = bool(gloss.get("episode_page_pattern_absolute") or gloss.get("episode_page_pattern_relative"))
+    admission_active = bool(
+        gloss.get("episode_page_pattern_absolute")
+        or gloss.get("episode_page_pattern_relative")
+        or gloss.get(TITLES_SOURCE_KEY) == TITLES_SOURCE_ANILIST
+    )
     stem_admission: dict = {}
     admission_fn = None
     resolved_admitted = resolved
@@ -1332,7 +1375,7 @@ def _acquire(gloss_path: str, show_dir: str, apply: bool = False, override: str 
                     nfo_parse_failed += 1
             else:
                 nfo_missing += 1
-            if method in ("fallback-allpages", "no-episode-tag"):
+            if method in ("fallback-allpages", "no-episode-tag", METHOD_ANILIST):
                 fallback_episodes.append(s)
         if nfo_present and not nfo_parsed:
             log(f"  WARNING {show}: {nfo_present} .nfo file(s) found, 0 parsed -- check the per-episode .nfo naming convention")
@@ -1406,9 +1449,7 @@ def _acquire(gloss_path: str, show_dir: str, apply: bool = False, override: str 
         try:
             cands_b = glossary_verify.candidates(term, titles)
             # acquire may run on a different backend than verify (ACQUIRE_BACKEND, or local under decision verify)
-            adj = glossary_verify.adjudicate_journaled(
-                term, cands_b, show, journal, backend=glossary_verify.acquire_backend()
-            )
+            adj = glossary_verify.adjudicate_journaled(term, cands_b, show, journal, backend=glossary_verify.acquire_backend())
         except Exception as e:  # noqa: BLE001
             log("acquire: adjudicate failed:", term, e)
             continue
@@ -1696,7 +1737,7 @@ def main():
             if item["canonical"]:
                 effect = accept_effect(item["term"], item)
                 if effect == "hard_fix":
-                    log(f"  y rewrites every \"{item['term']}\" in this show")
+                    log(f'  y rewrites every "{item["term"]}" in this show')
                 elif effect == "additive":
                     log("  y adds it as a name only")
                 ans = input("  accept this fix? [y/N/q] ").strip().lower()

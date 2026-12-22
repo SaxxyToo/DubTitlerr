@@ -838,6 +838,9 @@ Every variable in this section is editable from **Settings** under its category,
 | `GLOSSARY_DIR`   | `/config/glossaries`        | Per-show glossaries                                |
 | `DECISIONS_DIR`  | `/config/decisions`         | Per-show verdict stores                            |
 | `WIKI_CACHE_DIR` | `/config/wiki_cache`        | Cached Fandom wiki responses                       |
+| `ANILIST_CACHE_DIR` | `/config/anilist_cache` | Cached AniList cast/episode pulls (one file per anime id) |
+| `ANILIST_CACHE_TTL` | 14 days | How long a cached cast is trusted. A show's cast does not move weekly |
+| `ANILIST_CAST_CAP`  | `300` | Cast entries kept per show; longer casts are truncated, never paged forever |
 | `MODEL_DIR`      | `/subgen/models`            | Whisper model directory                            |
 
 > **`ANIME_ROOT`, `MERGE_ROOTS` and `MUX_ROOTS` share one default,** `/media/Anime Library`,
@@ -1378,6 +1381,8 @@ python3 -m dubtitlerr.core.notify subscribed --event episode.delivered   # exit 
 | `arc_aliases`        | object | `{"Water Seven": "Water 7"}`: the wiki page to fetch for a season whose arc has another name. You write it                                                                |
 | `arc_waived`         | list   | Seasons you accept as covered with no wiki titles, such as seasons that are not arcs. You write it                                                                        |
 | `wiki_scope`         | object | Scope for a show with no arc names. See [Wiki scope](#wiki-scope)                                                                                                         |
+| `titles_source`      | string | `anilist`: the spelling universe (cast + episode titles) comes from AniList instead of the wiki page list, so a show with no wiki — or a wiki whose episode pages do not exist yet — still gets one. Unset keeps the wiki. Used only when AniList answers; an empty answer never removes the wiki's |
+| `anilist_id`         | int    | Explicit AniList anime id, the way out of an ambiguous title (two same-titled candidates). Set by hand                                                                    |
 
 **Flag reasons.** What a human sees in `python3 -m dubtitlerr.glossary.glossary_acquire --review`:
 
