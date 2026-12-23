@@ -11,8 +11,8 @@
     name: string;
     kind: string;
     wiki_page?: string;
-    used: number;
-    episodes: number;
+    used?: number;
+    episodes?: number;
     short_names?: string[];
     also_called?: string[];
     misheard_as?: Misheard[];
@@ -22,8 +22,6 @@
     version: string;
     wiki: string | null;
     better_wiki?: string | null;
-    heard_only?: boolean;
-    episodes: number;
     entries: Entry[];
     decisions: Record<string, 'keep' | 'drop'>;
     corrections: Record<string, string>;
@@ -40,6 +38,7 @@
     dirty?: boolean;
   } = $props();
 
+  const OPEN_MAX = 150; // a longer list is closed until somebody opens or filters it
   let draft = $state<Draft | null>(null);
   let saving = $state(false);
   let errorMsg = $state('');
@@ -157,19 +156,14 @@
           href={wikiSite(draft.wiki)}
           target="_blank"
           rel="noreferrer noopener">{wikiSite(draft.wiki).replace('https://', '')}</a
-        >{:else}AniList's cast (no wiki was found){/if}
-      and the {draft.heard_only ? 'transcripts' : 'subtitles'} of {draft.episodes}
-      {draft.episodes === 1 ? 'episode' : 'episodes'}. {draft.heard_only
-        ? 'This show has no subtitles to compare with, so check the mishearings with more care.'
-        : ''}
-      Your answers count from the next run on.
-      {waiting ? `${waiting} not answered.` : 'Everything is answered.'}
+        >{:else}AniList's cast (no wiki was found){/if}. Each episode uses only the ones it needs. Your
+      changes count from the next run on.{#if waiting}{` ${waiting} not answered.`}{/if}
     </p>
 
     {#if errorMsg}<p class="notice failure" role="alert">{errorMsg}</p>{/if}
     {#if draft.better_wiki !== undefined}
       <p class="notice failure" role="alert">
-        Most names in the subtitles are not on this wiki, so it is probably the wrong one.
+        None of the show's main characters are on this wiki, so it is probably the wrong one.
         {#if draft.better_wiki}A better match is {wikiSite(draft.better_wiki)}.{/if}
         Use Find wikis above to change it. The next sweep then builds this again.
       </p>
@@ -259,7 +253,7 @@
     {/if}
 
     {#each listed as group (group.kind)}
-      <details open={group.kind === 'character' || query.trim() !== ''}>
+      <details open={query.trim() !== '' || (group.kind === 'character' && group.rows.length <= OPEN_MAX)}>
         <summary>{group.label} ({group.rows.length})</summary>
         <ul>
           {#each group.rows as entry (entry.name)}
@@ -276,7 +270,7 @@
                 {#if entry.short_names || entry.also_called}<span class="page-sub"
                     >{[...(entry.short_names ?? []), ...(entry.also_called ?? [])].join(', ')}</span
                   >{/if}
-                <span class="page-sub">{usage(entry)}</span>
+                {#if entry.used !== undefined}<span class="page-sub">{usage(entry)}</span>{/if}
               </div>
               <button
                 class="secondary"
@@ -299,7 +293,7 @@
   <p class="notice failure" role="alert">{errorMsg}</p>
 {:else if loaded}
   <p class="page-sub" role="status">
-    This show has no entries yet. The next sweep builds them from its wiki and its episodes.
+    This show has no entries yet. The next sweep builds them from its wiki.
   </p>
 {/if}
 

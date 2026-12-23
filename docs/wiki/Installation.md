@@ -226,8 +226,8 @@ DubTitlerr starts **paused**, so nothing is processed until you say so. This tri
    punctuation stages.
 4. **Queue one season** on the **Runs** page.
 5. **Press Start** in **Settings > General**.
-6. **Answer what the glossary asks,** if you like. The **Glossary** page lists words nobody could identify and
-   suspected mishearings. Names from the show's wiki are used without asking.
+6. **Correct the glossary,** if a name comes out wrong. The **Glossary** page lists the names from the show's wiki. They
+   are used without asking; you can drop one, add one, or type a correction.
 
 When it finishes, each episode has a new file beside it ending in `.eng.dubtitles.ass` or
 `.eng.dubtitles.srt`. Rescan your library if your player does not show it. When you are happy with the

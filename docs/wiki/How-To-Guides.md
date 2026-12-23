@@ -700,9 +700,6 @@ looks stuck.
 
 **Problem:** the review queue is long, and most of it is not worth your time.
 
-**Names.** The **Glossary** page lists the words nobody could identify and the suspected mishearings of each show.
-Until you answer, those words are left as they are.
-
 **Repair rejections.** The review page lists them. A rejection that changed more than six words is
 kept in the file but hidden from the default view, because in a blind sample of 100 real
 rejections no acceptable fix needed more than that. Show them with the all-reasons view. Raise

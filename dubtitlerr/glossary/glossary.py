@@ -146,24 +146,25 @@ def load_dict(cfg: dict) -> dict:
     }
 
 
-def read(path: str) -> dict:
-    """What the pipeline uses of a show's glossary: its settings, the wiki's names as they are, and of the words nobody
-    knows and the suggested mishearings only those a person kept (#645). An old list of names is read as it is."""
-    from dubtitlerr.glossary import draft  # it imports this module
+def read(path: str, stem: str | None = None) -> dict:
+    """What the pipeline uses of a show's glossary: its settings, a person's corrections, and the names. Of a wiki with
+    hundreds of names an episode, ``stem``, gets only its own (episode_names). An old list of names is read as it is."""
+    from dubtitlerr.glossary import draft, episode_names  # they import this module
 
     data = draft.load(path)
     if data is None:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
+    episode = episode_names.of_episode(stem, data) if stem and data.get("version", 0) >= 2 else None
     own = {k: data[k] for k in draft.SETTINGS if k in data}  # the prompt too: another one means transcribing again
-    return {**own, "wiki": data.get("wiki") or data.get("built_from"), **draft.view(data)}
+    return {**own, "wiki": data.get("wiki") or data.get("built_from"), **draft.view(data, episode)}
 
 
-def load(path: str) -> dict:
-    """Load the glossary in use via load_dict. Missing/blank -> empty (no-op) glossary."""
+def load(path: str, stem: str | None = None) -> dict:
+    """Load the glossary in use, for the episode ``stem`` when given, via load_dict. Missing/blank -> empty (no-op) glossary."""
     if path and os.path.exists(path):
         try:
-            return load_dict(read(path))
+            return load_dict(read(path, stem))
         except Exception as e:  # noqa: BLE001
             print("glossary load failed:", path, e, flush=True)
     return load_dict({})

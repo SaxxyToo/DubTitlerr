@@ -195,7 +195,7 @@ def wiki_find(body):
 
 
 def _draft_payload(show, data):
-    keep = ("better_wiki", "heard_only", "episodes", "entries")
+    keep = ("better_wiki", "entries")
     return {
         "draft": True,
         "show": show,

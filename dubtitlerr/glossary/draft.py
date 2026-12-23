@@ -31,7 +31,7 @@ from dubtitlerr.glossary.wiki_build import UNDECIDED, fold, forms
 
 SETTINGS = ("show", "wiki", "anilist_id", "unanchored_repair", "initial_prompt", "arc_tags", "episode_tags")
 PERSON = ("decisions", "added", "fixes")
-BUILT = ("version", "built_from", "better_wiki", "heard_only", "episodes", "entries")
+BUILT = ("version", "built_from", "better_wiki", "heard_only", "episodes", "entries")  # two from earlier versions
 KEEP, DROP = "keep", "drop"
 
 
@@ -130,12 +130,25 @@ def make_one_file(gloss_path: str) -> bool:
     return bool(data)
 
 
+def _settled(data: dict) -> dict:
+    """A person's answers to questions an earlier version asked, as names and corrections of their own: the entries
+    they were about are gone after a rebuild."""
+    said = data.get("decisions") or {}
+    for e in data["entries"]:
+        if e["kind"] == UNDECIDED and said.get(name_key(e["name"])) == KEEP and e not in data.get("added", []):
+            data = {**data, "added": [*data.get("added", []), {"name": e["name"], "kind": "term"}]}
+        for m in e.get("misheard_as", []):
+            if said.get(_key(m)) == KEEP and fold(m["heard"]) not in map(fold, data.get("fixes", {})):
+                data = correct(data, m["heard"], m["means"])
+    return data
+
+
 def rebuilt(gloss_path: str, made: dict) -> dict:
     """The newly made glossary with what is a person's in the one on disk: settings, answers, names and corrections."""
     before = load(gloss_path)
     if before is None:
         return _joined(_read(gloss_path), made)
-    data = {**{k: v for k, v in before.items() if k not in BUILT}, **made}
+    data = {**{k: v for k, v in _settled(before).items() if k not in BUILT}, **made}
     have = {name_key(e["name"]): e["kind"] for e in made["entries"]}
     for e in data.get("added", []):
         key = name_key(e["name"])
@@ -170,7 +183,7 @@ def add(data: dict, name: str, kind: str) -> dict:
     """The draft with a name a person typed in. A name it has already is only kept, not listed twice."""
     key = name_key(name)
     if key not in {name_key(e["name"]) for e in data["entries"]}:
-        data = {**data, "added": [*data.get("added", []), {"name": name, "kind": kind, "used": 0, "episodes": 0}]}
+        data = {**data, "added": [*data.get("added", []), {"name": name, "kind": kind}]}
         return {**data, "entries": [*data["entries"], data["added"][-1]]}
     return decide(data, [key], True)
 
@@ -181,13 +194,16 @@ def correct(data: dict, heard: str, means: str | None) -> dict:
     return {**data, "fixes": {**fixes, heard: means} if means else fixes}
 
 
-def view(data: dict) -> dict:
+def view(data: dict, episode: list | None = None) -> dict:
     """What the pipeline uses: ``names``, ``phrases``, ``hard_fixes`` and ``protected``.
 
     A one-word name that is an ordinary English word ("Light") goes with the phrases: the model and the guards
     then know it, and no other word is ever changed to it. So does a word the show writes in lowercase
     ("cyberware"). The plural of a name is protected, or "Elrics" would become "Elric"."""
     said = data.get("decisions") or {}
+    if episode is not None:  # the names one episode uses, and those a person added
+        have = {fold(e["name"]) for e in episode if e["kind"] != UNDECIDED}
+        data = {**data, "entries": [*episode, *(e for e in data.get("added", []) if fold(e["name"]) not in have)]}
     entries = [e for e in data["entries"] if said.get(name_key(e["name"])) != DROP]
     kept = [e for e in entries if e["kind"] != UNDECIDED or said.get(name_key(e["name"])) == KEEP]
     protected = {e["name"] for e in entries if e["kind"] == UNDECIDED} - {e["name"] for e in kept}

@@ -52,7 +52,7 @@ query ($id: Int, $page: Int) {
     title { romaji english }
     characters(perPage: 50, page: $page, sort: [ROLE, RELEVANCE]) {
       pageInfo { hasNextPage }
-      nodes { name { full alternative } }
+      edges { role node { name { full alternative } } }
     }
     streamingEpisodes { title }
   }
@@ -219,7 +219,7 @@ def _store(media_id: int, entry: dict) -> None:
 
 
 def fetch_cast(media_id: int, ttl: int | None = None) -> tuple[dict, str]:
-    """({characters, people: [{name, also}], episode_titles, title, episodes}, method) for one anime id, cached to disk.
+    """({characters, people: [{name, also, main}], episode_titles, title, episodes}, method) for one anime id, cached to disk.
 
     Paged: a long shounen carries hundreds of cast entries and the first page is not the cast. The
     cap is applied after the pages, so it truncates a complete list rather than pretending a page is
@@ -228,7 +228,7 @@ def fetch_cast(media_id: int, ttl: int | None = None) -> tuple[dict, str]:
     if not media_id:
         return {}, "no-match"
     entry = _cached(media_id, ttl)
-    if entry is None or "people" not in entry:  # a copy from before other names were kept
+    if entry is None or any("main" not in p for p in entry.get("people") or [{}]):  # a copy from an earlier version
         names: list[str] = []
         people: list[dict] = []
         titles: list[str] = []
@@ -240,15 +240,14 @@ def fetch_cast(media_id: int, ttl: int | None = None) -> tuple[dict, str]:
                 media = data.get("Media") or {}
                 if not media:
                     return {}, "no-match"
-                nodes = (media.get("characters") or {}).get("nodes") or []
-                for name in (n.get("name") or {} for n in nodes):
+                for edge in (media.get("characters") or {}).get("edges") or []:
+                    name = (edge.get("node") or {}).get("name") or {}
                     if name.get("full"):
                         names.append(name["full"])
                         # "Okarun (オカルン)": the part a subtitle can write
                         also = [a.split("(")[0].strip() for a in name.get("alternative") or [] if a]
-                        people.append(
-                            {"name": name["full"], "also": [a for a in dict.fromkeys(also) if len(a) > 2 and a.isascii()]}
-                        )
+                        also = [a for a in dict.fromkeys(also) if len(a) > 2 and a.isascii()]
+                        people.append({"name": name["full"], "also": also, "main": edge.get("role") == "MAIN"})
                 if page == 1:
                     titles = [e.get("title") or "" for e in (media.get("streamingEpisodes") or [])]
                 has_next = ((media.get("characters") or {}).get("pageInfo") or {}).get("hasNextPage")

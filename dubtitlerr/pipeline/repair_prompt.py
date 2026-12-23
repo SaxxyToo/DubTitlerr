@@ -26,7 +26,7 @@ def glossary_for(path, gloss_dir=GLOSSARY_DIR):
     while d and d != os.path.dirname(d):
         gp = os.path.join(gloss_dir, os.path.basename(d) + ".json")
         if os.path.exists(gp):
-            cfg = glossary.load(gp)
+            cfg = glossary.load(gp, os.path.splitext(path)[0])
             cfg["glossary_id"] = os.path.splitext(os.path.basename(gp))[0]
             return cfg
         d = os.path.dirname(d)

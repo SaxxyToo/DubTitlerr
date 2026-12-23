@@ -1,6 +1,6 @@
 /**
  * @typedef {{ heard: string, means: string, times: number, confirmed: number }} Misheard
- * @typedef {{ name: string, kind: string, wiki_page?: string, used: number, episodes: number,
+ * @typedef {{ name: string, kind: string, wiki_page?: string, used?: number, episodes?: number,
  *   short_names?: string[], also_called?: string[], misheard_as?: Misheard[] }} Entry
  */
 

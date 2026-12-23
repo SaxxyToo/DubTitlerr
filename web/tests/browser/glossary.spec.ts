@@ -302,7 +302,6 @@ test.describe('the entries built from the wiki', () => {
       show: 'Neon Harbor',
       version: `v${posted.length}`,
       wiki: 'https://neon.fandom.com/api.php',
-      episodes: 26,
       entries,
       decisions,
       corrections: {},

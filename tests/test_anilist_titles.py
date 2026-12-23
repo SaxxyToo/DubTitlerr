@@ -96,13 +96,13 @@ def test_cast_is_paged_capped_and_cached(monkeypatch):
 
     def fake(query, variables):
         pages.append(variables["page"])
-        nodes = [{"name": {"full": "Name{}".format(variables["page"] * 10 + i)}} for i in range(10)]
+        edges = [{"node": {"name": {"full": "Name{}".format(variables["page"] * 10 + i)}}} for i in range(10)]
         return {
             "Media": {
                 "id": 1,
                 "episodes": 12,
                 "title": {"romaji": "T", "english": "T"},
-                "characters": {"pageInfo": {"hasNextPage": variables["page"] < 3}, "nodes": nodes},
+                "characters": {"pageInfo": {"hasNextPage": variables["page"] < 3}, "edges": edges},
                 "streamingEpisodes": [{"title": "Episode 1 - Start"}],
             }
         }
@@ -131,7 +131,7 @@ def test_a_corrupt_cache_only_costs_a_refetch(monkeypatch):
                 "id": 1,
                 "episodes": 1,
                 "title": {"romaji": "T", "english": "T"},
-                "characters": {"pageInfo": {"hasNextPage": False}, "nodes": [{"name": {"full": "A"}}]},
+                "characters": {"pageInfo": {"hasNextPage": False}, "edges": [{"node": {"name": {"full": "A"}}}]},
                 "streamingEpisodes": [],
             }
         },
@@ -215,7 +215,8 @@ def test_a_second_rate_limit_is_reported_not_retried_forever(monkeypatch):
 def test_the_cast_has_its_other_names_as_a_subtitle_writes_them(monkeypatch, tmp_path):
     monkeypatch.setattr(at, "_cache_path", lambda media_id: str(tmp_path / f"{media_id}.json"))
     nodes = [{"name": {"full": "Korrin Vale", "alternative": ["Rook (\u30eb)", "\u30b3\u30ea\u30f3", "Al"]}}, {"name": {}}]
-    media = {"id": 7, "characters": {"pageInfo": {"hasNextPage": False}, "nodes": nodes}}
+    edges = [{"role": "MAIN", "node": n} for n in nodes]
+    media = {"id": 7, "characters": {"pageInfo": {"hasNextPage": False}, "edges": edges}}
     monkeypatch.setattr(at, "_graphql", lambda query, variables: {"Media": media})
     entry, _how = at.fetch_cast(7)
-    assert entry["characters"] == ["Korrin Vale"] and entry["people"] == [{"name": "Korrin Vale", "also": ["Rook"]}]
+    assert entry["characters"] == ["Korrin Vale"] and entry["people"] == [{"name": "Korrin Vale", "also": ["Rook"], "main": True}]

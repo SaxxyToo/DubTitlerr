@@ -64,8 +64,8 @@ notes.
 
 1. **Transcribe** the English dub audio with Whisper, then reflow it into readable cards —
    sentence-split, at most two lines, timed to the spoken onset.
-2. **Correct names** against a per-show glossary that is built from the show's wiki and
-   your own files.
+2. **Correct names** against a per-show glossary that is built from the show's wiki.
+   Each episode uses only the names it needs.
 3. **Repair** the low-confidence and name-suspect lines with a small language model, local or a hosted API,
    anchored on the existing subtitle track where you have one.
 4. **Gate** the result — drop hallucinated music and silence lines, collapse runaway
