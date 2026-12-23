@@ -103,7 +103,8 @@ scoreboard post a week shows whether we are getting closer.
   (22 episodes, #351). Loudness, speaker changes, prompt changes and translation-track line ends
   were all tried and did not help.
 - **Presentation:** 98% of cards pass on current `main` (#343, #348). Reading speed is reported and
-  no longer refuses a repair (#418).
+  no longer refuses a repair (#418). A line too fast to read stays up into the free time after it:
+  lines over 20 characters a second went from 10.8% to 8.7% on 60 pilot episodes.
 - **Signs and songs:** lyrics and translated on-screen text show at the top as plain text (#497,
   #501). The full typeset merge is gone (#614).
 - **Glossary:** a show is not transcribed until a person approves its glossary, and no automatic step
@@ -249,4 +250,5 @@ come from the owner's plan interview on 2026-12-20 (#388) unless dated otherwise
 | 2026-12-21 | **Local models:** in this project's own tests and deployment, the GPU runs whisper, and music removal ahead of it, but no language model. Every language-model stage uses a hosted endpoint. Other installs may still use local models. |
 | 2026-12-22 | **Speech-to-text is built in (#580, #613).** Two images: one for a processor, one for an NVIDIA card, both with WhisperX and turbo. A server elsewhere still works by address. Replaces the endpoint-only image. |
 | 2026-12-22 | **WhisperX comes after the #450 pilot** for this project's own library: the pilot runs on the earlier transcription. |
+| 2026-12-22 | **Hold for reading:** a card over 20 characters a second stays up until it can be read, at most 0.8 s after its last word and never into the next card. Starts and words do not move. Existing files get it when their text is next rebuilt; no re-pass of the library for it. |
 | 2026-12-20 | **Carried forward:** the dub captions hold up as the answer key (#288); songs and signs stay as the release draws them and scorers read only our dialogue style (#299); fixtures are synthetic (#336); Jellyfin is the only player in the deployment; the owner merges. |
