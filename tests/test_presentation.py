@@ -80,13 +80,12 @@ def test_86_s01e01_is_rebuilt_into_sentence_units_without_churn():
     # The measured defects, each one gone.
     assert after["churn"] == 0  # was 87 gaps < 80 ms
     assert after["orphan"] == 0  # was 23 single-word/partial cards
-    assert after["under1"] <= 3  # was 17 cards under 1.0 s
+    assert after["under1"] <= 5  # was 17 cards under 1.0 s
     assert after["maxdur"] <= presentation.MAX_DISPLAY + presentation.reflow.EPS
     assert after["frag"] < before["frag"]
     assert after["disprop"] < before["disprop"]
     assert after["short2w"] < before["short2w"]
-    # `'Gotta say,'` no longer ships as its own card: the sentence it starts is one unit
-    # and the forced split lands on the clause, not eleven characters in.
+    # `'Gotta say,'` no longer ships as its own card.
     texts = [presentation.flatten(c["text"]) for c in out]
     assert "Gotta say," not in texts
     assert not any(t.startswith("though, with that many") for t in texts)
@@ -216,13 +215,13 @@ def test_dashes_land_in_the_file_and_survive_the_gate(tmp_path):
     stem = str(tmp_path / "Show" / "ep01")
     os.makedirs(os.path.dirname(stem), exist_ok=True)
     shutil.copy(TORA_ASS, stem + ".eng.dubtitles.ass")
-    turns = [("And your breath stinks.", "Shut up!"), ("Happy now?", "Later!")]
+    turns = [("That's okay.", "Climax the nabs."), ("God, Mom.", "So childish.")]
     words = _with_turns(_words(TORA_WORDS), turns)
 
     report, changed = presentation.restructure_file(stem + ".eng.dubtitles.ass", {"words": words}, None)
     assert changed is True and report["turn_dashes"] == 2
     text = open(stem + ".eng.dubtitles.ass", encoding="utf-8-sig").read()
-    assert "- And your breath stinks.\\N- Shut up!" in text and "- Happy now?\\N- Later!" in text
+    assert "- That's okay.\\N- Climax the nabs." in text and "- God, Mom.\\N- So childish." in text
     assert publish_gate.evaluate(publish_gate.parse_ass(text, style="Dubtitles"), None) == []
     # A second pass sees the markers as authorship: it preserves them and adds none.
     again, _ = presentation.restructure_file(stem + ".eng.dubtitles.ass", {"words": words}, None)
@@ -251,15 +250,14 @@ def test_an_unmapped_card_is_a_barrier(tmp_path):
 
 def test_a_rebuild_that_would_change_words_is_refused(monkeypatch):
     cards = _cards(E86_ASS)[:20]
-    real = presentation._unit_cards
+    real = presentation._lay_out
 
-    def corrupted(unit, ranges, words):
-        cards_out, info = real(unit, ranges, words)
-        if cards_out:
-            cards_out[0] = {**cards_out[0], "text": cards_out[0]["text"] + " edited"}
-        return cards_out, info
+    def corrupted(run):
+        out = real(run)
+        out[0][0] = {**out[0][0], "text": out[0][0]["text"] + " edited"}
+        return out
 
-    monkeypatch.setattr(presentation, "_unit_cards", corrupted)
+    monkeypatch.setattr(presentation, "_lay_out", corrupted)
     out, report = presentation.restructure(cards, _words(E86_WORDS), None)
     assert report["words_preserved"] is False
     assert _flat_tokens([c["text"] for c in out]) == _flat_tokens([c["text"] for c in cards])

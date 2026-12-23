@@ -264,10 +264,10 @@ def test_the_live_restored_86_e01_artifact_clears_the_bar_and_keeps_every_word()
     _lines, events, _fields = presentation.read_ass(E86_RESTORED)
     restored = [{"start": e["start"], "end": e["end"], "text": e["text"]} for e in events]
 
-    assert [restoration.word_tokens(c["text"]) for c in restored] == [restoration.word_tokens(c["text"]) for c in source]
-    assert "".join(f" {restoration.word_tokens(c['text'])}" for c in restored) == "".join(
-        f" {restoration.word_tokens(c['text'])}" for c in source
-    )
+    # Word for word over the episode, not card by card: the fixture was laid out before the learned breaks (#650).
+    assert [w for c in restored for w in restoration.word_tokens(c["text"])] == [
+        w for c in source for w in restoration.word_tokens(c["text"])
+    ]
 
     m = _metric(restored)
     assert m["terminal"] / m["terminal_eligible"] >= 0.95, m
