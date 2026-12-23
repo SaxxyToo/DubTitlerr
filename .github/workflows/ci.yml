@@ -226,3 +226,40 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Check relative Markdown links
         run: python3 scripts/check_docs.py
+
+  # The wiki is rendered from docs/wiki by tools/sync_wiki.py, one way: the repository is the
+  # source and the wiki is the copy. Nothing forces the copy to follow main -- the release step
+  # publishes it -- so a docs change can sit unpublished until someone cuts a tag. This job says
+  # how far behind the wiki is.
+  #
+  # It never fails the build. A red X on every merge that touches a page would teach people to
+  # ignore the job, and the wiki is not part of the shipped artifact. The finding arrives as a
+  # warning annotation and in the job summary, which is where someone looks before a release.
+  # PRs are skipped on purpose: a PR's tree is not published, so it always looks behind.
+  wiki-drift:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      # The wiki is a public repository, so this needs no credentials and writes nothing: it
+      # clones anonymously, renders docs/wiki in memory and compares.
+      - name: Compare the published wiki with docs/wiki
+        id: drift
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          python3 tools/sync_wiki.py --check --ref HEAD | tee "$RUNNER_TEMP/wiki-drift.txt"
+      - name: Report drift
+        if: steps.drift.outcome == 'failure'
+        run: |
+          {
+            echo "### The published wiki is behind \`docs/wiki\`"
+            echo
+            echo "Publish it with \`python3 tools/sync_wiki.py\`, or let the release step do it."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/wiki-drift.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning title=Wiki drift::$(tr '\n' ' ' < "$RUNNER_TEMP/wiki-drift.txt" | cut -c1-900)"

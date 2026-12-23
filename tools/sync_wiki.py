@@ -6,6 +6,7 @@ rendering of the same pages, so this tool copies them to `<owner>/<repo>.wiki.gi
 with the links rewritten for wiki URLs.
 
     python3 tools/sync_wiki.py --dry-run     # render and diff, change nothing
+    python3 tools/sync_wiki.py --check       # has the published wiki fallen behind? exit 1 if so
     python3 tools/sync_wiki.py               # publish, then verify what landed
     python3 tools/sync_wiki.py --ref v0.9.0  # publish a tag instead of origin/main
 
@@ -144,6 +145,11 @@ def verify(owner: str, repo: str, pages: set[str]) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--ref", default="origin/main", help="commit or tag to publish (default: origin/main)")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="compare the published wiki with this tree and exit 1 when they differ; writes nothing",
+    )
     parser.add_argument("--dry-run", action="store_true", help="render the pages and diff, change nothing")
     parser.add_argument("--prune", action="store_true", help="delete wiki pages that no longer exist in docs/wiki")
     parser.add_argument("--message", default=None, help="commit message")
@@ -181,14 +187,30 @@ def main() -> int:
             for name, text in rendered.items()
             if not (clone / name).exists() or (clone / name).read_text(encoding="utf-8") != text
         ]
-        for name in changed:
-            (clone / name).write_text(rendered[name], encoding="utf-8")
-
         stale = [
             path.name
             for path in sorted(clone.glob("*.md"))
             if path.name not in rendered and path.name not in {"_Footer.md", "_Header.md"}
         ]
+
+        if args.check:
+            behind = [name for name in changed if (clone / name).exists()]
+            missing = [name for name in changed if not (clone / name).exists()]
+            print(f"drift   {len(behind)} behind, {len(missing)} missing, {len(stale)} only on the wiki")
+            for name in behind:
+                print(f"  behind  {name}")
+            for name in missing:
+                print(f"  absent  {name} (the wiki does not have it)")
+            for name in stale:
+                print(f"  extra   {name} (no longer in {WIKI_DIR})")
+            if not changed and not stale:
+                print("in sync: the published wiki matches this tree")
+                return 0
+            print(f"the published wiki does not match {args.ref}; publish it with `python3 tools/sync_wiki.py`")
+            return 1
+
+        for name in changed:
+            (clone / name).write_text(rendered[name], encoding="utf-8")
         if args.prune:
             for name in stale:
                 (clone / name).unlink()

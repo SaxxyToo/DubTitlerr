@@ -1245,7 +1245,14 @@ user can observe:
 7. **Publish the wiki** from the tag: `python3 tools/sync_wiki.py --ref vX.Y.Z`. It renders
    `docs/wiki` into the GitHub wiki, rewrites the links for wiki URLs, pushes, then fetches every page
    and checks every cross-page link and anchor. `--dry-run` first when a release changed the
-   documentation a lot. A release that does not touch `docs/wiki` is a no-op.
+   documentation a lot. A release that does not touch `docs/wiki` is a no-op. `--check` asks the same
+   question without publishing (exit 1 when the wiki is behind), and the `wiki-drift` CI job reports
+   the answer after every merge to `main`, so a docs change that was never published is visible
+   without waiting for the next release.
+
+   The direction is one way: `docs/wiki` is the source and the wiki is the copy. An edit made in the
+   wiki's own editor is overwritten by the next publish, which is what keeps the two from drifting
+   apart one page at a time.
 
 **The tag publishes the image; hosts pull.** Pushing `vX.Y.Z` runs the release workflow
 (`.github/workflows/release.yml`): the full CI gate re-runs first, then both images build and
