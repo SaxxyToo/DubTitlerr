@@ -23,7 +23,7 @@ correct punctuation, grammar and capitalisation, and professional presentation.
 **Dub captions in the pipeline** (#479 interview, 2026-12-21):
 
 - A track is skipped if anything marks it as dub captions: a `Dub`, `Dubbed`, `Dubtitle`, `SDH` or
-  `CC` title, or a measured word-pair overlap with our transcript of at least 0.55. A real
+  `CC` title, or at least 84% of its words said in the same order in our transcript. A real
   translation with such a title is skipped too.
 - `.dub.en.*` files beside a video are never read and never touched.
 - With no translation track, an episode still goes through whisper and repair, unanchored, and is
@@ -238,6 +238,7 @@ come from the owner's plan interview on 2026-12-20 (#388) unless dated otherwise
 | 2026-12-21 | **Scoring:** headline score plus a no-subtitles row; caption-lane rows dropped. Lane episodes already in the library are rebuilt by the #450 clean re-run. |
 | 2026-12-21 | **Pipeline order reviewed and kept (#512).** Rebuilding cards before repair looked better on transcripts without the punctuation pass, but made no difference on the full chain (22 episodes). Fixing names on whole sentences instead of lines gains 0.007 points: fold it in if the card builder is ever rewritten, not before. |
 | 2026-12-21 | **Bazarr panel** lists every subtitle, with dub captions marked "not used". |
+| 2026-12-22 | **Skip rule, measured by word order.** A track without a dub title is dub captions when at least 84% of its words are in our transcript in the same order. This replaces the word-pair overlap of 0.55, which skipped the real translation on 8 of 61 pilot episodes. |
 | 2026-12-20 | **Signs and songs are not a requirement.** The full merge is optional and off by default (#425). With it off, lyrics and translated on-screen text show at the top as plain text (#497, #501). |
 | 2026-12-20 | **Local whisper stays the speech model.** No paid audio model, as transcriber or as a second opinion (#397). |
 | 2026-12-21 | **Clean re-run (#450):** wipe derived outputs and glossary history, and re-transcribe the pilot seasons. The glossary is the source of truth, spelled as the wiki does, and the owner approves each show's once. Only held episodes and name decisions reach the owner. A failed final check keeps the previous subtitle. |

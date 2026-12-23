@@ -656,7 +656,7 @@ picture-based PGS tracks are read with Tesseract when no usable text track exist
 ### Role classification
 
 The title is the prior; the content is the evidence. `title_role` (`reftracks.py:320`) maps a
-title to a role. When the episode's ASR text is supplied, word-bigram overlap (`classify`,
+title to a role. When the episode's ASR text is supplied, the track's wording (`classify`,
 `reftracks.py:339`) confirms or overrides it.
 
 | Title evidence                                         | Role          | Confirmed from the title? |
@@ -666,12 +666,13 @@ title to a role. When the episode's ASR text is supplied, word-bigram overlap (`
 | `SDH` / `CC` / `dialog(ue)` only                       | `dub`         | no — provisional          |
 | any other title, or an empty title                     | `translation` | no — provisional          |
 
-Measured word-bigram overlap decides the provisional rows:
+The measured wording decides the provisional rows: the share of the track's words that the transcript
+says in the same order (`wording_score`; sound tags and speaker labels are left out).
 
 | Constant           | Value  | Effect                                                                                       |
 | ------------------ | ------ | -------------------------------------------------------------------------------------------- |
-| `OVERLAP_MIN`      | `0.55` | A provisional title becomes `dub` at or above this, `translation` below it                    |
-| `OVERLAP_KEEP_MIN` | `0.30` | An explicit dub title is only overturned below this, so measurement must be decisive to beat it |
+| `WORDING_MIN`      | `0.84` | A provisional title becomes `dub` at or above this, `translation` below it                    |
+| `OVERLAP_KEEP_MIN` | `0.30` | An explicit dub title is only overturned below this word-pair overlap, so measurement must be decisive to beat it |
 | `MIN_SAMPLE_TOKENS`| `40`   | Below this many distinct sample words the score is noise and the title prior stands           |
 
 `role_confirmed` records whether the role came from an explicit title or from measurement;
