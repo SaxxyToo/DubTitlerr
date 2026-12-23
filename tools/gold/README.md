@@ -13,6 +13,11 @@ a config snapshot directory holding `glossaries/`, and read access to the media.
 written beside the media. Set `WORDLIST_PATH` to the same word list the container uses
 (Debian `wamerican`); without one the glossary stops with an error.
 
+**What counts as said.** Song lines and on-screen text are left out of the answer key
+(`score.spoken_events`). Dub captions write notes, signs and episode titles in capitals, and nobody
+says them. The rule reads only the captions. Scores made before it are not comparable: score both
+runs again.
+
 ## The gold set in the repo
 
 `tools/gold/gold_set.json` is the gold set as a manifest: 257 episodes from 13 shows, each with

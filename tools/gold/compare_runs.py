@@ -170,7 +170,7 @@ def compare(a, pysubs2, Lev, rt):
             skipped["no_gold"] += 1
             continue
         off = float(score["gold_offset_s"])
-        gev = [(e.start + off, e.end + off, e.text) for e in events if not g.is_song(e.text)]
+        gev = [(e.start + off, e.end + off, e.text) for e in g.spoken_events(events)]
         cov = g.merge_intervals([(s - g.PAD, e + g.PAD) for s, e, _t in gev])
         ref = [w for _s, _e, t in gev for w in g.norm_words(t)]
         ref_rich = [x for _s, _e, t in gev for x in q.rich_words(t)]

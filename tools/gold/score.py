@@ -282,6 +282,29 @@ def is_song(text):
     return "♪" in (text or "") or "♫" in (text or "")
 
 
+CAPS_TRACK = 0.3  # a track with more capital cues than this writes everything in capitals
+
+
+def is_on_screen(text):
+    """Two or more words, all in capitals: how dub captions write text shown in the picture."""
+    lines = (text or "").replace("\\N", "\n").split("\n")
+    letters = [c for line in lines for c in SPEAKER.sub("", BRACKETS.sub(" ", line)) if c.isalpha()]
+    return len(letters) >= 4 and all(c.isupper() for c in letters) and len(norm_words(text)) >= 2
+
+
+def spoken_events(events):
+    """The caption cues the answer key may use: no song lyrics and no on-screen text.
+
+    Captions also write out notes, signs and episode titles that nobody says. On 61 scored episodes
+    capitals mark about 116 cues, and two transcriptions heard 1% of their words. The rule reads the
+    caption track alone, never our output, so it cannot favour one run over another."""
+    events = [e for e in events if not is_song(e.text)]
+    flagged = [is_on_screen(e.text) for e in events]
+    if sum(flagged) > CAPS_TRACK * len(events):
+        return events
+    return [e for e, f in zip(events, flagged, strict=True) if not f]
+
+
 # ------------------------------------------------------------------ gold selection
 def pick_gold(meta, cache, sample_text, rt, pysubs2):
     best = None
@@ -619,7 +642,7 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
     gold = pick_gold(meta, d, sample_text, rt, pysubs2)
     if not gold:
         return {"stem": stem, "status": "no-dub-track", "lineage": lin}
-    gold_ev = [e for e in gold["events"] if not is_song(e.text)]
+    gold_ev = spoken_events(gold["events"])
     offset = caption_offset(raw_words, gold_ev, Lev)
     if offset:
         gold_ev = [rt.Event(e.start + offset, e.end + offset, e.text) for e in gold_ev]
