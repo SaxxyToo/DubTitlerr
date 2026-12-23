@@ -1120,17 +1120,18 @@ sweep reads every video's subtitles once, so it takes longer.
 #### How a show's wiki is found
 
 1. A wiki saved on the Glossary page is used as it is.
-2. Otherwise Fandom addresses are guessed from the folder title. A guess counts when the wiki
-   answers, has at least `WIKI_MIN_ARTICLES` articles (default 50) and finds the title in its search.
-3. If no guess holds, the show's other titles are looked up in [AniDB](https://anidb.net)'s title
-   list and on [Wikidata](https://www.wikidata.org), which can also name the wiki directly. A wiki
-   found this way is used only when its own name matches one of the show's titles.
+2. Otherwise addresses on Fandom are tried: from the folder title, and from the show's other titles on AniDB,
+   Wikidata and AniList. A wiki counts when it has pages for at least two of the show's main characters
+   (AniList says who they are). The search ends at the first such wiki with 150 articles; otherwise the
+   largest one is used.
+3. If the characters are not known, a wiki counts when it holds `WIKI_MIN_ARTICLES`, its search finds the
+   show, and its address is the whole title or the wiki is named after the show.
+4. If Fandom does not answer or asks to slow down, nothing is decided and the next sweep tries again. A show
+   without a wiki is looked up again after a week.
 
-4. With no wiki at all, names are checked against the show's cast and episode titles on
-   [AniList](https://anilist.co). Its spelling need not be the dub's, so check
-   its proposals with extra care. If two anime share the title, set `anilist_id` in the glossary.
+A saved wiki is never replaced. If it has none of the show's main characters, the Glossary page suggests another.
 
-Only show titles are sent, to Fandom, Wikidata and AniList. The AniDB list is one file, kept in
+Only show titles and character names are sent, to Fandom, Wikidata and AniList. The AniDB list is one file, kept in
 `WIKI_CACHE_DIR` and refreshed weekly. None of these needs a key.
 
 ### Glossary write guards and the review queue
