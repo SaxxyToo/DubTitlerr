@@ -30,7 +30,7 @@ import json
 import os
 import sys
 
-from dubtitlerr.glossary import glossary
+from dubtitlerr.glossary import draft, glossary
 
 APPROVED = "approved"
 WITHDRAWN = "withdrawn"
@@ -135,8 +135,8 @@ def held(path: str) -> str:
     glossary first (``ensure``), so it can be approved."""
     if not path or not os.path.exists(path):
         return "no glossary file yet, so nothing has been approved"
-    if glossary.approved_view(path) is not None:
-        return ""
+    if draft.load(path):
+        return ""  # it works without approval (#645): only the risky parts wait for a person
     try:
         with open(path, encoding="utf-8") as f:
             cfg = json.load(f)
@@ -199,7 +199,7 @@ def announce_waiting(directory: str) -> list:
             try:
                 with open(path, encoding="utf-8") as f:
                     cfg = json.load(f)
-                if not isinstance(cfg, dict) or isinstance(cfg.get("approval"), dict) or glossary.approved_view(path) is not None:
+                if not isinstance(cfg, dict) or isinstance(cfg.get("approval"), dict) or draft.load(path):
                     continue
                 at = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
                 glossary_acquire._write_json(path, {**cfg, "approval": {"state": AWAITING, "at": at, "by": "system"}})

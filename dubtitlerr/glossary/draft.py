@@ -1,17 +1,14 @@
 """A person's decisions on a drafted glossary (#537), kept apart from what wiki_build generates.
 
-The draft file holds both: ``entries`` is made again whenever the show has new episodes, ``decisions`` and
-``approved`` are only ever changed by a person, and a rebuild carries them over. A decision is about a name
-or a mishearing, not about a row, so it still holds when the counts change.
+The draft file holds both: ``entries`` is made again whenever the show has new episodes, ``decisions`` is only
+ever changed by a person, and a rebuild carries them over. A decision is about a name or a mishearing, not about
+a row, so it still holds when the counts change.
 
-Until a person decides:
+The pipeline reads ``view`` (``glossary.read``), from the next run on. Until a person decides:
 
 * an entry from the wiki is in,
 * an undecided word is left alone: never changed, and never used to change another word,
 * a mishearing is not applied.
-
-Approving stores ``view`` with the approval, and the pipeline reads that copy (``glossary.read``). What a
-rebuild adds, or a later answer changes, is used once a person approves again.
 """
 
 from __future__ import annotations
@@ -61,7 +58,7 @@ def save(gloss_path: str, data: dict) -> bytes:
 def carried(gloss_path: str) -> dict:
     """What a rebuild must keep from the draft on disk."""
     found = load(gloss_path)
-    return {k: found[1][k] for k in ("decisions", "approved") if found[1].get(k)} if found else {}
+    return {k: found[1][k] for k in ("decisions",) if found[1].get(k)} if found else {}
 
 
 def known_keys(data: dict) -> set:

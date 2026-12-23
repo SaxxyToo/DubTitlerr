@@ -1093,10 +1093,10 @@ groups and terms (`glossary/wiki_build.py`). It keeps the pages the translation 
 adds two kinds of question: names the wiki does not list, and words the speech model may have misheard.
 The **Glossary** page shows it under **Open new glossary**.
 
-The draft is in `drafts/` inside `GLOSSARY_DIR`. **The pipeline uses it once an admin approves it.** Until
-then the show keeps its earlier glossary. Approving stores a copy, and that copy is what every step reads:
+It is in `drafts/` inside `GLOSSARY_DIR`. **The pipeline uses it as soon as it is there,** in place of the
+show's earlier glossary, and nobody has to approve it. Names and fixes a person accepted in the earlier one are kept.
 
-- New entries from later episodes, and answers given later, are used after you approve again.
+- New entries from later episodes, and your answers, count from the next run on.
 - A name the wiki does not list is left alone until you answer: it is never changed to another name, and
   no other word is changed to it. **Keep** makes it a name like any other.
 - A suspected mishearing is corrected only after **Keep**.
@@ -1155,7 +1155,8 @@ to the queue.
 `awaiting-approval` flag instead of writing a name or a fix. These flags never expire, and a decision
 a person made is not asked again.
 
-**Each show's glossary is approved once, as a whole,** on the review page's **Glossary** tab. A show
+**A show without a new glossary is approved once, as a whole,** on the review page's **Glossary** tab. That is
+rare: a show gets a new one on the first sweep that can read its subtitles or a transcript. A show
 that waits is marked "needs approval" in the show list, and its page lists every name, phrase and hard
 fix with where it came from: **wiki** (verify confirmed it), **you** (a person accepted it),
 **learned** (acquire wrote it) or **no record** (the file does not say). An admin presses **Approve
@@ -1172,9 +1173,6 @@ approval** puts the show back on hold. Until a show is approved:
 Notifications (`review.pending`): one that names the shows waiting for a first approval, sent once per
 show, and one whenever the glossary step leaves new proposals. The sweep's names audit only reports
 likely junk; delete it on the page, or run `glossary_audit --fix` by hand.
-
-**After upgrading from a version without approval,** every existing glossary waits for its first
-approval, so nothing new is transcribed until you approve your shows.
 
 Setting `REPAIR_AUTO_DISMISS_WORDS` below 4 hides fixes a human would have accepted.
 
@@ -1686,7 +1684,7 @@ Access is controlled by `ROUTE_ROLES`. Every route requires a specific role: `pu
 | POST   | `/api/glossary/wiki-test` | `admin`   | Probe MediaWiki siteinfo for a wiki URL override                         |
 | POST   | `/api/glossary/wiki-find` | `admin`   | List the wikis that could be a show's, with name, size and which one is in use |
 | GET    | `/api/glossary/draft?show=` | `user` | The glossary drafted from the show's wiki, with the answers given so far. `draft: false` when there is none |
-| POST   | `/api/glossary/draft`   | `user`    | `decide` (a list of names) with `keep` true, false or null; or, for an admin, `approve` true or false. An approval puts the draft in use |
+| POST   | `/api/glossary/draft`   | `user`    | `decide` (a list of names) with `keep` true, false or null. The answer counts from the next run on |
 | POST   | `/api/requests`           | `admin`   | Enqueue a new run request                                                |
 | PUT    | `/api/schedule`           | `admin`   | Update schedule window settings                                          |
 | PUT    | `/api/settings`           | `admin`   | Save setting values, connections, and stage assignments                  |

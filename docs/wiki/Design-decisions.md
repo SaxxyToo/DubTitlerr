@@ -706,23 +706,25 @@ date here, and each update needs the transcripts compared again.
 
 ---
 
-## 12. A person approves each show's glossary before it is used
+## 12. The wiki's names are used at once, a person decides the rest
 
-**Accepted 2026-12-21 (#464, #524, #537).**
+**Accepted 2026-12-23 (#645). It replaces the decision of 2026-12-21 that a person approves each glossary first.**
 
 ### The problem
 
 A wrong entry in a glossary puts a wrong name into every episode of a show. Automatic steps did add wrong ones,
-such as changing one character's name into another's, and nobody saw it until they watched an episode.
+such as changing one character's name into another's. So every show waited for a person, and most people never
+answer: their shows would get no subtitles at all.
 
 ### The decision
 
-- **A show waits.** It is not transcribed until a person has approved its glossary once, on the Glossary page.
-- **Automatic steps only propose.** What the wiki, the subtitles or the transcripts suggest waits on that page, with
-  where it came from. An approved glossary keeps working meanwhile, and nothing changes it by itself.
-- **A show without subtitles** gets its draft from its transcript instead.
+- **Names from the show's own wiki are used without asking.** The wiki has to have the show's main characters.
+- **What could be wrong waits:** a suspected mishearing corrects nothing, and a word nobody could identify is neither
+  changed nor used to change another, until a person answers on the Glossary page. An answer counts from the next
+  run on.
+- **What a person accepted earlier is kept.** Guesses of the earlier glossary are not.
 
-### What it costs
+### Why it is safe
 
-Every new show needs a few minutes of somebody's time before its first subtitles. That is the price of names that
-stay right.
+On 60 episodes of 11 shows, with nothing answered, names right after the name step went from 84.0% with the earlier
+glossaries to 85.4%, and wrong names from 228 to 200. The earlier glossaries' own fixes, added to it, made both worse.

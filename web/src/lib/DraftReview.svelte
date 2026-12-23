@@ -1,11 +1,10 @@
 <script lang="ts">
-  // The glossary drafted from the show's wiki (#537): one entry per character, place, group or term. Once
-  // approved, the pipeline uses it as it was at that moment; later answers count when it is approved again.
+  // The glossary drafted from the show's wiki (#537): one entry per character, place, group or term.
+  // The pipeline uses it as it is, and every answer from the next run on.
   import { onMount } from 'svelte';
   import { ApiError } from './api.js';
   import { fold, heardKey, KIND_LABELS, mishearings, pageUrl, UNDECIDED, usage } from './draft.js';
   import { describeError, wikiSite } from './glossary.js';
-  import { isAdmin } from './roles.js';
 
   type Misheard = { heard: string; means: string; times: number; confirmed: number };
   type Entry = {
@@ -28,20 +27,15 @@
     entries: Entry[];
     decisions: Record<string, 'keep' | 'drop'>;
     left: { names: number; misheard: number };
-    approved?: { at: string; by: string };
-    in_use?: boolean;
-    changed?: boolean;
   };
 
   let {
     api,
     show,
-    role = 'user',
     open = $bindable(false),
   }: {
     api: (path: string, body?: object) => Promise<any>;
     show: string;
-    role?: string;
     open?: boolean;
   } = $props();
 
@@ -66,7 +60,6 @@
     })).filter((group) => group.rows.length > 0),
   );
   const total = $derived((draft?.entries ?? []).filter((e) => e.kind !== UNDECIDED).length);
-  const settled = $derived(!!draft?.in_use && !draft.changed);
   const waiting = $derived(draft ? draft.left.names + draft.left.misheard : 0);
 
   function fail(exc: unknown, fallback: string) {
@@ -132,19 +125,11 @@
 {#if draft && !open}
   <div class="notice info-notice draft-offer" role="status">
     <span>
-      <strong
-        >{draft.in_use
-          ? 'This show uses its new glossary, built from the wiki.'
-          : 'A new glossary built from the wiki is ready to look at.'}</strong
-      >
+      <strong>This show uses its new glossary.</strong>
       {total}
       {total === 1 ? 'entry' : 'entries'}{waiting
         ? `, and ${waiting} ${waiting === 1 ? 'question' : 'questions'} for you`
-        : ''}. {draft.in_use
-        ? draft.changed
-          ? 'It has changes to approve. The one below is not used.'
-          : 'The one below is not used.'
-        : 'The one below stays in use until you approve the new one.'}
+        : ''}. The one below is not used.
     </span>
     <button class="primary" type="button" onclick={() => (open = true)}>Open new glossary</button>
   </div>
@@ -161,12 +146,11 @@
           {draft.episodes === 1 ? 'episode' : 'episodes'}. {draft.heard_only
             ? 'This show has no subtitles to compare with, so check the mishearings with more care.'
             : ''}
-          {draft.in_use ? 'It is in use.' : 'It is not in use yet.'}
+          It is in use, and your answers count from the next run on.
+          {waiting ? `${waiting} not answered.` : 'Everything is answered.'}
         </p>
       </div>
-      <button class="secondary" type="button" onclick={() => (open = false)}
-        >{draft.in_use ? 'Back to the old glossary' : 'Back to the glossary in use'}</button
-      >
+      <button class="secondary" type="button" onclick={() => (open = false)}>Back to the old glossary</button>
     </header>
 
     {#if errorMsg}<p class="notice failure" role="alert">{errorMsg}</p>{/if}
@@ -175,33 +159,6 @@
         Most names in the subtitles are not on this wiki, so it is probably the wrong one.
         {#if draft.better_wiki}A better match is {wikiSite(draft.better_wiki)}.{/if}
         Go back and use Find wikis to change it. The next sweep then builds this again.
-      </p>
-    {/if}
-
-    {#if draft.approved}
-      <p class="page-sub">
-        Approved by {draft.approved.by} on {draft.approved.at.slice(0, 10)}.
-        {#if isAdmin(role)}<button
-            class="secondary"
-            type="button"
-            disabled={saving}
-            onclick={() => void send({ approve: false })}>Withdraw approval</button
-          >{/if}
-      </p>
-    {/if}
-    {#if !settled && isAdmin(role)}
-      {#if draft.in_use}
-        <p class="page-sub">There are changes since then. They are used once you approve again.</p>
-      {/if}
-      <p class="approve">
-        <button class="primary" type="button" disabled={saving} onclick={() => void send({ approve: true })}
-          >{draft.in_use ? 'Approve changes' : 'Approve new glossary'}</button
-        >
-        <span class="page-sub"
-          >{waiting
-            ? `${waiting} not answered. You can approve anyway: those words are left alone, and those mishearings are not corrected.`
-            : 'Everything is answered.'}</span
-        >
       </p>
     {/if}
 
@@ -295,17 +252,12 @@
     max-width: 56rem;
   }
   .draft header,
-  .draft-offer,
-  .approve {
+  .draft-offer {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-3);
     align-items: center;
     justify-content: space-between;
-  }
-  .approve {
-    justify-content: flex-start;
-    margin: var(--space-5) 0;
   }
   .draft header > div,
   .draft-offer > span {
