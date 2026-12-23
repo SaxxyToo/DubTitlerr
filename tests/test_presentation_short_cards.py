@@ -12,7 +12,7 @@ def _card(text, s, e):
 def test_a_short_card_pushes_the_next_start_later_and_reaches_the_minimum():
     cards = [_card("Go.", 10.0, 10.2), _card("Now, before they see us.", 10.6, 12.4)]
     out, stats = presentation._time_cards(cards, None)
-    assert out[0]["end"] - out[0]["start"] == pytest.approx(presentation.MIN_CARD)
+    assert out[0]["end"] - out[0]["start"] >= presentation.MIN_CARD - 1e-9
     assert out[1]["start"] - out[0]["end"] == pytest.approx(reflow.MIN_GAP)
     assert out[1]["start"] > 10.6 - presentation.LEAD_IN  # later than its own lead-in, never earlier
     assert stats["short_lengthened"] == 1 and stats["starts_delayed"] == 1
@@ -37,16 +37,18 @@ def test_a_shift_past_the_media_end_is_not_made():
 def test_a_card_that_already_meets_the_minimum_moves_nothing():
     cards = [_card("We should go now.", 10.0, 11.5), _card("Right behind you.", 12.0, 13.2)]
     out, stats = presentation._time_cards(cards, None)
-    assert [c["start"] for c in out] == pytest.approx([10.0 - presentation.LEAD_IN, 12.0 - presentation.LEAD_IN])
+    assert [c["start"] for c in out] == pytest.approx(
+        [10.0 - presentation.LEAD_IN - presentation.EARLY, 12.0 - presentation.LEAD_IN]
+    )
     assert stats["short_lengthened"] == 0 and stats["starts_delayed"] == 0
 
 
-def test_starts_only_ever_move_later():
+def test_making_room_only_moves_starts_later():
     cards = [_card("Go.", 10.0, 10.2), _card("Now.", 10.5, 10.8), _card("Run, all of you, now.", 11.3, 13.0)]
-    before = [c["speech_start"] - presentation.LEAD_IN for c in cards]
+    before = [c["speech_start"] - presentation.LEAD_IN - presentation.EARLY for c in cards]
     out, _ = presentation._time_cards(cards, None)
     assert all(c["start"] >= b - 1e-9 for c, b in zip(out, before))
-    assert all(c["start"] - b <= presentation.MAX_START_DELAY + 1e-9 for c, b in zip(out, before))
+    assert all(c["start"] - b <= presentation.MAX_START_DELAY + presentation.EARLY + 1e-9 for c, b in zip(out, before))
     assert all(out[i + 1]["start"] - out[i]["end"] >= reflow.MIN_GAP - 1e-9 for i in range(len(out) - 1))
 
 
@@ -70,7 +72,7 @@ def test_several_lines_on_one_moment_all_get_display_time():
     out, _ = presentation._time_cards(cards, None)
     assert all(c["end"] - c["start"] >= presentation.MIN_VISIBLE for c in out)
     assert all(b["start"] - a["end"] >= reflow.MIN_GAP - 1e-9 for a, b in zip(out, out[1:]))
-    assert out[3]["start"] == pytest.approx(14.0 - presentation.LEAD_IN)
+    assert out[3]["start"] == pytest.approx(14.0 - presentation.LEAD_IN - presentation.EARLY)
 
 
 def _words(*rows):
@@ -85,7 +87,9 @@ def test_a_late_card_past_the_slack_takes_its_own_words_back():
         {"text": "Bravo.", "start": 132.0, "end": 132.8},
     ]
     out, _ = presentation.restructure(cards, words)
-    assert [c["start"] for c in out] == pytest.approx([100.0 - presentation.LEAD_IN, 104.0 - presentation.LEAD_IN])
+    assert [c["start"] for c in out] == pytest.approx(
+        [100.0 - presentation.LEAD_IN - presentation.EARLY, 104.0 - presentation.LEAD_IN - presentation.EARLY]
+    )
 
 
 def test_an_unmapped_late_card_ends_before_the_next_line_is_spoken():

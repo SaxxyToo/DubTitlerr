@@ -20,7 +20,7 @@ def test_a_short_gap_is_closed_to_two_frames():
 
 def test_a_gap_of_half_a_second_or_more_is_left():
     cards, stats = presentation._time_cards(_pair(next_speech_start=12.72), None)
-    assert cards[1]["start"] - cards[0]["end"] == pytest.approx(0.8)
+    assert cards[1]["start"] - cards[0]["end"] == pytest.approx(0.8 - presentation.EARLY)
     assert stats["gaps_chained"] == 0
 
 

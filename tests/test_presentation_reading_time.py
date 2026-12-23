@@ -1,4 +1,4 @@
-"""A card too fast to read takes the free time after it, then a little before it. Words and other cards never move."""
+"""A card too fast to read takes the free time after it. Every card starts a little sooner where the time is free."""
 
 import pytest
 
@@ -19,8 +19,8 @@ def test_a_fast_card_is_held_until_it_can_be_read():
     out, stats = presentation._time_cards([_card(FAST, 10.0, 11.8), _card("Now go.", 15.0, 16.2)], None)
     assert _cps(out[0]) <= presentation.READ_CPS
     assert out[0]["end"] > 11.8 + presentation.LINGER  # longer than the ordinary hold
-    assert out[0]["start"] == pytest.approx(10.0 - presentation.LEAD_IN)
-    assert out[1]["start"] == pytest.approx(15.0 - presentation.LEAD_IN)
+    assert out[0]["start"] == pytest.approx(10.0 - presentation.LEAD_IN - presentation.EARLY)
+    assert out[1]["start"] == pytest.approx(15.0 - presentation.LEAD_IN - presentation.EARLY)
     assert stats["fast_held"] == 1
 
 
@@ -31,24 +31,22 @@ def test_the_hold_stops_at_its_limit():
     assert stats["fast_held"] == 1
 
 
-def test_a_card_still_too_fast_starts_a_little_sooner():
-    out, stats = presentation._time_cards([_card("Wait.", 5.0, 6.0), _card(FAST, 10.0, 11.0)], None)
-    assert out[1]["start"] == pytest.approx(10.0 - presentation.LEAD_IN - presentation.READ_LEAD)
-    assert stats["fast_led"] == 1
-
-
-def test_a_card_made_readable_by_the_hold_does_not_start_sooner():
-    out, stats = presentation._time_cards([_card("Wait.", 5.0, 6.0), _card(FAST, 10.0, 11.8)], None)
-    assert out[1]["start"] == pytest.approx(10.0 - presentation.LEAD_IN)
-    assert stats["fast_led"] == 0
+def test_a_card_starts_sooner_into_free_time():
+    out, stats = presentation._time_cards([_card("Wait.", 5.0, 6.0), _card("We should go now.", 10.0, 11.5)], None)
+    assert out[1]["start"] == pytest.approx(10.0 - presentation.LEAD_IN - presentation.EARLY)
+    assert stats["led_early"] == 2
 
 
 def test_a_sooner_start_stops_at_the_card_before_and_does_not_shorten_it():
     alone, _ = presentation._time_cards([_card("We should go now.", 8.0, 9.44)], None)
-    out, stats = presentation._time_cards([_card("We should go now.", 8.0, 9.44), _card(FAST, 10.0, 11.0)], None)
+    out, _ = presentation._time_cards([_card("We should go now.", 8.0, 9.44), _card(FAST, 10.0, 11.0)], None)
     assert out[0]["end"] == pytest.approx(alone[0]["end"])
     assert out[1]["start"] - out[0]["end"] == pytest.approx(reflow.MIN_GAP)
-    assert stats["fast_led"] == 1
+
+
+def test_a_sooner_start_never_passes_the_display_ceiling():
+    out, _ = presentation._time_cards([_card("A long line that runs on.", 10.0, 10.0 + presentation.MAX_DISPLAY + 1)], None)
+    assert out[0]["end"] - out[0]["start"] == pytest.approx(presentation.MAX_DISPLAY)
 
 
 def test_a_sooner_start_never_goes_below_zero():
