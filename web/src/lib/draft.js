@@ -1,7 +1,8 @@
 /**
  * @typedef {{ heard: string, means: string, times: number, confirmed: number }} Misheard
  * @typedef {{ name: string, kind: string, wiki_page?: string, used: number, episodes: number,
- *   short_names?: string[], also_called?: string[], misheard_as?: Misheard[] }} Entry
+ *   short_names?: string[], also_called?: string[], misheard_as?: Misheard[],
+ *   role?: string, gender?: string, who?: string, in?: string[] }} Entry
  */
 
 export const UNDECIDED = 'undecided';
@@ -59,4 +60,15 @@ export function mishearings(entries) {
 export function usage(entry) {
   const times = entry.used === 1 ? 'once' : `${entry.used.toLocaleString('en-US')} times`;
   return `${times} in ${entry.episodes} ${entry.episodes === 1 ? 'episode' : 'episodes'}`;
+}
+
+/**
+ * Who a character is, in one line; '' when nothing is known.
+ * @param {Entry} entry
+ * @returns {string}
+ */
+export function about(entry) {
+  const role = { main: 'Main character', side: 'Side character' }[entry.role ?? ''];
+  const facts = [role, entry.gender].filter(Boolean).join(', ');
+  return [facts && `${facts}.`, entry.who].filter(Boolean).join(' ');
 }

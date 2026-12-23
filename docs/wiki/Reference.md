@@ -1118,6 +1118,14 @@ then the show keeps its earlier glossary. Approving stores a copy, and that copy
 Approving does not transcribe anything again, and it does not change finished episodes by itself. The first
 sweep reads every video's subtitles once, so it takes longer.
 
+#### What an entry knows
+
+Besides its name and kind, an entry of the new glossary has its other names, how often and in which episodes the
+subtitles use it, and, for a character, whether it is a main or a side character, its gender and one line on who it
+is. The last three, and nicknames the wiki does not list, come from [AniList](https://anilist.co) and are kept for a
+week. Spoilers marked there are left out. They help a person decide; no step of the pipeline reads the line on who
+somebody is.
+
 #### How a show's wiki is found
 
 1. A wiki saved on the Glossary page is used as it is.

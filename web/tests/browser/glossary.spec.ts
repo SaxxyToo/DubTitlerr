@@ -562,6 +562,9 @@ test.describe('new glossary from the wiki', () => {
       episodes: 26,
       short_names: ['Misa'],
       also_called: ['Second Vessa'],
+      role: 'main',
+      gender: 'female',
+      who: 'A singer from Neon Harbor who follows Kiro everywhere.',
       misheard_as: [row('Nisa', 'Misa', 2), row('Meesa', 'Misa', 9)],
     },
     { name: 'Tessaly', kind: 'place', wiki_page: 'Port Tessaly', used: 1, episodes: 1 },
@@ -612,6 +615,9 @@ test.describe('new glossary from the wiki', () => {
     const misa = view.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Misa Amara' }) });
     await expect(misa).toContainText('Misa, Second Vessa');
     await expect(misa).toContainText('454 times in 26 episodes');
+    await expect(misa).toContainText(
+      'Main character, female. A singer from Neon Harbor who follows Kiro everywhere.',
+    );
     await expect(misa.getByRole('link')).toHaveAttribute('href', 'https://neon.fandom.com/wiki/Misa_Amara');
 
     const word = view.getByRole('group', { name: 'Gehhen' });

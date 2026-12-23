@@ -59,6 +59,22 @@ query ($id: Int, $page: Int) {
 }
 """
 
+PEOPLE_QUERY = """
+query ($id: Int, $page: Int) {
+  Media(id: $id, type: ANIME) {
+    characters(perPage: 50, page: $page, sort: [ROLE, RELEVANCE]) {
+      pageInfo { hasNextPage }
+      edges { role node { name { full alternative } gender description } }
+    }
+  }
+}
+"""
+WHO_MAX = 160  # characters of the line that says who somebody is
+_SPOILER = re.compile(r"~!.*?(?:!~|\Z)", re.S)
+_FACT = re.compile(r"^\s*(?:__|\*\*)[^\n]*?:\s*(?:__|\*\*)[^\n]*$", re.M)  # "__Height:__ 171 cm"
+_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+_ABBREVIATION = re.compile(r"\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|Lt|Col|Gen|Prof|No|vs)\.$")
+
 _YEAR_SUFFIX = re.compile(r"[\s(\[{]+(?:19|20)\d\d[\])}]?\s*$")
 _TVDB_TAG = re.compile(r"[\s(\[{]+(?:tvdbid|tvdb)[-: ]*\d+[\])}]?\s*$", re.I)
 _NOT_ALNUM = re.compile(r"[^0-9a-z]+")
@@ -265,6 +281,54 @@ def fetch_cast(media_id: int, ttl: int | None = None) -> tuple[dict, str]:
         }
         _store(media_id, entry)
     return entry, "cache" if entry.get("characters") else "empty"
+
+
+def who(description: str | None) -> str:
+    """The first sentence of a character's description, without spoilers, links or fact lines; "" when none is left."""
+    text = _LINK.sub(r"\1", _FACT.sub("", _SPOILER.sub("", description or "")))
+    text = " ".join(re.sub(r"[_*~`#<>]+|\bimg\d*\(\S*\)", " ", text).split())
+    line = ""
+    for part in re.split(r"(?<=[.!?])\s+", text):
+        line = f"{line} {part}".strip()
+        if not _ABBREVIATION.search(line):
+            break
+    if len(line) > WHO_MAX:
+        line = line[:WHO_MAX].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+    return line
+
+
+def people(media_id: int) -> list[dict]:
+    """[{name, also, role, gender, who}] of the show's characters, the most important first, or [] without an answer.
+    Names AniList marks as spoilers are not asked for."""
+    if not media_id:
+        return []
+    found: list[dict] = []
+    try:
+        for page in range(1, CAST_CAP // 50 + 1):
+            chars = ((_graphql(PEOPLE_QUERY, {"id": int(media_id), "page": page}) or {}).get("Media") or {}).get(
+                "characters"
+            ) or {}
+            for e in chars.get("edges") or []:
+                node = e.get("node") or {}
+                name = node.get("name") or {}
+                if not name.get("full"):
+                    continue
+                # "Okarun (オカルン)": the part a subtitle can write
+                also = [a.split("(")[0].strip() for a in name.get("alternative") or [] if a]
+                found.append(
+                    {
+                        "name": name["full"],
+                        "also": [a for a in dict.fromkeys(also) if len(a) > 2 and a.isascii() and a != name["full"]],
+                        "role": "main" if e.get("role") == "MAIN" else "side",
+                        "gender": (node.get("gender") or "").lower(),
+                        "who": who(node.get("description")),
+                    }
+                )
+            if not (chars.get("pageInfo") or {}).get("hasNextPage"):
+                break
+    except Exception:  # noqa: BLE001 -- a refinement: the wiki's entries stand without it
+        return []
+    return found
 
 
 def universe(

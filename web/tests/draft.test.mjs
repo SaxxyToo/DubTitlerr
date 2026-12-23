@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fold, heardKey, mishearings, pageUrl, usage } from '../src/lib/draft.js';
+import { about, fold, heardKey, mishearings, pageUrl, usage } from '../src/lib/draft.js';
 
 test('fold gives the key the server stores a decision under', () => {
   assert.equal(fold('Übbel'), 'ubbel');
@@ -19,4 +19,14 @@ test('mishearings lists the most frequent first, and usage reads as words', () =
   assert.deepEqual(mishearings(entries).map((m) => m.heard), ['Z', 'A', 'B']);
   assert.equal(usage({ used: 1, episodes: 1 }), 'once in 1 episode');
   assert.equal(usage({ used: 1204, episodes: 26 }), '1,204 times in 26 episodes');
+});
+
+test('who a character is reads as one line, and says nothing when nothing is known', () => {
+  assert.equal(
+    about({ role: 'main', gender: 'female', who: 'A rower from the harbor.' }),
+    'Main character, female. A rower from the harbor.',
+  );
+  assert.equal(about({ who: 'A rower.' }), 'A rower.');
+  assert.equal(about({ role: 'side' }), 'Side character.');
+  assert.equal(about({ name: 'Cole', kind: 'place' }), '');
 });

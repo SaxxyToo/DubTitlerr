@@ -300,3 +300,40 @@ def test_a_second_rate_limit_is_reported_not_retried_forever(monkeypatch):
     monkeypatch.setattr(at, "RETRY_PAUSE", 0)
     with pytest.raises(urllib.error.HTTPError):
         REAL_GRAPHQL(at.ONE_MEDIA_QUERY, {"id": 7})
+
+
+@pytest.mark.parametrize(
+    "text, line",
+    [
+        ("A rower from the harbor. She is loud.", "A rower from the harbor."),
+        ("__Height:__ 171 cm\n\n[Vessa](https://x/1)'s sister.", "Vessa's sister."),
+        ("Dr. Vale runs the harbor. More.", "Dr. Vale runs the harbor."),
+        ("~!She dies.!~ A rower.", "A rower."),
+        ("A rower. ~!Who is never closed", "A rower."),
+        ("~!Only a spoiler!~", ""),
+        (None, ""),
+    ],
+)
+def test_who_is_the_first_sentence_without_spoilers_links_or_facts(text, line):
+    assert at.who(text) == line
+
+
+def test_a_long_line_is_cut_between_words():
+    line = at.who("word " * 100)
+    assert len(line) <= at.WHO_MAX + 1 and line.endswith("word…")
+
+
+def test_people_have_their_other_names_as_a_subtitle_writes_them(monkeypatch):
+    node = {
+        "name": {"full": "Korrin Vale", "alternative": ["Rook (\u30eb)", "\u30b3\u30ea\u30f3", "Al"]},
+        "gender": "Female",
+        "description": "A rower.",
+    }
+    chars = {
+        "pageInfo": {"hasNextPage": False},
+        "edges": [{"role": "MAIN", "node": node}, {"role": "BACKGROUND", "node": {"name": {}}}],
+    }
+    monkeypatch.setattr(at, "_graphql", lambda query, variables: {"Media": {"characters": chars}})
+    assert at.people(7) == [{"name": "Korrin Vale", "also": ["Rook"], "role": "main", "gender": "female", "who": "A rower."}]
+    monkeypatch.setattr(at, "_graphql", lambda *a: (_ for _ in ()).throw(OSError("down")))
+    assert at.people(7) == [] == at.people(0)
