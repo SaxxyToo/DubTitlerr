@@ -101,6 +101,7 @@ _TRAILING = "\"'”’)]}*"
 _ASS_TAG = re.compile(r"\{[^}]*\}")
 _LINE_BREAK = re.compile(r"(?:\\N|\\n|\n)")
 _TURN = re.compile(r"^\s*-\s+")
+_ANY_DASH = re.compile(r"^[-\u2010-\u2015\s]+(?=\S)")
 _ALNUM = re.compile(r"[^0-9A-Za-z\u00C0-\u024F]+")
 
 
@@ -374,7 +375,9 @@ def relayout(original: str, restored: str) -> str | None:
             at += 1
             if got >= n:
                 break
-        out.append(("- " if marked else "") + " ".join(line))
+        said = " ".join(line)
+        # the model may write the speaker's dash its own way: one dash a speaker, and it is ours
+        out.append("- " + _ANY_DASH.sub("", said) if marked else said)
     if at != len(toks):
         return None
     if max((len(ln) for ln in out), default=0) > presentation.MAX_LINE and not any(marked for marked, _n in groups):
