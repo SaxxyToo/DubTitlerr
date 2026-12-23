@@ -113,7 +113,7 @@ wait_for_window() {
 }
 
 # The per-show prep both the sweep and a drained run request run before GENERATE, so the two cannot drift:
-# MINE, ACQUIRE, VERIFY. (Mux is not here: gen_loop never muxes, merge_pass.sh does that.)
+# the show's glossary. (Mux is not here: gen_loop never muxes, merge_pass.sh does that.)
 # Results come back in globals (POSIX sh has no `local`, and a $(...) call would lose them): _prep_gloss is the glossary
 # path, or "" when the show has none; _prep_stopped is 1 when a soft stop arrived before a step began. The function never
 # exits itself: the sweep exits, a request requeues. Its own variables are _ps_-prefixed so they cannot clobber the
@@ -134,117 +134,22 @@ prep_show() {
 	_ps_show="$1"
 	_prep_stopped=0
 	_prep_gloss=""
-	# ADDITIVE dictionary: load the show's existing glossary + mine its NEW episodes'
-	# embedded subs for new proper nouns, appending them (never rebuilds). Runs before
-	# generate so the grown dictionary applies to the episodes about to be transcribed.
-	# Each prep step can run for many minutes (ACQUIRE up to 30, VERIFY up to 20): a stop
-	# that arrives during one show's prep must not wait for the rest of it.
-	if stop_requested; then
-		echo "gen_loop: soft stop, not starting MINE on $_ps_show"
-		_prep_stopped=1
-		return 0
-	fi
-	_ps_props_before=$(python3 -m dubtitlerr.glossary.approval count "$GLOSS_DIR/$_ps_show.json" </dev/null 2>/dev/null || echo 0)
-	heartbeat_note show --name "$_ps_show" # prep can take an hour: name the show, and report between its steps
-	echo "#### MINE $_ps_show $(date)"
-	# $2: a request's episode filter, so MINE reads only the episodes the run is about (empty in
-	# the library sweep, which mines every new episode).
-	GLOSSARY_DIR="$GLOSS_DIR" GENERATE_ONLY_RE="${2:-}" python3 -m dubtitlerr.glossary.mine_glossary "$ANIME/$_ps_show" </dev/null 2>&1 || echo "  mine failed (continuing)"
-	# A release with no English subtitles gives the miner nothing, and a show with no glossary would be
-	# held with nothing to approve (#450): give it an empty one.
-	[ -f "$GLOSS_DIR/$_ps_show.json" ] || python3 -m dubtitlerr.glossary.approval ensure "$GLOSS_DIR/$_ps_show.json" </dev/null 2>&1 || true
-	# Acquire names the miner cannot reach: releases with no embedded fansub track leave the
-	# glossary empty for that stretch of the show. Wiki-owned canonicals only. It always
-	# runs; what it finds waits for a person (#450).
-	# Failure-swallowed so it can never stall a sweep.
-	if [ -f "$GLOSS_DIR/$_ps_show.json" ]; then
-		if stop_requested; then
-			echo "gen_loop: soft stop, not starting ACQUIRE on $_ps_show"
-			_prep_stopped=1
-			return 0
-		fi
-		heartbeat_note ping
-		echo "#### ACQUIRE $_ps_show $(date)"
-		# acquire_cache only memoises escalate()'s LLM adjudication now, never a
-		# proposal's final verdict, so a dry run and a later --apply run always
-		# propose the same terms. The bug
-		# this replaced (a dry run's cached verdict used to fold into `settled` and skip
-		# the term on every later run, suppressing 22 apply, 1,654 known and 10,708 flag
-		# verdicts -- that last group being review-queue entries that would never have
-		# surfaced for a human).
-		# 600s was also an incremental-era number; a first full acquisition pass over 463
-		# episodes exceeded it and was killed mid-harvest on 2026-08-21.
-		timeout "${ACQUIRE_TIMEOUT:-1800}" python3 -m dubtitlerr.glossary.glossary_acquire \
-			"$GLOSS_DIR/$_ps_show.json" "$ANIME/$_ps_show" \
-			--apply </dev/null 2>&1 || echo "  acquire skipped (continuing)"
-	fi
+	# A show's own file holds its settings and what a person accepted. A new show gets an empty one.
 	_ps_gloss="$GLOSS_DIR/$_ps_show.json"
+	[ -f "$_ps_gloss" ] || python3 -m dubtitlerr.glossary.approval ensure "$_ps_gloss" </dev/null 2>&1 || true
 	[ -f "$_ps_gloss" ] || _ps_gloss=""
-	# wiki-verify the (mined/updated) glossary: canonical, dub-preferred spellings. Incremental +
-	# cached, and timeout-bounded + failure-swallowed so a slow/down wiki never stalls the sweep.
+	# Its glossary: from the wiki's lists, or AniList's cast without a wiki, and what its episodes say (#537, #645).
+	# Each video's subtitles are read once and kept, so a timeout loses nothing.
 	if [ -n "$_ps_gloss" ]; then
 		if stop_requested; then
-			echo "gen_loop: soft stop, not starting VERIFY on $_ps_show"
+			echo "gen_loop: soft stop, not starting GLOSSARY on $_ps_show"
 			_prep_stopped=1
 			return 0
 		fi
-		heartbeat_note ping
-		echo "#### VERIFY $_ps_show $(date)"
-		# 300s was sized for INCREMENTAL verification -- pending_terms() skips anything
-		# already in `verified`, so a steady-state run adjudicates a handful of terms. A
-		# full re-adjudication (after `verified` is cleared, as on 2026-08-21) is 121 terms
-		# for One Pace and hit the wall at exactly 300s. `timeout` returns 124; anything
-		# else is a real failure, and collapsing the two into one "skipped" line is how a
-		# stage that never once completed still looked like a normal sweep.
-		# `&& rc=0 || rc=$?` (the generate.py pattern; rc is reassigned before every other use, so sharing the name is safe) so a `timeout`-killed
-		# verify -- exit 124 -- does not trip `set -e` and exit the container before the
-		# rc-classified message below ever runs. Verified on a deployment 2026-09-05: every restart
-		# over the prior 14h exited with code 124, journal-confirmed, with VERIFY_TIMEOUT
-		# (1200s) firing on One Pace within ~2s of the restart in every measured instance.
-		timeout "${VERIFY_TIMEOUT:-1200}" python3 -m dubtitlerr.glossary.glossary_verify "$_ps_gloss" </dev/null 2>&1 && rc=0 || rc=$?
-		[ "$rc" -eq 0 ] || { [ "$rc" -eq 124 ] &&
-			echo "  verify TIMED OUT after ${VERIFY_TIMEOUT:-1200}s (continuing; terms stay unverified)" ||
-			echo "  verify failed rc=$rc (continuing)"; }
-	fi
-	# Draft the show's glossary from its wiki's own lists (#537). A draft for a person to look at on the Glossary page:
-	# the pipeline uses what was approved there, not this draft. Each video's subtitles are read once and kept, so a timeout loses nothing.
-	if [ -n "$_ps_gloss" ]; then
-		if stop_requested; then
-			echo "gen_loop: soft stop, not starting WIKI DRAFT on $_ps_show"
-			_prep_stopped=1
-			return 0
-		fi
-		heartbeat_note ping
-		echo "#### WIKI DRAFT $_ps_show $(date)"
+		heartbeat_note show --name "$_ps_show" # a first read of a long show takes minutes: name it
+		echo "#### GLOSSARY $_ps_show $(date)"
 		timeout 1800 python3 -m dubtitlerr.glossary.wiki_build "$_ps_gloss" "$ANIME/$_ps_show" </dev/null 2>&1 ||
-			echo "  wiki draft stopped early (continuing; the next sweep resumes)"
-	fi
-	# Names-hygiene report (P24): names x flagged x the wiki cache VERIFY just refreshed. It lists names that look like
-	# junk (guard-classified, or a capitalised ordinary word with no exact wiki page) and changes nothing: only a person
-	# removes an entry (#450). `glossary_audit --fix` by hand still removes them. Failure-swallowed like every prep step.
-	if [ -n "$_ps_gloss" ]; then
-		if stop_requested; then
-			echo "gen_loop: soft stop, not starting GLOSSARY AUDIT on $_ps_show"
-			_prep_stopped=1
-			return 0
-		fi
-		heartbeat_note ping
-		echo "#### GLOSSARY AUDIT $_ps_show $(date)"
-		audit_rc=0
-		timeout "${AUDIT_TIMEOUT:-300}" python3 -m dubtitlerr.glossary.glossary_audit "$_ps_gloss" </dev/null 2>&1 || audit_rc=$?
-		if [ "$audit_rc" -eq 0 ]; then
-			echo "  names hygiene: clean"
-		elif [ "$audit_rc" -eq 1 ]; then
-			echo "  names hygiene: likely junk listed above; delete it on the Glossary page"
-		elif [ "$audit_rc" -eq 124 ]; then
-			echo "  audit TIMED OUT after ${AUDIT_TIMEOUT:-300}s (continuing)"
-		else
-			echo "  audit failed rc=$audit_rc (continuing)"
-		fi
-	fi
-	# #450: tell the owner when this prep left new names waiting for approval. Counted from before MINE, so one notice covers the whole prep.
-	if [ -f "$GLOSS_DIR/$_ps_show.json" ]; then
-		python3 -m dubtitlerr.glossary.approval notify "$GLOSS_DIR/$_ps_show.json" "${_ps_props_before:-0}" </dev/null 2>&1 || true
+			echo "  glossary build stopped early (continuing; the next sweep resumes)"
 	fi
 	_prep_gloss="$_ps_gloss"
 	return 0
@@ -497,8 +402,6 @@ while :; do
 	else
 		heartbeat_note sweep-end --root "$ANIME" --shows "$sweep_shows" --failed "$sweep_failed"
 	fi
-	# One notice for every show that still waits for its first approval; each show is announced once.
-	python3 -m dubtitlerr.glossary.approval waiting "$GLOSS_DIR" </dev/null 2>&1 || true
 	echo "==== SWEEP COMPLETE — idle ${RESCAN_INTERVAL:-21600}s $(date) ===="
 	notify_send --event sweep.completed --loop generate \
 		--summary "sweep complete: $sweep_shows show(s), $sweep_failed failed, $sweep_review_pending review item(s) pending" \

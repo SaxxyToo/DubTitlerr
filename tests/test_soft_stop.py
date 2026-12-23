@@ -17,12 +17,6 @@ import pytest
 from dubtitlerr.core import common
 
 
-@pytest.fixture(autouse=True)
-def approved_glossary(monkeypatch):
-    """These runs have no glossary file; the approval hold (#450) has its own tests."""
-    monkeypatch.setattr(generate.approval, "held", lambda path: "")
-
-
 def _stub_faster_whisper():
     """generate.py imports faster_whisper at module scope; it only exists in the CUDA image."""
     if "faster_whisper" in sys.modules:
@@ -375,9 +369,7 @@ def _gen_loop_run(tmp_path, stop_after=None):
         (app / "dubtitlerr" / pkg).mkdir(parents=True, exist_ok=True)
         (app / "dubtitlerr" / pkg / "__init__.py").write_text("")
     for name, pkg, script in (
-        ("mine", "glossary", "mine_glossary.py"),
-        ("acquire", "glossary", "glossary_acquire.py"),
-        ("verify", "glossary", "glossary_verify.py"),
+        ("glossary", "glossary", "wiki_build.py"),
         ("generate", "pipeline", "generate.py"),
     ):
         (app / "dubtitlerr" / pkg / script).write_text(_STUB_PY.format(name=name))
@@ -406,22 +398,10 @@ def _gen_loop_run(tmp_path, stop_after=None):
     return res, log.read_text().split("\n")[:-1]
 
 
-def test_stop_during_mine_skips_acquire_verify_generate_and_the_next_show(tmp_path):
-    res, calls = _gen_loop_run(tmp_path, stop_after="mine:Show1")
+def test_stop_while_the_glossary_is_built_skips_generate_and_the_next_show(tmp_path):
+    res, calls = _gen_loop_run(tmp_path, stop_after="glossary:Show1")
     assert res.returncode == 0, (res.stdout, res.stderr)
-    assert calls == ["mine Show1"], calls
-
-
-def test_stop_during_acquire_skips_verify_and_generate(tmp_path):
-    res, calls = _gen_loop_run(tmp_path, stop_after="acquire:Show1")
-    assert res.returncode == 0, (res.stdout, res.stderr)
-    assert calls == ["mine Show1", "acquire Show1"], calls
-
-
-def test_stop_during_verify_skips_generate(tmp_path):
-    res, calls = _gen_loop_run(tmp_path, stop_after="verify:Show1")
-    assert res.returncode == 0, (res.stdout, res.stderr)
-    assert calls == ["mine Show1", "acquire Show1", "verify Show1"], calls
+    assert calls == ["glossary Show1"], calls
 
 
 def test_gen_loop_without_a_stop_runs_the_whole_sequence_for_both_shows(tmp_path):
@@ -429,13 +409,9 @@ def test_gen_loop_without_a_stop_runs_the_whole_sequence_for_both_shows(tmp_path
     res, calls = _gen_loop_run(tmp_path, stop_after="generate:Show2")
     assert res.returncode == 0, (res.stdout, res.stderr)
     assert calls == [
-        "mine Show1",
-        "acquire Show1",
-        "verify Show1",
+        "glossary Show1",
         "generate Show1",
-        "mine Show2",
-        "acquire Show2",
-        "verify Show2",
+        "glossary Show2",
         "generate Show2",
     ], calls
 

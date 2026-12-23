@@ -182,7 +182,8 @@ def new_view(path: str, cfg: dict | None = None) -> dict | None:
     if cfg is None:
         with open(path, encoding="utf-8") as f:
             cfg = json.load(f)
-    return draft.view(found[1], reset_state.clean_glossary(cfg)[0])
+    view = draft.view(found[1], reset_state.clean_glossary(cfg)[0])
+    return {**view, "wiki": found[1]["wiki"]} if found[1].get("wiki") and not cfg.get("wiki") else view
 
 
 def read(path: str) -> dict:

@@ -43,7 +43,7 @@ def _run_loop(tmp_path, sweep, with_order=True, **extra):
     # The loop reports at pass boundaries through the notify CLI. notify must import from this
     # pysubs2-free skeleton: a module-scope common/pysubs2 import here would fail every test.
     shutil.copy(REPO / "dubtitlerr" / "core" / "notify.py", app / "dubtitlerr" / "core" / "notify.py")
-    (app / "dubtitlerr" / "glossary" / "mine_glossary.py").write_text("")
+    (app / "dubtitlerr" / "glossary" / "wiki_build.py").write_text("")
     (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(_STUB_GENERATE)
     (app / "dubtitlerr" / "pipeline" / "watch_queue.py").write_text(
         "import os; open(os.environ['CALLLOG'] + '.watch', 'w').close()\n"

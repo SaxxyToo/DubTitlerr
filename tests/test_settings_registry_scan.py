@@ -131,7 +131,7 @@ def test_every_env_read_is_in_the_registry():
 
 def test_the_scan_finds_reads_in_python_and_shell():
     reads = scan()
-    assert {"WHISPER_BEAM_SIZE", "MINE_MIN_COUNT", "ACQUIRE_TIMEOUT", "REVIEW_PORT", "MERGE_INTERVAL"} <= reads
+    assert {"WHISPER_BEAM_SIZE", "MINE_MIN_COUNT", "RESCAN_INTERVAL", "REVIEW_PORT", "MERGE_INTERVAL"} <= reads
 
 
 def test_non_settings_are_not_also_registry_keys():

@@ -26,7 +26,7 @@ follows the newest release, never `main`. A locally date-suffixed tag
 
 | Loop     | Script             | Cadence                                   | Work                                              |
 | -------- | ------------------ | ----------------------------------------- | ------------------------------------------------- |
-| Generate | `gen_loop.sh`      | continuous, then `RESCAN_INTERVAL` idle   | GPU: mine, acquire, verify, transcribe            |
+| Generate | `gen_loop.sh`      | continuous, then `RESCAN_INTERVAL` idle   | GPU: build the glossary, transcribe               |
 | Merge    | `merge_pass.sh`    | every `MERGE_INTERVAL`                    | CPU + LLM: repair, merge signs, mux, Plex refresh |
 | Review   | `dubtitlerr/review/review_server.py` | restarts after `REVIEW_RESTART` s on exit | HTTP review UI                                    |
 
@@ -62,7 +62,7 @@ run then does is decided by the persisted processing state (below), not by a har
 `-t` above your longest single unit of work. Inside the glossary steps, `mine_glossary.py`,
 `glossary_acquire.py` and `glossary_verify.py` also check the flag between episodes, terms and
 escalation pairs. Releases up to 0.2.2 check it only before a glossary step starts, so an
-acquire step runs to its end or to `ACQUIRE_TIMEOUT`.
+glossary build runs to its end, 30 minutes at most.
 
 The container runs as **root** so the pipeline can chown into a bind-mounted media tree:
 `python3 -m dubtitlerr.pipeline.generate` writes each sidecar as `MEDIA_UID:MEDIA_GID`, and
@@ -1071,6 +1071,9 @@ than "done, 12 delivered".
 
 ### Glossary mining, acquisition and verification
 
+> **No longer part of a sweep (#645).** Mining, acquisition, verification and the names audit are being removed.
+> A show's glossary is built from its wiki instead: see *The new glossary, drafted from the wiki* below.
+
 | Var                  | Default                            | Meaning                                                                                                  |
 | -------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `MINE_MIN_COUNT`     | `3`                                | Occurrences before a mined term is kept                                                                  |
@@ -1088,7 +1091,7 @@ than "done, 12 delivered".
 
 #### The new glossary, drafted from the wiki
 
-After verify, each sweep drafts a second glossary from the wiki's own lists of characters, places,
+Each sweep builds the show's glossary from the wiki's own lists of characters, places,
 groups and terms (`glossary/wiki_build.py`). It keeps the pages the translation subtitles mention, and
 adds two kinds of question: names the wiki does not list, and words the speech model may have misheard.
 The **Glossary** page shows it under **Open new glossary**.

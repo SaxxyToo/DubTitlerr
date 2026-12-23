@@ -57,6 +57,7 @@ export function mishearings(entries) {
  * @returns {string}
  */
 export function usage(entry) {
+  if (!entry.used) return 'not said so far';
   const times = entry.used === 1 ? 'once' : `${entry.used.toLocaleString('en-US')} times`;
   return `${times} in ${entry.episodes} ${entry.episodes === 1 ? 'episode' : 'episodes'}`;
 }

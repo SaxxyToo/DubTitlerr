@@ -651,6 +651,17 @@ test.describe('new glossary from the wiki', () => {
     await expect(view.getByRole('link', { name: 'Misa Amara' })).toHaveCount(0);
   });
 
+  test('adds a name by hand', async ({ page }) => {
+    const posted = await withDraft(page);
+    const view = page.getByRole('region', { name: 'New glossary' });
+    await expect(view.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+    await view.getByLabel('Name to add').fill('  Tolly Marsh ');
+    await view.getByLabel('What it is').selectOption('place');
+    await view.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(view.getByLabel('Name to add')).toHaveValue('');
+    expect(posted[0]).toMatchObject({ add: 'Tolly Marsh', kind: 'place', expected_version: 'v0' });
+  });
+
   test('is in use without an approval', async ({ page }) => {
     await withDraft(page);
     const view = page.getByRole('region', { name: 'New glossary' });

@@ -625,11 +625,24 @@ def test_a_show_nobody_knows_still_gets_its_words_to_decide(no_wiki, monkeypatch
     assert kinds["Korrin"] == "undecided"
 
 
-def test_a_wiki_that_is_only_busy_changes_nothing(no_wiki, monkeypatch):
+def test_while_the_wiki_is_only_busy_a_new_show_starts_with_its_cast_and_an_old_one_keeps_what_it_has(no_wiki, monkeypatch):
     gloss, media, _read, _season = no_wiki
     monkeypatch.setattr(wiki_build.wiki_discover, "unsettled", lambda title: True)
+    assert wiki_build.run(gloss, media)["character"] == 1, "a show never waits for its wiki"
+    before = open(wiki_build.draft_path(gloss)).read()
     assert "did not end" in wiki_build.run(gloss, media)["note"]
-    assert not os.path.exists(wiki_build.draft_path(gloss))
+    assert open(wiki_build.draft_path(gloss)).read() == before
+
+
+def test_the_wiki_found_once_is_not_looked_for_again(show, monkeypatch):
+    gloss, media, _read, _season = show
+    asked = []
+    monkeypatch.setattr(
+        wiki_build.glossary_verify, "resolve_wiki", lambda title, saved: asked.append(saved) or "https://x/api.php"
+    )
+    wiki_build.run(gloss, media)
+    wiki_build.run(gloss, media)
+    assert asked[1] == "https://x/api.php"
 
 
 def test_a_glossary_from_the_wiki_is_not_replaced_when_the_wiki_is_gone(show, monkeypatch):

@@ -29,7 +29,7 @@ def _run_gen_loop(tmp_path, require_eng):
         (app / "dubtitlerr" / pkg).mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO / "dubtitlerr" / pkg / "__init__.py", app / "dubtitlerr" / pkg / "__init__.py")
     (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(STUB_GENERATE)
-    (app / "dubtitlerr" / "glossary" / "mine_glossary.py").write_text("")
+    (app / "dubtitlerr" / "glossary" / "wiki_build.py").write_text("")
     anime = tmp_path / "anime"
     (anime / "Show").mkdir(parents=True)
     order = tmp_path / "order.txt"

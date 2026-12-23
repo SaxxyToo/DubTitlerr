@@ -3,6 +3,7 @@ transcription hold, the audit gate and the proposal notice. GLOSSARY_DIR is alwa
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -106,67 +107,27 @@ def test_approve_refuses_a_stale_version(gdir):
     assert status == 409
 
 
-def test_withdraw_puts_the_show_back_on_hold(gdir):
+def test_an_approval_can_be_withdrawn(gdir):
     cfg = proposal_glossary()
     cfg["approval"] = {"state": "approved", "at": "t", "by": "user:owner"}
     p = _put(gdir, cfg)
-    assert approval.held(str(p)) == ""
     status, _ = review_glossary.handle(
         "POST", "/api/glossary", {"show": SHOW, "op": "withdraw", "expected_version": _version(p)}, role="admin"
     )
     assert status == 200
-    assert approval.held(str(p))
-
-
-def test_a_show_is_held_until_its_glossary_exists_and_is_approved(gdir, tmp_path):
-    assert approval.held(str(_put(gdir, proposal_glossary())))
-    assert approval.held(str(tmp_path / "missing.json"))
+    assert json.loads(p.read_text())["approval"]["state"] == "withdrawn"
 
 
 def test_a_show_without_subtitles_gets_an_empty_glossary_it_can_be_approved_with(gdir):
-    """Nothing to mine means no file, and no file meant held for good with nothing on the page to approve."""
+    """The file holds the show's settings and what a person accepts, so every show has one."""
     p = gdir / f"{SHOW}.json"
     assert approval.main(["ensure", str(p)]) == 0
     assert review_glossary.list_shows() == [SHOW] and approval.is_starter(json.loads(p.read_text()))
     body = {"show": SHOW, "op": "approve", "expected_version": _version(p)}
     assert review_glossary.handle("POST", "/api/glossary", body, role="admin")[0] == 200
-    assert approval.held(str(p)) == ""
     before = p.read_bytes()
     approval.main(["ensure", str(p)])  # an existing file is never touched
     assert p.read_bytes() == before
-
-
-def test_the_owner_is_told_once_which_shows_wait(gdir, monkeypatch):
-    from dubtitlerr.core import notify
-
-    sent = []
-    monkeypatch.setattr(notify, "emit", lambda event, summary, **kw: sent.append((event, kw["detail"]["shows"])) or [])
-    for show, extra in (
-        ("Fern", {}),
-        ("Stark", {}),
-        ("Done", {"approval": {"state": "approved"}}),
-        ("Off", {"approval": {"state": "withdrawn"}}),
-    ):
-        (gdir / f"{show}.json").write_text(json.dumps({"show": show, "names": ["A"], **extra}), encoding="utf-8")
-    (gdir / "Fern.lastrun.json").write_text("{}")
-    approval.main(["waiting", str(gdir)])
-    approval.main(["waiting", str(gdir)])
-    assert sent == [("review.pending", ["Fern", "Stark"])]
-    assert approval.held(str(gdir / "Fern.json"))
-
-
-def test_count_and_notify_report_new_proposals(gdir, monkeypatch, capsys):
-    p = _put(gdir, proposal_glossary())
-    assert approval.main(["count", str(p)]) == 0
-    assert capsys.readouterr().out.strip() == "2"
-    sent = []
-    from dubtitlerr.core import notify
-
-    monkeypatch.setattr(notify, "emit", lambda event, summary, **kw: sent.append((event, kw["counts"])) or [])
-    approval.main(["notify", str(p), "2"])
-    assert sent == []
-    approval.main(["notify", str(p), "0"])
-    assert sent == [("review.pending", {"glossary_proposals": 2, "new": 2})]
 
 
 def test_the_sweeps_audit_changes_nothing(gdir, monkeypatch):
@@ -180,9 +141,7 @@ def test_the_sweeps_audit_changes_nothing(gdir, monkeypatch):
     assert p.read_bytes() == before
 
 
-def test_the_loop_gives_every_show_a_glossary_and_announces_what_waits():
+def test_the_sweep_gives_every_show_a_file_then_builds_its_glossary_and_runs_nothing_else():
     text = (Path(__file__).resolve().parent.parent / "gen_loop.sh").read_text(encoding="utf-8")
-    mine, ensure = text.index("dubtitlerr.glossary.mine_glossary"), text.index("dubtitlerr.glossary.approval ensure")
-    acquire = text.index("dubtitlerr.glossary.glossary_acquire")
-    assert mine < ensure < acquire, "after the miner, which may write the real first glossary; before the steps that need a file"
-    assert text.index("dubtitlerr.glossary.approval waiting") < text.index("==== SWEEP COMPLETE")
+    assert text.index("dubtitlerr.glossary.approval ensure") < text.index("dubtitlerr.glossary.wiki_build")
+    assert sorted(set(re.findall(r"dubtitlerr\.glossary\.(\w+)", text))) == ["approval", "wiki_build"]
