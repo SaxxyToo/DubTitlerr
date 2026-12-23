@@ -55,7 +55,7 @@ Add these after the image name.
 | Option | Default | What it does |
 | --- | --- | --- |
 | `--batch` | `4` | Chunks transcribed at once. `1` saves about 400 MB of graphics memory at almost the same speed. |
-| `--model` | `large-v3-turbo` | Any faster-whisper model. Only turbo has been measured from start to finish. |
+| `--model` | `large-v3-turbo` | Any faster-whisper model. A bigger one did not give better finished subtitles. |
 | `--compute-type` | `int8_float16` | Number format. Use `int8` without a graphics card, or if an older card refuses the default. |
 | `--device` | `cuda` | `cpu` runs without a graphics card. |
 

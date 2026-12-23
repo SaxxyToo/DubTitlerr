@@ -16,15 +16,14 @@ computer runs the same models:
 
 **Turbo is the choice for almost everyone.** It is about as accurate without a graphics card as with one (5.85% and
 6.01% word error on the same six episodes); only the speed changes. The times are for a 24-minute episode on an RTX 5060, and on 8 threads of an i5-14400F. A small
-NAS processor will be slower. Only turbo has been measured in finished subtitles, after repair.
+NAS processor will be slower. Turbo and `large-v3` have been measured in finished subtitles, after repair.
 
 **Short on card memory?** Use the separate server with `--batch 1`. Turbo then peaks at 2.5 GB instead of 2.9 GB, at nearly
 the same speed and with the same result.
 
-**Have 5 GB or more free on the card?** `large-v3` makes fewer mistakes than turbo, before repair: set the model to
-`whisperx-large-v3`. The built-in one then works in smaller batches; start a separate server with `--batch 2`. It needs 4.6 GB and about 30 seconds an episode. At the default batch of 4 it ran out of
-memory on an 8 GB card that a desktop was also using. Finished subtitles have not been compared yet, so turbo stays the
-default.
+**A bigger card does not need a bigger model.** `large-v3` makes fewer mistakes than turbo before repair, but the finished
+subtitles are not measurably better (5.66% against 5.79% word error on 64 episodes, 86.6% against 86.3% of names right). It needs
+4.6 GB instead of 2.9 GB, takes about twice as long, and one of its 66 episodes was held back for missing lines.
 
 **An older NVIDIA card** may not support the default number format. Use the separate server with `--compute-type int8`. On the test card it
 gave the same accuracy and memory use; it was not tried on an older one.
@@ -44,6 +43,9 @@ All ran in WhisperX with each show's names in the prompt. Lower word error is be
 
 `large-v3` against turbo: -0.57 points of word error, 95% interval -0.88 to -0.30, better in 51 of 65 episodes. It
 misses as many words as turbo, but gets more of the others right.
+
+**After repair, on 64 episodes, that lead is gone:** -0.13 points, 95% interval -0.32 to +0.04. Counted over whole episodes, `large-v3`
+is worse (7.46% against 5.99%).
 
 `medium.en` is level with turbo: the difference is -0.05 points, with a 95% interval of -0.40 to +0.32. It needs
 about 1 GB more, so there is no reason to pick it.
