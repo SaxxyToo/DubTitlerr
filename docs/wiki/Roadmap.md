@@ -13,17 +13,25 @@ Last checked on 2026-12-22, for v0.9.0.
 The aim is subtitles as good as official dub captions. Current scores and targets are in the
 [plan](../PLAN.md#1-goals-and-scoreboard).
 
+- **Measure v0.9.0 from start to finish** and compare it with the original project
+  ([#610](https://github.com/SaxxyToo/DubTitlerr/issues/610)). The scores in the README are from before
+  speech-to-text was built in.
 - **Prove it on real shows** ([#450](https://github.com/SaxxyToo/DubTitlerr/issues/450)). Rebuild a few
   seasons from a clean start and compare them with the old subtitles. The rest of the library follows
   only if no show gets worse.
 - **Get more names right** ([#339](https://github.com/SaxxyToo/DubTitlerr/issues/339),
   [#517](https://github.com/SaxxyToo/DubTitlerr/issues/517),
   [#466](https://github.com/SaxxyToo/DubTitlerr/issues/466)). Names are the weakest score. Work covers
-  names missing from a show's list and names the speech model mishears.
+  names missing from a show's list and names the speech model mishears. New glossaries are built from the
+  wiki's own lists ([#537](https://github.com/SaxxyToo/DubTitlerr/issues/537)).
 - **Miss fewer words** ([#527](https://github.com/SaxxyToo/DubTitlerr/issues/527)). Speech-to-text is now built in and
-  makes fewer mistakes. It still leaves out about 3 words in 100.
+  makes fewer mistakes. It still leaves out about 3 words in 100. The next test listens again only where
+  it wrote nothing but the translated subtitles have a line.
 - **Stop signs covering dialogue** ([#454](https://github.com/SaxxyToo/DubTitlerr/issues/454)) when the
   original typeset signs are merged.
+- **Fix what the code reviews found** ([#557](https://github.com/SaxxyToo/DubTitlerr/issues/557),
+  [#577](https://github.com/SaxxyToo/DubTitlerr/issues/577),
+  [#619](https://github.com/SaxxyToo/DubTitlerr/issues/619)).
 
 ---
 
@@ -42,6 +50,9 @@ Starts after the current work. These are not in a fixed order.
   timing or line breaks on the review page instead of running the episode again.
 - **Better run queue.** Run a finished show again from the Runs page, remove a waiting request, and
   request several seasons at once.
+- **See why an episode was held** ([#560](https://github.com/SaxxyToo/DubTitlerr/issues/560)). One page with an
+  episode's steps, what the final check found and what was delivered.
+- **Newer speech libraries** ([#617](https://github.com/SaxxyToo/DubTitlerr/issues/617)), after comparing transcripts.
 - **Timing drift tool** ([#521](https://github.com/SaxxyToo/DubTitlerr/issues/521)). Shift or stretch
   subtitles that run early, late or at the wrong speed, with a preview first.
 
@@ -53,8 +64,24 @@ Ideas without a commitment.
 
 - **Use a published subtitle file as a reference** for dubs that come without English subtitles, by
   matching lines on their words. It needs a wider test before anyone builds it.
-- **Shared glossaries inside the app.** Today you
-  [install them by hand](Home.md#roadmap) with `git clone`.
+- **Shared glossaries inside the app** ([#588](https://github.com/SaxxyToo/DubTitlerr/issues/588)), checked by people
+  and spelled the way each dub says the names. Today you [install them by hand](Home.md#roadmap) with `git clone`.
+- **A better answer key** ([#605](https://github.com/SaxxyToo/DubTitlerr/issues/605)): hard scenes checked by ear,
+  because official captions do not always write down every word.
+- **Smaller ideas** are collected in [#561](https://github.com/SaxxyToo/DubTitlerr/issues/561).
+
+---
+
+## Waiting for a decision
+
+Proposals that would change something already decided. Nobody works on them until the maintainer says yes.
+
+- **Dialogue-only subtitle files** ([#614](https://github.com/SaxxyToo/DubTitlerr/issues/614)): drop song lyrics from
+  the normal output and retire the full merge of typeset signs.
+- **Test a hosted speech model again** ([#593](https://github.com/SaxxyToo/DubTitlerr/issues/593)). Paid audio models are
+  ruled out today.
+- **Test language models at home again** for the repair steps
+  ([#595](https://github.com/SaxxyToo/DubTitlerr/issues/595)). You can already use one; this project's own tests do not.
 
 ---
 
@@ -75,6 +102,8 @@ Ideas without a commitment.
 
 - **Using dub captions as subtitle text or repair evidence.** They are for scoring only (#479).
 - **Paid audio models** as the transcriber or as a second opinion (#397).
+- **A bigger speech model by default.** After repair, `large-v3` is not measurably better than turbo
+  ([#527](https://github.com/SaxxyToo/DubTitlerr/issues/527)).
 - **Removing music before transcription.** Tested on 65 episodes; it made the words slightly worse
   ([#465](https://github.com/SaxxyToo/DubTitlerr/issues/465)).
 - **Settings that trade one kind of subtitle quality for another.** An idea is tested, then built in or

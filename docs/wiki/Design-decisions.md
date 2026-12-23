@@ -631,3 +631,88 @@ Easier: one place to make a new event look right, and the counts an emitter alre
 finally visible where an operator reads them. Harder, and accepted: the embed shape is Discord's, so
 a second rich-text kind would want its own table rather than reusing this one, and the view-level
 link is a real destination only once the SPA grows episode deep links.
+
+---
+
+## 10. Dub captions are for scoring only, and there is one pipeline
+
+**Accepted 2026-12-21 (#479, #505).** Narrows decision 6 to English-original shows.
+
+### The problem
+
+Some releases carry official English dub captions. An earlier version published those captions when it found
+them, and used them to repair lines. Together with 44 on/off settings, that made every
+installation behave differently. It also hid how good the subtitles were for the many people whose files have
+no dub captions.
+
+### The decision
+
+- **Dub captions are the hidden answer key.** No product code uses them as text, timing or evidence. A track is
+  skipped when its title says it is one (`Dub`, `Dubbed`, `Dubtitle`, `SDH`, `CC`), or when at least 84% of its
+  words are in our transcript in the same order. Files ending in `.dub.en.*` are never read or touched.
+- **One exception:** an English-original show. Its English captions write down the original audio and may guide
+  repair. Those shows are scored separately.
+- **No settings that trade one kind of quality for another.** An idea is measured, then built in or dropped. The
+  pipeline may branch by itself, on something measured about the episode, with a safe fallback.
+
+### What it costs
+
+An episode that already has official dub captions is still transcribed from scratch. In return, everyone gets
+the same subtitles, and the score shows what a viewer without dub captions really sees.
+
+---
+
+## 11. Speech-to-text is built into the image
+
+**Accepted 2026-12-22 (#580, #587, #613).** Replaces the earlier choice to publish an image without it.
+
+### The problem
+
+Up to 0.8.0 the image held no speech model. It was a small download, but a new install could do nothing until its
+owner had also set up a separate speech server that returns word timings. What the subtitles were like
+depended on which server that was. WhisperX also needs the show's names with every request, and most servers drop them.
+
+### The decision
+
+- **Two images with the same WhisperX server inside:** `latest` runs it on the processor, `latest-gpu` on an NVIDIA
+  card. The server starts when a show needs transcribing and stops afterwards, so its memory is free the rest of
+  the time.
+- **Exact versions are pinned.** The versions were changed only after ten test episodes gave identical words, times
+  and probabilities.
+- **A server elsewhere still works.** Setting `ASR_URL` switches the built-in one off, for example to use a graphics
+  card in another computer. An install from before 0.9.0 keeps its old server and model when it updates, because a
+  changed model would transcribe the whole library again.
+
+Rejected alternatives:
+
+- **A separate speech container beside DubTitlerr**, switched on in the compose file (#608). It worked, but a new
+  install would still have been two containers to run.
+- **One image for both.** Everyone without a graphics card would download 4 GB of NVIDIA libraries for nothing.
+
+### What it costs
+
+Bigger downloads: 0.75 GB for `latest` and 4.7 GB for `latest-gpu`. The speech libraries must also be kept up to
+date here, and each update needs the transcripts compared again.
+
+---
+
+## 12. A person approves each show's glossary before it is used
+
+**Accepted 2026-12-21 (#464, #524, #537).**
+
+### The problem
+
+A wrong entry in a glossary puts a wrong name into every episode of a show. Automatic steps did add wrong ones,
+such as changing one character's name into another's, and nobody saw it until they watched an episode.
+
+### The decision
+
+- **A show waits.** It is not transcribed until a person has approved its glossary once, on the Glossary page.
+- **Automatic steps only propose.** What the wiki, the subtitles or the transcripts suggest waits on that page, with
+  where it came from. An approved glossary keeps working meanwhile, and nothing changes it by itself.
+- **A show without subtitles** gets its draft from its transcript instead.
+
+### What it costs
+
+Every new show needs a few minutes of somebody's time before its first subtitles. That is the price of names that
+stay right.

@@ -289,6 +289,9 @@ What the restore replaces is saved as one more snapshot first, so you can undo i
 since the snapshot stay. If you changed `GLOSSARY_DIR`, `DECISIONS_DIR` or `ARTIFACT_STORE`, pass them and their
 folders too.
 
+**Keep `/config` on a disk in the server, not on a network share.** A network share (NFS, SMB, sshfs, rclone and the like)
+can damage `artifacts.db`, and the log warns about it at the start. Your anime can be on a share.
+
 `artifacts.db-wal` and `artifacts.db-shm` belong to `artifacts.db`. Stop the container before copying the
 folder, so the three match.
 

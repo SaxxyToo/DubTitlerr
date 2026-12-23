@@ -46,7 +46,7 @@ Good enough to follow a show, but not yet as good as official dub captions. **Na
 | Sentence endings (F1 score) | 89% | 95% or more |
 | Subtitles that meet layout and timing rules | 98% | 100% |
 
-Measured on 2026-12-21 against official dub captions, on 44 episodes from 11 shows that also have translated subtitles. DubTitlerr never sees those captions; they are only the answer key. Results vary by show and are a little lower without translated subtitles. The [plan](docs/PLAN.md#1-goals-and-scoreboard) has the full method.
+Measured on 2026-12-21, before better speech-to-text was built in with version 0.9.0; new scores are on the way. The answer key was official dub captions, on 44 episodes from 11 shows that also have translated subtitles. DubTitlerr never sees those captions. Results vary by show and are a little lower without translated subtitles. The [plan](docs/PLAN.md#1-goals-and-scoreboard) has the full method.
 
 ## What you need
 
