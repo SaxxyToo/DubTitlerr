@@ -447,39 +447,46 @@ loading. Ask for a real completion instead, as above.
 
 ---
 
-## Point transcription at a server
+## Choose where speech-to-text runs
 
-**Problem:** you want to choose where the dub audio is transcribed.
+**Problem:** you want another model, or another computer to transcribe the dub audio.
 
-The image has no speech model. It sends audio to an OpenAI-compatible `/audio/transcriptions` address,
-set in **Settings > Transcription** or with the variables below. The server must return word timings.
-[Choosing an ASR model](Choosing-an-ASR-Model.md) compares models, and the
-[Reference](Reference.md#asr-backend) lists every variable.
+**Built in** is the default: WhisperX, which makes the fewest mistakes of everything measured. It is told the show's
+names, so it spells them best. It runs on the processor, or on the card with the `-gpu` image
+([pick your image](Installation.md#pick-your-image)). It starts when a show has something to transcribe and stops
+afterwards. To change its model, set **Endpoint model** in **Settings > Transcription** to one of these:
 
-**A Whisper server on your own network**, such as llama-swap. It needs no key, and a key is never sent
-over plain http to another machine:
+`whisperx-large-v3-turbo` (default), `whisperx-large-v3`, `whisperx-medium.en`, `whisperx-small.en`
+([compare](Choosing-an-ASR-Model.md#pick-one-for-your-hardware)).
+
+Changing the model makes DubTitlerr transcribe every episode again, because stored transcripts belong to the model that
+made them.
+
+**Switching an existing install to the built-in one.** An install that used another server keeps it after the
+update. To switch, set these two in **Settings > Transcription**. This transcribes the library again unless the model name stays the same:
 
 ```sh
-ASR_BACKEND=endpoint
-ASR_URL=http://your-host:11434/v1/audio/transcriptions
-ASR_MODEL=whisper-large-v3-turbo
-ASR_KEY_ENV=
+ASR_URL=http://127.0.0.1:8178/v1/audio/transcriptions
+ASR_MODEL=whisperx-large-v3-turbo
 ```
 
-**The WhisperX server in this repository** makes the fewest mistakes of everything measured, and it spells
-names best because it is told the show's names. It runs on an NVIDIA card with about 3 GB free, or more slowly
-without a graphics card ([compare](Choosing-an-ASR-Model.md#pick-one-for-your-hardware)). The folder
-[`asr_server`](../../asr_server/README.md) has the container and the steps. Then:
+**A server on your own network.** Set its address and the model name it expects. It must speak the OpenAI
+`/audio/transcriptions` format and return word timings. It needs no key, and a key is never sent over plain http to
+another machine. For the [WhisperX server](../../asr_server/README.md) on a computer with a graphics card:
 
 ```sh
-ASR_BACKEND=endpoint
 ASR_URL=http://your-host:8178/v1/audio/transcriptions
 ASR_MODEL=whisperx-large-v3-turbo
-ASR_KEY_ENV=
 ```
 
-Changing `ASR_MODEL` makes DubTitlerr transcribe every episode again, because stored transcripts belong to
-the model that made them.
+For another Whisper server, such as llama-swap:
+
+```sh
+ASR_URL=http://your-host:11434/v1/audio/transcriptions
+ASR_MODEL=whisper-large-v3-turbo
+```
+
+The [Reference](Reference.md#asr-backend) lists every variable.
 
 **OpenRouter.** `openai/whisper-1` shuts down on 2027-02-26, and it is the only hosted model that
 returns the word timings the pipeline needs. Your audio is sent to the provider. `compose.yaml` passes
@@ -487,7 +494,6 @@ on only the variables it lists, so add `OPENROUTER_API_KEY: ${OPENROUTER_API_KEY
 `environment:` block:
 
 ```sh
-ASR_BACKEND=endpoint
 ASR_URL=https://openrouter.ai/api/v1/audio/transcriptions
 ASR_MODEL=openai/whisper-1
 ASR_KEY_ENV=OPENROUTER_API_KEY
@@ -498,8 +504,8 @@ OPENROUTER_API_KEY=sk-or-v1-...
 OpenRouter's 25 MB limit. Measured on this project's library, `whisper-large-v3-turbo` on a current GPU
 ran at about 11 times real time. OpenRouter's `whisper-1` cost $0.006 a minute, about $0.14 an episode.
 
-**Without a server.** From a source checkout, `pip install -e ".[local]"` and `ASR_BACKEND=local` run
-Whisper in the same process on an NVIDIA card. No published image includes it.
+**From a source checkout**, `pip install -e ".[local]"` and `ASR_BACKEND=local` run faster-whisper in the same
+process on an NVIDIA card. The published images use WhisperX instead.
 
 ---
 
@@ -1074,17 +1080,17 @@ user can observe:
    delete or move the tag to fix notes; the tag is the release's identity.
 
 **The tag publishes the image; hosts pull.** Pushing `vX.Y.Z` runs the release workflow
-(`.github/workflows/release.yml`): the full CI gate re-runs first, then the image builds and
-publishes to GHCR, labelled from the tag and the checkout:
+(`.github/workflows/release.yml`): the full CI gate re-runs first, then both images build and
+publish to GHCR, labelled from the tag and the checkout:
 
-- `ghcr.io/saxxytoo/dubtitlerr:vX.Y.Z` — the image — the release.
-- `ghcr.io/saxxytoo/dubtitlerr:latest` — the moving tag. Follows the newest release, never `main`.
+- `ghcr.io/saxxytoo/dubtitlerr:vX.Y.Z` and `:latest` — speech-to-text on the processor.
+- `ghcr.io/saxxytoo/dubtitlerr:vX.Y.Z-gpu` and `:latest-gpu` — on an NVIDIA card.
 
-Two tags, one image. The `:vX.Y.Z-lite` / `:latest-lite` aliases that older releases also published
+`latest` follows the newest release, never `main`. Nothing is pushed unless both images were built. The `:vX.Y.Z-lite` / `:latest-lite` aliases that older releases also published
 were retired: a deployment pinned to one fails its next pull with "manifest unknown", which is
 preferable to a stale image behind a tag that keeps resolving.
 
-Hosts pull instead of building: one built artifact, the same bytes everywhere. The image carries
+Hosts pull instead of building: the same bytes everywhere. Each image carries
 OCI labels (`org.opencontainers.image.version`, `…revision`) fed by the build args, so
 `docker inspect` answers the release question without a running container. If a same-version
 rebuild was not byte-identical, keep a locally date-suffixed rollback tag
@@ -1096,8 +1102,8 @@ review page's sidebar footer. All four read the same constant; if one disagrees,
 from a different tree.
 
 **What runs on a tag.** Pushing `vX.Y.Z` triggers the release workflow: `validate-tag` rejects a
-non-semver tag or one whose commit is not on `main`, the full CI gate re-runs, then the image
-publishes to GHCR. A final job creates the GitHub release page if it does not exist. Watch it with
+non-semver tag or one whose commit is not on `main`, the full CI gate re-runs, then both images
+publish to GHCR. A final job creates the GitHub release page if it does not exist. Watch it with
 `gh run list --workflow release` / `gh run watch`. If a job fails, fix the cause and re-run that
 run (`gh run rerun <id> --failed`) rather than deleting the tag — the tag names the release; the
 images it failed to produce are the thing that is missing, not the tag.

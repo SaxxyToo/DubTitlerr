@@ -4,7 +4,9 @@ ASR is speech recognition: the step that turns the dub audio into words.
 
 ## Pick one for your hardware
 
-Use the [WhisperX server](../../asr_server/README.md) in this repository with one of these models:
+Use the built-in speech-to-text with one of these models, by setting **Endpoint model** in **Settings > Transcription** to
+`whisperx-` and the name, such as `whisperx-small.en`. The [WhisperX server](../../asr_server/README.md) for another
+computer runs the same models:
 
 | Your machine | Model | An episode takes about | Memory it needs |
 | --- | --- | --- | --- |
@@ -16,15 +18,15 @@ Use the [WhisperX server](../../asr_server/README.md) in this repository with on
 6.01% word error on the same six episodes); only the speed changes. The times are for a 24-minute episode on an RTX 5060, and on 8 threads of an i5-14400F. A small
 NAS processor will be slower. Only turbo has been measured in finished subtitles, after repair.
 
-**Short on card memory?** Start the server with `--batch 1`. Turbo then peaks at 2.5 GB instead of 2.9 GB, at nearly
+**Short on card memory?** Use the separate server with `--batch 1`. Turbo then peaks at 2.5 GB instead of 2.9 GB, at nearly
 the same speed and with the same result.
 
-**Have 5 GB or more free on the card?** `large-v3` makes fewer mistakes than turbo, before repair: start the server with
-`--model large-v3 --batch 2`. It needs 4.6 GB and about 30 seconds an episode. At the default batch of 4 it ran out of
+**Have 5 GB or more free on the card?** `large-v3` makes fewer mistakes than turbo, before repair: set the model to
+`whisperx-large-v3`. The built-in one then works in smaller batches; start a separate server with `--batch 2`. It needs 4.6 GB and about 30 seconds an episode. At the default batch of 4 it ran out of
 memory on an 8 GB card that a desktop was also using. Finished subtitles have not been compared yet, so turbo stays the
 default.
 
-**An older NVIDIA card** may not support the default number format. Add `--compute-type int8`. On the test card it
+**An older NVIDIA card** may not support the default number format. Use the separate server with `--compute-type int8`. On the test card it
 gave the same accuracy and memory use; it was not tried on an older one.
 
 ### How the models compare

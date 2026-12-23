@@ -71,17 +71,14 @@ the show.
 
 ## Requirements
 
-- **Transcription** goes to an OpenAI-compatible `/audio/transcriptions` endpoint (llama-swap,
-  OpenRouter, a Nous gateway): no GPU, no model, no torch. In-process Whisper for an NVIDIA card —
-  6 GB works, see [choosing a quantisation](How-To-Guides.md#choose-a-quantisation-for-your-card) —
-  is available from a source checkout only; no image ships it.
-- **Docker.** The NVIDIA container runtime is not needed for the shipped image.
+- **Docker.** Speech-to-text is built in and runs on the processor, or on an NVIDIA card with the
+  `-gpu` image and the NVIDIA container toolkit ([pick your image](Installation.md#pick-your-image)).
 - An OpenAI-compatible endpoint for repair: a small GGUF model you serve yourself, or a hosted
   API with a key (see [Repair with a hosted model](How-To-Guides.md#repair-with-a-hosted-model)).
 - A library with English dub audio, laid out as `Show Name (Year)/Season 01/…S01E01…`.
 
-**Image:** one artifact built from this repository's `Dockerfile` — the pipeline, the review UI and
-ASR at an endpoint, under 1 GB. There is no separate "fork overlay" image.
+**Images:** two, built from this repository's `Dockerfile`. They differ only in where the built-in
+speech-to-text runs. Either can use a speech server elsewhere instead.
 
 ---
 

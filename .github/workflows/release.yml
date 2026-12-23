@@ -1,13 +1,14 @@
 name: release
 # Tag-triggered: pushing a vX.Y.Z tag validates the tag, re-runs the full CI gate, publishes the
 # image this fork deploys, and attaches generated release notes. ghcr.io/<owner>/<repo>:vX.Y.Z
-# plus :latest is the one image every host runs; hosts pull from GHCR instead of building, so
+# plus :latest is the image with speech-to-text on the processor, and the same names with -gpu the
+# one for an NVIDIA card; hosts pull from GHCR instead of building, so
 # there is one built artifact, the same bytes everywhere, labelled with the release. `:latest`
 # follows the tag, never `main` -- main is the working branch and every commit landing there is
 # not a release.
 #
 # Releases used to publish the same bytes under a `-lite` pair as well, left over from when this
-# repo built two images (an endpoint-only one and one carrying local ASR). There is one image now,
+# repo built an endpoint-only image. That one is gone,
 # so the pair was retired: a deployment still pinned to `:vX.Y.Z-lite` or `:latest-lite` must move
 # to `:vX.Y.Z` or `:latest` before its next pull, or that pull fails with "manifest unknown". The
 # failure is deliberate -- a silently stale image is worse than a failed pull.
@@ -56,7 +57,7 @@ jobs:
   image:
     needs: [validate-tag, ci-gate]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
@@ -79,18 +80,24 @@ jobs:
           # The version and revision labels come from the tag and the checkout, so the published
           # image answers `docker inspect` without a rebuild: same values the source constant and
           # the boot banner carry.
-          docker build -f Dockerfile \
-            --build-arg DUBTITLERR_VERSION="$version" \
-            --build-arg VCS_REF="$sha" \
-            -t "ghcr.io/$repo:$tag" \
-            -t "ghcr.io/$repo:latest" \
-            .
-          # One build, two tags: the release and the moving one. Anything else is a tag a
-          # deployment can drift behind without noticing.
-          for ref in "$tag" "latest"; do
+          # The image for a graphics card needs about 20 GB while it is built and packed.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          for target in cpu gpu; do
+            suffix=""
+            [ "$target" = cpu ] || suffix="-gpu"
+            docker build -f Dockerfile --target "$target" \
+              --build-arg DUBTITLERR_VERSION="$version" \
+              --build-arg VCS_REF="$sha" \
+              -t "ghcr.io/$repo:$tag$suffix" \
+              -t "ghcr.io/$repo:latest$suffix" \
+              .
+          done
+          # Pushed only when both were built, so a release never has one without the other. Each has
+          # two tags: the release and the moving one.
+          for ref in "$tag" "$tag-gpu" "latest" "latest-gpu"; do
             docker push "ghcr.io/$repo:$ref"
           done
-          echo "published ghcr.io/$repo:$tag and :latest"
+          echo "published ghcr.io/$repo:$tag and :latest, each also as -gpu"
 
   # The release page is part of what a tag publishes. An existing release keeps its notes:
   # a re-run of the workflow must not overwrite a hand-edited page.

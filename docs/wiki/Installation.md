@@ -2,14 +2,37 @@
 
 Set up the container on your server, then follow [the first run](#first-run), which is the same everywhere.
 
-**[Unraid](#unraid)** · **[TrueNAS](#truenas)** · **[Synology](#synology)** · **[Other Docker hosts](#other-docker-hosts)** · **[Updating from 0.7.3 or earlier](#updating-from-073-or-earlier)**
+**[Pick your image](#pick-your-image)** · **[Unraid](#unraid)** · **[TrueNAS](#truenas)** · **[Synology](#synology)** · **[Other Docker hosts](#other-docker-hosts)** · **[Updating from 0.7.3 or earlier](#updating-from-073-or-earlier)**
 
-> This page is for version **0.8.0 and later**. The Unraid template and the TrueNAS and Synology steps are
+> This page is for version **0.9.0 and later**: 0.8.0 has no built-in speech-to-text. The Unraid template and the TrueNAS and Synology steps are
 > new and have not been tried on real servers yet. Please
 > [report](https://github.com/SaxxyToo/DubTitlerr/issues/new/choose) anything that does not match.
 
-You also need a speech-to-text server and a language model. See
-[what you need](../../README.md#what-you-need).
+You also need a language model. See [what you need](../../README.md#what-you-need).
+
+---
+
+## Pick your image
+
+Speech-to-text is built in. The two images differ only in where it runs:
+
+| Image | For | An episode takes about | It needs |
+| --- | --- | --- | --- |
+| `latest` | Any 64-bit Intel or AMD computer | 6 minutes on a desktop processor, longer on a small NAS | 4 GB of free RAM |
+| `latest-gpu` | An NVIDIA graphics card | 20 seconds | 3 GB free on the card, and the [NVIDIA container toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) (Unraid: the Nvidia-Driver plugin) |
+
+`latest` is a 0.75 GB download and takes 2.4 GB of disk. `latest-gpu` is 4.7 GB and takes 9 GB, because of NVIDIA's and
+PyTorch's graphics card libraries.
+
+The memory is only in use while a show is transcribed. The first transcription downloads about 2 GB of speech
+models to appdata, where updates leave them alone.
+
+**Is your graphics card in another computer?** Use `latest`, run the [WhisperX server](../../asr_server/README.md)
+on that computer, and set `ASR_URL` and `ASR_MODEL` to it. The built-in speech-to-text then never starts. A hosted service
+works the same way: see [Choose where speech-to-text runs](How-To-Guides.md#choose-where-speech-to-text-runs).
+
+For a slower processor or a bigger card, [another model](Choosing-an-ASR-Model.md#pick-one-for-your-hardware) may
+suit you better.
 
 ---
 
@@ -65,7 +88,11 @@ DubTitlerr is not in Community Applications yet.
 | --- | --- | --- |
 | Anime folder | `/mnt/user/data/media/anime-tv` | Yours is somewhere else or has another name |
 | Appdata | `/mnt/user/appdata/dubtitlerr` | You keep appdata elsewhere |
-| Speech-to-text address | A server on this Unraid machine, port 11434 | Your Whisper server has another address or port |
+| Speech-to-text address and model | The built-in one | You use a speech server elsewhere |
+
+**With an NVIDIA card**, install the Nvidia-Driver plugin. Then set **Repository** to
+`ghcr.io/saxxytoo/dubtitlerr:latest-gpu` and add `--gpus=all` to **Extra Parameters** (switch on **Advanced View** to
+see it).
 
 Files are written as `99:100` (`nobody:users`), Unraid's usual owner. It is under the advanced fields.
 
@@ -88,7 +115,7 @@ For TrueNAS versions whose apps run on Docker.
 `/mnt/tank/apps/dubtitlerr`. Give the `apps` user (`568`) permission to change files in both.
 
 **2. Add the app.** Go to **Apps > Discover Apps**, open the menu (⋮), choose **Install via YAML**, name it
-`dubtitlerr` and paste this. Change the two `/mnt/tank/…` paths on the left and `ASR_URL`:
+`dubtitlerr` and paste this. Change the two `/mnt/tank/…` paths on the left:
 
 ```yaml
 services:
@@ -99,8 +126,6 @@ services:
     ports:
       - "8842:8842"
     environment:
-      ASR_URL: http://your-whisper-server:11434/v1/audio/transcriptions
-      ASR_MODEL: whisper-large-v3-turbo
       MEDIA_UID: "568"
       MEDIA_GID: "568"
     volumes:
@@ -111,6 +136,18 @@ services:
 ```
 
 If another user owns your media, use that user's ids instead of `568`.
+
+**With an NVIDIA card**, change `latest` to `latest-gpu` and add this below `restart`, at the same depth:
+
+```yaml
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+```
 
 **3. Save**, then continue with [the first run](#first-run).
 
@@ -152,7 +189,7 @@ Edit `.env`. It is filled in for Unraid, so change these:
 | `ANIME_FOLDER` | Your anime folder on the server, such as `/data/media/anime-tv` |
 | `CONFIG_ROOT` | Where to keep DubTitlerr's settings, such as `/docker/appdata/dubtitlerr` |
 | `MEDIA_UID`, `MEDIA_GID` | The owner of your media. Run `id` as that user to see the numbers |
-| `ASR_URL` | Your speech-to-text server's full address, ending in `/audio/transcriptions` |
+| `COMPOSE_FILE` | With an NVIDIA card, take the `#` away from this line |
 
 Then start it and continue with [the first run](#first-run):
 
@@ -169,11 +206,10 @@ docker run -d --name dubtitlerr --restart unless-stopped --stop-timeout 900 \
   -v /data/media/anime-tv:/data/media/anime-tv \
   -v /docker/appdata/dubtitlerr:/config \
   -e MEDIA_UID=1000 -e MEDIA_GID=1000 \
-  -e ASR_BACKEND=endpoint \
-  -e ASR_URL=http://host.docker.internal:11434/v1/audio/transcriptions \
-  -e ASR_MODEL=whisper-large-v3-turbo \
   ghcr.io/saxxytoo/dubtitlerr:latest
 ```
+
+With an NVIDIA card, add `--gpus all` and use `latest-gpu`.
 
 </details>
 
@@ -216,6 +252,7 @@ glossaries, settings or keys from anyone else.
 | `settings.json`, `secrets.json`, `users.json`, `apikey` | Your settings, provider keys, accounts and API key | **Yes**, and keep the copy private |
 | `anime_order.txt`, `schedule.json`, `requests/`, `processing.json` | Show order, schedule, queue, and whether it is paused | Useful |
 | `wiki_cache/`, `heartbeat.json`, `effective.env` | Rebuilt when needed | No |
+| `speech-models/` | The built-in speech-to-text's models, about 2 GB. Downloaded again when missing | No |
 | `backups/` | Daily snapshots, see below | Copy this folder to another disk |
 | `*.lock`, `migrations.json`, `apikey.retired`, `review_token` | Internal. Leave them alone | With the rest |
 

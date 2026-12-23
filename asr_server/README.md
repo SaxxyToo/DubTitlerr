@@ -1,5 +1,8 @@
 # WhisperX transcription server
 
+> **You probably do not need this.** DubTitlerr has the same speech-to-text built in. Run it separately when the
+> graphics card is in another computer than DubTitlerr.
+
 Turns dub audio into words for DubTitlerr. It speaks the same `/v1/audio/transcriptions` format as other
 Whisper servers, and it is the most accurate one measured for this project
 ([results](../docs/wiki/Choosing-an-ASR-Model.md)).
@@ -40,7 +43,7 @@ each ten-minute piece of audio; raise `ASR_TIMEOUT` if yours needs longer.
 ### Connect DubTitlerr
 
 Point DubTitlerr at it: see
-[Point transcription at a server](../docs/wiki/How-To-Guides.md#point-transcription-at-a-server).
+[Choose where speech-to-text runs](../docs/wiki/How-To-Guides.md#choose-where-speech-to-text-runs).
 
 > [!WARNING]
 > The server has no password. Keep port 8178 on your own network.
@@ -69,4 +72,4 @@ the model. Usage reporting in the libraries it is built on is switched off.
 - **Words it cannot time.** WhisperX drops the words of a chunk its timing model fails on. This server keeps
   them and spreads them over the chunk.
 
-`requirements.txt` holds the exact versions the results were measured with.
+The three `requirements` files hold the exact versions, with checksums. DubTitlerr's own images install the same ones.

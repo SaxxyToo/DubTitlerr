@@ -46,6 +46,7 @@ def _setup_app(tmp_path, include_exporter=True):
             ("settings", "settings_connections.py"),
             ("settings", "settings_notifications.py"),
             ("core", "decision_client.py"),
+            ("core", "builtin_asr.py"),  # the registry's transcription defaults, stdlib-only
             ("core", "atomic_file.py"),  # the settings store's atomic write, stdlib-only by design
             ("core", "artifact_store.py"),  # review_requests reads the queue from the store (P39-B4)
             ("core", "notify.py"),  # the notification kinds/events, stdlib-only by design

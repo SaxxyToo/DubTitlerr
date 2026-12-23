@@ -56,7 +56,7 @@ except ImportError:  # pragma: no cover - endpoint-only deployments
     WhisperModel = None
 
 
-from dubtitlerr.core import artifact_store, common, media_select, names, reftracks
+from dubtitlerr.core import artifact_store, builtin_asr, common, media_select, names, reftracks
 from dubtitlerr.core.common import (
     EXTRA_DIRS,
     STAMP_SUFFIX,
@@ -2028,7 +2028,7 @@ def main():
             # rather than failing each one in turn.
             log(f"FATAL: refusing to send the endpoint key: {problem}")
             sys.exit(2)
-        log(f"ASR backend=endpoint model={gc.ASR_MODEL} url={gc.ASR_URL} — no local model load")
+        log(f"ASR backend=endpoint model={gc.ASR_MODEL} url={gc.ASR_URL}")
     elif transcribe_todo:
         problem = backend_config_problem()
         if problem:
@@ -2078,6 +2078,14 @@ def main():
             log("stop requested: not starting", os.path.basename(v))
             break
         common.report_progress()
+        if gc.ASR_BACKEND == "endpoint":
+            # Before each episode, so a server that died is started again. No episode is touched yet.
+            problem = builtin_asr.ensure(gc.ASR_URL, gc.ASR_MODEL, log, common.report_progress, common.stop_requested)
+            if common.stop_requested():
+                break
+            if problem:
+                log(f"FATAL: {problem}")
+                sys.exit(2)
         log("→", os.path.basename(v))
         no_glossary += _no_glossary_warning(show, os.path.basename(v))
         claim = claim_episode(v)

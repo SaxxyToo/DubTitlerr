@@ -82,6 +82,8 @@ def _run(tmp_path, monkeypatch, *, force, process=None, since=None, force_env=No
     monkeypatch.setenv("FORCE_REDO", force_env if force_env is not None else ("1" if force else ""))
     monkeypatch.setenv("ASR_BACKEND", "endpoint")
     monkeypatch.setattr(generate_config, "ASR_BACKEND", "endpoint")
+    # A server elsewhere: these tests stub the transcription, so the built-in server must not be asked for.
+    monkeypatch.setattr(generate_config, "ASR_URL", "http://asr.invalid/v1/audio/transcriptions")
     monkeypatch.setattr(generate, "endpoint_key_problem", lambda: "")
     monkeypatch.setattr(generate, "load_glossary", lambda: None)
     monkeypatch.setattr(generate_config, "GLOSS_DIR", str(tmp_path / "gloss"))

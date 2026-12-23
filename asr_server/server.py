@@ -23,12 +23,15 @@ import subprocess
 import sys
 import tempfile
 import threading
+import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # pyannote (voice detection) reports each start and the length of each file to its maker unless told not to, and the
 # model hub library counts downloads. Set before either is imported. Someone who wants them can still set them.
 os.environ.setdefault("PYANNOTE_METRICS_ENABLED", "false")
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+# pyannote warns, with pages of tracebacks, when it cannot read audio files itself. It never has to: it gets the samples.
+warnings.filterwarnings("ignore", message=r"\s*torchcodec is not installed correctly")
 
 RATE = 16000
 MAX_BODY = 512 * 1024 * 1024
@@ -244,10 +247,11 @@ def main():
     p.add_argument("--port", type=int, default=8178)
     p.add_argument("--model", default="large-v3-turbo")
     p.add_argument("--device", default="cuda")
-    p.add_argument("--compute-type", default="int8_float16")
+    p.add_argument("--compute-type", help="default: int8_float16 on a graphics card, int8 without one")
     p.add_argument("--batch", type=int, default=4)
     p.add_argument("--cache", help="folder for the downloaded models")
     a = p.parse_args()
+    a.compute_type = a.compute_type or ("int8" if a.device == "cpu" else "int8_float16")
     engine = Engine(a.model, a.device, a.compute_type, a.batch, a.cache)
     print("ready", flush=True)
     ThreadingHTTPServer((a.host, a.port), handler(engine)).serve_forever()

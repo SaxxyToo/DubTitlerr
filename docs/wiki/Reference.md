@@ -9,12 +9,14 @@ default differs between modules, that is stated rather than smoothed over.
 
 ## Container
 
-**Image:** pulled from GHCR, built by the release workflow from this repository's `Dockerfile`
-(`ghcr.io/saxxytoo/dubtitlerr:<vX.Y.Z>`): endpoint ASR only, no model, no CUDA.
+**Images:** two, pulled from GHCR, built by the release workflow from this repository's `Dockerfile`
+(`ghcr.io/saxxytoo/dubtitlerr:<vX.Y.Z>` and `<vX.Y.Z>-gpu`). Both carry WhisperX, in an environment of its own under
+`/opt/whisperx`: one for the processor, one for an NVIDIA card. The speech models are downloaded to
+`/config/speech-models` at the first transcription.
 
 **Tags:** the release's git tag (`vX.Y.Z`), annotated, on the commit in `main`. Pushing it
-runs `.github/workflows/release.yml`: the full CI gate re-runs, then the image publishes as
-`:vX.Y.Z` and `:latest` -- two tags, one image. The `-lite` pair releases used to publish as well
+runs `.github/workflows/release.yml`: the full CI gate re-runs, then the images publish as
+`:vX.Y.Z` and `:latest`, and as `:vX.Y.Z-gpu` and `:latest-gpu`. The `-lite` pair releases used to publish as well
 was retired; a deployment still pinned to it fails its next pull with "manifest unknown". Hosts pull instead of building; the moving `:latest`
 follows the newest release, never `main`. A locally date-suffixed tag
 (`dubtitlerr:rollback-2026-11-19`) is the rollback slot for a same-version rebuild — see
@@ -64,8 +66,7 @@ acquire step runs to its end or to `ACQUIRE_TIMEOUT`.
 
 The container runs as **root** so the pipeline can chown into a bind-mounted media tree:
 `python3 -m dubtitlerr.pipeline.generate` writes each sidecar as `MEDIA_UID:MEDIA_GID`, and
-`chown` needs `CAP_CHOWN`. The one image (`Dockerfile`) is endpoint ASR only and under 1 GB;
-in-process Whisper is a source-checkout extra (`pip install -e ".[local]"`), not an image.
+`chown` needs `CAP_CHOWN`. In-process faster-whisper is a source-checkout extra (`pip install -e ".[local]"`), not an image.
 
 ---
 
@@ -899,9 +900,9 @@ model to point an endpoint at.
 
 | Var                                  | Default                                            | Meaning                                                                                                                                                                                    |
 | ------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ASR_BACKEND`                        | `local`                                            | `local` runs Whisper in-process, which needs `pip install -e ".[local]"` from a source checkout — no image ships it; `endpoint` posts the audio to an OpenAI-compatible `/audio/transcriptions` URL and needs no local model, no torch and no CUDA |
-| `ASR_URL`                            | `http://host.docker.internal:11434/v1/audio/transcriptions` | Full `/audio/transcriptions` URL, used when the backend is `endpoint`                                                                                                                      |
-| `ASR_MODEL`                          | `whisper-large-v3-turbo`                           | Model name sent to the endpoint — for a router, this must be the router's entry name. **Read the shutdown note below before relying on the default**                                        |
+| `ASR_BACKEND`                        | `local`                                            | `local` runs Whisper in-process, which needs `pip install -e ".[local]"` from a source checkout; `endpoint`, which both images set, posts the audio to `ASR_URL` |
+| `ASR_URL`                            | `http://127.0.0.1:8178/v1/audio/transcriptions`    | The built-in WhisperX, which runs only while a show is transcribed. Any other full `/audio/transcriptions` URL is used as it is, and the built-in one never starts. An install from before it was built in keeps `http://host.docker.internal:11434/v1/audio/transcriptions`, stored once at its first start after the update                                                                                                                      |
+| `ASR_MODEL`                          | `whisperx-large-v3-turbo`                          | Built in: `whisperx-` and a Whisper model name. Another server: the name it expects; for a router, its entry name. A change transcribes every episode again. An install from before the built-in one keeps `whisper-large-v3-turbo` the same way                                        |
 | `ASR_KEY_ENV`                        | empty (keyless)                                    | Which environment variable holds the endpoint key. Only a transcription provider key may be named here (`OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY`, `DEEPGRAM_API_KEY`, `ASSEMBLYAI_API_KEY`, `ELEVENLABS_API_KEY`, `FIREWORKS_API_KEY`, `TOGETHER_API_KEY`, `ASR_API_KEY`); empty sends no key. A key is sent only over https or loopback, and only to the host the container's own `ASR_URL` names |
 | `ENDPOINT_MAX_ATTEMPTS` | `3` | Consecutive endpoint failures before an episode is marked no-speech and stops retrying |
 | `ASR_TIMEOUT`                        | `900`                                              | Per-request timeout, seconds                                                                                                                                                               |
@@ -910,16 +911,15 @@ model to point an endpoint at.
 | `OUTPUT_MODE`                        | `sidecar`                                          | `sidecar` saves the subtitle beside the video and never opens the video for writing; `mux` embeds it as a Dubtitles track and rewrites the video. An install from before `sidecar` was the default that never set this gets `mux` stored once, at its first start after the update                                         |
 | `SIDECAR_SUFFIX`                     | `.eng.dubtitles`                                   | Sidecar mode only. House/upstream name is `.eng.dubtitles`; `.dub.en` is the sourced lane and is refused as a delivery target. The builder parks a delivered sidecar on a forced rebuild but never parks `<stem>.dub.en.*` |
 
-> **The `ASR_*` defaults match `compose.yaml`:** a keyless llama-swap `whisper-large-v3-turbo` on the
-> Docker host. Hosted `openai/whisper-1` shuts down on **2027-02-26**, and no replacement returns
+> **Hosted services:** `openai/whisper-1` shuts down on **2027-02-26**, and no replacement returns
 > word-level timestamps — the `timestamp_granularities[]` parameter that provides them is supported
 > by `whisper-1` alone. Point the endpoint at a server you run, or at a provider that returns both word timings and a live
 > `no_speech_prob`; [Choosing an ASR model](Choosing-an-ASR-Model.md#hosted-endpoints-and-a-date-worth-knowing)
 > compares the hosted options field by field.
 
-Where the backend value comes from: **compose.yaml**, **.env.example**, the README `docker run`
-and the image itself (`ENV ASR_BACKEND=endpoint` in the `Dockerfile`) all select `endpoint`,
-because no image ships the local ASR stack. The settings registry keeps `local` as the
+Where the backend value comes from: **compose.yaml**
+and the images themselves (`ENV ASR_BACKEND=endpoint` in the `Dockerfile`) select `endpoint`,
+because the built-in WhisperX is one. The settings registry keeps `local` as the
 source-checkout default; a stored setting or an explicit `-e ASR_BACKEND=...` wins over the image
 default. A backend that cannot run here (a typo, or `local` where faster-whisper is not installed)
 is refused **before scheduling any episode** — `generate.main` logs one `FATAL:` line naming the

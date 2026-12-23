@@ -108,6 +108,7 @@ def run_server_function(tmp_path, secrets, env=None):
         ("settings", "settings_notifications.py"),
         ("glossary", "glossary_lock.py"),
         ("core", "common.py"),
+        ("core", "builtin_asr.py"),
         ("core", "atomic_file.py"),
         # common re-exports VIDEO_EXTS from this stdlib-only leaf, so importing common in a
         # minimal app dir needs it alongside.

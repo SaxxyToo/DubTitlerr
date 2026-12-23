@@ -52,15 +52,15 @@ Measured on 2026-12-21 against official dub captions, on 44 episodes from 11 sho
 
 | | |
 | --- | --- |
-| **Docker** | On the machine that can reach your library. The DubTitlerr container itself needs no graphics card. |
+| **Docker** | On the machine that can reach your library. |
 | **Anime with an English dub** | In a folder that holds **only anime**, laid out like `Show Name (Year)/Season 01/… S01E01 …`. |
-| **A speech-to-text server** | A Whisper server with an OpenAI-compatible address that returns word timings, such as the [WhisperX server](asr_server/README.md) in this repository. A graphics card makes it fast but is not required: [pick one for your hardware](docs/wiki/Choosing-an-ASR-Model.md#pick-one-for-your-hardware). |
+| **A processor or an NVIDIA graphics card** | Speech-to-text is built in. An episode takes about 6 minutes on a desktop processor or 20 seconds on a graphics card: [pick your image](docs/wiki/Installation.md#pick-your-image). A server elsewhere works too. |
 | **A language model** | One you run yourself, such as llama.cpp, or a hosted service with an API key. |
 
 > [!IMPORTANT]
 > **Do not point DubTitlerr at a folder that mixes anime with other films or shows.** It treats everything in the folder as anime. Support for mixed movie folders is [planned](docs/wiki/Roadmap.md#next).
 
-**Privacy:** if you use a hosted service, the audio or subtitle lines it works on are sent to that company. Run both servers yourself to keep them at home. Names are looked up on public wikis either way.
+**Privacy:** if you use a hosted service, the audio or subtitle lines it works on are sent to that company. The built-in speech-to-text keeps the audio at home; run the language model yourself to keep the lines at home too. Names are looked up on public wikis either way.
 
 [Choosing a speech model](docs/wiki/Choosing-an-ASR-Model.md) and [choosing a repair model](docs/wiki/Choosing-a-repair-model.md) compare the options.
 

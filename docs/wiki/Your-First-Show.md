@@ -17,12 +17,9 @@ episode takes roughly 5–15 minutes to transcribe depending on your card.
 
 You need:
 
-1. **Either an NVIDIA card with CUDA, or nothing at all.** 6 GB is enough if the language model
-   lives elsewhere; see
-   [How-to guides](How-To-Guides.md#choose-a-quantisation-for-your-card). With
-   `ASR_BACKEND=endpoint` the transcription happens on a server you point at instead, and the host
-   needs no GPU — this lesson works either way.
-2. **Docker.** For the GPU path the NVIDIA container runtime must work. Check it:
+1. **Docker**, and either a processor with 4 GB of free RAM or an NVIDIA card with 3 GB free.
+   Speech-to-text is built in: see [Pick your image](Installation.md#pick-your-image).
+2. **For the card**, the NVIDIA container runtime must work. Check it:
    ```sh
    docker run --rm --gpus all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi
    ```
@@ -130,13 +127,6 @@ services:
       DECISIONS_DIR: /config/decisions
       WIKI_CACHE_DIR: /config/wiki_cache
 
-      # --- transcription: an OpenAI-compatible /audio/transcriptions endpoint ---
-      ASR_BACKEND: endpoint
-      ASR_URL: http://host.docker.internal:11434/v1/audio/transcriptions
-      ASR_MODEL: whisper-large-v3-turbo
-      ASR_KEY_ENV: ""
-      REQUIRE_ENG: "1"
-
       # --- repair model, from step 1 ---
       REPAIR_BACKEND: llamacpp
       REPAIR_MODEL: qwen3-4b-instruct
@@ -159,8 +149,8 @@ docker compose up -d
 docker compose logs -f
 ```
 
-`docker compose up -d` builds the image from the tree you cloned (`Dockerfile`); no GPU runtime
-is needed, because transcription is an endpoint call.
+`docker compose up -d` builds the image for the processor from the tree you cloned. For an NVIDIA card, use
+the repository's own `compose.yaml` and [`.env.example`](Installation.md#other-docker-hosts) instead.
 
 The anime folder is the only library path you need. Change the left side to your folder and leave the right
 side alone: it is where DubTitlerr looks by default (**Anime library** in **Settings > General**).

@@ -2,13 +2,13 @@
 # Built with help of Claude (Anthropic).
 FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg git ca-certificates \
+ && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /srv
 COPY --from=ghcr.io/astral-sh/uv:0.11.14@sha256:1025398289b62de8269e70c45b91ffa37c373f38118d7da036fb8bb8efc85d97 /uv /usr/local/bin/uv
-COPY requirements.txt .
+COPY requirements.txt requirements-gpu.txt ./
 # The list is complete and exact, so nothing is resolved: pip spent over half an hour trying.
-RUN uv pip install --system --no-cache --no-deps --index-strategy unsafe-best-match -r requirements.txt
+RUN uv pip install --system --no-cache --no-deps --require-hashes --index-strategy unsafe-best-match -r requirements.txt -r requirements-gpu.txt
 # WhisperX fetches this file at the first request otherwise, which held it up for three minutes, and again after every
 # update. Outside /models, because a volume there would hide it.
 ENV NLTK_DATA=/usr/local/share/nltk_data

@@ -1,0 +1,14 @@
+# DubTitlerr for an NVIDIA graphics card. Used together with compose.yaml; put this line in .env:
+#   COMPOSE_FILE=compose.yaml:compose.gpu.yaml
+services:
+  dubtitlerr:
+    image: ghcr.io/saxxytoo/dubtitlerr:${DUBTITLERR_TAG:-latest}-gpu
+    build:
+      target: gpu
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

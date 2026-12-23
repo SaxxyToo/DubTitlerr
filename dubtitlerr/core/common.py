@@ -25,7 +25,7 @@ import pysubs2
 # The per-episode internal artifacts (words, conf, qc, cuts, stamps, stages ...) live in ONE
 # SQLite store in the config volume, not beside the media (P39). stdlib-only, and it imports
 # nothing from here, so this is a leaf import like atomic_file.
-from dubtitlerr.core import artifact_store, data_lists, llm_reply, llm_transport, names
+from dubtitlerr.core import artifact_store, builtin_asr, data_lists, llm_reply, llm_transport, names
 
 # The heartbeat document (readers here, writers in the shell loops) is stdlib-only for the same
 # reason atomic_file is: the loops' CLI must import it from an app dir with no pysubs2.
@@ -561,7 +561,7 @@ def decoder_stamp_identity() -> dict:
     stamps what that run actually decoded with."""
     backend = (os.environ.get("ASR_BACKEND") or "local").strip().lower()
     if backend == "endpoint":
-        model = (os.environ.get("ASR_MODEL") or "whisper-large-v3-turbo").strip()
+        model = (os.environ.get("ASR_MODEL") or builtin_asr.MODEL).strip()
     else:
         model = (os.environ.get("WHISPER_MODEL") or "large-v3-turbo").strip()
     return {"asr_backend": backend, "asr_model": model}
