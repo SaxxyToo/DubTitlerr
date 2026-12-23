@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 # Variables that compose itself consumes for substitution (never read by pipeline code).
-COMPOSE_ONLY = {"DUBTITLERR_TAG", "CONFIG_ROOT", "ANIME_FOLDER"}
+COMPOSE_ONLY = {"DUBTITLERR_TAG", "CONFIG_ROOT", "ANIME_FOLDER", "COMPOSE_PROFILES", "WHISPERX_MODEL", "WHISPERX_BATCH"}
 
 KEY_RE = re.compile(r"^\s*#?\s*([A-Z][A-Z0-9_]{2,})\s*[=:]")
 

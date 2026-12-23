@@ -8,6 +8,9 @@ Whisper servers, and it is the most accurate one measured for this project
 free RAM and more patience. [Which model for which machine](../docs/wiki/Choosing-an-ASR-Model.md#pick-one-for-your-hardware).
 The image is large because it holds PyTorch.
 
+**Using this repository's `compose.yaml`?** It can start this server for you, with one line in `.env`:
+[with the speech-to-text server included](../docs/wiki/Installation.md#with-the-speech-to-text-server-included).
+
 ## Start it
 
 From this folder:

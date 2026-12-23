@@ -20,6 +20,9 @@
 # Transcription is also an endpoint call: this image ships no local ASR stack, no
 # model and no CUDA. Point ASR_URL at an OpenAI-compatible /audio/transcriptions
 # server (llama-swap, OpenRouter, ...) or set the same values in Settings.
+#
+# No such server yet? This file can start one too: the WhisperX server from asr_server/. It is off
+# until .env names a profile, whisperx-gpu (NVIDIA card) or whisperx-cpu. See .env.example.
 
 services:
   dubtitlerr:
@@ -152,3 +155,38 @@ services:
       - ${CONFIG_ROOT:-./dubtitlerr-config}:/config
     extra_hosts:
       - "host.docker.internal:host-gateway"
+
+  # --- optional: the WhisperX transcription server, on a graphics card or without one ---
+  # Both answer at http://whisperx:8178, so choose one profile, not both. No port is published: the server has no
+  # password, and only DubTitlerr needs to reach it. The image is built here, about 13 GB, on the first start.
+  whisperx-gpu:
+    profiles: [whisperx-gpu]
+    build: ./asr_server
+    restart: unless-stopped
+    command: ["--model", "${WHISPERX_MODEL:-large-v3-turbo}", "--batch", "${WHISPERX_BATCH:-4}"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    volumes:
+      - whisperx-models:/models
+    networks:
+      default:
+        aliases: [whisperx]
+
+  whisperx-cpu:
+    profiles: [whisperx-cpu]
+    build: ./asr_server
+    restart: unless-stopped
+    command: ["--model", "${WHISPERX_MODEL:-large-v3-turbo}", "--device", "cpu", "--compute-type", "int8"]
+    volumes:
+      - whisperx-models:/models
+    networks:
+      default:
+        aliases: [whisperx]
+
+volumes:
+  whisperx-models: # the downloaded speech models, about 2 GB

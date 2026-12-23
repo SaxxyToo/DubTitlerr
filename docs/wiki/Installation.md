@@ -152,9 +152,35 @@ Edit `.env`. It is filled in for Unraid, so change these:
 | `ANIME_FOLDER` | Your anime folder on the server, such as `/data/media/anime-tv` |
 | `CONFIG_ROOT` | Where to keep DubTitlerr's settings, such as `/docker/appdata/dubtitlerr` |
 | `MEDIA_UID`, `MEDIA_GID` | The owner of your media. Run `id` as that user to see the numbers |
-| `ASR_URL` | Your speech-to-text server's full address, ending in `/audio/transcriptions` |
+| `ASR_URL` | Your speech-to-text server's full address, ending in `/audio/transcriptions`. No server yet? See below |
 
-Then start it and continue with [the first run](#first-run):
+### With the speech-to-text server included
+
+Compose can also run the [WhisperX server](../../asr_server/README.md), so you need no other. In `.env`, set these and
+remove the other `ASR_URL` and `ASR_MODEL` lines:
+
+```sh
+COMPOSE_PROFILES=whisperx-gpu
+ASR_URL=http://whisperx:8178/v1/audio/transcriptions
+ASR_MODEL=whisperx-large-v3-turbo
+```
+
+- **`whisperx-gpu`** needs an NVIDIA card with about 3 GB free and the
+  [NVIDIA container toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+  An episode takes about 20 seconds.
+- **`whisperx-cpu`** needs no card, only about 4 GB of memory. An episode takes about 6 minutes on a current desktop
+  processor. [Compare the models](Choosing-an-ASR-Model.md).
+
+The first start takes a while: it builds an image of about 13 GB and downloads about 2 GB of models. Only DubTitlerr can
+reach this server. After an update of this repository, run `docker compose build whisperx-gpu` (or `whisperx-cpu`)
+before starting again.
+
+**On an existing install,** a new `ASR_MODEL` makes DubTitlerr transcribe the whole library again. Addresses saved in
+**Settings** win over `.env`, so change them there.
+
+### Start it
+
+Start it and continue with [the first run](#first-run):
 
 ```sh
 docker compose pull && docker compose up -d
