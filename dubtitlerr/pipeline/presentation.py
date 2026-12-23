@@ -147,6 +147,7 @@ MAX_RECORDS = 200  # audit detail cap per episode (counters are never capped)
 
 # Speaker turns (P30). A dash is a MARK, never a word -- see content_tokens().
 TURN_PREFIX = "- "
+ANY_DASH = re.compile(r"^[-\u2010-\u2015\s]+(?=\S)")
 TURN_LINE_MAX = MAX_LINE - len(TURN_PREFIX)  # 40: a turn line must fit ONE display line
 
 SENT_END = ".!?…"
@@ -847,7 +848,8 @@ def detect_turn(text: str, word_run: list[dict] | None) -> str | None:
     flagged = [k for k in range(1, len(toks)) if word_run[k].get("turn")]
     if len(flagged) != 1:
         return None
-    left, right = " ".join(toks[: flagged[0]]), " ".join(toks[flagged[0] :])
+    # a side that already starts with a dash, short or long, gets ours in its place
+    left, right = (ANY_DASH.sub("", " ".join(side)) for side in (toks[: flagged[0]], toks[flagged[0] :]))
     if len(left) > TURN_LINE_MAX or len(right) > TURN_LINE_MAX:
         return None
     marks = f"{TURN_PREFIX}{left}\n{TURN_PREFIX}{right}"

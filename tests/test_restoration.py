@@ -387,6 +387,7 @@ def test_a_speaker_turn_keeps_its_break_when_a_line_overflows():
         "— Again. — Thank you!",
         "–Again.\n–Thank you!",
         "- — Again.\n- — Thank you!",
+        "- - Again.\n- - Thank you!",
         "Again.\nThank you!",
     ],
 )

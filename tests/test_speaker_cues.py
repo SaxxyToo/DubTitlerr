@@ -147,3 +147,17 @@ def test_each_dash_starts_its_own_line_next_to_an_ellipsis():
     assert [c["text"] for c in out] == ["- I thought\u2026\n- No."]
     again, _ = presentation.restructure(out, ws)
     assert [c["text"] for c in again] == ["- I thought\u2026\n- No."]
+
+
+@pytest.mark.parametrize("line", ["-Again. Thank you!", "—Again. —Thank you!", "Again. -Thank you!"])
+def test_a_line_that_already_has_a_dash_gets_no_second_one(line):
+    ws = words((0.0, line))
+    ws[1]["turn"] = True
+    assert presentation.detect_turn(line, ws) == "- Again.\n- Thank you!"
+
+
+def test_a_card_of_one_person_keeps_its_own_long_dash():
+    """Somebody cuts in or carries on: that dash is no speaker mark."""
+    line = "—but I never said that."
+    out, _ = presentation.restructure([{"start": 0.0, "end": 1.6, "text": line}], words((0.0, line)))
+    assert [c["text"] for c in out] == [line]
