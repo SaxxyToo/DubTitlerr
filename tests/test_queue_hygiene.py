@@ -4,7 +4,7 @@ import json
 import time
 
 from dubtitlerr.core import queue_hygiene, unresolved
-from dubtitlerr.glossary import draft, wiki_build
+from dubtitlerr.glossary import draft
 
 DAY = 86400.0
 NOW = 1_800_000_000.0
@@ -24,7 +24,7 @@ def test_the_sweep_counts_name_decisions_and_never_drops_one(tmp_path):
     gloss = _gloss_dir(tmp_path, 700, age_days=20)
     media = tmp_path / "media"
     media.mkdir()
-    path = wiki_build.draft_path(str(gloss / "Show.json"))
+    path = gloss / "Show.json"
     before = open(path).read()
     digest = queue_hygiene.run(str(gloss), [str(media)], now=NOW)
     assert digest["counts"]["queued"] == 700
@@ -58,7 +58,6 @@ def test_an_episode_sidecar_is_expired_by_the_same_sweep(tmp_path):
 def test_an_unreadable_glossary_does_not_stop_the_sweep(tmp_path):
     gloss = _gloss_dir(tmp_path, 1, age_days=1)
     (gloss / "Broken.json").write_text("{not json")
-    (gloss / "drafts" / "Broken.json").write_text("{not json")
     media = tmp_path / "media"
     media.mkdir()
     digest = queue_hygiene.run(str(gloss), [str(media)], now=NOW)

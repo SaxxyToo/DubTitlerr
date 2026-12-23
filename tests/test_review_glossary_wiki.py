@@ -1,7 +1,6 @@
 """The per-show wiki override on the glossary editor backend: GET/POST /api/glossary "wiki" and POST
 /api/glossary/wiki-test. GLOSSARY_DIR is always a tmp_path; _http_json is always mocked (no network)."""
 
-import hashlib
 import json
 
 import pytest
@@ -40,7 +39,7 @@ def _put(gdir, data=None):
 
 
 def _post(p, **kw):
-    body = {"show": SHOW, "expected_version": hashlib.sha256(p.read_bytes()).hexdigest()}
+    body = {"show": SHOW, "expected_version": review_glossary._version(json.loads(p.read_text()))}
     body.update(kw)
     return review_glossary.handle("POST", "/api/glossary", body, role="admin")
 
@@ -59,7 +58,7 @@ def test_wiki_only_post_sets_trimmed_value_as_typed_and_keeps_other_keys(gdir):
     disk = json.loads(p.read_text())
     assert disk["wiki"] == "https://yugioh.fandom.com/wiki/Main"
     assert {k: v for k, v in disk.items() if k != "wiki"} == RAW
-    assert payload["version"] == hashlib.sha256(p.read_bytes()).hexdigest()
+    assert payload["version"] == review_glossary._version(json.loads(p.read_text()))
     assert list(gdir.glob("*.bak-*"))
 
 
@@ -149,7 +148,7 @@ def test_wiki_test_route_is_admin_json_only(tmp_path, monkeypatch):
 def test_user_role_wiki_write_is_403_and_file_unchanged(gdir):
     p = _put(gdir)
     before = p.read_bytes()
-    body = {"show": SHOW, "expected_version": hashlib.sha256(before).hexdigest(), "wiki": "https://yugioh.fandom.com"}
+    body = {"show": SHOW, "expected_version": review_glossary._version(json.loads(before)), "wiki": "https://yugioh.fandom.com"}
     status, payload = review_glossary.handle("POST", "/api/glossary", body, role="user")
     assert status == 403 and payload == {"error": "admin only"}
     assert p.read_bytes() == before and not list(gdir.glob("*.bak-*"))
@@ -209,7 +208,11 @@ def test_audit_line_names_the_operator(gdir, monkeypatch):
     p = _put(gdir)
     lines = []
     monkeypatch.setattr(review_glossary, "log", lines.append)
-    body = {"show": SHOW, "expected_version": hashlib.sha256(p.read_bytes()).hexdigest(), "wiki": "https://a.example.com"}
+    body = {
+        "show": SHOW,
+        "expected_version": review_glossary._version(json.loads(p.read_text())),
+        "wiki": "https://a.example.com",
+    }
     review_glossary.handle("POST", "/api/glossary", body, operator="session:alice", role="admin")
     assert any("operator=session:alice" in s and "key=wiki" in s for s in lines)
 
@@ -222,7 +225,7 @@ def test_route_passes_the_session_identity_and_role(gdir, tmp_path, monkeypatch)
     review_auth.create_user("root", "admin", "admin-password-10ch")
     lines = []
     monkeypatch.setattr(review_glossary, "log", lines.append)
-    ver = hashlib.sha256(p.read_bytes()).hexdigest()
+    ver = review_glossary._version(json.loads(p.read_text()))
     for name, expect in (("alice", 403), ("root", 200)):
         sid = review_auth.sessions().create(name, False)
         headers = {"Cookie": f"dubtitlerr_session={sid}", "X-DubTitlerr-Request": "1"}

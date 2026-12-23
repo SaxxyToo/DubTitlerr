@@ -334,4 +334,4 @@ The new `compose.yaml` maps only your anime folder. In `.env`:
 
 **After the update, each show gets a new glossary built from its wiki** on the first sweep, and uses it without
 approval. Names and fixes you accepted yourself are kept; guesses the earlier glossary made are not. Subtitles you
-already have stay.
+already have stay. The earlier files are kept in `glossaries/replaced/`.

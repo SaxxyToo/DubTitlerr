@@ -2,7 +2,6 @@
 
 GLOSSARY_DIR is always a tmp_path -- these tests write glossary files and must never see /config."""
 
-import hashlib
 import json
 import os
 
@@ -47,7 +46,7 @@ def _put(gdir, name=SHOW, data=None, indent=2, newline=True):
 
 
 def _version(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return review_glossary._version(json.loads(path.read_text()))
 
 
 def _post(gdir, p, **kw):
@@ -85,7 +84,7 @@ def test_list_returns_sorted_stems_without_sidecars(gdir):
     }
 
 
-def test_a_show_reads_as_its_settings_and_a_sha256_version(gdir):
+def test_a_show_reads_as_its_settings_and_a_version(gdir):
     p = _put(gdir)
 
     status, payload = review_glossary.handle("GET", "/api/glossary", {"show": SHOW})
@@ -93,7 +92,7 @@ def test_a_show_reads_as_its_settings_and_a_sha256_version(gdir):
     assert status == 200
     assert payload == {
         "show": SHOW,
-        "version": hashlib.sha256(p.read_bytes()).hexdigest(),
+        "version": review_glossary._version(json.loads(p.read_text())),
         "wiki": "",
         "unanchored_repair": True,
         "unanchored": {},
@@ -252,7 +251,7 @@ def test_stale_version_is_409_and_writes_nothing(gdir):
     before = p.read_bytes()
     status, payload = _post(gdir, p, expected_version="0" * 64)
     assert status == 409
-    assert payload == {"error": "version conflict", "version": hashlib.sha256(before).hexdigest()}
+    assert payload == {"error": "version conflict", "version": review_glossary._version(json.loads(before))}
     assert p.read_bytes() == before
     assert [f for f in gdir.iterdir() if ".bak-" in f.name] == []
 
@@ -566,11 +565,11 @@ def test_an_edit_made_while_the_post_waits_for_the_lock_is_a_409(gdir, monkeypat
         t.start()
         time.sleep(0.4)  # the POST is now waiting on the lock
         assert "r" not in result
-        p.write_text(json.dumps({**RAW, "names": ["Someone else's edit"]}, indent=2) + "\n")
+        p.write_text(json.dumps({**RAW, "wiki": "https://else.example/api.php"}, indent=2) + "\n")
     t.join(timeout=15)
 
     assert result["r"][0] == 409, result
-    assert _disk(p)["names"] == ["Someone else's edit"]
+    assert _disk(p)["wiki"] == "https://else.example/api.php"
     assert [f for f in gdir.iterdir() if ".bak-" in f.name] == []
 
 

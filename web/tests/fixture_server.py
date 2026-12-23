@@ -11,10 +11,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-# Each show's own file (wiki, switches) and the glossary built from its wiki, which the page edits.
-GLOSSARIES = {show: {"show": show} for show in ("Neon Harbor", "Paper Moon")}
-DRAFT = {
-    "wiki": "https://neon.example/api.php",
+# The glossary each show starts with, as built from its wiki; the page edits it.
+BUILT = {
+    "built_from": "https://neon.example/api.php",
     "episodes": 2,
     "entries": [
         {
@@ -32,10 +31,8 @@ DRAFT = {
 
 
 def write_glossaries(directory):
-    (directory / "drafts").mkdir(exist_ok=True)
-    for show, own in GLOSSARIES.items():
-        (directory / f"{show}.json").write_text(json.dumps(own))
-        (directory / "drafts" / f"{show}.json").write_text(json.dumps({"show": show, **DRAFT}))
+    for show in ("Neon Harbor", "Paper Moon"):
+        (directory / f"{show}.json").write_text(json.dumps({"show": show, **BUILT}))
 
 
 def main():

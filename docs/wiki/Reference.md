@@ -1075,9 +1075,10 @@ groups and terms (`glossary/wiki_build.py`). It keeps the pages the translation 
 adds two kinds of question: names the wiki does not list, and words the speech model may have misheard.
 The **Glossary** page shows it.
 
-It is in `drafts/` inside `GLOSSARY_DIR`. **The pipeline uses it as soon as it is there,** and nobody has to
-approve it. If the show has a glossary from an earlier version, names and fixes a person accepted in it are kept, and the file
-is left as it is.
+Each show has **one file**, `GLOSSARY_DIR/<Show folder name>.json` ([what is in it](#glossary-file)). **The pipeline uses it
+as soon as it is built,** and nobody has to approve it. An earlier version had two files per show, or a plain list of names.
+The next sweep makes one file of them: names and fixes a person accepted are kept, and the originals go to
+`GLOSSARY_DIR/replaced/`.
 
 - New entries from later episodes, and your answers, count from the next run on.
 - A name the wiki does not list is left alone until you answer: it is never changed to another name, and
@@ -1089,13 +1090,13 @@ is left as it is.
   Repair is told about them; nothing is changed to one by a guess. Song lyrics are left out.
 - A mishearing can also be a first name from the English word list ("Conan" for Kounen) or a two-word name
   heard as one ("Jufa" for Ju Fa). A name of three letters needs more evidence than a longer one.
-- A show without translation subtitles is drafted from its transcripts alone, and the page says so. The wiki's
+- A show without translation subtitles is built from its transcripts alone, and the page says so. The wiki's
   names that were heard right are in. A word heard five times or more that sounds like one wiki name is listed as
   a mishearing of it. With no subtitle to confirm them, about one in five of those is wrong or doubtful, so check them.
 - A wiki name the subtitles never write is kept when the transcripts have it at least twice, also when it was
   heard as two words ("Judge Man" for Judgeman). A name from the earlier glossary that the wiki's lists do not have
   is looked up on the wiki, and kept when it has a page and is said.
-- A draft stays as it is while the folder has under 80% of the episodes it was made from, or while none of its
+- A glossary stays as it is while the folder has under 80% of the episodes it was made from, or while none of its
   subtitles can be read. Choosing another wiki always makes a new one.
 
 An answer does not transcribe anything again, and it does not change finished episodes by itself. The first
@@ -1359,34 +1360,54 @@ python3 -m dubtitlerr.core.notify subscribed --event episode.delivered   # exit 
 
 ## Glossary file
 
-`$GLOSSARY_DIR/<Show folder name>.json`. Keys not listed here are ignored on load. The names
-themselves are in `drafts/<Show folder name>.json`; this file holds the show's own settings, and what an earlier
-glossary or a person put in it.
+One file per show, `$GLOSSARY_DIR/<Show folder name>.json`:
 
 ```json
 {
-  "show": "One Piece",
-  "wiki": "https://onepiece.fandom.com/api.php",
-  "initial_prompt": "This is One Piece. Spell names correctly: Luffy, Zoro, ...",
-  "unanchored_repair": false,
-  "names": ["Luffy", "Zoro", "Spandam"],
-  "phrases": ["Enies Lobby", "Water 7"],
-  "hard_fixes": { "ruffy": "Luffy", "spondum": "Spandam" }
+  "show": "Lantern Bay",
+  "wiki": "https://lanternbay.fandom.com",
+  "decisions": { "kestrel": "keep", "koren > korrin": "keep" },
+  "added": [{ "name": "Tolly Marsh", "kind": "place", "used": 0, "episodes": 0 }],
+  "fixes": { "Tolly March": "Tolly Marsh" },
+  "built_from": "https://lanternbay.fandom.com/api.php",
+  "episodes": 12,
+  "entries": [
+    {
+      "name": "Korrin Vale", "kind": "character", "wiki_page": "Korrin Vale", "used": 90, "episodes": 12,
+      "short_names": ["Korrin"], "misheard_as": [{ "heard": "Koren", "means": "Korrin", "times": 3, "confirmed": 2 }]
+    }
+  ]
 }
 ```
 
-| Key                  | Type   | Meaning                                                                                                                                                                   |
-| -------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `show`               | string | Display name, used in prompts                                                                                                                                             |
-| `wiki`               | string | MediaWiki API URL override (editable on the Glossary page with admin Test verification; empty auto-detects)                                                               |
-| `initial_prompt`     | string | Passed to Whisper. **Measured to make no difference** to output; kept for compatibility                                                                                   |
-| `unanchored_repair`  | bool   | `true` when your copies of this show carry no English subtitles for the Japanese audio                                                                                    |
-| `names`              | list   | Proper nouns                                                                                                                                                              |
-| `phrases`            | list   | Multi-word terms                                                                                                                                                          |
-| `hard_fixes`         | object | Exact replacements. A key containing a space is matched as a phrase, otherwise as a token. Keys are lowercased on load. Used until the show has a glossary built from its wiki, except those a person accepted                                                    |
-| `acquired`           | object | Fixes a person accepted in the review are marked `"run": "review"` here, so they are kept |
-| `arc_tags`           | object | Lower-cased name to the arcs it belongs to. Nothing writes it any more; repair still lists a tagged name first in its arc                                                 |
-| `anilist_id`         | int    | The show's AniList id, for when its title matches two anime. Used only when the show has no wiki. You write it                                                             |
+A person's, and never changed by a build:
+
+| Key | Meaning |
+| --- | --- |
+| `show` | Display name, used in prompts |
+| `wiki` | The wiki chosen on the Glossary page. Absent: found automatically |
+| `anilist_id` | The show's AniList id, for when its title matches two anime. You write it |
+| `unanchored_repair` | `true` when your copies of this show carry no English subtitles for the Japanese audio |
+| `decisions` | Answers: a name, or `heard > meant`, to `keep` or `drop` |
+| `added` | Names added by hand |
+| `fixes` | Corrections typed by hand, or accepted in an earlier version |
+| `initial_prompt`, `arc_tags`, `episode_tags` | From earlier versions. Kept, because another prompt would transcribe the show again |
+
+Made by the build, again whenever there are new episodes:
+
+| Key | Meaning |
+| --- | --- |
+| `built_from` | The wiki the entries come from, or `null` for AniList and the subtitles alone |
+| `episodes` | How many episodes it was made from |
+| `entries` | Every character, place, group and term, and the words it asks about (`undecided`) |
+| `heard_only` | `true` when there were no subtitles to compare with |
+| `better_wiki` | Present when the wiki is probably the wrong one; the suggested one, or `null` |
+| `version` | Format of this part |
+
+Any other key is kept and ignored. A plain list of names (`names`, `phrases`, `hard_fixes`) from an earlier version is read
+until the show's glossary is built.
+
+**Going back to an earlier version** needs the files in `replaced/` put back where they were.
 
 ### Wiki address
 
@@ -1500,7 +1521,7 @@ Access is controlled by `ROUTE_ROLES`. Every route requires a specific role: `pu
 | POST   | `/api/logout`             | `user`    | End session and revoke session token                                     |
 | POST   | `/api/glossary/wiki-test` | `admin`   | Probe MediaWiki siteinfo for a wiki URL override                         |
 | POST   | `/api/glossary/wiki-find` | `admin`   | List the wikis that could be a show's, with name, size and which one is in use |
-| GET    | `/api/glossary/draft?show=` | `user` | The glossary drafted from the show's wiki, with the answers given so far. `draft: false` when there is none |
+| GET    | `/api/glossary/draft?show=` | `user` | The show's entries, with the answers given so far. `draft: false` when nothing is built yet |
 | POST   | `/api/glossary/draft`   | `user`    | One of: `decide` (a list of names) with `keep` true, false or null; `add` (a name) with `kind`; `heard` with `means` (null removes it). Counts from the next run on |
 | POST   | `/api/requests`           | `admin`   | Enqueue a new run request                                                |
 | PUT    | `/api/schedule`           | `admin`   | Update schedule window settings                                          |
