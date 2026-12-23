@@ -1674,11 +1674,13 @@ def _map_endpoint_doc(segs, top_words):
 
 
 def _names_prompt(video, stem):
-    """What to tell the transcription server: the show's title and names, those this episode says most last (#527).
+    """What to tell the transcription server: the show's title, then the names, places and terms of this episode,
+    the most said last (#527, #636).
 
     Returns ``prompt(words)``, called before each piece with the words heard so far. The episode's translation
-    subtitles rank the names, and telling those from the dub's own captions (never used) takes a transcript:
+    subtitles say which ones those are, and telling them from the dub's own captions (never used) takes a transcript:
     the stored one, else the words of the pieces before this one. Until there is one, glossary order stands.
+    An episode without such subtitles gets all the names, ranked by the show's wiki.
     """
     names = [n for n in (gc.GLOSS.get("names") or []) if n]
     if not names:
@@ -1691,10 +1693,19 @@ def _names_prompt(video, stem):
     def prompt(words):
         heard = stored or words
         if heard and not ranked:
-            ranked.extend(names_prompt.rank_names(names, _translation_texts(video, heard)))
+            texts = _translation_texts(video, heard)
+            ranked.extend(names_prompt.episode_terms(names, gc.GLOSS.get("phrases") or [], texts) if texts else [])
+            ranked.extend([] if ranked else _wiki_order(names, video))
         return names_prompt.build_prompt(show, ranked or names)
 
     return prompt
+
+
+def _wiki_order(names, video):
+    from dubtitlerr.glossary import wiki_rank  # the wiki code is only needed here
+
+    show = gc.GLOSS.get("show") or os.environ.get("SHOW_NAME", "")
+    return wiki_rank.rank(names, show, gc.GLOSS.get("wiki"), video)
 
 
 def _translation_texts(video, words):
