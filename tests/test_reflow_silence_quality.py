@@ -1,19 +1,11 @@
-"""v17 quality pass: measured-pause splits and leading-silence start trims.
+"""Measured-pause splits.
 
-Two live complaints shared one root -- a word's whisper span stretches into the
-silence BEFORE it is spoken:
-
-* the splitter's largest-gap tier fired on the timestamp artifact this leaves behind
-  and cut after the leading word, shipping it alone ("Himmel" on its own card while
-  the rest of the sentence arrived when the speaking actually started);
-* the card's own start sat through a second of silence the audio does not fill
-  ("cards appear too soon").
-
-With VAD measurement data, splits must be CONFIRMED pauses and starts are trimmed
-onto measured speech onsets. Without data, the pre-feature behavior is preserved.
+A word's whisper span can stretch into the silence BEFORE it is spoken. The splitter's
+largest-gap tier fired on the timestamp artifact this leaves behind and cut after the
+leading word, shipping it alone ("Himmel" on its own card while the rest of the sentence
+arrived when the speaking actually started). With VAD measurement data, splits must be
+CONFIRMED pauses.
 """
-
-import pytest
 
 from dubtitlerr.pipeline import reflow, restoration
 
@@ -63,35 +55,6 @@ def test_a_measured_pause_still_splits_there():
     silences = [{"start": 210.59, "end": 210.90}]
     cards = reflow.reflow(frieren_words(), SEGMENTS, silences=silences)
     assert cards[0]["text"].replace("\n", " ").strip() == "Himmel", cards[0]["text"]
-
-
-def test_leading_silence_moves_the_card_start_to_the_speech_onset():
-    """The 'Himmel' card must not display through the silence before the word."""
-    silences = [{"start": 209.50, "end": 210.40}]
-    cards = reflow.reflow(frieren_words(), SEGMENTS, silences=silences)
-    assert round(cards[0]["start"], 2) == pytest.approx(210.40, abs=0.02), cards[0]
-    assert cards[0]["end"] > cards[0]["start"]
-
-
-def test_a_trim_does_not_jump_over_a_word_spoken_before_the_pause():
-    """A pause that begins well after the card start means the first word was heard before it
-    (whisper stretched its end across the pause): the card keeps its start."""
-    silences = [{"start": 209.95, "end": 210.40}]  # 0.73 s of sound before the pause
-    cards = reflow.reflow(frieren_words(), SEGMENTS, silences=silences)
-    assert cards[0]["start"] < 209.5, cards[0]["start"]
-
-
-def test_without_silences_the_start_is_left_alone():
-    cards = reflow.reflow(frieren_words(), SEGMENTS, silences=None)
-    assert cards[0]["start"] < 210.0, cards[0]["start"]
-
-
-def test_a_trim_longer_than_the_bound_is_refused():
-    """A silence reaching far past the start (an unmeasured stretch, e.g. a music
-    bed) must not move the card: the bound keeps the rule from eating displays."""
-    silences = [{"start": 209.50, "end": 212.00}]
-    cards = reflow.reflow(frieren_words(), SEGMENTS, silences=silences)
-    assert cards[0]["start"] < 210.0, cards[0]["start"]
 
 
 def test_pronoun_capitalization():

@@ -1,8 +1,7 @@
 """Property-based whole-list invariants for reflow.py (A5).
 
-Tasks 6/7 table-test merge_runts() and the forward steal in isolation; every live
-defect this project has found was in their COMPOSITION -- merge -> time -> steal ->
-cascade -> clamp. These tests generate adversarial episodes with a seeded
+merge_runts() and card_spans() are table-tested in isolation; the defects this project
+has found were in their COMPOSITION. These tests generate adversarial episodes with a seeded
 ``random.Random`` (stdlib only -- no hypothesis) and assert five invariants over the
 WHOLE output list, not over one step:
 
@@ -182,10 +181,7 @@ def test_whole_list_invariants(seed):
     words, segments = _random_episode(rng)
     pristine = copy.deepcopy(words)
     groups = _timed_groups(words, segments)
-    try:
-        cards = reflow.reflow(words, segments)
-    except reflow.CascadeInfeasible:
-        return  # explicit, allowed failure mode
+    cards = reflow.reflow(words, segments)
     assert words == pristine, "reflow() mutated its input words"
     assert len(cards) == len(groups)
 
@@ -197,7 +193,7 @@ def test_whole_list_invariants(seed):
         assert (c["source_start"], c["source_end"]) == (onset, last_end)
         # A card may end before its own last word ONLY where the profile caps it: at
         # MAX_DUR past its onset, or MIN_GAP before the successor's spoken onset (which
-        # is where time_cards() caps it, using the successor's PRE-shift onset).
+        # is where card_spans() caps it).
         capped_by_next = i + 1 < len(groups) and c["end"] >= groups[i + 1][0]["start"] - reflow.MIN_GAP - reflow.EPS
         assert c["end"] >= min(last_end, onset + reflow.MAX_DUR) - reflow.EPS or capped_by_next
     for a, b in zip(cards, cards[1:]):
@@ -207,7 +203,6 @@ def test_whole_list_invariants(seed):
     # --- 2. readability validity ---
     for c in cards:
         dur = c["end"] - c["start"]
-        assert not reflow.is_short(dur) or c["orphan"]
         assert dur <= reflow.MAX_DUR + reflow.EPS
         lines = c["text"].split("\n")
         assert len(lines) <= reflow.MAX_LINES
@@ -219,10 +214,7 @@ def test_whole_list_invariants(seed):
 
     # --- 4. causality: never reveal a line before it is spoken ---
     for c, g in zip(cards, groups):
-        # A card's display start is its spoken onset, or up to LEAD_IN before it: the
-        # lead-in is deliberate (a caption that appears on the first phoneme reads as
-        # late), bounded by real silence, and never overlaps the previous card.
-        assert c["start"] >= g[0]["start"] - reflow.LEAD_IN - reflow.EPS
+        assert c["start"] >= g[0]["start"]
 
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -259,55 +251,12 @@ def test_merge_runts_is_a_fixed_point_and_pure(seed):
     assert len(m1) == len(groups) - len(g1)
 
 
-# --- CascadeInfeasible accounting and the bounded-audio tail -----------------
-
-
-@pytest.mark.parametrize("seed", SEEDS)
-def test_bounded_audio_keeps_the_invariants_or_raises_with_full_accounting(seed):
-    rng = random.Random(seed)
-    words, segments = _random_episode(rng)
-    groups = _timed_groups(words, segments)
-    if not groups:
-        return
-    span_end = max(g[-1]["end"] for g in groups)
-    audio = round(span_end * rng.uniform(0.4, 1.15), 3)
-    try:
-        times, records = reflow.time_cards(groups, audio_duration=audio)
-    except reflow.CascadeInfeasible as e:
-        # the one place the accounting is not a tautology: applied is what the cascade
-        # already realized across the cards it hopped, residual is what would not fit.
-        assert abs(e.requested - (e.applied + e.residual)) <= reflow.EPS
-        assert e.residual > 0 and e.applied >= 0
-        assert 0 <= e.index < len(groups)
-        return
-    for s, en in times:
-        assert s < en
-    for (s0, e0), (s1, _e1) in zip(times, times[1:]):
-        assert s1 - e0 >= reflow.MIN_GAP - reflow.EPS
-        assert s1 > s0
-    for i, (s, en) in enumerate(times):
-        short = reflow.is_short(en - s)
-        assert not short or any(r["index"] == i and r["unfixable"] for r in records)
-        assert en - s <= reflow.MAX_DUR + reflow.EPS
-    for r in records:
-        assert r["requested_shift"] > reflow.EPS
-        if r["unfixable"]:  # the tail clamp: NONE of the ask was applied,
-            assert r["applied_shift"] == 0.0  # so requested == applied + residual is a real
-            assert abs(r["requested_shift"] - r["residual_shift"]) <= reflow.EPS  # statement
-            assert r["hops"] == 0
-        else:  # a SUCCESS record: _cascade returns its own
-            assert r["hops"] >= 1  # request on every success path, so applied
-            assert r["displaced"]  # == requested and residual == 0.0 ALWAYS. The
-            assert "applied_shift" not in r  # identity was true by construction and would
-            assert "residual_shift" not in r  # survive replacing both fields with literals.
-
-
 # --- degenerate inputs -------------------------------------------------------
 
 
 def test_empty_input_yields_no_cards():
     assert reflow.reflow([], []) == []
-    assert reflow.time_cards([]) == ([], [])
+    assert reflow.card_spans([]) == []
     assert reflow.merge_runts([]) == ([], [])
 
 
@@ -315,6 +264,5 @@ def test_single_zero_length_word_still_yields_a_readable_card():
     words = [{"text": "Hi.", "start": 4.0, "end": 4.0, "prob": 0.9, "seg": 0}]
     cards = reflow.reflow(words, [{"start": 4.0, "end": 4.0, "no_speech_prob": 0.0}])
     assert len(cards) == 1
-    # the card may appear a hair early (lead-in) but never later than the word
-    assert 4.0 - reflow.LEAD_IN - reflow.EPS <= cards[0]["start"] <= 4.0 + reflow.EPS
+    assert cards[0]["start"] == 4.0
     assert cards[0]["end"] - cards[0]["start"] >= reflow.MIN_DUR - reflow.EPS

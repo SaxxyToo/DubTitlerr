@@ -152,9 +152,6 @@ if set(FILE_SIDECAR_SUFFIXES) & set(SOURCED_SUFFIXES):  # a real check: `python 
     raise RuntimeError("a sidecar suffix collides with the sourced .dub.en names")
 
 
-MAX_CASCADE_EVENTS = 25  # per episode: the worst displacements, not one per moved card
-
-
 CHUNK_TARGET = 600.0  # seconds of audio per request when the file is long
 
 

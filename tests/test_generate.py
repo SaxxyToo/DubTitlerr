@@ -474,7 +474,6 @@ def test_word_probs_stay_with_their_own_card_across_a_forward_steal(monkeypatch,
     assert generate.process(str(v)) == "ok"
     conf = store_seed.load(str(tmp_path / "ep.dubtitles.conf.json"), "conf")
     assert len(conf) == 2
-    assert conf[1]["start"] > conf[1]["source_start"]  # the steal really displaced it
     for row in conf:
         assert len(row.get("word_probs", [])) == len(row["text"].split())
     assert 0.05 not in conf[0]["word_probs"]  # the runt is not credited with it
@@ -938,40 +937,6 @@ def test_stale_version_file_parks_its_leftover_qc_sidecar(monkeypatch, tmp_path)
     assert artifact_store.has_parked(str(tmp_path / "ep"), "qc")
 
 
-def _infeasible_model(monkeypatch, generate_mod):
-    monkeypatch.setattr(generate_mod, "eng_audio_index", lambda video: 1)
-    monkeypatch.setattr(generate_mod, "extract_wav", lambda video, idx, wav: True)
-    monkeypatch.setattr(generate_mod, "media_duration", lambda path: 0.5)
-    monkeypatch.setattr(generate_mod, "WMODEL", _displaced_pair_model())
-
-
-def test_a_version_bump_that_ends_infeasible_leaves_the_prior_output_recoverable(monkeypatch, tmp_path):
-    """F5. The stale-version clear-out runs BEFORE the already-srt guard, so under the
-    DEFAULT SKIP_IF_SRT=1 a version bump destroyed the previous srt and conf and only
-    THEN hit CascadeInfeasible -- ending with no srt, no conf and a permanent .fail
-    marker that retires the episode until an operator deletes it by hand. The prior
-    output must survive its own replacement failing."""
-    v = _stale_stamped(tmp_path, monkeypatch, leftovers=["ep.eng.dubtitles.srt.work", "ep.dubtitles.conf.json"])
-    _infeasible_model(monkeypatch, generate)
-    assert generate.process(str(v)) == "cascade-infeasible"
-    assert artifact_store.exists(str(tmp_path / "ep"), "fail")
-    assert not (tmp_path / "ep.eng.dubtitles.srt.work").exists()  # still not muxable...
-    assert (tmp_path / "ep.eng.dubtitles.srt.work.stale").exists()  # ...but not destroyed
-    assert artifact_store.has_parked(str(tmp_path / "ep"), "conf")
-
-
-def test_the_infeasible_sidecar_records_what_survived(monkeypatch, tmp_path, capsys):
-    """ "Recoverable" is only true if someone can find out. The sidecar names the parked
-    files and the log line says how to get them back."""
-    v = _stale_stamped(tmp_path, monkeypatch, leftovers=["ep.eng.dubtitles.srt.work", "ep.dubtitles.conf.json"])
-    _infeasible_model(monkeypatch, generate)
-    generate.process(str(v))
-    doc = store_seed.load(str(tmp_path / "ep.dubtitles.qc.json"), "qc")
-    ev = [e for e in doc["events"] if e.get("reason") == "cascade_infeasible"][0]
-    assert ev["retained_prior_output"] == ["conf (store)", "ep.eng.dubtitles.srt.work.stale"]
-    assert "recover" in capsys.readouterr().out
-
-
 def test_a_successful_regeneration_drops_the_parked_sidecars(monkeypatch, tmp_path):
     """The parked copies are insurance against a failed replacement, not litter: once
     this run has written its own srt and conf they go."""
@@ -1135,7 +1100,7 @@ def test_qc_sidecar_is_written_next_to_conf(monkeypatch, tmp_path):
 def test_qc_records_the_before_half_of_the_pair(monkeypatch, tmp_path):
     """cards_before and ordinary_under_min_dur_before were declared and never written,
     so "before vs after" was unanswerable and a retired episode's sidecar was
-    indistinguishable from a flawless one on every counter but cascade_infeasible.
+    indistinguishable from a flawless one.
     The fixture is one runt ("Monster.") absorbed backward into its predecessor."""
     v = tmp_path / "ep.mkv"
     v.write_bytes(b"x" * 1000)
@@ -1261,11 +1226,8 @@ def test_media_duration_is_none_on_unparseable_output(monkeypatch):
     assert generate.media_duration("ep.wav") is None
 
 
-def _displaced_pair_model():
-    """A runt followed by a surplus card: the second card's DISPLAY start is stolen
-    forward, its spoken onset is not. The line-word's span stays INSIDE
-    word_span.MAX_SPAN on purpose: the guard clamps anything longer before reflow
-    sees it, and this fixture is about the steal, not the span."""
+def _short_then_long_model():
+    """A very short card followed straight away by a long one."""
     words = [_FakeWord(" Oh.", 0.0, 0.10, 0.9), _FakeWord(" A much longer line here.", 0.15, 2.6, 0.9)]
     return _FakeModel([_FakeSegment(0.0, 3.0, 0.05, words)])
 
@@ -1277,27 +1239,26 @@ def test_conf_json_carries_source_and_display_timing(monkeypatch, tmp_path):
     monkeypatch.setattr(generate, "extract_wav", lambda video, idx, wav: True)
     monkeypatch.setattr(generate, "media_duration", lambda path: None)
     monkeypatch.setenv("SKIP_IF_SRT", "0")
-    monkeypatch.setattr(generate, "WMODEL", _displaced_pair_model())
+    monkeypatch.setattr(generate, "WMODEL", _short_then_long_model())
 
     assert generate.process(str(v)) == "ok"
     conf = store_seed.load(str(tmp_path / "ep.dubtitles.conf.json"), "conf")
     assert len(conf) == 2
     assert (conf[0]["source_start"], conf[0]["source_end"]) == (0.0, 0.1)
     assert (conf[1]["source_start"], conf[1]["source_end"]) == (0.15, 2.6)
-    assert conf[1]["start"] > conf[1]["source_start"]  # display displaced by the steal
     assert all(round(c[k], 3) == c[k] for c in conf for k in ("source_start", "source_end"))
 
 
 def test_process_passes_the_media_duration_into_reflow(monkeypatch, tmp_path):
-    """reflow.time_cards()'s end-of-audio guard is only live if generate.py measures
-    the audio and hands the value over."""
+    """The last card can only stop at the end of the audio if generate.py measures the
+    audio and hands the value over."""
     v = tmp_path / "ep.mkv"
     v.write_bytes(b"x" * 1000)
     monkeypatch.setattr(generate, "eng_audio_index", lambda video: 1)
     monkeypatch.setattr(generate, "extract_wav", lambda video, idx, wav: True)
     monkeypatch.setattr(generate, "media_duration", lambda path: 3.0)
     monkeypatch.setenv("SKIP_IF_SRT", "0")
-    monkeypatch.setattr(generate, "WMODEL", _displaced_pair_model())
+    monkeypatch.setattr(generate, "WMODEL", _short_then_long_model())
 
     seen = {}
     real = generate.reflow.reflow
@@ -1320,86 +1281,9 @@ def test_media_duration_failure_never_fails_the_episode(monkeypatch, tmp_path):
     monkeypatch.setattr(generate, "extract_wav", lambda video, idx, wav: True)
     monkeypatch.setattr(generate.subprocess, "run", lambda cmd, **kw: (_ for _ in ()).throw(OSError("boom")))
     monkeypatch.setenv("SKIP_IF_SRT", "0")
-    monkeypatch.setattr(generate, "WMODEL", _displaced_pair_model())
+    monkeypatch.setattr(generate, "WMODEL", _short_then_long_model())
 
     assert generate.process(str(v)) == "ok"
-
-
-# --- QC: cascade telemetry, and the A2b infeasible-cascade contract ----------
-
-
-def test_qc_counts_what_the_timing_cascade_did(monkeypatch, tmp_path):
-    """time_cards()'s cascade records were dropped on the floor, so the sidecar could
-    never say what the timing pass actually did. A runt stealing from a surplus
-    successor is one steal, one displaced card, one shortened card, depth 1."""
-    v = tmp_path / "ep.mkv"
-    v.write_bytes(b"x" * 1000)
-    monkeypatch.setattr(generate, "eng_audio_index", lambda video: 1)
-    monkeypatch.setattr(generate, "extract_wav", lambda video, idx, wav: True)
-    monkeypatch.setattr(generate, "media_duration", lambda path: None)
-    monkeypatch.setenv("SKIP_IF_SRT", "0")
-    monkeypatch.setattr(generate, "WMODEL", _displaced_pair_model())
-
-    assert generate.process(str(v)) == "ok"
-    doc = store_seed.load(str(tmp_path / "ep.dubtitles.qc.json"), "qc")
-    c = doc["counters"]
-    assert c["stolen"] == 1
-    assert c["displaced"] == 1
-    assert c["shortened_by_neighbour"] == 1
-    assert c["unfixable_runts"] == 0
-    assert c["cascade_infeasible"] == 0
-    assert doc["quantiles"]["cascade_depth"]["max"] == 1.0
-    assert doc["quantiles"]["displacement"]["max"] > 0.0
-
-
-def _infeasible_setup(monkeypatch, tmp_path):
-    v = tmp_path / "ep.mkv"
-    v.write_bytes(b"x" * 1000)
-    monkeypatch.setattr(generate, "eng_audio_index", lambda video: 1)
-    monkeypatch.setattr(generate, "extract_wav", lambda video, idx, wav: True)
-    monkeypatch.setattr(generate, "media_duration", lambda path: 0.5)  # shorter than the steal needs
-    monkeypatch.setenv("SKIP_IF_SRT", "0")
-    monkeypatch.setattr(generate, "WMODEL", _displaced_pair_model())
-    return v
-
-
-def test_cascade_infeasible_writes_no_subtitle_and_poisons_the_episode(monkeypatch, tmp_path):
-    """A2b, strict: a card list that cannot satisfy the temporal invariants is
-    structurally unfixable. Nothing is written for muxing, and the .dubtitles.fail
-    poison marker retires the episode instead of letting every sweep re-fail it."""
-    v = _infeasible_setup(monkeypatch, tmp_path)
-    assert generate.process(str(v)) == "cascade-infeasible"
-    assert artifact_store.exists(str(tmp_path / "ep"), "fail")
-    assert not (tmp_path / "ep.eng.dubtitles.srt").exists()
-    assert not artifact_store.exists(str(tmp_path / "ep"), "conf")
-    assert not (tmp_path / "ep.eng.dubtitles.ass").exists()
-    assert generate.process(str(v)) == "skip-prior-crash"  # the next sweep moves on
-
-
-def test_cascade_infeasible_never_reaches_main_and_never_clears_the_marker(monkeypatch, tmp_path):
-    """main() treats a non-RuntimeError as "not the episode's fault" and REMOVES the
-    marker, so a leaked CascadeInfeasible would re-fail forever. process() must swallow it."""
-    v = _infeasible_setup(monkeypatch, tmp_path)
-    seen = []
-    monkeypatch.setattr(generate, "log", lambda *a: seen.append(" ".join(str(x) for x in a)))
-    generate.process(str(v))
-    assert artifact_store.exists(str(tmp_path / "ep"), "fail")
-    assert not artifact_store.exists(str(tmp_path / "ep"), "crash")
-    assert any("cascade" in m.lower() for m in seen)
-
-
-def test_cascade_infeasible_still_writes_the_qc_sidecar(monkeypatch, tmp_path):
-    """A failed episode is exactly when the evidence matters most: the sidecar records
-    the counter plus the shift accounting, with requested == applied + residual."""
-    v = _infeasible_setup(monkeypatch, tmp_path)
-    generate.process(str(v))
-    doc = store_seed.load(str(tmp_path / "ep.dubtitles.qc.json"), "qc")
-    assert doc["counters"]["cascade_infeasible"] == 1
-    ev = [e for e in doc["events"] if e.get("reason") == "cascade_infeasible"]
-    assert len(ev) == 1
-    e = ev[0]
-    assert e["residual_shift"] > 0
-    assert e["requested_shift"] == pytest.approx(e["applied_shift"] + e["residual_shift"], abs=reflow.EPS)
 
 
 # --- C7 (task 10): post-glossary re-wrap and validate -------------------------
@@ -1643,98 +1527,6 @@ def test_both_writes_still_chown_and_land_on_the_happy_path(monkeypatch, tmp_pat
     assert store_seed.load(str(tmp_path / "ep.dubtitles.conf.json"), "conf")
     assert open(srt).read().startswith("1\n")
     assert _leftover_temps(tmp_path) == []
-
-
-# --- H2: per-card timing events -- the sidecar must answer "which ones" -------
-#
-# B1: "counters answer how many; quantiles answer how bad; events answer which ones."
-# The counters and quantiles shipped; the events did not. _record_cascades held the
-# displaced/shortened index lists and folded them into counters and quantiles only, so a
-# sidecar recorded that 431 cards moved and how far but never WHICH.
-
-
-def _cascade_cards(n, disp):
-    """n cards, card i displaced by disp(i) seconds from its spoken onset."""
-    return [
-        {"start": i * 10.0 + disp(i), "end": i * 10.0 + disp(i) + 2.0, "source_start": i * 10.0, "source_end": i * 10.0 + 1.5}
-        for i in range(n)
-    ]
-
-
-def test_every_displaced_card_that_matters_gets_an_event(monkeypatch, tmp_path):
-    """End-to-end: a runt steals from its successor, and the sidecar names the successor
-    rather than only counting it."""
-    v = _generation_setup(monkeypatch, tmp_path, _displaced_pair_model())
-    assert generate.process(str(v)) == "ok"
-    doc = store_seed.load(str(tmp_path / "ep.dubtitles.qc.json"), "qc")
-    evs = [e for e in doc["events"] if e.get("reason") == "cascade_shift"]
-    assert len(evs) == 1
-    e = evs[0]
-    assert e["card_index"] == 1
-    assert sorted(e["effects"]) == ["displaced", "shortened"]  # ONE event, both effects
-    assert e["start"] > e["source_start"]
-    assert e["displacement"] == pytest.approx(e["start"] - e["source_start"], abs=1e-3)
-    assert e["dur_before"] > e["dur_after"]  # the neighbour really lost time
-    assert e["dur_after"] == pytest.approx(e["end"] - e["start"], abs=1e-3)
-    assert e["hops"] >= 1
-    assert doc["counters"]["displaced"] == 1 and doc["counters"]["shortened_by_neighbour"] == 1
-
-
-def test_a_card_that_is_both_displaced_and_shortened_gets_one_event_not_two():
-    rec = qc.Recorder()
-    cards = _cascade_cards(4, lambda i: 0.5 if i else 0.0)
-    generate._record_cascades(
-        rec,
-        cards,
-        [
-            {
-                "unfixable": False,
-                "index": 0,
-                "hops": 3,
-                "displaced": [1, 2, 3],
-                "shortened": [2],
-                "dur_before": {1: 2.5, 2: 4.0, 3: 2.5},
-            }
-        ],
-    )
-    evs = [e for e in rec.build("s", "e", "st")["events"] if e["reason"] == "cascade_shift"]
-    assert [e["card_index"] for e in evs] == [1, 2, 3]
-    both = next(e for e in evs if e["card_index"] == 2)
-    assert sorted(both["effects"]) == ["displaced", "shortened"]
-    assert sorted(evs[0]["effects"]) == ["displaced"]
-    assert both["dur_before"] == 4.0
-    assert rec.counters["displaced"] == 3 and rec.counters["shortened_by_neighbour"] == 1
-
-
-def test_cascade_events_are_capped_at_the_worst_offenders():
-    """qc.MAX_EVENTS is 500 and Recorder.event() keeps the FIRST N, so one event per
-    moved card (431 on a real episode) crowds out the rare classes that exist in no
-    counter at all. Only the worst N by displacement are emitted; the quantiles still
-    carry the whole distribution."""
-    n = 120
-    rec = qc.Recorder()
-    cards = _cascade_cards(n, lambda i: i * 0.01)
-    generate._record_cascades(
-        rec,
-        cards,
-        [
-            {
-                "unfixable": False,
-                "index": 0,
-                "hops": 2,
-                "displaced": list(range(1, n)),
-                "shortened": [],
-                "dur_before": dict.fromkeys(range(1, n), 2.5),
-            }
-        ],
-    )
-    doc = rec.build("s", "e", "st")
-    evs = [e for e in doc["events"] if e["reason"] == "cascade_shift"]
-    assert len(evs) == generate.MAX_CASCADE_EVENTS < n - 1
-    assert [e["card_index"] for e in evs] == list(range(n - 1, n - 1 - len(evs), -1))
-    assert rec.priority_events == []  # that tier is reserved for layout exceptions
-    assert rec.counters["displaced"] == n - 1  # counters and quantiles stay complete
-    assert doc["quantiles"]["displacement"]["max"] == pytest.approx((n - 1) * 0.01, abs=1e-6)
 
 
 def test_punctuation_is_restored_before_reflow_splits_the_words():
@@ -2273,19 +2065,15 @@ def test_delayed_audio_shifts_cards_to_the_video_timeline(monkeypatch, tmp_path,
 
     assert generate.process(str(v)) == "ok"
     conf = store_seed.load(str(tmp_path / "delayed.dubtitles.conf.json"), "conf")
-    assert conf[0]["start"] == pytest.approx(1.25 - reflow.LEAD_IN)
-    assert conf[0]["end"] == pytest.approx(2.08 + reflow.LINGER)
+    assert conf[0]["start"] == pytest.approx(1.25)
+    assert conf[0]["end"] == pytest.approx(2.08)
 
     zero = tmp_path / "zero.mkv"
     zero.write_bytes(b"x" * 1000)
     assert generate.process(str(zero)) == "ok"
     zero_conf = store_seed.load(str(tmp_path / "zero.dubtitles.conf.json"), "conf")
     assert zero_conf[0]["start"] == pytest.approx(0.0)
-    assert zero_conf[0]["end"] == pytest.approx(0.83 + reflow.LINGER)
-    # the delayed card can spend its full lead-in; the zero-based one cannot go before
-    # t=0, so the measured gap is the offset minus that difference in lead-in
-    assert conf[0]["start"] - zero_conf[0]["start"] == pytest.approx(1.25 - reflow.LEAD_IN)
-    assert conf[0]["end"] - zero_conf[0]["end"] == pytest.approx(1.25)
+    assert zero_conf[0]["end"] == pytest.approx(0.83)
 
     output = capsys.readouterr().out
     assert output.count("audio start offset: branch=corrected") == 1
@@ -2336,7 +2124,7 @@ def test_subframe_audio_start_does_not_shift_or_log(monkeypatch, tmp_path, capsy
     assert generate.process(str(v)) == "ok"
     conf = store_seed.load(str(tmp_path / "preskip.dubtitles.conf.json"), "conf")
     assert conf[0]["start"] == pytest.approx(0.0)
-    assert conf[0]["end"] == pytest.approx(0.83 + reflow.LINGER)
+    assert conf[0]["end"] == pytest.approx(0.83)
     assert "audio start offset" not in capsys.readouterr().out
 
 

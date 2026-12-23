@@ -651,21 +651,23 @@ def _unit_cards(unit: list[dict], ranges: list[tuple[int, int] | None], words: l
 # --- timing -------------------------------------------------------------------------
 
 
+class NoRoom(Exception):
+    """Making room for a card would push a later one past the end of the media."""
+
+
 def _lengthen_from_successors(st: list[float], en: list[float], k: int, shift: float, audio_duration: float | None) -> list[int]:
     """Move card ``k`` -- and its successors, if it cannot absorb the whole shift -- later.
 
-    ``reflow._cascade`` with ``MIN_CARD`` as the floor: a card's surplus above MIN_CARD
-    absorbs the shift first (its end stays), then the gap behind it, then the next card.
+    A card's surplus above MIN_CARD absorbs the shift first (its end stays), then the gap
+    behind it, then the next card.
     Mutates ``st``/``en`` and returns the indexes whose start moved. Raises
-    ``reflow.CascadeInfeasible`` when a start would reach the media's end.
+    ``NoRoom`` when a start would reach the media's end.
     """
     displaced: list[int] = []
-    applied = 0.0
     while shift > reflow.EPS:
         if audio_duration is not None and st[k] + shift >= audio_duration - reflow.EPS:
-            raise reflow.CascadeInfeasible(k, applied + shift, applied, shift, audio_duration)
+            raise NoRoom
         st[k] += shift
-        applied += shift
         displaced.append(k)
         if en[k] - st[k] >= MIN_CARD - reflow.EPS:
             return displaced
@@ -688,8 +690,8 @@ def _time_cards(cards: list[dict], audio_duration: float | None) -> tuple[list[d
     immediately is counted (``min_duration_clamps``) instead of pushing text forward.
 
     Then a card still under ``MIN_CARD`` (20 frames plus rounding room) because its
-    successor starts too soon takes the time from what follows, as ``reflow._cascade``
-    does: the successor's start moves later, absorbing the shift from its own surplus first,
+    successor starts too soon takes the time from what
+    follows: the successor's start moves later, absorbing the shift from its own surplus first,
     then the gap behind it, then the next card. Starts only ever move later, as in
     reflow. A shift that would run past the media's end, or move any start by more than
     ``MAX_START_DELAY``, is not made, and the card stays short (``short_unfixable``).
@@ -709,7 +711,7 @@ def _time_cards(cards: list[dict], audio_duration: float | None) -> tuple[list[d
     holding the earlier card, the Netflix rule the scoreboard measures (#283). A
     measured pause is closed too: the official dub captions close or span most of them,
     and the hold this adds is about the half second of air the style spec asks for.
-    The ceiling is ``MAX_DISPLAY``; ``reflow._chain_short_gaps`` applies the same rule.
+    The ceiling is ``MAX_DISPLAY``.
     """
     stats = {
         "min_duration_clamps": 0,
@@ -763,7 +765,7 @@ def _time_cards(cards: list[dict], audio_duration: float | None) -> tuple[list[d
             st2, en2 = st[:], en[:]
             try:
                 displaced = _lengthen_from_successors(st2, en2, j + 1, shift, audio_duration)
-            except reflow.CascadeInfeasible:
+            except NoRoom:
                 stats["short_unfixable"] += 1
                 continue
             if max(st2[k] - st[k] for k in displaced) > MAX_START_DELAY + reflow.EPS:
@@ -780,7 +782,7 @@ def _time_cards(cards: list[dict], audio_duration: float | None) -> tuple[list[d
             st2, en2 = st[:], en[:]
             try:
                 displaced = _lengthen_from_successors(st2, en2, j + 1, max(st[j] + room - st[j + 1], 0.0), audio_duration)
-            except reflow.CascadeInfeasible:
+            except NoRoom:
                 continue
             if limit is not None and any(st2[k] - st[k] > limit + reflow.EPS for k in displaced):
                 continue

@@ -6,13 +6,13 @@ from dubtitlerr.pipeline import qc
 def test_quantiles_are_complete_even_when_events_truncate():
     r = qc.Recorder()
     for i in range(qc.MAX_EVENTS + 50):
-        r.observe("displacement", i * 0.01)
+        r.observe("required_extension", i * 0.01)
         r.event(card_id=f"c{i}", effects=["displaced"], delta_start=i * 0.01)
     doc = r.build(show="S", episode="E1", stem="/x/E1")
     assert doc["events_truncated"] is True
     assert doc["events_retained"] == qc.MAX_EVENTS
     assert doc["event_count_total"] == qc.MAX_EVENTS + 50
-    q = doc["quantiles"]["displacement"]
+    q = doc["quantiles"]["required_extension"]
     assert q["max"] == pytest.approx(5.49)  # every observation counted
     assert q["p50"] < q["p90"] < q["p99"] <= q["max"]
 
@@ -29,7 +29,7 @@ def test_counters_default_to_zero_and_increment():
     r.count("merged_backward", 3)
     c = r.build(show="S", episode="E1", stem="/x/E1")["counters"]
     assert c["merged_backward"] == 3
-    assert c["stolen"] == 0  # declared, not absent
+    assert c["orphan_candidates"] == 0  # declared, not absent
 
 
 def test_write_returns_false_on_failure_and_never_raises():
@@ -266,12 +266,12 @@ def test_generate_record_qc_wires_duration_flags():
     ]
 
 
-def test_qc_schema_version_is_9():
-    assert qc.SCHEMA_VERSION == 9
+def test_qc_schema_version_is_10():
+    assert qc.SCHEMA_VERSION == 10
 
 
 def test_qc_sidecar_duration_flags_is_null_when_detector_did_not_run():
-    # If record_duration_flags was never called (e.g. cascade infeasible), duration_flags is null
+    # If record_duration_flags was never called, duration_flags is null
     r = qc.Recorder()
     doc = r.build(show="One Pace", episode="E13", stem="/x/E13")
     assert doc["duration_flags"] is None
