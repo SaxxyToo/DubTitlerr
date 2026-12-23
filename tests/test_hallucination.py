@@ -119,6 +119,9 @@ def test_collapse_runs_mixed_sequence():
         "We'll be right back.",
         "To be continued...",
         "Transcribed by someone",
+        "This video is a derivative work of the Touhou Project.",
+        "Original Script: Kitsune-HentaiBot [...]",
+        "I'm sorry for the poor quality.",
     ],
 )
 def test_the_blocklist_catches_invented_boilerplate(text):
@@ -133,11 +136,18 @@ def test_the_blocklist_catches_invented_boilerplate(text):
         "I subscribe to that philosophy.",
         "Thanks for watching him.",
         "This fight is to be continued tomorrow.",
+        "Is this the original script: the one he burned?",
+        "I'm sorry for the poor quality of my cooking.",
     ],
 )
 def test_the_blocklist_never_matches_dialogue(text):
     """#538: `www.` without a word boundary dropped every card with a drawn-out "Awww."."""
     assert not h.BLOCKLIST.search(text)
+
+
+def test_a_blocked_phrase_split_over_two_lines_is_still_caught():
+    assert h.drop_reason(card("This video is a derivative\nwork of the Touhou Project.")) == "blocklist"
+    assert h.drop_reason(card("Thanks for\nwatching him.")) is None
 
 
 # --- liveness counters (2026-08-22) -------------------------------------------------

@@ -1,7 +1,7 @@
 # Phrases whisper invents over music and credits. A subtitle card that matches is dropped, so an entry
 # must never match real dialogue. One regular expression per line, any case, joined with "|".
 amara\.org
-# "watching"/"support" are END-ANCHORED as of arm #5 (2026-11-20): the delivered library
+# "watching"/"support" are END-ANCHORED (2026-11-20): the delivered library
 # contains a trailing dialogue cue "Thanks for watching him." (Demon Slayer S04E01 cue 292)
 # and "thanks for watching" as a bare substring deleted it. Boilerplate is the whole card;
 # a card that keeps talking after those words is dialogue.
@@ -16,6 +16,11 @@ subtitles by
 captions? by
 transcri(bed|ption) by
 translated by
+# Release credits and an uploader's apology (Afro Samurai S01E01, before the first spoken line). Only from the
+# start of a card, and the apology only as the whole card (#650).
+^\W*this video is a derivative work
+^\W*original script:
+^\W*i.?m sorry for the (poor quality|lack of subtitles)\W*$
 copyright
 # The word boundary matters: without it this also deleted every drawn-out "Awww." (#538). In the captions
 # of 257 episodes, all 7 lines containing "www." were that sound.

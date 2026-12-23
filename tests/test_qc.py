@@ -267,7 +267,7 @@ def test_generate_record_qc_wires_duration_flags():
 
 
 def test_qc_schema_version_is_10():
-    assert qc.SCHEMA_VERSION == 10
+    assert qc.SCHEMA_VERSION == 11
 
 
 def test_qc_sidecar_duration_flags_is_null_when_detector_did_not_run():

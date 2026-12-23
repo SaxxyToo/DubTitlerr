@@ -244,15 +244,7 @@ STYLE_NAME = "Dubtitles"
 # decoder, so they are transcribe-fresh and only text-stale: they migrate at
 # watch-gated pace instead of burning ~2 GPU-days to record a bookkeeping change.
 #
-# NO TEXT BUMP FOR ARM #5 (P16, 2026-11-20), deliberately. The boilerplate/credit filter
-# changes text output, but the delivered population it would repair is handled two other
-# ways: the running campaign regenerates most of the 135 known sidecars, and
-# tools/artifact_sweep.py is the deterministic pass for the rest (it reproduces the hand
-# fix on Afro Samurai S01E01 byte-for-byte). A v12 would re-derive the text tier for the
-# whole library to reach the same files the sweep reaches in minutes. Revisit only if a
-# future arm #5 template change finds artefacts the sweep did not.
-#
-# NO TEXT BUMP FOR THE ZXX SIGNS FALLBACK (2026-11-20), same rule: the affected population
+# NO TEXT BUMP FOR THE ZXX SIGNS FALLBACK (2026-11-20): the affected population
 # is the releases whose dedicated signs/songs track is tagged zxx and which have no in-scope
 # track naming itself as signs (Dororo and JJK in this library). Re-run those shows from a
 # request; a v12 would re-derive the whole text tier to reach the same episodes.

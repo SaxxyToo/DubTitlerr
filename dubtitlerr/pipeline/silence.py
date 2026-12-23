@@ -1,34 +1,15 @@
 #!/usr/bin/env python3
-"""Measured-silence support for the card pipeline: the ``silence`` artifact and the
-pre-reflow normalization it powers (silence-anchored decomposition).
+"""Measured-silence support for the card pipeline: the ``silence`` artifact and the onset snap.
 
-Whisper's segment boundaries are not pause boundaries. The endpoint model
-(whisper-large-v3-turbo-subs) emits MEGA-SEGMENTS -- 13-14 s routinely and one
-documented 139 s "segment" over the 18-20 min mark of One Pace S19E16 -- and reflow's
-DEJITTER_GAP policy closes every intra-segment gap on the premise that "words are one
-continuous utterance, so any gap is an alignment artifact". Inside a mega-segment that
-premise is false: the run glues cards across real silence (intro gaps, pauses) and word
-onsets pinned into that silence display text over it.
+Whisper's segment boundaries are not pause boundaries, and a word it times into a pause shows text over
+silence. This module measures the dub audio's real silences once per episode (ffmpeg ``silencedetect``,
+cached in the ``silence`` store artifact keyed by the source file's fingerprint). They are used twice:
 
-This module measures the dub audio's real silences once per episode (ffmpeg
-``silencedetect``, cached in the ``silence`` store artifact keyed by the source file's
-fingerprint) and applies the two pre-reflow corrections the spec calls
-silence-anchored decomposition:
-
-  * (B) :func:`decompose_segments` -- a segment longer than ``SEGMENT_MAX_SPAN_S`` is
-    cut at every measured region (>= ``SEGMENT_SILENCE_MIN_S``) strictly inside it.
-    The region becomes the BOUNDARY between sub-segments: each sub-segment is bounded
-    by silence boundaries (the previous region's end / the next region's start), and
-    words are re-assigned to sub-segments by their start time (their ``seg`` index is
-    updated; their own times are kept). reflow then never sees a segment claiming
-    continuity across a real pause.
-  * (D) :func:`snap_onsets` -- a word whose onset sits INSIDE a measured region while
-    its end is outside it is a mispin into silence; its start snaps forward to the
-    region's end (never earlier, never past the word's own end). This complements the
-    word-span sanitize step for sub-2.5 s mispins.
-
-The gap policy itself (C) lives in reflow.py, which receives the regions as DATA
-(``reflow(..., silences=...)``) and keeps its old behavior when they are absent.
+  * :func:`snap_onsets` -- a word whose onset sits INSIDE a measured region while its end is outside it
+    is a mispin into silence; its start snaps forward to the region's end (never earlier, never past
+    the word's own end). This complements the word-span sanitize step for sub-2.5 s mispins.
+  * the gap policy in reflow.py, which receives the regions as DATA (``reflow(..., silences=...)``) and
+    keeps its old behavior when they are absent.
 
 Timeline: silencedetect reports on the extracted-wav timeline (measured against a
 delayed-start stream: the filter reports stream-relative, zero-based times -- silence
@@ -58,8 +39,6 @@ from dubtitlerr.core import artifact_store
 SILENCE_SCHEMA_VERSION = 1
 SILENCE_NOISE_DB = -30  # ffmpeg silencedetect noise floor
 SILENCE_MIN_DUR_S = 0.25  # shortest gap silencedetect will report
-SEGMENT_MAX_SPAN_S = 6.0  # (B) a segment longer than this decomposes at measured pauses
-SEGMENT_SILENCE_MIN_S = 0.35  # (B) a measured region must be this long to cut a segment
 
 
 # ============================================================================
@@ -94,7 +73,7 @@ def _sorted_regions(regions) -> list[dict]:
 
 
 def snap_onsets(words: list[dict], regions) -> list[dict]:
-    """(D) Onset safety net. A word whose start falls INSIDE a measured silence region
+    """Onset safety net. A word whose start falls INSIDE a measured silence region
     while its end is outside it is timed to begin during silence the audio says is
     there; snap its start forward to the region's end -- never earlier, never past the
     word's own end (``min(region_end, word_end)``). A word fully inside a region, or
@@ -115,98 +94,6 @@ def snap_onsets(words: list[dict], regions) -> list[dict]:
         snapped = min(max(candidates), e0)  # never after the word's own end
         out.append({**w, "start": snapped} if snapped != s0 else w)
     return out
-
-
-def decompose_segments(
-    words: list[dict],
-    segments: list[dict],
-    regions,
-    max_span: float = SEGMENT_MAX_SPAN_S,
-    min_silence: float = SEGMENT_SILENCE_MIN_S,
-) -> tuple[list[dict], list[dict]]:
-    """(B) Split over-long ASR segments at measured silence.
-
-    A segment whose span exceeds ``max_span`` and strictly contains measured regions
-    of >= ``min_silence`` is cut AT each such region: the region becomes the boundary
-    between sub-segments, so a sub-segment is bounded by silence boundaries --
-    piece 0 = [seg.start, first region's start], piece k = [region k-1's end, region
-    k's start], piece N = [last region's end, seg.end]. The region interiors belong
-    to no sub-segment: that is the pause.
-
-    Words are re-assigned to sub-segments by their start time -- a word starting at or
-    after a region's start joins the following sub-segment -- and their ``seg`` index
-    is updated to the new sub-segment's index. Words keep their own times (reflow's
-    existing clamp bounds strays against their sub-segment, exactly as it did against
-    the whole segment). A word starting inside a region therefore lands at the pause's
-    far edge under that clamp, in the same direction (D) snaps onsets.
-
-    Sub-segments copy the parent's ``no_speech_prob`` (card_confidence reads it per
-    segment). Segments without an inner region -- and the whole run when ``segments``
-    or ``regions`` is empty -- pass through with re-indexed (or untouched) word
-    ``seg`` fields. Pure and deterministic; inputs are never mutated."""
-    if not segments or not regions:
-        return list(words), list(segments)
-    # ``min_silence`` is the CUT threshold, not the measurement floor: silencedetect reports
-    # every gap from SILENCE_MIN_DUR_S (0.25 s) up, and a 250-300 ms gap is a breath inside a
-    # phrase, not a boundary that can hold a card on either side. Without this filter the
-    # parameter was dead and every measured region cut, which split single spoken lines on
-    # pauses the spec says are too short to cut at.
-    regs = [r for r in _sorted_regions(regions) if r["end"] - r["start"] >= min_silence]
-    if not regs:
-        return list(words), list(segments)
-    new_segments: list[dict] = []
-    # per old segment index: None when kept whole, else the list of (lo, hi) pieces
-    pieces_of: list[list[tuple[float, float]] | None] = []
-    # per old segment index: the inner regions of the split ones (for word assignment)
-    inner_of: list[list[dict]] = []
-    # per old segment index: the new indices its words may take
-    idx_of: list[list[int]] = []
-    for seg in segments:
-        s0 = float(seg.get("start") or 0.0)
-        e0 = float(seg.get("end") or 0.0)
-        inner = [r for r in regs if s0 < r["start"] and r["end"] < e0]
-        if e0 - s0 <= max_span or not inner:
-            pieces_of.append(None)
-            inner_of.append([])
-            idx_of.append([len(new_segments)])
-            new_segments.append(dict(seg))
-            continue
-        bounds = [s0] + [x for r in inner for x in (r["start"], r["end"])] + [e0]
-        pieces = [(bounds[k], bounds[k + 1]) for k in range(0, len(bounds) - 1, 2)]
-        pieces_of.append(pieces)
-        inner_of.append(inner)
-        idx_of.append([])
-        for lo, hi in pieces:
-            idx_of[-1].append(len(new_segments))
-            new_segments.append({"start": lo, "end": hi, "no_speech_prob": seg.get("no_speech_prob", 0.0)})
-    out_words = []
-    for w in words:
-        i = w.get("seg", 0)
-        if not isinstance(i, int) or i < 0 or i >= len(pieces_of):
-            out_words.append(w)  # no known segment: leave the word exactly as stored
-            continue
-        pieces = pieces_of[i]
-        if pieces is None:
-            out_words.append({**w, "seg": idx_of[i][0]} if w.get("seg", 0) != idx_of[i][0] else w)
-            continue
-        s0 = w.get("start")
-        # a None onset cannot be placed by time; the carry-forward in reflow._normalize
-        # will place it, so keep it at the head piece rather than guessing
-        k = 0 if s0 is None else sum(1 for r in inner_of[i] if r["start"] <= float(s0))
-        k = min(k, len(pieces) - 1)
-        out_words.append({**w, "seg": idx_of[i][k]})
-    return out_words, new_segments
-
-
-def normalize(words: list[dict], segments: list[dict], regions) -> tuple[list[dict], list[dict]]:
-    """The whole pre-reflow normalization, in order:
-
-    (D) the onset snap first -- it moves mispinned onsets out of measured silence so
-    (B) assigns them cleanly to the following sub-segment -- then (B) decomposition.
-    Pure and deterministic; inputs are never mutated. Called with no regions this is
-    an identity on (words, segments)."""
-    regs = _sorted_regions(regions)
-    return decompose_segments(snap_onsets(words, regs), segments, regs)
 
 
 # ============================================================================

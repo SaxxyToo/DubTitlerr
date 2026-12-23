@@ -13,7 +13,8 @@ import json
 import os
 import tempfile
 
-SCHEMA_VERSION = 10  # v10: the first builder no longer times cards (#650), so stolen,
+SCHEMA_VERSION = 11  # v11: dropped_boilerplate / boilerplate_midfile are gone with their filter (#650).
+# v10: the first builder no longer times cards (#650), so stolen,
 # displaced, shortened_by_neighbour, unfixable_runts, cascade_infeasible and their quantiles are
 # gone, and the under_min_dur and cps counts describe cards presentation has not timed yet.
 # v9: phrase_loops_collapsed / phrase_loop_words_dropped added (a phrase
@@ -65,8 +66,6 @@ COUNTERS = (
     "merged_backward",
     "layout_exceptions",
     "token_runs_reduced",  # arm #4: intra-token repetitions reduced before writing
-    "dropped_boilerplate",  # arm #5: leading/trailing boilerplate/credit cues removed
-    "boilerplate_midfile",  # arm #5: matches seen mid-file and deliberately KEPT
     # word-span sanity guard (word_span.sanitise): suspect >2.5s word spans handled
     # BEFORE cards exist -- a low-prob decode-window stretch is noise and is dropped,
     # every other stretched word keeps its text with a clamped start

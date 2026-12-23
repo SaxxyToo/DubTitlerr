@@ -539,34 +539,19 @@ stem, so a long show keeps one unit of GPU work in flight (the same contract as 
 The state is one more small file to keep writable in the config volume; when it is not, the API
 reports a 500 and the app keeps the previous behavior instead of silently processing.
 
-## 8. Boilerplate/credit removal is whole-cue and position-gated
+## 8. Credits and platform text are removed by one list of phrases
 
-Whisper writes text nobody spoke: platform boilerplate ("Thanks for watching!"), release credits
+Whisper writes text nobody spoke: platform text ("Thanks for watching!"), release credits
 ("Subtitles by the Amara.org community", "Original Script: Kitsune-HentaiBot [...]") and
-disclaimer blocks. The four repetition arms cannot see it, because the text is unique and nothing
-loops. Afro Samurai S01E01 shipped four such cues before the first spoken line. Arm #5
-(`dubtitlerr/pipeline/boilerplate.py`) removes them.
+disclaimers. The repetition rules cannot see it, because the text is unique and nothing loops.
+`data/hallucination_blocklist.txt` lists the phrases, and a card that matches is dropped.
 
-Two properties are the decision, not the implementation detail:
+An entry must never match dialogue, so a phrase people also say is anchored to the start or the end
+of the card: "Thanks for watching him." (Demon Slayer S04E01) is a real line and stays.
 
-- **Whole-cue match.** A cue is boilerplate only when its entire text equals a template, edge
-  punctuation aside. The delivered library contains a trailing cue "Thanks for watching him."
-  (Demon Slayer S04E01 cue 292, real dialogue) and mid-scene "Others support us silently."
-  (FMA:B S01E18 cue 108). A substring filter deletes the first and flags the second; an anchored
-  one touches neither. The same anchoring was applied to the blocklist's
-  "thanks for watching"/"thank you for watching"/"thanks for your support" alternatives, which
-  were bare substrings and would have deleted that Demon Slayer line on the next regeneration.
-- **Leading/trailing runs only.** Only the run before the first non-matching cue and the run after
-  the last are dropped. A mid-file match is counted (`boilerplate_midfile`) and audited, never
-  dropped: Vinland Saga S01E13 carries an Amara credit at cue 4 of 400, and removing credits from
-  the middle of an episode is a mux-grade edit a filter should not make on a template's say-so.
-  A run longer than `MAX_RUN` (six) is refused for the same reason -- that shape is a loop, which
-  the repetition arms own, or a template that has drifted too broad.
-
-The template list lives once, in the module, and `tools/artifact_sweep.py` imports it, so the
-offline sweep for already-delivered sidecars and the pipeline cannot disagree about what
-boilerplate is. A VAD speech check was considered and skipped: it is not wired into the
-text-tier stages, and whole-cue matching on unique phrases already keeps precision high.
+A second filter with its own templates, which only looked at the first and last cards, was removed
+in #650. Switched off on 60 episodes and three speech engines it changed no scored word: the
+blocklist already caught those cards. The phrases only it knew from a real file moved to the list.
 
 A phrase of 2 to 6 words that the transcriber repeats 10 or more times in a row is a loop too, but
 it is spread over many cards, so no rule that reads one card can see it. It is cut from the word
@@ -577,9 +562,8 @@ repeats from pushing the lines after them late.
 
 ### What it costs
 
-Harder, and accepted: a boilerplate variant not in the template list survives (conservative by
-construction), and a credit rendered mid-episode is reported but left for an operator. Both are
-cheaper than deleting a line of dialogue, which no counter would ever reveal.
+Harder, and accepted: a credit that is not in the list survives. That is cheaper than deleting a line
+of dialogue, which no counter would ever reveal.
 
 ---
 
