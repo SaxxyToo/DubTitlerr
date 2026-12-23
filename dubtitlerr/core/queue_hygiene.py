@@ -10,7 +10,7 @@ as expiry decisions in the audit.
 
 What it does per queue:
 
-  glossary  count what waits. A name decision is a person's and never expires (#450)
+  glossary  count the questions that wait. They are a person's and never expire
   episodes  expire/cap each episode's ``unresolved`` artifact through ``unresolved.enforce``
             (which writes its own bounded audit and counters) and finds stems through the store
 
@@ -29,35 +29,24 @@ import os
 import sys
 
 from dubtitlerr.core import artifact_store, common, queue_policy, unresolved
-from dubtitlerr.glossary import review_policy
+from dubtitlerr.glossary import draft
 
 DEFAULT_GLOSSARY_DIR = "/config/glossaries"
-SIDECAR = review_policy.SIDECAR
 
 
 def sweep_glossaries(directory: str) -> dict:
-    """Count the open name decisions; nothing here changes a glossary."""
-    out = {"files": 0, "queued": 0, "expired": 0, "bounded": 0, "by_class": {}, "errors": []}
+    """How many questions the shows' glossaries still have for a person. Nothing here changes a glossary."""
+    out = {"files": 0, "queued": 0, "errors": []}
     try:
         names = sorted(os.listdir(directory))
     except OSError as e:
         out["errors"].append(f"dir-unreadable: {e}")
         return out
     for name in names:
-        if not name.endswith(".json") or SIDECAR.search(name):
-            continue
-        path = os.path.join(directory, name)
-        try:
-            with open(path, encoding="utf-8") as f:
-                doc = json.load(f)
-        except (OSError, ValueError) as e:
-            out["errors"].append(f"{name}: {e}")
-            continue
-        if not isinstance(doc, dict):
-            out["errors"].append(f"{name}: not a JSON object")
-            continue
-        out["files"] += 1
-        out["queued"] += len(doc.get("flagged") or {})
+        found = draft.load(os.path.join(directory, name)) if name.endswith(".json") else None
+        if found:
+            out["files"] += 1
+            out["queued"] += sum(draft.left(found[1]).values())
     return out
 
 
@@ -118,14 +107,12 @@ def run(
         for cls, n in rep["by_class"].items():
             episodes["by_class"][cls] = episodes["by_class"].get(cls, 0) + n
         episodes["errors"] += rep["errors"]
-    by_class = dict(gloss["by_class"])
-    for cls, n in episodes["by_class"].items():
-        by_class[cls] = by_class.get(cls, 0) + n
+    by_class = dict(episodes["by_class"])
     digest = queue_policy.digest(
-        expired=gloss["expired"] + episodes["expired"],
+        expired=episodes["expired"],
         queued=gloss["queued"],
         by_class=by_class,
-        bounded=gloss["bounded"] + episodes["bounded"],
+        bounded=episodes["bounded"],
     )
     digest.update(
         glossaries=gloss,

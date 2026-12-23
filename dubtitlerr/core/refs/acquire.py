@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Fetch one Japanese reference subtitle for an episode whose release ships none.
 
-The gap this fills is the one ``glossary_acquire`` documents: a show whose releases carry no
-mineable track cannot get its names from anywhere, so every proper noun is left to the ASR's
+The gap this fills: a show whose releases carry no usable track
+cannot get its names from anywhere, so every proper noun is left to the ASR's
 guessing. Jimaku has the fansub track. This module goes and gets it, decodes it, and then
 refuses it unless it provably belongs to this video.
 

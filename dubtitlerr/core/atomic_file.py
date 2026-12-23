@@ -29,7 +29,7 @@ MODE_KEEP = "keep"
 
 def atomic_write(path, render, mode=SIDECAR_MODE, newline=None, fsync=False, quiet=False):
     """Write ``path`` through a temp file in the same directory plus os.replace -- the
-    discipline qc.write and glossary_acquire._write_json already follow.
+    discipline qc.write already follows.
 
     process() clears the in-flight fail poison row as soon as transcription
     finishes, BEFORE the srt and conf are written, so a plain open(path, "w") that dies

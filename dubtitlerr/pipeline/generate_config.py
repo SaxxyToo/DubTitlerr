@@ -15,7 +15,7 @@ from dubtitlerr.core import builtin_asr, names
 from dubtitlerr.glossary import glossary
 
 # V2 C1: where per-show run summaries (<show>.lastrun.json) live -- same GLOSSARY_DIR
-# convention as mine_glossary.py/repair.py, not the per-run GLOSSARY_FILE.
+# convention as repair.py, not the per-run GLOSSARY_FILE.
 GLOSS_DIR = os.environ.get("GLOSSARY_DIR", "/config/glossaries")
 
 

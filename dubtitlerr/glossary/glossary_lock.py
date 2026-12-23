@@ -1,7 +1,7 @@
 """One advisory lock per glossary file, so overlapping stages cannot lose each other's updates.
 
-Every stage that rewrites a glossary (verify, tag_arcs, acquire --apply, mine_glossary, the --review / --revert CLIs) reads the
-JSON, does slow network or LLM work and writes the whole file back. Two overlapping runs (a manual run during the nightly pass)
+Whatever rewrites a glossary (the wiki build, the Glossary page, a promoted verdict) reads the JSON and writes the whole file
+back, sometimes after slow network work. Two overlapping runs (a manual run during the nightly pass)
 silently lost one side's changes. ``locked(path, stage)`` takes ``<glossary>.lock`` with flock(LOCK_EX | LOCK_NB), retrying for a
 short wait (GLOSSARY_LOCK_WAIT seconds, default 5); if it stays busy it yields False after logging
 'glossary busy: <stage> skipped', and the caller returns without touching the file, exit code 0, so the nightly loop never wedges.
@@ -14,10 +14,7 @@ either, and its own error handling applies.
 
 The lock is NOT reentrant: every ``locked()`` call opens its own file description, so a stage that calls another locked stage
 (or the same one) from inside its own ``with locked(...)`` block finds the glossary busy and skips. Do not nest them; no stage
-does today. While held, the lock file carries the holder's stage name, so a waiter can say what it is waiting for.
-
-A human at the keyboard (--review, --revert, --prune-no-match) waits GLOSSARY_LOCK_WAIT_INTERACTIVE seconds (default 600) for
-the final write, printing 'waiting for <stage> to finish...', instead of the short GLOSSARY_LOCK_WAIT of an unattended stage."""
+does today. While held, the lock file carries the holder's stage name, so a waiter can say what it is waiting for."""
 
 from __future__ import annotations
 

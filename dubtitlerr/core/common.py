@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Shared stdlib-only helpers for the DubTitlerr pipeline stages (generate.py, mux.py,
-repair.py, dub_signs_merge.py, mine_glossary.py, recreate_srt.py).
+repair.py, dub_signs_merge.py, recreate_srt.py).
 
 Single source of truth for the helpers that used to be duplicated per-module.
 Stdlib + pysubs2, plus atomic_file (the
@@ -144,7 +144,7 @@ STAMP_SUFFIX = ".dubtitles.done"
 # TRACK_NAME: the mkv subtitle-track name mux.py stamps on our own generated dubtitle.
 # It is self-authored and used nowhere else, so it doubles as the marker that keeps the
 # pipeline from reading its OWN previous output as if it were the human fansub -- every
-# context reader (eng_sub_streams below, mine_glossary.py's selector) excludes it, and
+# context reader (eng_sub_streams below) excludes it, and
 # mux.keep_sub() drops it so a re-mux replaces rather than duplicates it.
 TRACK_NAME = "Dubtitles"
 # Deliberately NOT "Dub": native releases ship tracks literally titled "Dub", and the
@@ -504,42 +504,6 @@ def stop_requested():
     STOP_FLAG unset (manual runs, tests) nothing ever stops."""
     flag = os.environ.get("STOP_FLAG")
     return bool(flag) and os.path.exists(flag)
-
-
-_PAUSED_LOGGED: set = set()
-
-
-def wait_while_paused():
-    """The pause boundary for Python stages (glossary verify's per-term loop).
-
-    Returns True when the stage may start its next unit, False when the soft stop arrived
-    while holding. A MISSING state file means no app boot created one (a stage run directly,
-    or a test), so processing continues exactly as today; container_run.sh materialises
-    ``paused`` before starting any loop, which is where the application's default lives.
-    A corrupt file reads as paused and holds.
-
-    Called BETWEEN units, never inside one: the term in flight completes, then the worker
-    holds here. Each state logs once per process so a paused verification does not print a
-    line per term.
-    """
-    from dubtitlerr.core import processing_state
-
-    poll = float(os.environ.get("PROCESSING_POLL_INTERVAL", "15") or 15)
-    while not stop_requested():
-        info = processing_state.read()
-        if info.get("missing"):
-            # No file: a direct stage invocation keeps today's behaviour, but the container
-            # exports PROCESSING_BOOT_DEFAULT=paused, so a file deleted underneath a running
-            # app still holds instead of silently starting work.
-            return (os.environ.get("PROCESSING_BOOT_DEFAULT") or "running") != "paused"
-        if info.get("state") == "running":
-            return True
-        state = str(info.get("state") or "paused")
-        if state not in _PAUSED_LOGGED:
-            _PAUSED_LOGGED.add(state)
-            log(f"processing {state} — holding")
-        time.sleep(max(0.01, poll))
-    return False
 
 
 def decoder_stamp_identity() -> dict:
@@ -1163,27 +1127,6 @@ def eng_sub_tracks(video, sub_langs):
 # single mixed dialogue+karaoke track, not a signs-only one.
 SIGNS_TITLE = re.compile(r"\bs\s*&\s*s\b|sign|\bforced\b|songs?\b", re.I)
 
-# The same problem one level down: a dialogue TRACK still carries signs, previews, in-game
-# UI and song lyrics, each under its own ASS style. Measured on Sword Art Online E01's
-# Coalgirls script -- 655 events, only 322 of them dialogue:
-#
-#     SAO1 321 · Prev2 129 · Prev1 31 · msg 81 · Signs 68 · SAO-rom 13 · SAO-eng 11 · SAO2 1
-#
-# Mined whole, that admitted 607 glossary "names": `Incident` out of a headline ("Online
-# Game Incident Claims Numerous Victims"), `Remaining` out of a song lyric. Title-cased
-# furniture read as a cast list.
-#
-# Style names are a fansub CONVENTION, not a standard, so this is a heuristic and is written
-# as one. Conservative by design -- an unrecognised style counts as dialogue, because a miss
-# costs a real name while a false positive costs only noise the count floor may catch anyway.
-# `eng` is deliberately absent: it names the English half of a rom/eng lyric pair here, and
-# just as often names the dialogue track itself.
-NON_DIALOGUE_STYLE = re.compile(
-    r"sign|song|karaoke|lyric|caption|title|credit|insert|typeset|"
-    r"prev|next|msg|message|note|news|menu|screen|staff|opening|ending|romaji|\brom\b",
-    re.I,
-)
-
 
 def _signs_plan(video, sub_langs):
     """``(stream_indices, dedicated)``: the tracks to read signs and songs from.
@@ -1350,7 +1293,7 @@ def dialogue_density_score(events: list) -> tuple:
 
 # --- shared LLM client --------------------------------------------------------
 #
-# The ollama/llamacpp dispatch used to live only in repair.py, so glossary_verify.py had
+# The ollama/llamacpp dispatch used to live only in repair.py, so wiki_api.py had
 # no way to reach anything but Ollama and the pipeline could not be consolidated onto a
 # single model. Both stages now call llm_chat().
 

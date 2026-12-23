@@ -26,7 +26,7 @@ Env:
   RESTORE_MIN_RUN       default "2" -- consecutive unpunctuated segments needed for a call
   RESTORE_BACKEND / RESTORE_MODEL / RESTORE_LLAMACPP_URL / OLLAMA_URL / RESTORE_OPENAI_URL / RESTORE_OPENAI_KEY_ENV
   / RESTORE_OPENAI_EXTRA_BODY
-                        default to the REPAIR_* values, as glossary_verify.py does
+                        default to the REPAIR_* values, as wiki_api.py does
   RESTORE_MAX_TOKENS    default "2048" -- ceiling on the per-run answer budget
 Built with help of Claude (Anthropic).
 """

@@ -142,7 +142,7 @@ def test_show_for_matches_the_name_gen_loop_uses(tmp_path):
 
 
 def test_a_hard_fixes_only_edit_flags_nothing_for_the_gpu(tmp_path, monkeypatch):
-    """The count is asserted, not just the flag: mine_glossary appends hard_fixes on every
+    """The count is asserted, not just the flag: a rebuild can add fixes on every
     sweep, so a file-hash design would re-queue a whole series for work that changed
     nothing about audio -> words."""
     from dubtitlerr.glossary import glossary as g

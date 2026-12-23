@@ -867,9 +867,7 @@ def test_signs_streams_does_not_mistake_a_third_party_dubtitles_track_for_ours(m
 
 # --- shared LLM client: one backend switch for every stage --------------------
 #
-# repair.py owned the only ollama/llamacpp dispatch, so glossary_verify.py could not be
-# pointed at anything but Ollama -- which meant the pipeline could not run entirely on
-# one model. Both stages now go through common.llm_chat().
+# Every stage that asks a language model goes through common.llm_chat().
 #
 # The llama.cpp path posts to /v1/chat/completions (NOT /completion, which applies no
 # chat template -- a templated instruct model returns nothing but newlines through it)

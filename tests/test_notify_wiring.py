@@ -113,7 +113,7 @@ def _run_gen_loop(tmp_path, generate_body, *shows, unresolved=None, **extra_env)
     shutil.copy(REPO / "dubtitlerr" / "review" / "review_requests.py", app / "dubtitlerr" / "review" / "review_requests.py")
     shutil.copy(REPO / "dubtitlerr" / "core" / "atomic_file.py", app / "dubtitlerr" / "core" / "atomic_file.py")
     (app / "dubtitlerr" / "core" / "notify.py").write_text(_NOTIFY_STUB)
-    (app / "dubtitlerr" / "glossary" / "mine_glossary.py").write_text("")
+    (app / "dubtitlerr" / "glossary" / "wiki_build.py").write_text("")
     (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(generate_body)
     anime = tmp_path / "anime"
     for show in shows:

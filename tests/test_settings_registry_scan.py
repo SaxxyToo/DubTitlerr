@@ -131,7 +131,7 @@ def test_every_env_read_is_in_the_registry():
 
 def test_the_scan_finds_reads_in_python_and_shell():
     reads = scan()
-    assert {"WHISPER_BEAM_SIZE", "MINE_MIN_COUNT", "RESCAN_INTERVAL", "REVIEW_PORT", "MERGE_INTERVAL"} <= reads
+    assert {"WHISPER_BEAM_SIZE", "WIKI_MIN_ARTICLES", "RESCAN_INTERVAL", "REVIEW_PORT", "MERGE_INTERVAL"} <= reads
 
 
 def test_non_settings_are_not_also_registry_keys():
@@ -158,7 +158,7 @@ def _module_imports(path):
     """The dubtitlerr modules this file loads at import time (top level, plus top-level try/if arms).
 
     In-function imports are deliberately not followed: they run only on a path the process may never take, and following
-    them drags repair.py into the generate closure through a lazy glossary_decision -> decision_client import.
+    them drags repair.py into the generate closure through lazy imports.
     """
     with open(path, encoding="utf-8") as handle:
         tree = ast.parse(handle.read())
@@ -183,7 +183,7 @@ def _generate_side_modules():
     """Every module a generate-loop child runs, plus everything they load at import time.
 
     generate.py is not the only generate-side entry: gen_loop.sh also runs the glossary stages and the queue helpers. That is
-    why REPAIR_BACKEND and REPAIR_LLAMACPP_URL have generate-side readers (the legacy fallback in glossary_verify.py and
+    why REPAIR_BACKEND and REPAIR_LLAMACPP_URL have generate-side readers (the legacy fallback in
     punctuation.py), not just repair.py.
     """
     modules = _package_modules()

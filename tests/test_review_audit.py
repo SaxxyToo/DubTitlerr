@@ -6,7 +6,7 @@ import time
 import pytest
 
 from dubtitlerr.core import decisions, unresolved
-from dubtitlerr.glossary import review_policy as rp
+from dubtitlerr.glossary import draft
 from dubtitlerr.review import review_audit
 
 DAY = 86400.0
@@ -24,88 +24,24 @@ def env(tmp_path, monkeypatch):
     return gloss, media
 
 
-def _write(path, doc):
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(doc, f)
-
-
-def _audit(path, records):
-    with open(path, "a", encoding="utf-8") as f:
-        for rec in records:
-            f.write(json.dumps(rec) + "\n")
-
-
-def _expired_gloss(gloss, term="Term1", reason="unseen-needs-evidence"):
-    path = str(gloss / "Show.json")
-    # as a version before #450 left it: name decisions no longer expire, but the old ones can still be undone
-    gone = {"term": term, "reason": reason, "expired": True, "expired_at": time.time(), "expired_days": 20, "reversible": True}
-    doc = {
-        "show": "Show",
-        "archived_flags": {"counts": {reason: 1}, "total": 1, "expired": 1, "at": time.time(), "recent": [gone]},
-    }
-    _write(path, doc)
-    _audit(
-        path + ".review-audit.jsonl",
-        [rp.decision_record(term, reason, "dismiss", "queue-expiry", time.time() - 1, "Show")],
-    )
-    return path, doc
-
-
-def test_feed_merges_both_sources_newest_first(env):
-    gloss, media = env
-    _expired_gloss(gloss)
-    stem = str(media / "Show" / "Season 01" / "Show - S01E01")
-    unresolved.record(stem, "repair", "rejected_guard", original_text="line")
+def _expired(media, text, days=20, episode="S01E01"):
+    stem = str(media / "Show" / "Season 01" / f"Show - {episode}")
+    unresolved.record(stem, "repair", "rejected_guard", original_text=text)
     doc = unresolved.items(stem)
-    doc[0]["ts"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 20 * DAY))
+    doc[0]["ts"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - days * DAY))
     unresolved._rewrite(stem, doc)
     unresolved.expire(stem)
+    return stem
 
+
+def test_feed_is_newest_first_and_every_item_can_be_undone(env):
+    _gloss, media = env
+    _expired(media, "one")
+    _expired(media, "two", episode="S01E02")
     feed = review_audit.feed()
-    kinds = {d["kind"] for d in feed["decisions"]}
-    assert kinds == {"glossary", "queue"}
+    assert {d["kind"] for d in feed["decisions"]} == {"queue"} and feed["undoable"] == 2
     assert feed["decisions"] == sorted(feed["decisions"], key=lambda d: d["at"], reverse=True)
-    assert feed["undoable"] == 2
     assert len({d["id"] for d in feed["decisions"]}) == 2
-
-
-def test_undo_a_glossary_expiry_restores_the_flag_and_records_the_reversal(env):
-    gloss, _media = env
-    path, _doc = _expired_gloss(gloss)
-    item = review_audit.feed()["decisions"][0]
-
-    status, payload = review_audit.undo(item["id"])
-    assert status == 200 and payload["restored"] is not None
-
-    with open(path, encoding="utf-8") as f:
-        restored = json.load(f)
-    assert "Term1" in restored["flagged"]
-    assert restored["flagged"]["Term1"]["first_seen"] > time.time() - 60  # a fresh window
-
-    audit = [json.loads(line) for line in open(path + ".review-audit.jsonl", encoding="utf-8")]
-    assert audit[-1]["decision"] == "restore" and audit[-1]["by"] == "operator"
-
-    # the same id cannot be undone twice
-    assert review_audit.undo(item["id"])[0] == 409
-
-
-def test_undo_a_p32_auto_dismiss_restores_the_queued_flag(env):
-    gloss, _media = env
-    path = str(gloss / "Show.json")
-    _write(path, {"show": "Show"})
-    _audit(path + ".archived.jsonl", [{"at": time.time() - 100, "term": "Fern", "reason": "english-word"}])
-    _audit(
-        path + ".review-audit.jsonl",
-        [rp.decision_record("Fern", "english-word", "dismiss", None, time.time() - 60, "Show")],
-    )
-    item = review_audit.feed()["decisions"][0]
-    assert item["undoable"] is True and item["decision"] == "dismiss"
-
-    status, _payload = review_audit.undo(item["id"])
-    assert status == 200
-    with open(path, encoding="utf-8") as f:
-        doc = json.load(f)
-    assert doc["flagged"]["Fern"]["reason"] == "english-word"
 
 
 def test_undo_a_queue_expiry_restores_the_entry_and_audits_it(env):
@@ -130,29 +66,20 @@ def test_undo_rejects_an_unknown_or_missing_id(env):
     assert review_audit.undo("")[0] == 400
 
 
-def test_an_operator_record_is_never_offered_for_undo(env):
-    gloss, _media = env
+def _questions(gloss):
     path = str(gloss / "Show.json")
-    _write(path, {"show": "Show", "flagged": {}})
-    _audit(
-        path + ".review-audit.jsonl",
-        [rp.decision_record("Term", "english-word", "dismiss", None, time.time(), "Show", by="operator")],
-    )
-    item = review_audit.feed()["decisions"][0]
-    assert item["undoable"] is False
-    assert review_audit.undo(item["id"])[0] == 409
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"show": "Show"}, f)
+    draft.save(path, {"entries": [{"name": n, "kind": "undecided", "used": 3, "episodes": 1} for n in ("Vessa", "Tolly")]})
+    return path
 
 
-def test_queues_self_reports_a_pile_by_class(env):
+def test_queues_count_the_questions_the_glossaries_still_have(env):
     gloss, _media = env
-    _write(
-        gloss / "Show.json",
-        {"show": "Show", "flagged": {f"T{i}": {"reason": "unseen-needs-evidence"} for i in range(60)}},
-    )
-    q = review_audit.queues()
-    assert q["glossary"]["queued"] == 60
-    assert q["glossary"]["report"][0]["class"] == "unseen-needs-evidence"
-    assert q["glossary"]["report"][0]["proposal"]
+    path = _questions(gloss)
+    assert review_audit.queues()["glossary"]["queued"] == 2
+    draft.save(path, draft.decide(draft.load(path)[1], ["vessa"], True))
+    assert review_audit.queues()["glossary"]["queued"] == 1
 
 
 def test_feed_and_queues_fail_open_on_an_empty_config(env):
@@ -179,7 +106,8 @@ def test_route_serves_the_feed_and_the_undo_is_real(env, monkeypatch):
     monkeypatch.setattr(rs, "ROOTS", [str(media)])
     monkeypatch.setattr(rs, "_STEMS_CACHE", None)
     monkeypatch.setattr(rs, "_QUEUE_CACHE", {})
-    path, _doc = _expired_gloss(_gloss)
+    stem = _expired(media, "a line")
+    _questions(_gloss)
 
     status, payload = rs.route("GET", "/api/audit", {}, None)
     assert status == 200
@@ -188,8 +116,7 @@ def test_route_serves_the_feed_and_the_undo_is_real(env, monkeypatch):
 
     status, payload = rs.route("POST", "/api/audit/undo", {"id": item["id"]}, None, headers={"X-DubTitlerr-Request": "1"})
     assert status == 200 and payload["ok"] is True
-    with open(path, encoding="utf-8") as f:
-        assert "Term1" in json.load(f)["flagged"]
+    assert [e["original_text"] for e in unresolved.pending(stem)] == ["a line"]
 
     status, payload = rs.route("GET", "/api/queues", {}, None)
-    assert status == 200 and payload["glossary"]["queued"] == 1
+    assert status == 200 and payload["glossary"]["queued"] == 2

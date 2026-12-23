@@ -1,13 +1,11 @@
 """AniList title/name source: strict resolution, honest failure, and the glossary wiring."""
 
-import json
 import os
 
 import pytest
 
 from dubtitlerr.glossary import anilist_titles as at
-from dubtitlerr.glossary import glossary_acquire as ga
-from dubtitlerr.glossary import glossary_verify as gv
+from dubtitlerr.glossary import wiki_api as gv
 
 REAL_GRAPHQL = at._graphql  # before conftest closes the network
 
@@ -39,12 +37,6 @@ def test_normalise_ignores_punctuation_case_and_a_trailing_year():
     assert at.normalise("Frieren Beyond Journeys End (2023)") == at.normalise("Frieren: Beyond Journey's End")
     assert at.normalise("JUJUTSU KAISEN") == at.normalise("Jujutsu Kaisen")
     assert at.normalise("Show (2020) [tvdbid-12345]") == "show"
-
-
-def test_episode_number_reads_the_streaming_episode_prefix():
-    assert at.episode_number("Episode 8 - The Journey's End") == 8
-    assert at.episode_number("Ep. 12: Something") == 12
-    assert at.episode_number("A Title With No Number") is None
 
 
 def test_explicit_id_wins_and_needs_no_search(monkeypatch):
@@ -148,24 +140,6 @@ def test_a_corrupt_cache_only_costs_a_refetch(monkeypatch):
     assert list(entry["characters"]) == ["A"]
 
 
-def test_universe_unions_cast_and_episode_titles(monkeypatch):
-    monkeypatch.setattr(at, "_graphql", lambda q, v: {"Page": {"media": [media()]}})
-    monkeypatch.setattr(
-        at,
-        "fetch_cast",
-        lambda mid, ttl=None: ({"characters": ["Frieren", "Fern"], "episode_titles": ["Episode 8 - The Journey's End"]}, "cache"),
-    )
-    terms, detail = at.universe("Frieren Beyond Journeys End (2023)")
-    assert {"Frieren", "Fern", "The Journey's End"} <= terms
-    assert detail["method"] == "search" and detail["anilist_id"] == 1
-
-
-def test_universe_with_no_resolution_returns_nothing_and_a_reason(monkeypatch):
-    monkeypatch.setattr(at, "_graphql", lambda q, v: {"Page": {"media": []}})
-    terms, detail = at.universe("Unknowable Show")
-    assert terms == set() and detail["reason"] == "no-match"
-
-
 def test_another_title_of_the_show_finds_it_when_the_folder_name_does_not(monkeypatch):
     asked = []
 
@@ -189,70 +163,6 @@ def test_a_search_that_finds_only_other_shows_goes_on_to_the_next_title(monkeypa
 
 
 # --- acquire: the wiki when there is one, AniList when there is not ------------------------------
-
-
-@pytest.fixture
-def acquire(tmp_path, monkeypatch):
-    """Run acquire on a show whose transcript says Korin (five times); no wiki unless ``wiki`` is given."""
-    words = "I saw Korin there. " * 5
-    monkeypatch.setattr(ga, "_iter_episode_texts", lambda d: [("s1", words)])
-    monkeypatch.setattr(ga, "context_lines", lambda *a, **k: {})
-    monkeypatch.setattr(ga, "escalate", lambda proposals, *a, **k: proposals)
-    monkeypatch.setattr(ga, "unmatched", lambda *a, **k: [])
-    monkeypatch.setattr(ga, "source_gate", lambda proposals: proposals)
-    monkeypatch.setattr(ga, "find_video", lambda s: None)
-    monkeypatch.setattr(ga.glossary_verify, "acquire_problem", lambda *a, **k: "")
-    monkeypatch.setattr(ga.wiki_discover, "anidb_titles", lambda title: ["Alias"])
-    fix = {"variant": "Korin", "canonical": "Korrin", "verdict": "apply", "variant_count": 5, "canonical_count": 0}
-    fix.update({"score": 0.9, "bound": 0.0, "reason": "test"})
-    seen = {}
-
-    def propose(counts, mid, titles, *a, **k):
-        seen["titles"] = titles
-        return [dict(fix)]
-
-    monkeypatch.setattr(ga, "propose", propose)
-    path = tmp_path / "Lantern Bay (2021).json"
-
-    def run(wiki=None, anilist=(set(), {"method": "no-match"}), **cfg):
-        path.write_text(json.dumps({"show": "Lantern Bay (2021)", "names": [], **cfg}))
-        monkeypatch.setattr(ga.glossary_verify, "resolve_wiki", lambda *a, **k: wiki)
-        monkeypatch.setattr(ga.glossary_verify, "fetch_titles", lambda *a, **k: ["Korrin", "Wiki Page"])
-
-        def universe(show, **k):
-            seen["asked"] = (show, k)
-            return anilist
-
-        monkeypatch.setattr(ga.anilist_titles, "universe", universe)
-        seen.pop("asked", None)
-        return ga._acquire(str(path), str(tmp_path), apply=True), json.loads(path.read_text()), seen
-
-    return run
-
-
-def test_a_show_with_no_wiki_is_checked_against_anilist_and_a_person_decides(acquire):
-    _rep, cfg, seen = acquire(anilist=({"Korrin", "Start"}, {"method": "search"}), anilist_id=7)
-    assert seen["titles"] == ["Korrin", "Start"]
-    assert seen["asked"] == ("Lantern Bay (2021)", {"year": 2021, "explicit_id": 7, "aliases": ["Alias"]})
-    assert not cfg.get("hard_fixes")  # AniList's spelling need not be the dub's
-    assert cfg["flagged"]["Korin"]["reason"] == "awaiting-approval" and cfg["flagged"]["Korin"]["canonical"] == "Korrin"
-
-
-def test_a_show_with_a_wiki_never_asks_anilist(acquire):
-    _rep, cfg, seen = acquire(wiki="https://x.fandom.com/api.php", anilist_id=7)
-    assert "asked" not in seen and seen["titles"] == ["Korrin", "Wiki Page"]
-    assert cfg["flagged"]["Korin"]["canonical"] == "Korrin" and not cfg.get("hard_fixes")  # a person's call either way (#450)
-
-
-def test_neither_a_wiki_nor_anilist_changes_nothing_and_says_why(acquire):
-    rep, cfg, _seen = acquire()
-    assert rep["note"] == "wiki unresolved" and rep["anilist"] == {"method": "no-match"}
-    assert cfg == {"show": "Lantern Bay (2021)", "names": []}
-
-
-def test_wiki_page_patterns_are_ignored_without_a_wiki(acquire, monkeypatch):
-    monkeypatch.setattr(ga, "episode_admission_titles", lambda *a, **k: pytest.fail("patterns name wiki pages"))
-    acquire(anilist=({"Korrin"}, {"method": "search"}), episode_page_pattern_relative="Episode {e}")
 
 
 def test_search_name_strips_the_folder_suffix_but_keeps_the_title():

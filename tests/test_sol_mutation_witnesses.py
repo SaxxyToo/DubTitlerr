@@ -3,13 +3,10 @@
 test_redirect_error_evidence.py."""
 
 import json
-import os
-from pathlib import Path
 
 import pytest
 
 from dubtitlerr.core import artifact_store, common, unresolved
-from dubtitlerr.glossary import glossary_acquire as ga
 from dubtitlerr.pipeline import mux, repair, repair_http
 
 # ---- 1. REPAIR_OPENAI_URL keeps its query string (providers that need ?api-version=) -----------------------------------------
@@ -96,30 +93,3 @@ def test_mux_refuses_when_only_one_duration_is_unmeasurable(monkeypatch, orig_s,
 
 
 # ---- 5. a saved answer applies only to the EXACT spelling the human saw ------------------------------------------------------
-
-
-def test_a_saved_answer_is_skipped_when_the_canonical_differs_only_in_case(tmp_path, capsys):
-    path = tmp_path / "g.json"
-    path.write_text(
-        json.dumps(
-            {"show": "S", "names": ["Lufy"], "flagged": {"Lufy": {"reason": "respelling-needs-review", "canonical": "LUFFY"}}}
-        )
-    )
-    Path(str(path) + ".review-pending").write_text(json.dumps({"answers": [["Lufy", True, "Luffy", "respelling-needs-review"]]}))
-    ga._commit_answers(str(path), [])
-    saved = json.loads(path.read_text())
-    assert "hard_fixes" not in saved and saved["flagged"]["Lufy"]["canonical"] == "LUFFY"
-    assert "proposal changed" in capsys.readouterr().out
-    assert not os.path.exists(str(path) + ".review-pending")
-
-
-def test_the_same_spelling_is_still_applied(tmp_path):
-    path = tmp_path / "g.json"
-    path.write_text(
-        json.dumps(
-            {"show": "S", "names": ["Lufy"], "flagged": {"Lufy": {"reason": "respelling-needs-review", "canonical": "Luffy"}}}
-        )
-    )
-    Path(str(path) + ".review-pending").write_text(json.dumps({"answers": [["Lufy", True, "Luffy", "respelling-needs-review"]]}))
-    ga._commit_answers(str(path), [])
-    assert json.loads(path.read_text())["hard_fixes"] == {"Lufy": "Luffy"}

@@ -1,6 +1,6 @@
 """Find the Fandom wiki of a show whose folder title does not lead to one.
 
-``glossary_verify.wiki_candidates`` guesses subdomains from the English title. A wiki named after the
+``wiki_api.wiki_candidates`` guesses subdomains from the English title. A wiki named after the
 Japanese title (kusuriya for The Apothecary Diaries, jigokuraku for Hell's Paradise) is never guessed.
 Two public sources supply what the guess lacks, neither needing a key:
 
@@ -35,7 +35,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from dubtitlerr.core.atomic_file import atomic_write_bytes
 from dubtitlerr.core.common import log
-from dubtitlerr.glossary import anilist_titles, glossary_verify
+from dubtitlerr.glossary import anilist_titles, wiki_api
 
 ANIDB_TITLES_URL = "https://anidb.net/api/anime-titles.xml.gz"
 ANIDB_MAX_AGE = 7 * 86400
@@ -91,7 +91,7 @@ def name_matches(sitename, titles) -> str:
 
 def _download(url: str, limit: int) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": "DubTitlerr-glossary-verify"})
-    with glossary_verify._urlopen(req, timeout=glossary_verify.HTTP_TIMEOUT) as r:
+    with wiki_api._urlopen(req, timeout=wiki_api.HTTP_TIMEOUT) as r:
         data = r.read(limit + 1)
     if len(data) > limit:
         raise ValueError("title list is larger than expected")
@@ -101,7 +101,7 @@ def _download(url: str, limit: int) -> bytes:
 def _anidb_file() -> str | None:
     """Path of a usable cached title list, downloading it when it is missing or a week old. A failed
     download keeps the old copy, and is not retried for a day."""
-    path = os.path.join(glossary_verify.CACHE_DIR, "anidb-titles.xml.gz")
+    path = os.path.join(wiki_api.CACHE_DIR, "anidb-titles.xml.gz")
     tried = path + ".tried"
     now = time.time()
 
@@ -117,7 +117,7 @@ def _anidb_file() -> str | None:
     last = age(tried)
     if last is None or last >= ANIDB_RETRY_AFTER:
         try:
-            os.makedirs(glossary_verify.CACHE_DIR, exist_ok=True)
+            os.makedirs(wiki_api.CACHE_DIR, exist_ok=True)
             atomic_write_bytes(tried, b"")  # before the request: a crash must not turn into a retry loop
             data = _download(ANIDB_TITLES_URL, ANIDB_MAX_BYTES)
             _parse(data)  # never replace a good copy with an error page
@@ -168,7 +168,7 @@ def wikidata(title: str, known=()) -> tuple[list[str], list[str]]:
     """(titles, wiki subdomains) of the Wikidata entries that are this show: an entry counts only when
     its label or an alias equals ``title`` or one of the ``known`` titles, and it describes a series."""
     want = {fold(t) for t in (title, *known)} - {""}
-    get = glossary_verify._http_json
+    get = wiki_api._http_json
     try:
         # Punctuation is search syntax there ("Toradora!" would negate the next word).
         q = urllib.parse.quote(re.sub(r"[^\w\s]", " ", title).strip() + " anime")
@@ -216,7 +216,7 @@ def _show(title: str) -> dict | None:
     name, aired = anilist_titles.search_name(title), int(year.group(1)) if year else None
     media, how = anilist_titles.resolve(name, aired)
     if how == "no-match":  # a folder name loses punctuation ("Hells Paradise"); the title list has it
-        aliases = anidb_titles(glossary_verify._clean_title(title))
+        aliases = anidb_titles(wiki_api._clean_title(title))
         media = anilist_titles.resolve(name, aired, aliases=aliases)[0] if aliases else None
     return media
 
@@ -256,7 +256,7 @@ def _with_cast(api: str, cast) -> dict | None:
     asked = "|".join(dict.fromkeys(w for pair in ways.values() for w in pair))
     query = "?action=query&meta=siteinfo&siprop=general%7Cstatistics&redirects=1&format=json&titles=" + urllib.parse.quote(asked)
     try:
-        q = glossary_verify._http_json(api + query).get("query", {})
+        q = wiki_api._http_json(api + query).get("query", {})
         general = q["general"]
     except urllib.error.HTTPError as e:
         if e.code in (404, 410):
@@ -275,11 +275,11 @@ def _with_cast(api: str, cast) -> dict | None:
         return t in there
 
     host = urllib.parse.urlsplit(str(general.get("base") or "")).netloc
-    own = glossary_verify.normalize_api(f"https://{host}") if host.endswith(".fandom.com") else None
+    own = wiki_api.normalize_api(f"https://{host}") if host.endswith(".fandom.com") else None
     return {
         "api": own or api,
         "sitename": str(general.get("sitename") or ""),
-        "articles": glossary_verify._wiki_articles(q) or 0,
+        "articles": wiki_api._wiki_articles(q) or 0,
         "cast": sum(any(map(page, pair)) for pair in ways.values()),
     }
 
@@ -300,16 +300,16 @@ def probe(api: str) -> dict | None:
     """{api, site, sitename, articles} of a MediaWiki that answers, else None. ``api`` is rebuilt from the
     wiki's own address, so two subdomains of one wiki are recognised as one."""
     try:
-        q = glossary_verify._http_json(api + "?action=query&meta=siteinfo&siprop=general|statistics&format=json").get("query", {})
+        q = wiki_api._http_json(api + "?action=query&meta=siteinfo&siprop=general|statistics&format=json").get("query", {})
         general = q["general"]
         site = str(general.get("base") or api)
         parts = urllib.parse.urlsplit(site)
-        own = glossary_verify.normalize_api(f"https://{parts.netloc}") if parts.netloc.endswith(".fandom.com") else api
+        own = wiki_api.normalize_api(f"https://{parts.netloc}") if parts.netloc.endswith(".fandom.com") else api
         return {
             "api": own or api,
             "site": site,
             "sitename": str(general["sitename"]),
-            "articles": glossary_verify._wiki_articles(q),
+            "articles": wiki_api._wiki_articles(q),
         }
     except Exception:  # noqa: BLE001 -- no such wiki, or no answer
         return None
@@ -317,7 +317,7 @@ def probe(api: str) -> dict | None:
 
 def _addresses(title: str) -> tuple[list[str], set, list[str]]:
     """(addresses to try, those Wikidata names, the show's titles)."""
-    clean = glossary_verify._clean_title(title)
+    clean = wiki_api._clean_title(title)
     titles = [clean, *anidb_titles(clean)]
     more, linked = wikidata(clean, titles)
     titles = list(dict.fromkeys([*titles, *more]))
@@ -325,7 +325,7 @@ def _addresses(title: str) -> tuple[list[str], set, list[str]]:
     named = set(apis)
     for t in titles[:MAX_TITLES]:
         # The whole title only: the guess's fallbacks (first word, tail) are for the folder title.
-        apis += glossary_verify.wiki_candidates(t) if t == clean else glossary_verify.wiki_candidates(t)[:2]
+        apis += wiki_api.wiki_candidates(t) if t == clean else wiki_api.wiki_candidates(t)[:2]
     return list(dict.fromkeys(apis)), named, titles
 
 
@@ -348,11 +348,11 @@ def discover(title: str) -> list[dict]:
 
 def big_enough(candidate: dict) -> bool:
     """Not a stub: the same floor the title guess uses. A wiki that reports no count passes."""
-    return candidate["articles"] is None or candidate["articles"] >= glossary_verify.WIKI_MIN_ARTICLES
+    return candidate["articles"] is None or candidate["articles"] >= wiki_api.WIKI_MIN_ARTICLES
 
 
 def _none_path() -> str:
-    return os.path.join(glossary_verify.CACHE_DIR, "shows_without_wiki.json")
+    return os.path.join(wiki_api.CACHE_DIR, "shows_without_wiki.json")
 
 
 def _nones() -> dict:
@@ -378,10 +378,10 @@ def by_cast(title: str) -> str | None:
     nones = _nones()
     if not cast or title in nones:
         return None
-    clean = glossary_verify._clean_title(title)
+    clean = wiki_api._clean_title(title)
     apis, _named, titles = _addresses(title)
-    first = glossary_verify.wiki_candidates(clean)[:2]
-    more = [a for t in dict.fromkeys([*titles, *known_as]) for a in glossary_verify.wiki_candidates(t)]
+    first = wiki_api.wiki_candidates(clean)[:2]
+    more = [a for t in dict.fromkeys([*titles, *known_as]) for a in wiki_api.wiki_candidates(t)]
     best = None
     try:
         for api in list(dict.fromkeys([*first, *apis, *more]))[:MAX_ADDRESSES]:
@@ -395,7 +395,7 @@ def by_cast(title: str) -> str | None:
         log(f"wiki discovery: {clean}: Fandom does not answer now ({e}); tried again on the next sweep")
         return None  # not even what was found so far: a larger one may follow
     if best is None:
-        os.makedirs(glossary_verify.CACHE_DIR, exist_ok=True)
+        os.makedirs(wiki_api.CACHE_DIR, exist_ok=True)
         atomic_write_bytes(_none_path(), json.dumps({**nones, title: time.time()}, ensure_ascii=False).encode("utf-8"))
         return None
     log(f"wiki discovery: {clean}: using {best['sitename']} ({best['api']}), which has its characters")
@@ -409,6 +409,6 @@ def fallback(title: str) -> str | None:
         return by_cast(title)
     for c in discover(title):
         if big_enough(c):
-            log(f"wiki discovery: {glossary_verify._clean_title(title)}: using {c['sitename']} ({c['api']})")
+            log(f"wiki discovery: {wiki_api._clean_title(title)}: using {c['sitename']} ({c['api']})")
             return c["api"]
     return None

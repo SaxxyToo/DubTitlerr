@@ -52,10 +52,11 @@ import sys
 from dubtitlerr.core import artifact_store, common, names
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write_bytes
 from dubtitlerr.glossary import glossary_lock
-from dubtitlerr.glossary.review_policy import SIDECAR
 
 AUDIO_KINDS = ("words", "silence", "cuts")  # made from the audio; kept unless --transcripts ("cuts" is no longer written, #650)
 STAMP_KIND = "done"
+# Files beside a glossary that are not one; older versions wrote more of them.
+SIDECAR = re.compile(r"\.(acquire-cache|lastrun|journal|cleanup)\.json$|\.review-pending|\.bak-")
 GLOSSARY_KEEP = ("show", "wiki", "anilist_id", "verified")  # verified = names the wiki confirmed
 HUMAN_MARKS = ("review", "human", "operator")  # record_decision signs entries "review" and rulings "operator"
 

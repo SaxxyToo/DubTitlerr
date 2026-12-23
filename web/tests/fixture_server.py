@@ -11,56 +11,31 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-# Deployed glossaries the page edits. One carries flagged terms so the Flagged terms tab has
-# something real to decide: a respelling (accept -> hard fix), an additive expansion, a bare-string
-# verifier entry and a tier-B no-match with no canonical.
-GLOSSARIES = {
-    "Neon Harbor": {
-        "show": "Neon Harbor",
-        "names": [],
-        "phrases": [],
-        "hard_fixes": {},
-        "flagged": {
-            "Usop": {
-                "reason": "respelling-needs-review",
-                "canonical": "Usopp",
-                "variant_count": 9,
-                "canonical_count": 3,
-                "score": 0.91,
-                "bound": 0.72,
-                "context": ["Usop, wait!"],
-                "source": "transcript",
-                "scope": 12,
-            },
-            "Straw": {
-                "reason": "common-word",
-                "canonical": "Straw Hat Pirates",
-                "variant_count": 5,
-                "canonical_count": 5,
-                "score": 0.8,
-                "bound": 0.6,
-                "context": [],
-                "source": "transcript",
-                "scope": 12,
-            },
-            "Dwarfs": "low-confidence",
-            "Frier": {
-                "reason": "no-wiki-match",
-                "canonical": "",
-                "variant_count": 7,
-                "canonical_count": 0,
-                "bound": 0.0,
-                "context": ["Frier is late."],
-                "source": "transcript",
-                "scope": 12,
-            },
+# Each show's own file (wiki, switches) and the glossary built from its wiki, which the page edits.
+GLOSSARIES = {show: {"show": show} for show in ("Neon Harbor", "Paper Moon")}
+DRAFT = {
+    "wiki": "https://neon.example/api.php",
+    "episodes": 2,
+    "entries": [
+        {
+            "name": "Mira Vale",
+            "kind": "character",
+            "wiki_page": "Mira Vale",
+            "used": 9,
+            "episodes": 2,
+            "short_names": ["Mira"],
+            "misheard_as": [{"heard": "Meera", "means": "Mira", "times": 3, "confirmed": 2}],
         },
-    },
-    "Paper Moon": {"show": "Paper Moon"},
+        {"name": "Kestrel", "kind": "undecided", "used": 4, "episodes": 2},
+    ],
 }
-# Approved, so a page test sees no banner unless it asks for one through /__test/approval.
-for _cfg in GLOSSARIES.values():
-    _cfg["approval"] = {"state": "approved", "at": "2026-12-01T00:00:00+00:00", "by": "user:fixture"}
+
+
+def write_glossaries(directory):
+    (directory / "drafts").mkdir(exist_ok=True)
+    for show, own in GLOSSARIES.items():
+        (directory / f"{show}.json").write_text(json.dumps(own))
+        (directory / "drafts" / f"{show}.json").write_text(json.dumps({"show": show, **DRAFT}))
 
 
 def main():
@@ -69,6 +44,7 @@ def main():
         media = base / "media"
         glossary_dir = base / "glossaries"
         glossary_dir.mkdir()
+        write_glossaries(glossary_dir)
         ddir = base / "decisions"
         ddir.mkdir()
         os.environ["REVIEW_TOKEN"] = "browser-fixture-token"
@@ -198,7 +174,6 @@ def main():
             ),
         ]
         for show, ep, rows in fixtures:
-            (glossary_dir / f"{show}.json").write_text(json.dumps(GLOSSARIES[show]))
             season = "Season 01" if "S01" in ep else "Season 02"
             folder = media / show / season
             folder.mkdir(parents=True, exist_ok=True)
@@ -278,23 +253,7 @@ def main():
                         (base / "config" / stale).unlink(missing_ok=True)
                     (base / "stop").unlink(missing_ok=True)
                     (base / "schedule.json").unlink(missing_ok=True)
-                    for show in ("Neon Harbor", "Paper Moon"):
-                        (glossary_dir / f"{show}.json").write_text(json.dumps(GLOSSARIES[show]))
-                    return self._send(200, {"ok": True})
-                if self.path == "/__test/approval" and self.headers.get("X-Api-Key") == "browser-fixture-token":
-                    # #450: an unapproved Paper Moon with two names the wiki and a person agree on plus
-                    # one learned proposal, so the page has a banner, source tags and something to accept.
-                    from dubtitlerr.glossary import glossary as gl
-
-                    cfg = {
-                        "show": "Paper Moon",
-                        "names": ["Mira", "Toma"],
-                        "phrases": [],
-                        "verified": ["Mira"],
-                        "hard_fixes": {"Kestral Harbour": "Kestrel Harbor"},
-                        "flagged": {"Kestrel": gl.proposal("Kestrel")},
-                    }
-                    (glossary_dir / "Paper Moon.json").write_text(json.dumps(cfg))
+                    write_glossaries(glossary_dir)
                     return self._send(200, {"ok": True})
                 return super().do_POST()
 

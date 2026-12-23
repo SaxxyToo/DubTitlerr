@@ -416,7 +416,7 @@ def _gen_stub_app(tmp_path):
     for pkg in ("", "glossary", "pipeline", "core", "review"):
         (app / "dubtitlerr" / pkg).mkdir(parents=True, exist_ok=True)
         (app / "dubtitlerr" / pkg / "__init__.py").write_text("")
-    (app / "dubtitlerr" / "glossary" / "mine_glossary.py").write_text("")
+    (app / "dubtitlerr" / "glossary" / "wiki_build.py").write_text("")
     (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(
         "import os, pathlib\n"
         'open(os.environ["CALLLOG"], "a").write("generate " + os.environ["SHOW_NAME"] + "\\n")\n'

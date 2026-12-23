@@ -39,8 +39,8 @@ import jellyfish
 
 from dubtitlerr.core import artifact_store, reftracks, song_spans
 from dubtitlerr.core.atomic_file import atomic_write_bytes
-from dubtitlerr.core.common import log, stop_requested
-from dubtitlerr.glossary import glossary, glossary_lock, glossary_verify, mine_glossary, wiki_discover
+from dubtitlerr.core.common import EXTRA_DIRS, log, stop_requested
+from dubtitlerr.glossary import glossary, glossary_lock, wiki_api, wiki_discover
 
 DRAFT_VERSION = 1
 KINDS = ("character", "place", "group", "term")
@@ -59,6 +59,7 @@ _HEADINGS = {c.casefold() for cats in CATEGORIES.values() for c in cats} | {"ani
 _SKIP_CATEGORY = re.compile(r"galler|image|file|quote|template|stub|voice|actor|staff|real", re.I)
 CATEGORY_DEPTH = 2
 LISTS_TTL = 7 * 86400
+SKIP_FILE_RE = re.compile(r"\bNC(ED|OP|BD)\b|-\s*scene\b|creditless", re.I)  # openings, endings and clips
 PAUSE = 0.2  # seconds between wiki requests
 
 WORD = re.compile(r"[^\W\d_][\w'’-]*")
@@ -103,7 +104,7 @@ def _ask(api: str, query: str) -> dict:
     for attempt in range(3):
         time.sleep(PAUSE * (1 + 10 * attempt))
         try:
-            return glossary_verify._http_json(api + "?action=query&format=json&" + query)
+            return wiki_api._http_json(api + "?action=query&format=json&" + query)
         except Exception:
             if attempt == 2:
                 raise
@@ -157,7 +158,7 @@ def wiki_pages(api: str) -> dict:
 
 
 def _cache(show: str, what: str) -> str:
-    return os.path.join(glossary_verify.CACHE_DIR, re.sub(r"[^A-Za-z0-9]+", "_", show) + f"_{what}.json")
+    return os.path.join(wiki_api.CACHE_DIR, re.sub(r"[^A-Za-z0-9]+", "_", show) + f"_{what}.json")
 
 
 def _read(path: str) -> dict:
@@ -247,9 +248,9 @@ def episodes(show: str, show_dir: str, transcripts: list | None = None) -> list[
     seen = _read(path).get("episodes", {})
     out = []
     for folder, dirs, files in os.walk(show_dir):
-        dirs[:] = sorted(d for d in dirs if d.lower() not in mine_glossary.EXTRA_DIRS)
+        dirs[:] = sorted(d for d in dirs if d.lower() not in EXTRA_DIRS)
         for name in sorted(files):
-            if not name.lower().endswith((".mkv", ".mp4", ".m4v")) or mine_glossary.SKIP_FILE_RE.search(name):
+            if not name.lower().endswith((".mkv", ".mp4", ".m4v")) or SKIP_FILE_RE.search(name):
                 continue
             video = os.path.join(folder, name)
             words = transcript_words(artifact_store.get_json(os.path.splitext(video)[0], "words"))
@@ -859,6 +860,10 @@ def _better_draft(gloss_path: str, api: str, episodes: int, heard_only: bool) ->
 
 def run(gloss_path: str, show_dir: str) -> dict:
     """Write the show's draft; returns a report of counts."""
+    if not os.path.exists(gloss_path):  # a show's own file: its settings and what a person accepts
+        os.makedirs(os.path.dirname(gloss_path) or ".", exist_ok=True)
+        empty = json.dumps({"show": os.path.basename(gloss_path)[:-5]}, ensure_ascii=False) + "\n"
+        atomic_write_bytes(gloss_path, empty.encode())
     try:
         with open(gloss_path, encoding="utf-8") as f:
             cfg = json.load(f)
@@ -869,7 +874,7 @@ def run(gloss_path: str, show_dir: str) -> dict:
 
     before = (draft.load(gloss_path) or (b"", {}))[1]
     # a wiki found earlier is not looked for again; the one saved on the page comes first
-    api = glossary_verify.resolve_wiki(show, cfg.get("wiki") or before.get("wiki"))
+    api = wiki_api.resolve_wiki(show, cfg.get("wiki") or before.get("wiki"))
     pages = cached_pages(api, show) if api else {}
     if api and not pages:
         return {"show": show, "wiki": api, "note": "no wiki lists"}

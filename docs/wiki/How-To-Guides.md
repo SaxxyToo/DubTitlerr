@@ -211,7 +211,7 @@ docker exec dubtitlerr python3 -m dubtitlerr.core.reset_state --show "Show (2020
 |---|---|
 | *(none)* | Deletes every stored output built after transcription, including the review queue. Keeps the transcript and audio analyses, and marks the episode's stamp text-stale, so the rebuild runs on the CPU. |
 | `--transcripts` | Also deletes the transcript, the audio analyses and the stamp: the episode is transcribed again on the GPU. |
-| `--glossary` | Whole show only. Rebuilds the glossary from the wiki: it keeps `show`, `wiki`, the wiki-confirmed names and entries a person made, and drops everything learned automatically. The files beside it (acquire cache, journals, audits, old backups) move into the backup. A glossary marked `_curated` is left alone. |
+| `--glossary` | Whole show only. Cleans the glossary file an earlier version made: it keeps `show`, `wiki`, the wiki-confirmed names and entries a person made. The glossary built from the wiki, with your answers, is not touched. The files beside it (journals, audits, old backups) move into the backup. A glossary marked `_curated` is left alone. |
 | `--apply --backup DIR` | Makes the changes, after writing a consistent snapshot of the whole store and a copy of the show's glossary files to `DIR`. A `DIR` that already holds a snapshot is refused. |
 
 An episode the final check held has an unfinished subtitle (`.work`) beside its video. A reset moves it into `DIR/unfinished`, so the next pass rebuilds the episode instead of publishing the old attempt.
@@ -289,10 +289,6 @@ runs `docker start` at 00:00 and `dubtitlerr-window-close` runs `docker stop -t 
 when it is not 0, and deletes orphan `*.muxtmp.mkv` files. It skips any episode that has a live
 `mux-recovery` row in the artifact store. The units use the author's container name and library
 path, so edit those and the times before you install them.
-
-Releases up to 0.2.2 check the stop flag only before a glossary step starts, so an acquire step
-that is already running ends at its own end or at `ACQUIRE_TIMEOUT`. Set the grace period
-accordingly or stop between steps.
 
 ---
 
@@ -665,51 +661,6 @@ variable. The episode is tried again on the next pass.
 
 ---
 
-## Use a decision model for glossary verification
-
-**Problem:** the local model that checks glossary names against the wiki picks wrong titles. On a
-rebuild of the One Pace glossary it wrote 106 expansions, 13 of them right. A decision model picks
-among the wiki's candidates and reports how confident it is; on the same audit it wrote 87
-expansions, 38 of them right.
-
-**Know where your text goes.** Each decision sends the **show name, the term and the candidate
-wiki titles** to the provider. No dialogue goes. CommandCode's `typesafe/jev`, the model the
-maintainer uses, bills per call; the OpenRouter decision models bill about $0.00002 per call.
-(`inception/mercury-decide:free`, the old free default, was retired upstream in November 2026;
-the live set is `typesafe/jev-1.13`, `upstage/solar-decide-flash` and `openai/gpt-6-luna-decisions`.)
-
-**1. Give the container the key by name.** The key lives in a host environment variable. Config
-carries only the variable's name.
-
-```yaml
-environment:
-  VERIFY_BACKEND: decision
-  VERIFY_DECISION_MODEL: typesafe/jev
-  COMMANDCODE_API_KEY: ${COMMANDCODE_API_KEY}
-```
-
-`VERIFY_DECISION_KEY_ENV` defaults to `COMMANDCODE_API_KEY` for CommandCode models and
-`OPENROUTER_JEV_API_KEY` for OpenRouter ones. Set it only when you use a different name.
-
-**2. Try it on a copy.** Verify rewrites the glossary it is given.
-
-```sh
-cp "/config/glossaries/<Show>.json" /tmp/<Show>.try.json
-python3 -m dubtitlerr.glossary.glossary_verify /tmp/<Show>.try.json --force
-```
-
-**3. Read the last lines.** Verify prints one summary line,
-`decision backend: model=typesafe/jev calls=986 ok=985 failures=1 fallbacks=0 pending=1`. A
-failed call leaves its term pending for the next sweep. After five failed terms in a row the run
-stops calling the provider (`VERIFY_DECISION_BREAKER`), so an outage costs five requests and not a
-night's worth. `VERIFY_DECISION_FALLBACK=local` lets the local model answer instead.
-
-**4. Know what acquisition does.** `glossary_acquire.py` asks a same-entity question. On the
-audit set the decision model was worse than the local one at it (47% against 72%), so acquire
-stays on the local model when verify uses the decision model. `ACQUIRE_BACKEND=decision` changes that.
-
----
-
 ## See what the builder is doing
 
 **Problem:** you want to know whether the loop is working, waiting, or stuck.
@@ -749,22 +700,8 @@ looks stuck.
 
 **Problem:** the review queue is long, and most of it is not worth your time.
 
-**Glossary flags.** Run the review on the glossary and the show folder:
-
-```sh
-python3 -m dubtitlerr.glossary.glossary_acquire "/config/glossaries/<Show>.json" "/data/media/anime-tv/<Show>" --review
-```
-
-Without `--apply` it only shows what it would do. Add `--apply` to write your answers. Decisions
-come first, in this order: `respelling-needs-review`, `common-word`, `not-in-arc-pages`,
-`low-confidence`, `possessive_floor_crossing`. Terms with no wiki candidate are collapsed into one
-line, because there is nothing to accept or reject. `--all` lists them, and `--prune-no-match`
-removes the stored ones.
-
-If a stage holds the glossary while you answer, your answers wait up to ten minutes, and are then
-saved beside the glossary and applied at the next `--review`. An answer is applied only to the
-proposal you saw. If the term was flagged again with another canonical in the meantime, the answer
-is skipped and the log says so.
+**Names.** The **Glossary** page lists the words nobody could identify and the suspected mishearings of each show.
+Until you answer, those words are left as they are.
 
 **Repair rejections.** The review page lists them. A rejection that changed more than six words is
 kept in the file but hidden from the default view, because in a blind sample of 100 real
@@ -796,61 +733,6 @@ speed would be worse than none.
 **What to expect.** On the Wano run, about four in five rejections were right, so the queue is
 mostly confirming a guard. The ones worth finding are casing, punctuation and single-name
 respellings. See [Why the queues are smaller](Why-It-Works-This-Way.md#why-the-queues-are-smaller).
-
----
-
-## Bootstrap a glossary for a show that shipped without one
-
-**Problem:** a show was transcribed and delivered with no glossary at all, so every episode so far
-went out with no name protection — no cast list in the decoder prompt, no `hard_fixes`, no anchors
-for repair. Its `glossaries/<Show>.lastrun.json` says `"glossary_version": "none"` and there is no
-`<Show>.json` beside it.
-
-**Why it used to stay broken on its own:** mining is the only stage that creates a glossary, and
-mining skips any episode that carries a delivery stamp or an `.eng.dubtitles.*` file — that skip is
-what stops a re-mining loop, and it never expires. Until #319 a delivered show was past the mining
-window forever. The default sweep now bootstraps on its own: when no `<Show>.json` exists it mines
-delivered episodes too — the same bounded walk as the `--bootstrap` command below — so the nightly
-loop creates the file without operator action. The command below is the on-demand rescue. ACQUIRE
-and VERIFY both require the glossary file to already exist.
-
-**Check the gap first.**
-
-```sh
-python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("show"), d.get("glossary_version"), d.get("no_glossary"))' \
-  /config/glossaries/<Show>.lastrun.json
-```
-
-**Bootstrap it.** One command, from the app directory, with the same `GLOSSARY_DIR` the pipeline
-uses (`/config/glossaries` by default):
-
-```sh
-GLOSSARY_DIR=/config/glossaries \
-  python3 -m dubtitlerr.glossary.mine_glossary /anime/<Show> --bootstrap
-```
-
-It mines the show's **delivered** episodes too — their embedded English subtitle tracks are still
-there — and writes `<Show>.json` only if it admits at least one term. It refuses (exit 2) and reads
-nothing when a glossary file already exists: bootstrap creates a first glossary, it is not a way to
-widen the normal mining window.
-
-**What it does not change:** the same gates as normal mining (deny-list, `MINE_MIN_COUNT`, the
-lowercase-share gate, mid-sentence), still purely additive, and it writes only the glossary file —
-never the media tree. It is bounded to the **12 most recent episodes that carry an English subtitle
-track**: newest first, and an episode with nothing to mine costs a track probe, not an extraction.
-On DAN DA DAN that distinction is the whole run — the newest 12 files are season 2, which ships no
-English track, so a bound counted in *files* would have mined nothing and looked finished.
-
-```sh
-# a longer look (the value is a floor of 1; 0 or junk falls back to 12)
-python3 -m dubtitlerr.glossary.mine_glossary /anime/<Show> --bootstrap --bootstrap-limit 24
-```
-
-**Read the result before trusting it.** Terms that only crossed the recurrence floor on possessive
-evidence land in `flagged`, not `names` — review them on the Glossary page. Episodes already
-delivered keep the spellings they shipped with; the glossary protects what is generated next
-(regenerate one with a request if the names matter). Then let the nightly loop take over:
-`ACQUIRE` and `VERIFY` now have a file to work on.
 
 ---
 
@@ -964,21 +846,19 @@ If `users.json` is unreadable or corrupt, the tool moves the file aside as `user
 
 ## Point a show at its wiki
 
-**Problem:** a show's glossary has few names, or names from something else, because automatic detection found no wiki or the wrong one. Check this before you approve a glossary.
-
-**Requirement:** the show must already have a glossary file in `GLOSSARY_DIR`. Shows without a glossary cannot set a wiki URL here yet.
+**Problem:** a show's glossary has few names, or names from something else, because automatic detection found no wiki or the wrong one.
 
 **1. Open the Glossary page.** In the web UI, open **Glossary** (`#/glossary`) and select your show.
 
 **2. Click Find wikis.** The list shows each wiki whose name matches one of the show's titles, with its size, and marks the one in use. A wiki in use whose name does not match the show is flagged. Open a wiki by its link to check it, then click **Use this wiki**. That saves it, and you are done.
 
-**3. Or enter the address yourself.** In the **Wiki** field above the term tables, enter the MediaWiki site or API URL (for example `https://naruto.fandom.com` or `https://naruto.fandom.com/api.php`). Leaving the field empty clears the override and restores automatic detection.
+**3. Or enter the address yourself.** In the **Wiki** field, enter the MediaWiki site or API URL (for example `https://naruto.fandom.com` or `https://naruto.fandom.com/api.php`). Leaving the field empty clears the override and restores automatic detection.
 
 **4. Test the URL.** Click **Test wiki** to verify the endpoint before saving. DubTitlerr queries the siteinfo API and displays the confirmed site name.
 
 **5. Respect URL constraints.** URLs must use `https` unless `WIKI_ALLOW_HTTP=1` is set in the container environment. The server refuses loopback addresses, private network IPs, link-local addresses, and embedded credentials.
 
-**6. Save.** Click **Save wiki** to write the address to the show's glossary file. A saved wiki is used as it is and never re-checked, so names already taken from a wrong wiki stay until you delete them.
+**6. Save.** Click **Save wiki** to save the address. The next sweep builds the glossary again from that wiki. Your answers, names and corrections stay.
 
 ---
 
@@ -1048,7 +928,7 @@ On all three routes, a payload that cannot be read returns `200 ignored` with re
 - For OpenAI-compatible providers, enter the API key in the write-only key field. Keys are stored in `secrets.json` (mode 0600) and never returned to the browser. An OpenAI-compatible connection needs a key; if your server requires none (llama-swap, vLLM with `--api-key` off), add it as the **llama.cpp** kind, which speaks the same `/v1/chat/completions` API and sends no key.
 - Click **Test** to send a probe completion and verify the endpoint.
 
-**3. Assign stages.** Pick which connection runs each stage (Repair, Restore, Verify, Decision, and Acquire). Restore accepts llama.cpp, Ollama or an OpenAI-compatible connection; an OpenAI-compatible one needs a model. Stages without an assigned connection keep their container environment defaults.
+**3. Assign stages.** Pick which connection runs each stage (Repair and Restore; Verify, Decision and Acquire no longer do anything). Restore accepts llama.cpp, Ollama or an OpenAI-compatible connection; an OpenAI-compatible one needs a model. Stages without an assigned connection keep their container environment defaults.
 
 ---
 

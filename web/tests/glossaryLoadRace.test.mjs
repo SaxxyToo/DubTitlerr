@@ -6,7 +6,7 @@ const SRC = readFileSync(new URL('../src/pages/Glossary.svelte', import.meta.url
 
 function loadDetailBody() {
   const start = SRC.indexOf('async function loadDetail');
-  const end = SRC.indexOf('async function write', start);
+  const end = SRC.indexOf('async function enableUnanchored', start);
   assert.ok(start >= 0 && end > start, 'loadDetail must exist as its own function');
   return SRC.slice(start, end);
 }

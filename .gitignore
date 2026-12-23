@@ -33,12 +33,6 @@ web/playwright-report/
 *.muxtmp.mkv
 glossaries/*.lastrun.json
 
-# Resumable glossary stages (adjudication_journal.py): acquire writes <glossary>.acquire.journal.jsonl beside each tracked glossary,
-# verify writes <show>.verify.journal.jsonl under the wiki cache dir; each has a .lock and a compaction temp file. Local run state.
-*.journal.jsonl
-*.journal.jsonl.lock
-*.journal.jsonl.*.tmp
-
 # Maintainer tooling state (per-project config, backlog, generated mirrors, local lockfiles)
 # is working state, not project content. Regenerated locally; never tracked.
 skills/

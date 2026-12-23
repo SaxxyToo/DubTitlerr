@@ -9,7 +9,7 @@ import urllib.parse
 import pytest
 
 from dubtitlerr.core import decisions
-from dubtitlerr.glossary import glossary_verify as gv
+from dubtitlerr.glossary import wiki_api as gv
 from dubtitlerr.glossary import wiki_discover as wd
 from dubtitlerr.review import review_auth, review_glossary
 from dubtitlerr.review import review_server as rs

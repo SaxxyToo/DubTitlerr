@@ -315,7 +315,7 @@ WIKI_ALLOW_HTTP^glossary^bool^false^gen^next_show^-^Allow plain-http wikis^Allow
 WIKI_MIN_ARTICLES^glossary^int^50^gen^next_show^-^Smallest auto-picked wiki^A wiki found automatically must hold at least this many articles; a set wiki is used as given.
 WIKI_CACHE_DIR^glossary^string^"/config/wiki_cache"^gen^next_show^-^Wiki cache folder^Where fetched wiki indexes are cached.
 WIKI_CACHE_TTL^glossary^int^2592000^gen^next_show^-^Wiki cache lifetime (s)^How long a cached wiki index is reused.
-WIKI_HOST_ALLOW^glossary^string^""^gen^next_show^retired^Allowed wiki hosts (retired)^Retired 2026-12-20: no stage reads it. A wiki fetch may target any https host that resolves to a public address (glossary_verify._wiki_url_problem). The row stays so a stored value still validates.
+WIKI_HOST_ALLOW^glossary^string^""^gen^next_show^retired^Allowed wiki hosts (retired)^Retired 2026-12-20: no stage reads it. A wiki fetch may target any https host that resolves to a public address (wiki_api._wiki_url_problem). The row stays so a stored value still validates.
 WIKI_HTTP_TIMEOUT^glossary^int^20^gen^next_show^-^Wiki request timeout (s)^Limit for one wiki request.
 WORDLIST_PATH^glossary^string^"/usr/share/dict/american-english"^gen,merge^next_show^-^Word list file^Dictionary used to spot ordinary words.
 LEN_RATIO_MAX^repair^float^1.5^merge^next_merge_pass^-^Longest repair ratio^Longest allowed repaired line relative to the original.

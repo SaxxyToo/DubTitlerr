@@ -134,23 +134,19 @@ prep_show() {
 	_ps_show="$1"
 	_prep_stopped=0
 	_prep_gloss=""
-	# A show's own file holds its settings and what a person accepted. A new show gets an empty one.
-	_ps_gloss="$GLOSS_DIR/$_ps_show.json"
-	[ -f "$_ps_gloss" ] || python3 -m dubtitlerr.glossary.approval ensure "$_ps_gloss" </dev/null 2>&1 || true
-	[ -f "$_ps_gloss" ] || _ps_gloss=""
 	# Its glossary: from the wiki's lists, or AniList's cast without a wiki, and what its episodes say (#537, #645).
 	# Each video's subtitles are read once and kept, so a timeout loses nothing.
-	if [ -n "$_ps_gloss" ]; then
-		if stop_requested; then
-			echo "gen_loop: soft stop, not starting GLOSSARY on $_ps_show"
-			_prep_stopped=1
-			return 0
-		fi
-		heartbeat_note show --name "$_ps_show" # a first read of a long show takes minutes: name it
-		echo "#### GLOSSARY $_ps_show $(date)"
-		timeout 1800 python3 -m dubtitlerr.glossary.wiki_build "$_ps_gloss" "$ANIME/$_ps_show" </dev/null 2>&1 ||
-			echo "  glossary build stopped early (continuing; the next sweep resumes)"
+	_ps_gloss="$GLOSS_DIR/$_ps_show.json"
+	if stop_requested; then
+		echo "gen_loop: soft stop, not starting GLOSSARY on $_ps_show"
+		_prep_stopped=1
+		return 0
 	fi
+	heartbeat_note show --name "$_ps_show" # a first read of a long show takes minutes: name it
+	echo "#### GLOSSARY $_ps_show $(date)"
+	timeout 1800 python3 -m dubtitlerr.glossary.wiki_build "$_ps_gloss" "$ANIME/$_ps_show" </dev/null 2>&1 ||
+		echo "  glossary build stopped early (continuing; the next sweep resumes)"
+	[ -f "$_ps_gloss" ] || _ps_gloss=""
 	_prep_gloss="$_ps_gloss"
 	return 0
 }

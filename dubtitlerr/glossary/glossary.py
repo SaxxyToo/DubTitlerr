@@ -24,8 +24,6 @@ import json
 import os
 import re
 
-from dubtitlerr.glossary import terms
-
 try:  # V2 A4: tier-4 phonetic match. Optional dep -- degrade to the
     import jellyfish  # existing 3-tier behavior if it isn't installed (the image ships it).
 except ImportError:
@@ -90,17 +88,6 @@ def ordinary_words() -> set[str]:
     return _ORDINARY
 
 
-# #450: the glossary is the source of truth and a person approves what enters it. Nothing learned
-# automatically (acquire, the miner, verify's expansions) writes a name or fix: each becomes a queued
-# proposal with this reason, which the review page accepts or rejects. It never expires.
-APPROVAL_REASON = "awaiting-approval"
-
-
-def proposal(canonical: str, **evidence) -> dict:
-    """A queued proposal awaiting a person: ``canonical`` is what accepting it writes."""
-    return {"reason": APPROVAL_REASON, "canonical": canonical, **{k: v for k, v in evidence.items() if v is not None}}
-
-
 def is_ordinary_word(token: str) -> bool:
     """True if the list spells ``token`` (any case) as a lowercase word: 'castle', 'Castle' yes; 'Hancock' no."""
     core = token or ""
@@ -119,30 +106,24 @@ def is_english(token: str) -> bool:
 
 
 def load_dict(cfg: dict) -> dict:
-    """Normalize a raw glossary dict into the views every consumer reads.
-
-    ``terms.normalize`` supplies ``names``/``phrases`` deduplicated -- a repeated name, a name
-    that is already a phrase, and a multi-word name (which the per-token tiers can never match and
-    ``phrases`` already carries) are the only strings it moves, and it moves them to a list that
-    still carries them, so the union a prompt or a corrector sees is unchanged. The registry fields
-    (``terms``/``kinds``/``forms``/``status``) are passed through for the doctor, the editor and the
-    coverage report; no consumer is required to read them.
-    """
-    reg = terms.normalize(cfg)
+    """The glossary as every step reads it. ``names`` are single words, the only ones another word can be changed
+    to; a multi-word name goes with the phrases. Nothing is listed twice."""
+    names, phrases, seen = [], [], set()
+    listed = {str(p) for p in cfg.get("phrases") or []}
+    for text in [*(cfg.get("phrases") or []), *(cfg.get("names") or [])]:
+        text = str(text)
+        key = " ".join(text.split()).casefold()
+        if key and key not in seen:
+            seen.add(key)
+            (phrases if " " in key or text in listed else names).append(text)
     token_fixes, phrase_fixes = {}, {}
-    for k, v in reg["fixes"].items():
+    for k, v in (cfg.get("hard_fixes") or {}).items():
         key = str(k).lower()
         (phrase_fixes if " " in key else token_fixes)[key] = v
     return {
         "show": cfg.get("show", ""),
-        "names": reg["names"],
-        "phrases": reg["phrases"],
-        "terms": reg["terms"],
-        "kinds": reg["kinds"],
-        "inferred": reg["inferred"],
-        "forms": reg["forms"],
-        "status": reg["status"],
-        "excluded": reg["excluded"],
+        "names": names,
+        "phrases": phrases,
         "token_fixes": token_fixes,
         "phrase_fixes": phrase_fixes,
         # #537: words the subtitles use as names that nobody has ruled on. Never changed by a guess, and
@@ -204,55 +185,6 @@ def load(path: str) -> dict:
     return load_dict({})
 
 
-def add_episode_tag(gloss: dict, term: str, episode_keys) -> None:
-    """Record which episode(s) an ACQUIRED term's canonical came from [S-9]. Unlike
-    tag_names_by_arc, this does not discover membership -- the caller already knows
-    exactly which episodes produced this proposal. Keyed on the term AS PASSED:
-    callers must pass the canonical spelling, since that is what
-    repair._glossary_terms iterates via token_fixes/phrase_fixes' values, not the
-    harvested variant."""
-    if not episode_keys:
-        return
-    tags = gloss.setdefault("episode_tags", {})
-    existing = set(tags.get(term.lower(), []))
-    tags[term.lower()] = sorted(existing | set(episode_keys))
-
-
-_SOURCE_EPISODES_RE = re.compile(r"Covers anime episode\(s\):\s*([^\n<]+)")
-
-
-def source_episodes(nfo_path: str) -> list[int]:
-    """Absolute source-episode numbers from a re-cut show's per-episode .nfo, e.g.
-    "Covers anime episode(s): 628 - 631" -> [628, 629, 630, 631]. Handles the range,
-    comma and single forms, and mixes of them.
-
-    Regex-only, no XML parser and a size-capped read -- .nfo files are untrusted
-    third-party input, matching arc_for's precedent below. [] on any absence or
-    malformed line; never raises."""
-    try:
-        with open(nfo_path, encoding="utf-8", errors="replace") as f:
-            text = f.read(64 * 1024)
-    except OSError:
-        return []
-    m = _SOURCE_EPISODES_RE.search(text)
-    if not m:
-        return []
-    out: list[int] = []
-    for part in m.group(1).split(","):
-        part = part.strip()
-        if not part:
-            continue
-        rng = re.match(r"^(\d+)\s*-\s*(\d+)$", part)
-        if rng:
-            lo, hi = int(rng.group(1)), int(rng.group(2))
-            if lo <= hi:
-                out.extend(range(lo, hi + 1))
-            continue
-        if part.isdigit():
-            out.append(int(part))
-    return out
-
-
 def arc_for(video_path: str) -> str | None:
     """The arc name for an episode, from its season's ``season.nfo`` ``<title>``.
 
@@ -310,7 +242,7 @@ def stale_tier(stored_prompt: str | None, gloss: dict, show: str = "") -> str | 
     after the words exist, and is therefore CPU work on the text tier.
 
     This is why the comparison is on the prompt STRING and not on a hash of the glossary
-    file: mine_glossary.py appends hard_fixes on every sweep of a watched show, so a file
+    file: the glossary is built again on every sweep with new episodes, so a file
     hash would mark every episode of that show transcription-stale for work that changed
     nothing about audio -> words -- re-queueing a whole series for the GPU.
 

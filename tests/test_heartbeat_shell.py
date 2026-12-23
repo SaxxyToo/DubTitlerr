@@ -56,7 +56,7 @@ def _skeleton(tmp_path, with_heartbeat=True):
         "pipeline/gate_fix.py",
     ):
         (app / "dubtitlerr" / mod).write_text("")
-    (app / "dubtitlerr" / "glossary" / "mine_glossary.py").write_text("")
+    (app / "dubtitlerr" / "glossary" / "wiki_build.py").write_text("")
     (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(_STUB_GENERATE)
     return app
 

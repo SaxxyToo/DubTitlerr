@@ -84,7 +84,7 @@ def _get(url: str, headers: dict | None = None) -> bytes:
 def clean_title(title: str) -> str:
     """Strip the `(YYYY)` and `{tvdb-NNNN}` suffixes a library directory carries.
 
-    Same normalisation as glossary_verify._clean_title; duplicated rather than imported
+    Same normalisation as wiki_api._clean_title; duplicated rather than imported
     because that module pulls in the wiki/LLM stack this one has no use for."""
     return re.sub(r"\s*\(\d{4}\)|\s*\{[^}]*\}", "", title).strip()
 

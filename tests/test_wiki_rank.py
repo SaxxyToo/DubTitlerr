@@ -2,7 +2,7 @@
 
 import pytest
 
-from dubtitlerr.glossary import glossary_verify, wiki_build, wiki_rank
+from dubtitlerr.glossary import wiki_api, wiki_build, wiki_rank
 
 API = "https://papermoon.fandom.com/api.php"
 PAGE = "The Long Tide is the third episode. " + "Vessa rows. " * 40 + "Korrin waits. " * 60
@@ -16,7 +16,7 @@ LISTS = {
 @pytest.fixture
 def wiki(monkeypatch, tmp_path):
     """A small wiki; ``asked`` holds every query."""
-    monkeypatch.setattr(glossary_verify, "CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(wiki_api, "CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.setattr(wiki_build, "cached_pages", lambda api, show: LISTS)
     asked = []
 

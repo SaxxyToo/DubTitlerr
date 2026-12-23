@@ -68,7 +68,7 @@ def test_save_creates_the_shows_file_then_appends_without_losing_the_first(tmp_p
     """Breaks if save() stops creating a missing file, or if a second verdict overwrites
     rather than joins the first.
 
-    A show's store has to appear on first use the way mine_glossary.py creates a glossary
+    A show's store has to appear on first use, made
     from nothing -- nobody hand-creates one -- and losing an earlier verdict would silently
     re-open a call the owner already made."""
     store = decisions.record({}, "It's a VIVRA card?", "It's a Vivi card?", "reject")
@@ -167,9 +167,7 @@ def test_a_missing_decisions_dir_yields_an_empty_store_not_an_error(tmp_path):
 def test_promote_writes_a_hard_fix_without_touching_the_caller_s_glossary():
     """Breaks if promote() mutates its argument instead of deep-copying.
 
-    Every write path in glossary_acquire.py deep-copies first -- apply_proposals:672,
-    record_decision:783, revert:727 -- and says why: "so curated hard_fixes, names and
-    initial_prompt survive untouched." A promotion that mutates in place would edit a
+    A promotion that mutates in place would edit a
     glossary another caller is still holding."""
     gloss = {"hard_fixes": {}}
     out, applied = decisions.promote(gloss, {"hard_fix": {"Samadai": "Samurai"}})
@@ -181,9 +179,7 @@ def test_promote_writes_a_hard_fix_without_touching_the_caller_s_glossary():
 def test_a_promotion_is_marked_as_a_humans_decision():
     """Breaks if promote() stops stamping run == "review".
 
-    That marker is this repo's trust anchor for human curation: glossary_acquire.revert
-    refuses to delete an entry carrying it (R4, glossary_acquire.py:730). Without it, an
-    automated --revert sweep could quietly undo a call the owner made by hand."""
+    That marker is how the wiki-built glossary knows a person made the fix and keeps it."""
     out, _ = decisions.promote({}, {"hard_fix": {"Samadai": "Samurai"}})
     assert out["acquired"]["Samadai"]["run"] == "review"
     assert out["acquired"]["Samadai"]["canonical"] == "Samurai"
@@ -234,12 +230,7 @@ def test_a_second_verdict_for_the_same_pair_replaces_the_first():
 
     A review store whose whole purpose is a human's answer must let that human change it.
     Appending leaves lookup() returning the OLDEST verdict, so a correction is written to
-    the file, shipped to git, and permanently unreachable.
-
-    This is the both-states bug `glossary_acquire.apply_proposals` documents as I3/C2
-    (glossary_acquire.py:668): "every verdict clears whatever a PRIOR run -- automated or
-    human -- left behind for the same term ... exactly the both-states bug this module
-    exists to avoid reintroducing." """
+    the file, shipped to git, and permanently unreachable."""
     store = decisions.record({}, "We're looking for a factory.", "We're looking for a needle.", "reject")
     store = decisions.record(store, "We're looking for a factory.", "We're looking for a needle.", "accept")
     assert len(store["decisions"]) == 1
@@ -278,10 +269,8 @@ def test_key_folds_the_curly_apostrophe_onto_the_straight_one():
     Unlike `CP-0.` vs `CP?`, the two apostrophes are a rendering artifact and not a
     semantic distinction.
 
-    `glossary_acquire.reduce_form` already folds both (_REDUCE_RE, glossary_acquire.py:33)
-    and warns why the character must be written as chr(0x2019): a literal curly apostrophe
-    "gets silently normalised to U+0027 by editors in this toolchain, which silently
-    disables curly-apostrophe stripping and passes a literal-looking review." Same trap
+    The character must be written as chr(0x2019): editors silently turn a literal curly
+    apostrophe into U+0027, which disables the fold and still reads correctly in review. Same trap
     here, same defence."""
     curly = "It" + chr(0x2019) + "s a VIVRA card?"
     straight = "It" + chr(0x27) + "s a VIVRA card?"

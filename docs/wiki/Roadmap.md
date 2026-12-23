@@ -85,8 +85,7 @@ Proposals that would change something already decided. Nobody works on them unti
 - **Hosted transcription.** `openai/whisper-1` shuts down on 2027-02-26, and it is the only hosted
   model here that returns word timestamps. The default is built in, so only installs
   that chose the hosted one are affected.
-- **Shared glossaries.** Pulling many at once adds names nobody here has checked. Each one waits for
-  approval on the Glossary page like any other; run the names audit first.
+- **Shared glossaries.** Pulling many at once adds names nobody here has checked.
 - **Model choice** is a setting. The measurements are in
   [Choosing an ASR model](Choosing-an-ASR-Model.md) and
   [Choosing a repair model](Choosing-a-repair-model.md).

@@ -92,8 +92,8 @@ test('declining the discard prompt leaves no extra history entry, so Back still 
   await openSignedIn(page, '');
   if (await toggle(page).isVisible()) await toggle(page).click();
   await nav(page).getByRole('button', { name: 'Glossary' }).click();
-  await expect(page.getByLabel('New term')).toBeVisible();
-  await page.getByLabel('New term').fill('Half typed');
+  await expect(page.getByLabel('Name to add')).toBeVisible();
+  await page.getByLabel('Name to add').fill('Half typed');
   const before = await page.evaluate(() => history.length);
 
   page.once('dialog', (d) => void d.dismiss());
@@ -118,7 +118,7 @@ test('a non-canonical hash is normalized after the view switches', async ({ page
 
 test('a session that expires mid-page says so on the login panel and keeps the route', async ({ page }) => {
   await openSignedIn(page, '#/glossary');
-  await expect(page.getByLabel('New term')).toBeVisible();
+  await expect(page.getByLabel('Name to add')).toBeVisible();
   await page.route('**/api/glossary**', (route) =>
     route.fulfill({
       status: 401,
@@ -126,8 +126,8 @@ test('a session that expires mid-page says so on the login panel and keeps the r
       body: JSON.stringify({ error: 'login required' }),
     }),
   );
-  await page.getByLabel('New term').fill('lost text');
-  await page.getByRole('button', { name: 'Add term' }).click();
+  await page.getByLabel('Name to add').fill('lost text');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Open your review workspace' })).toBeVisible();
   const alert = page.getByRole('alert');
   await expect(alert).toContainText(/Sign in again/);

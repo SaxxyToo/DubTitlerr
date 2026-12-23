@@ -5,86 +5,34 @@ async function openGlossary(page: Page) {
   await page.goto('/review#/glossary');
   await signIn(page);
   await expect(page.getByRole('region', { name: 'Glossary editor' })).toBeVisible();
-  await expect(page.getByLabel('New term')).toBeVisible();
+  await expect(page.getByLabel('Name to add')).toBeVisible();
 }
-const add = async (page: Page, term: string) => {
-  await page.getByLabel('New term').fill(term);
-  await page.getByRole('button', { name: 'Add term' }).click();
-};
+const entriesOf = (page: Page) => page.getByRole('region', { name: 'Entries' });
 
-test('a 409 version conflict is a red alert, not a green success notice', async ({ page }) => {
-  await openGlossary(page);
-  await page.route('**/api/glossary', async (route) => {
-    if (route.request().method() !== 'POST') return route.continue();
-    await route.fulfill({
-      status: 409,
-      contentType: 'application/json',
-      body: JSON.stringify({ error: 'version conflict', version: 'abc' }),
-    });
-  });
-  await add(page, 'Conflicted');
-  await expect(page.getByRole('alert')).toContainText(/conflict/i);
-  await expect(page.locator('.notice.success')).toHaveCount(0);
-});
-
-test('400, 404 and 503 answers read as plain sentences', async ({ page }) => {
+test('a refused save says why in plain words and keeps the typed name', async ({ page }) => {
   await openGlossary(page);
   const cases: Array<[number, object, RegExp]> = [
+    [409, { error: 'version conflict', version: 'abc' }, /conflict/i],
     [503, { error: 'glossary busy' }, /Glossary busy; try again\./],
-    [400, { error: 'term already exists' }, /Invalid request: term already exists/],
+    [400, { error: 'already there' }, /Invalid request: already there/],
     [404, { error: 'no such glossary' }, /Unknown show: no such glossary/],
   ];
-  for (const [status, body, expected] of cases) {
-    await page.route('**/api/glossary', async (route) => {
-      if (route.request().method() !== 'POST') return route.continue();
-      await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-    });
-    await add(page, `Case${status}`);
+  await page.getByLabel('Name to add').fill('Nami');
+  for (const [status, json, expected] of cases) {
+    await page.route('**/api/glossary/draft', (route) =>
+      route.request().method() === 'POST' ? route.fulfill({ status, json }) : route.continue(),
+    );
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
     await expect(page.getByRole('alert')).toContainText(expected);
-    await page.unroute('**/api/glossary');
+    await expect(page.locator('.notice.success')).toHaveCount(0);
+    await expect(page.getByLabel('Name to add')).toHaveValue('Nami');
+    await page.unroute('**/api/glossary/draft');
   }
-});
-
-test('submitting twice in one tick sends one request', async ({ page }) => {
-  await openGlossary(page);
-  let posts = 0;
-  await page.route('**/api/glossary', async (route) => {
-    if (route.request().method() !== 'POST') return route.continue();
-    posts++;
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ ok: true, version: 'v', reapply_hint: true }),
-    });
-  });
-  await page.getByLabel('New term').fill('Twice');
-  await page.evaluate(() => {
-    const form = document.querySelector('.glossary-add') as HTMLFormElement;
-    form.requestSubmit();
-    form.requestSubmit();
-  });
-  await expect(page.locator('.notice.success').first()).toBeVisible();
-  expect(posts).toBe(1);
-});
-
-test('deleting a term leaves focus on the search field, not on the page body', async ({ page }) => {
-  await openGlossary(page);
-  const term = `FocusProbe${Date.now()}`;
-  await add(page, term);
-  await expect(page.getByRole('cell', { name: new RegExp(`^${term}`) })).toBeVisible();
-  page.once('dialog', (d) => void d.accept());
-  await page
-    .getByRole('row', { name: new RegExp(term) })
-    .getByRole('button', { name: 'Delete' })
-    .click();
-  await expect(page.getByRole('cell', { name: new RegExp(`^${term}`) })).toHaveCount(0);
-  await expect(page.getByLabel('Search terms')).toBeFocused();
 });
 
 test('leaving the glossary with unsaved text asks first; declining stays put', async ({ page }) => {
   await openGlossary(page);
-  await page.getByLabel('New term').fill('Half typed');
+  await page.getByLabel('Name to add').fill('Half typed');
   const toDashboard = async () => {
     // On a phone the drawer closes after every choice, so open it again before each click.
     if (await page.getByRole('button', { name: 'Toggle navigation' }).isVisible())
@@ -103,7 +51,7 @@ test('leaving the glossary with unsaved text asks first; declining stays put', a
   await expect.poll(() => messages.length).toBe(1);
   expect(messages[0]).toMatch(/glossary/i);
   expect(new URL(page.url()).hash).toBe('#/glossary');
-  await expect(page.getByLabel('New term')).toHaveValue('Half typed');
+  await expect(page.getByLabel('Name to add')).toHaveValue('Half typed');
 
   page.once('dialog', (d) => void d.accept());
   await toDashboard();
@@ -128,150 +76,59 @@ test('an untouched glossary never asks before leaving', async ({ page }) => {
   expect(asked).toBe(false);
 });
 
-// --- the editor against the real server: list, add, edit, delete with confirm --------------------------------
+// --- against the real server ---------------------------------------------------------------------------
 
-const row = (page: Page, term: string) => page.getByRole('row', { name: new RegExp(term) });
-
-test.describe('glossary editor on the fixture server', () => {
+test.describe('entries on the fixture server', () => {
   test.beforeEach(async ({ request }) => reset(request));
 
-  test('lists the deployed shows and the three sections', async ({ page }) => {
+  test('an added name, an answer and a correction are all still there after a reload', async ({ page }) => {
     await openGlossary(page);
-    const options = await page.getByLabel('Show', { exact: true }).locator('option').allTextContents();
-    expect(options).toEqual(['Neon Harbor', 'Paper Moon']);
-    for (const tab of ['Names', 'Phrases', 'Hard fixes'])
-      await expect(page.getByRole('button', { name: tab, exact: true })).toBeVisible();
-    await expect(page.getByText('No terms match.')).toBeVisible();
+    await expect(page.getByLabel('Show', { exact: true }).locator('option')).toHaveText([
+      'Neon Harbor',
+      'Paper Moon',
+    ]);
+    const view = entriesOf(page);
+    await view.getByLabel('Name to add').fill('Tolly Marsh');
+    await view.getByLabel('What it is').selectOption('place');
+    await view.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(view.getByText('Places (1)')).toBeVisible();
+    await view.getByRole('group', { name: 'Kestrel' }).getByRole('button', { name: 'Keep' }).click();
+    await expect(view.getByText('1 not answered', { exact: false })).toBeVisible();
+    await expect(view.getByRole('button', { name: 'Correct' })).toBeDisabled();
+    await view.getByLabel('Heard as').fill('Tolly March');
+    await view.getByLabel('Should be').fill('Tolly Marsh');
+    await view.getByRole('button', { name: 'Correct' }).click();
+    await expect(view.getByRole('heading', { name: 'Your corrections (1)' })).toBeVisible();
+    await expect(view.getByLabel('Heard as')).toHaveValue('');
+
+    await page.reload();
+    await expect(view.getByText('Places (1)')).toBeVisible();
+    await expect(view.getByText('1 not answered', { exact: false })).toBeVisible();
+    await view.getByRole('button', { name: 'Remove Tolly March to Tolly Marsh' }).click();
+    await expect(view.getByRole('heading', { name: 'Your corrections (0)' })).toBeVisible();
+
+    await page.getByLabel('Show', { exact: true }).selectOption('Paper Moon'); // each show has its own answers
+    await expect(view.getByText('2 not answered', { exact: false })).toBeVisible();
+    await expect(view.getByText('Places (1)')).toHaveCount(0);
   });
 
-  test('adds a name, edits it, and the saved list shows each change', async ({ page }) => {
+  test('has no accessibility violations', async ({ page }) => {
     await openGlossary(page);
-    await add(page, 'Nami');
-    await expect(page.locator('.notice.success').first()).toContainText(/Saved/);
-    await expect(row(page, 'Nami')).toBeVisible();
-
-    await row(page, 'Nami').getByRole('button', { name: 'Edit' }).click();
-    await page.getByLabel('Term', { exact: true }).fill('Nami-swan');
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(row(page, 'Nami-swan')).toBeVisible();
-    await expect(page.getByRole('cell', { name: /^Nami-swan/ })).toHaveCount(1);
-    await expect(page.getByRole('cell', { name: /^Nami(?!-swan)/ })).toHaveCount(0);
-  });
-
-  test('adds and edits a hard fix, which stays a literal replacement', async ({ page }) => {
-    await openGlossary(page);
-    await page.getByRole('button', { name: 'Hard fixes' }).click();
-    await page.getByLabel('New term').fill('acdc band');
-    await page.locator('#glossary-new-value').fill('AC\\DC');
-    await page.getByRole('button', { name: 'Add term' }).click();
-    await expect(row(page, 'acdc band')).toContainText('AC\\DC');
-
-    await row(page, 'acdc band').getByRole('button', { name: 'Edit' }).click();
-    await page.locator('#glossary-edit-0').fill('AC/DC');
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(row(page, 'acdc band')).toContainText('AC/DC');
-  });
-
-  test('delete asks first: declining keeps the term, accepting removes it', async ({ page }) => {
-    await openGlossary(page);
-    await add(page, 'Sanji');
-    await expect(row(page, 'Sanji')).toBeVisible();
-
-    let message = '';
-    page.once('dialog', (d) => {
-      message = d.message();
-      void d.dismiss();
-    });
-    await row(page, 'Sanji').getByRole('button', { name: 'Delete' }).click();
-    await expect.poll(() => message).toMatch(/Delete "Sanji"/);
-    await expect(row(page, 'Sanji')).toBeVisible();
-
-    page.once('dialog', (d) => void d.accept());
-    await row(page, 'Sanji').getByRole('button', { name: 'Delete' }).click();
-    await expect(row(page, 'Sanji')).toHaveCount(0);
-  });
-
-  test('a duplicate term is refused by the server and read as an invalid request', async ({ page }) => {
-    await openGlossary(page);
-    await add(page, 'Zoro');
-    await expect(row(page, 'Zoro')).toBeVisible();
-    await add(page, 'Zoro');
-    await expect(page.getByRole('alert')).toContainText(/Invalid request: term already exists/);
-  });
-
-  test('the glossary editor has no accessibility violations', async ({ page }) => {
-    await openGlossary(page);
-    await add(page, 'Usopp');
-    await expect(row(page, 'Usopp')).toBeVisible();
     await expectNoAxeViolations(page);
   });
 });
 
-// --- the form survives a refused save, focus never drops to the page body, odd files still render ------------
-
-test.describe('glossary form keeps the operator in place', () => {
-  test.beforeEach(async ({ request }) => reset(request));
-
-  test('a 409 keeps the typed text and keeps focus inside the editor', async ({ page }) => {
-    await openGlossary(page);
-    await page.route('**/api/glossary', (route) =>
-      route.request().method() === 'POST'
-        ? route.fulfill({
-            status: 409,
-            contentType: 'application/json',
-            body: JSON.stringify({ error: 'version conflict', version: 'abc' }),
-          })
-        : route.continue(),
-    );
-    await add(page, 'Nami');
-    await expect(page.getByRole('alert')).toContainText(/conflict/i);
-    await expect(page.getByLabel('New term')).toHaveValue('Nami');
-    const focusInEditor = await page.evaluate(
-      () => !!document.activeElement?.closest('[aria-label="Glossary editor"]'),
-    );
-    expect(focusInEditor, 'focus must not fall back to <body>').toBe(true);
-  });
-
-  test('after a successful add, focus returns to the New term field, emptied for the next one', async ({
-    page,
-  }) => {
-    await openGlossary(page);
-    await add(page, 'Brook');
-    await expect(row(page, 'Brook')).toBeVisible();
-    await expect(page.getByLabel('New term')).toBeFocused();
-    await expect(page.getByLabel('New term')).toHaveValue('');
-    await page.keyboard.type('Franky');
-    await page.keyboard.press('Enter');
-    await expect(row(page, 'Franky')).toBeVisible();
-  });
-
-  test('a file with a repeated name still renders every row and raises no page error', async ({ page }) => {
-    const errors: string[] = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    await page.route(/\/api\/glossary\?show=/, (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          show: 'Neon Harbor',
-          version: 'v',
-          names: ['Luffy', 'Luffy', 'Zoro'],
-          phrases: [],
-          hard_fixes: {},
-        }),
-      }),
-    );
-    await openGlossary(page);
-    await expect(page.getByRole('cell', { name: 'Luffy', exact: true })).toHaveCount(2);
-    await expect(page.getByRole('cell', { name: 'Zoro', exact: true })).toHaveCount(1);
-    expect(errors).toEqual([]);
-  });
+test('a show with nothing built yet says when it will be', async ({ page }) => {
+  await page.route(/\/api\/glossary\/draft/, (route) => route.fulfill({ json: { draft: false } }));
+  await page.goto('/review#/glossary');
+  await signIn(page);
+  await expect(page.getByText('This show has no entries yet', { exact: false })).toBeVisible();
 });
 
 test('an admin tests and saves the wiki override, and the page shows the saved value', async ({ page }) => {
   let wiki = '';
   let posted: Record<string, unknown> | null = null;
-  const detail = () => ({ show: 'Neon Harbor', version: 'v1', names: [], phrases: [], hard_fixes: {}, wiki });
+  const detail = () => ({ show: 'Neon Harbor', version: 'v1', wiki });
   await page.route(/\/api\/glossary\?show=/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(detail()) }),
   );
@@ -293,7 +150,7 @@ test('an admin tests and saves the wiki override, and the page shows the saved v
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ ok: true, version: 'v2', reapply_hint: true }),
+      body: JSON.stringify({ ok: true, version: 'v2' }),
     });
   });
   await openGlossary(page);
@@ -305,12 +162,12 @@ test('an admin tests and saves the wiki override, and the page shows the saved v
   await field.fill('https://yugioh.fandom.com');
   await page.getByRole('button', { name: 'Test wiki' }).click();
   await expect(page.getByText('Yu-Gi-Oh! Wiki')).toBeVisible();
-  await page.getByLabel('New term').fill('Half typed');
+  await page.getByLabel('Name to add').fill('Half typed');
   await page.getByRole('button', { name: 'Save wiki' }).click();
   await expect(page.locator('.notice.success').first()).toBeVisible();
   expect(posted).toEqual({ show: 'Neon Harbor', expected_version: 'v1', wiki: 'https://yugioh.fandom.com' });
   await expect(field).toHaveValue('https://yugioh.fandom.com');
-  await expect(page.getByLabel('New term')).toHaveValue('Half typed'); // a wiki save keeps the term form
+  await expect(page.getByLabel('Name to add')).toHaveValue('Half typed'); // a wiki save keeps the term form
 });
 
 test('an admin finds wikis, sees the wrong one in use, and switches', async ({ page }) => {
@@ -326,7 +183,7 @@ test('an admin finds wikis, sees the wrong one in use, and switches', async ({ p
   });
   await page.route(/\/api\/glossary\?show=/, (route) => {
     const show = new URL(route.request().url()).searchParams.get('show');
-    return route.fulfill({ json: { show, version: 'v1', names: [], phrases: [], hard_fixes: {}, wiki } });
+    return route.fulfill({ json: { show, version: 'v1', wiki } });
   });
   await page.route('**/api/glossary/wiki-find', (route) =>
     route.fulfill({
@@ -347,7 +204,7 @@ test('an admin finds wikis, sees the wrong one in use, and switches', async ({ p
     if (route.request().method() !== 'POST') return route.continue();
     posted.push(route.request().postDataJSON());
     wiki = String(posted[0].wiki);
-    await route.fulfill({ json: { ok: true, version: 'v2', reapply_hint: true } });
+    await route.fulfill({ json: { ok: true, version: 'v2' } });
   });
   await openGlossary(page);
   await page.getByRole('button', { name: 'Find wikis' }).click();
@@ -381,85 +238,15 @@ test('a non-admin sees the wiki as text with no Test or Save', async ({ page, re
   expect([201, 409]).toContain(made.status());
   await page.goto('/review#/glossary');
   await signIn(page, 'viewer', 'viewer password!');
-  await expect(page.getByLabel('New term')).toBeVisible();
+  await expect(page.getByLabel('Name to add')).toBeVisible();
   await expect(page.getByText('Wiki', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Wiki', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Test wiki' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Save wiki' })).toHaveCount(0);
 });
 
-// --- the flagged terms: the CLI's queue, decided from the page --------------------------------------------
-
-test.describe('glossary flagged terms', () => {
-  test.beforeEach(async ({ request }) => reset(request));
-
-  const queueTab = (page: Page) => page.getByRole('button', { name: 'Flagged terms', exact: true });
-  const card = (page: Page, term: string) => page.locator('.review-card').filter({ hasText: term });
-
-  test('the tab carries the backlog count and each card carries reason and evidence', async ({ page }) => {
-    await openGlossary(page);
-    await expect(queueTab(page)).toContainText('4');
-    await queueTab(page).click();
-
-    await expect(page.getByRole('region', { name: 'Flagged terms' })).toBeVisible();
-    await expect(page.getByLabel('New term')).toHaveCount(0, 'the term form belongs to the editing tabs');
-    await expect(page.getByText('4 of 4 flagged entries shown.')).toBeVisible();
-
-    const usop = card(page, 'Usop');
-    await expect(usop).toContainText('→');
-    await expect(usop).toContainText('Usopp');
-    await expect(usop).toContainText('respelling-needs-review');
-    await expect(usop).toContainText('9×');
-    await expect(usop).toContainText('3×');
-    await expect(usop).toContainText('Usop, wait!');
-    await expect(usop).toContainText(/rewrites every occurrence/i);
-
-    // a bare-string verifier entry still renders, with only its reason
-    await expect(card(page, 'Dwarfs')).toContainText('low-confidence');
-  });
-
-  test('accepting a respelling writes the hard fix and shrinks the queue', async ({ page }) => {
-    await openGlossary(page);
-    await queueTab(page).click();
-    await card(page, 'Usop').getByRole('button', { name: 'Accept fix' }).click();
-
-    await expect(page.locator('.notice.success').first()).toContainText(/Accepted “Usop”/);
-    await expect(card(page, 'Usop')).toHaveCount(0);
-    await expect(queueTab(page)).toContainText('3');
-
-    await page.getByRole('button', { name: 'Hard fixes', exact: true }).click();
-    await expect(row(page, 'Usop')).toContainText('Usopp');
-  });
-
-  test('rejecting records the spelling as known and leaves the queue', async ({ page }) => {
-    await openGlossary(page);
-    await queueTab(page).click();
-    await card(page, 'Straw').getByRole('button', { name: 'Reject' }).click();
-
-    await expect(page.locator('.notice.success').first()).toContainText(/“Straw” will not be proposed again/);
-    await expect(card(page, 'Straw')).toHaveCount(0);
-    await expect(queueTab(page)).toContainText('3');
-  });
-
-  test('an entry with no canonical offers only "Keep as correct"', async ({ page }) => {
-    await openGlossary(page);
-    await queueTab(page).click();
-    const dwarfs = card(page, 'Dwarfs');
-    await expect(dwarfs).toContainText('(no canonical)');
-    await expect(dwarfs.getByRole('button')).toHaveCount(1);
-    await expect(dwarfs.getByRole('button', { name: 'Keep as correct' })).toBeVisible();
-  });
-
-  test('the flagged terms have no accessibility violations', async ({ page }) => {
-    await openGlossary(page);
-    await queueTab(page).click();
-    await expect(card(page, 'Usop')).toBeVisible();
-    await expectNoAxeViolations(page);
-  });
-});
-
 test.describe('unanchored repair', () => {
-  test('offers the per-show switch and sends the boolean set op', async ({ page }) => {
+  test('offers the per-show switch and sends it', async ({ page }) => {
     await openGlossary(page);
     const banner = page
       .locator('.notice.info-notice')
@@ -474,13 +261,13 @@ test.describe('unanchored repair', () => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ ok: true, version: 'v2', reapply_hint: true }),
+        body: JSON.stringify({ ok: true, version: 'v2' }),
       });
     });
 
     await banner.getByRole('button', { name: 'Enable unanchored repair' }).click();
     await expect(page.locator('.notice.success').first()).toContainText('Unanchored repair is on');
-    expect(body).toMatchObject({ op: 'set', key: 'unanchored_repair', value: true, show: 'Neon Harbor' });
+    expect(body).toMatchObject({ unanchored_repair: true, show: 'Neon Harbor' });
   });
 
   test('the banner has no accessibility violations', async ({ page }) => {
@@ -490,68 +277,7 @@ test.describe('unanchored repair', () => {
   });
 });
 
-// --- #450 show-level approval against the real server ----------------------------------------------
-test.describe('glossary approval', () => {
-  test.beforeEach(async ({ request }) => {
-    await reset(request);
-    const res = await request.post('/__test/approval', { headers: { 'X-Api-Key': API_KEY } });
-    expect(res.ok()).toBe(true);
-  });
-
-  const openPaperMoon = async (page: Page) => {
-    await openGlossary(page);
-    await page.getByLabel('Show', { exact: true }).selectOption({ label: 'Paper Moon — needs approval' });
-    await expect(page.locator('.approval-needed')).toBeVisible();
-  };
-
-  test('marks the show, tags each name with its source, and approves it', async ({ page }) => {
-    await openPaperMoon(page);
-    await expect(page.locator('.approval-needed')).toContainText('This glossary needs your approval.');
-    await expect(page.locator('.approval-needed')).toContainText('came from) and the 1 proposed entry');
-    await expect(page.locator('.source-tag', { hasText: 'wiki' }).first()).toBeVisible();
-
-    let asked = '';
-    page.once('dialog', (d) => {
-      asked = d.message();
-      void d.accept();
-    });
-    await page.getByRole('button', { name: 'Approve glossary' }).click();
-    await expect(page.locator('.notice.success').first()).toContainText(
-      'Approved. 1 proposed entry accepted.',
-    );
-    expect(asked).toContain('accepts the 1 proposed entry');
-    await expect(page.locator('.approval-done')).toContainText(/Approved by \S+ on \d{4}-/);
-    await expect(page.locator('.approval-needed')).toHaveCount(0);
-  });
-
-  test('the page never scrolls sideways with the source tags shown', async ({ page }) => {
-    await openPaperMoon(page);
-    for (const tab of ['Names', 'Hard fixes']) {
-      await page.getByRole('button', { name: tab }).first().click();
-      const spill = await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      );
-      expect(spill, tab).toBeLessThanOrEqual(0);
-    }
-  });
-
-  test('withdraw puts the show back on hold', async ({ page }) => {
-    await openPaperMoon(page);
-    page.once('dialog', (d) => void d.accept());
-    await page.getByRole('button', { name: 'Approve glossary' }).click();
-    await expect(page.locator('.approval-done')).toBeVisible();
-    page.once('dialog', (d) => void d.accept());
-    await page.getByRole('button', { name: 'Withdraw approval' }).click();
-    await expect(page.locator('.approval-needed')).toBeVisible();
-  });
-
-  test('the approval banner has no accessibility violations', async ({ page }) => {
-    await openPaperMoon(page);
-    await expectNoAxeViolations(page);
-  });
-});
-
-test.describe('new glossary from the wiki', () => {
+test.describe('the entries built from the wiki', () => {
   const row = (heard: string, means: string, times: number) => ({ heard, means, times, confirmed: 2 });
   const entries = [
     {
@@ -579,6 +305,7 @@ test.describe('new glossary from the wiki', () => {
       episodes: 26,
       entries,
       decisions,
+      corrections: {},
       left: {
         names: decisions.gehhen ? 0 : 1,
         misheard: ['nisa > misa', 'meesa > misa'].filter((k) => !decisions[k]).length,
@@ -597,14 +324,12 @@ test.describe('new glossary from the wiki', () => {
       return route.fulfill({ json: answer() });
     });
     await openGlossary(page);
-    await page.getByRole('button', { name: 'Open new glossary' }).click();
     return posted;
   }
 
   test('shows what each entry is, and takes the answers', async ({ page }) => {
     const posted = await withDraft(page);
-    const view = page.getByRole('region', { name: 'New glossary' });
-    await expect(page.getByLabel('New term')).toHaveCount(0); // the glossary in use steps aside
+    const view = entriesOf(page);
     const misa = view.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Misa Amara' }) });
     await expect(misa).toContainText('Misa, Second Vessa');
     await expect(misa).toContainText('454 times in 26 episodes');
@@ -625,13 +350,11 @@ test.describe('new glossary from the wiki', () => {
       [['gehhen'], null, 'v2'],
       [['misa amara'], false, 'v3'],
     ]);
-    await page.getByRole('button', { name: 'Back to the old glossary' }).click();
-    await expect(page.getByLabel('New term')).toBeVisible();
   });
 
   test('says what a show without a wiki was built from, and links nowhere', async ({ page }) => {
     await withDraft(page, { wiki: null });
-    const view = page.getByRole('region', { name: 'New glossary' });
+    const view = entriesOf(page);
     await expect(
       view.getByText("Built from AniList's cast (no wiki was found)", { exact: false }),
     ).toBeVisible();
@@ -642,33 +365,24 @@ test.describe('new glossary from the wiki', () => {
 
   test('keeps the remaining mishearings at once, and filters', async ({ page }) => {
     const posted = await withDraft(page);
-    const view = page.getByRole('region', { name: 'New glossary' });
+    const view = entriesOf(page);
     await view.getByRole('button', { name: 'Keep the other 2' }).click();
     await expect(view.getByRole('button', { name: /Keep the other/ })).toHaveCount(0);
     expect(posted[0].decide).toEqual(['meesa > misa', 'nisa > misa']);
-    await view.getByLabel('Filter the new glossary').fill('tess');
+    await view.getByLabel('Filter the entries').fill('tess');
     await expect(view.getByRole('link', { name: 'Tessaly' })).toBeVisible();
     await expect(view.getByRole('link', { name: 'Misa Amara' })).toHaveCount(0);
   });
 
   test('adds a name by hand', async ({ page }) => {
     const posted = await withDraft(page);
-    const view = page.getByRole('region', { name: 'New glossary' });
+    const view = entriesOf(page);
     await expect(view.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
     await view.getByLabel('Name to add').fill('  Tolly Marsh ');
     await view.getByLabel('What it is').selectOption('place');
     await view.getByRole('button', { name: 'Add', exact: true }).click();
     await expect(view.getByLabel('Name to add')).toHaveValue('');
     expect(posted[0]).toMatchObject({ add: 'Tolly Marsh', kind: 'place', expected_version: 'v0' });
-  });
-
-  test('is in use without an approval', async ({ page }) => {
-    await withDraft(page);
-    const view = page.getByRole('region', { name: 'New glossary' });
-    await expect(view.getByText('It is in use', { exact: false })).toBeVisible();
-    await expect(view.getByRole('button', { name: /approve/i })).toHaveCount(0);
-    await view.getByRole('button', { name: 'Back to the old glossary' }).click();
-    await expect(page.getByText('This show uses its new glossary', { exact: false })).toBeVisible();
   });
 
   test('says when the wiki is probably the wrong one', async ({ page }) => {

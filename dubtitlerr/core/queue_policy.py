@@ -26,10 +26,7 @@ prove is how a queue loses the question it existed to ask.
 from __future__ import annotations
 
 import calendar
-import json
 import math
-import os
-import tempfile
 import time
 
 POLICY_VERSION = "p33-v1"
@@ -238,73 +235,10 @@ def digest(expired: int = 0, queued: int = 0, by_class: dict | None = None, boun
 # --- bounded audit ------------------------------------------------------------------------
 
 
-def audit_append(path: str, records, max_records: int = AUDIT_MAX) -> bool:
-    """Append to a bounded JSONL ring: newest ``max_records`` survive, older lines are dropped.
-
-    The queue's audit is evidence too, so it must not become the next 12,840-line log. A
-    rewrite happens only when the cap is crossed, and through a temp file + os.replace so a
-    killed write leaves the previous audit intact. Never raises: observability.
-    """
-    records = [r for r in (records or []) if isinstance(r, dict)]
-    if not records:
-        return False
-    try:
-        lines: list = []
-        try:
-            with open(path, encoding="utf-8") as f:
-                lines = [line for line in f if line.strip()]
-        except OSError:
-            lines = []
-        lines.extend(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in records)
-        if len(lines) > max_records:
-            lines = lines[-max_records:]
-        # A private name per writer: a fixed ".tmp" is shared by the review server and
-        # the hygiene sweep (separate processes), which can interleave on it.
-        fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp", dir=os.path.dirname(path) or ".")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.writelines(lines)
-            os.replace(tmp, path)
-        except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
-        return True
-    except (OSError, TypeError, ValueError):
-        # The docstring says "Never raises: observability" -- a record json.dumps cannot
-        # serialise is a caller bug, not a reason to take the caller down.
-        return False
-
-
-def audit_read(path: str, limit: int = 50) -> list:
-    """Newest-first audit records, skipping torn lines. [] when absent/unreadable."""
-    out = []
-    try:
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rec = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(rec, dict):
-                    out.append(rec)
-    except OSError:
-        return []
-    out.reverse()
-    return out[: max(0, int(limit))]
-
-
 def audit_records_append(existing, records, max_records: int = AUDIT_MAX) -> list:
     """The bounded ring as data: oldest-first ``existing`` plus ``records``, newest kept.
 
-    The store holds the queue audit as a payload rather than a file, so the ring rule
-    (AUDIT_MAX, oldest dropped) lives here and ``audit_append``'s file write below keeps its
-    own line-preserving copy. One cap, two payload shapes.
+    The store holds the queue audit as a payload, so the ring rule (AUDIT_MAX, oldest dropped) lives here.
     """
     merged = [r for r in (existing or []) if isinstance(r, dict)]
     merged += [r for r in (records or []) if isinstance(r, dict)]
@@ -312,7 +246,7 @@ def audit_records_append(existing, records, max_records: int = AUDIT_MAX) -> lis
 
 
 def audit_records_read(records, limit: int = 50) -> list:
-    """Newest-first, at most ``limit`` records. The list counterpart of ``audit_read``."""
+    """Newest-first, at most ``limit`` records."""
     out = [r for r in (records or []) if isinstance(r, dict)]
     out.reverse()
     return out[: max(0, int(limit))]

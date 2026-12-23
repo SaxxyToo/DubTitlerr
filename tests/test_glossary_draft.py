@@ -63,7 +63,7 @@ def test_answers_are_kept_changed_and_taken_back_and_the_old_file_never_changes(
 def test_a_rebuild_keeps_every_answer(gloss, monkeypatch):
     post(decide=["ubbel", "koren > korrin"], keep=True)
     more = [{**ENTRIES[0], "used": 30}, ENTRIES[1], {"name": "Vessa", "kind": "undecided", "used": 2, "episodes": 1}]
-    monkeypatch.setattr(wiki_build.glossary_verify, "resolve_wiki", lambda *a, **k: "https://x/api.php")
+    monkeypatch.setattr(wiki_build.wiki_api, "resolve_wiki", lambda *a, **k: "https://x/api.php")
     monkeypatch.setattr(wiki_build, "cached_pages", lambda *a: {"Korrin": {"kind": "character"}})
     monkeypatch.setattr(wiki_build, "episodes", lambda *a: [wiki_build.Episode()] * 2)
     monkeypatch.setattr(wiki_build, "build", lambda *a: more)
@@ -88,6 +88,9 @@ def test_a_rebuild_keeps_every_answer(gloss, monkeypatch):
         ({"add": "Vessa"}, 400),
         ({"add": "  ", "kind": "place"}, 400),
         ({"add": 7, "kind": "place"}, 400),
+        ({"heard": "Vesser"}, 400),
+        ({"heard": "Vessa", "means": "vessa"}, 400),
+        ({"heard": "a\u200bb", "means": "Vessa"}, 400),
         ({"add": "Vessa", "kind": "place", "decide": ["korrin"], "keep": True}, 400),
         ({"decide": ["nobody"], "keep": True}, 409),
         ({"decide": ["korrin"], "keep": True, "expected_version": "old"}, 409),
@@ -202,7 +205,6 @@ def test_the_gate_and_the_fixer_read_the_new_glossary(gloss, monkeypatch):
     post(decide=["koren > korrin"], keep=True)
     assert {m.lower() for m in publish_gate.glossary_mishears(gloss)} == {"koren"}
     assert gate_fix._glossary_fingerprint("x") != before
-    assert review_glossary.approval_states([SHOW]) == {SHOW: "approved"}
     fixed, _ = gate_fix.correct_cues([(0.0, 1.0, "Koren, Übbel?")], in_use(gloss))
     assert fixed == [(0.0, 1.0, "Korrin, Übbel?")]
 
@@ -231,3 +233,26 @@ def test_the_wiki_found_for_the_show_is_known_to_every_step(gloss):
     assert glossary.load(gloss)["wiki"] == "https://x/api.php"
     open(gloss, "w").write(json.dumps({"show": SHOW, "wiki": "https://mine/api.php"}))
     assert glossary.load(gloss)["wiki"] == "https://mine/api.php", "the one saved on the page comes first"
+
+
+def test_a_correction_by_hand_is_applied_shown_and_taken_back(gloss):
+    out = post(role="user", heard="Free Ren", means="Korrin")[1]
+    assert out["corrections"] == {"Free Ren": "Korrin"} and in_use(gloss)["phrase_fixes"] == {"free ren": "Korrin"}
+    draft.save(gloss, draft.rebuilt(gloss, {"show": SHOW, "wiki": None, "episodes": 3, "entries": ENTRIES}))
+    assert get()[1]["corrections"] == {"Free Ren": "Korrin"}, "a rebuild keeps it"
+    post(heard="free ren", means="Vessa")
+    assert get()[1]["corrections"] == {"free ren": "Vessa"}, "one correction for one text"
+    assert post(heard="Free Ren", means=None)[1]["corrections"] == {} and in_use(gloss)["phrase_fixes"] == {}
+
+
+def test_a_typed_correction_wins_over_a_suggested_one(gloss):
+    post(decide=["koren > korrin"], keep=True)
+    post(heard="Koren", means="Vessa")
+    assert in_use(gloss)["token_fixes"] == {"koren": "Vessa"}
+
+
+def test_a_correction_accepted_in_the_review_is_listed_and_can_be_taken_back(gloss):
+    cfg = {"show": SHOW, "hard_fixes": {"vesser": "Vessa"}, "acquired": {"vesser": {"run": "review", "canonical": "Vessa"}}}
+    open(gloss, "w").write(json.dumps(cfg))
+    assert get()[1]["corrections"] == {"vesser": "Vessa"}
+    assert post(heard="vesser", means=None)[1]["corrections"] == {} and in_use(gloss)["token_fixes"] == {}

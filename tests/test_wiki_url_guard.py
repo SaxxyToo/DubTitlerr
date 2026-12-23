@@ -7,7 +7,7 @@ import urllib.request
 
 import pytest
 
-from dubtitlerr.glossary import glossary_verify as gv
+from dubtitlerr.glossary import wiki_api as gv
 
 
 @pytest.fixture
@@ -108,17 +108,8 @@ def test_resolve_wiki_returns_none_for_a_bad_override_and_asks_nothing(urlopen, 
     assert urlopen == []
 
 
-def test_callers_that_swallow_fetch_errors_degrade_to_empty(urlopen, monkeypatch, tmp_path):
-    monkeypatch.setattr(gv, "CACHE_DIR", str(tmp_path))
-    assert gv.fetch_titles("file:///etc/passwd", "ShowX") == []
-
-
-def test_a_glossary_with_a_file_wiki_is_not_verified(tmp_path, monkeypatch):
-    monkeypatch.setattr(gv, "CACHE_DIR", str(tmp_path / "cache"))
-    path = tmp_path / "g.json"
-    path.write_text(json.dumps({"show": "S", "names": ["Zoro"], "wiki": "file:///etc/passwd"}))
-    rep = gv.verify(str(path))
-    assert "wiki unresolved" in rep["note"]
+def test_a_glossary_with_a_file_wiki_has_no_wiki():
+    assert gv.resolve_wiki("S", "file:///etc/passwd") is None
 
 
 # ---- a redirect never leaves the machine for a scheme that is not allowed ----
