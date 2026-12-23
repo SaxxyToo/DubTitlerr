@@ -122,3 +122,21 @@ def test_overlapping_dialogue_fails_the_gap_rule():
     counts = q.presentation_counts([(0, 2, "First"), (1.9, 4, "Second")])
     assert counts["gap_fault"] == 1
     assert counts["cards_ok"] == 1
+
+
+def test_the_glossarys_spelling_of_a_caption_name_is_not_a_mistake():
+    ref = q.rich_words("Ask Ren'in now. Is Ren'in's sword at Kotchi, Sora?")
+    listed = ["Renin Maki", "Kocchi", "Sora"]
+    same = q.same_names(ref, listed, {"ask", "now", "sword"})
+    assert same == {"renin": "ren'in", "renin's": "ren'in's", "kocchi": "kotchi"}
+    names = {"ren'in", "ren'in's", "kotchi", "sora"}
+    ours = q.rich_words("Ask Renin now. Is Renin's sword at Kocchi, Sola?")
+    c = q.quality_counts(Lev, q.respell(ours, same), ref, names)
+    assert (c["names"], c["names_ok"]) == (4, 3), "a real mistake still counts"
+
+
+def test_two_names_that_sound_alike_are_never_taken_for_one():
+    ref = q.rich_words("I saw Touya and Toya. Yukko met Renin.")
+    assert q.same_names(ref, ["Touya"], set()) == {}, "the captions use both spellings"
+    assert q.same_names(q.rich_words("I saw Toya."), ["Touya", "Tooya"], set()) == {}, "two glossary names"
+    assert q.same_names(q.rich_words("I saw the Coop."), ["Copo", "Cop"], {"coop"}) == {}, "an ordinary word"

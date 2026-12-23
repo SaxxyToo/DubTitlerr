@@ -86,10 +86,10 @@ def text_version_of(manifest, video_rel, old_path, archive):
 glossary_names = g.glossary_names
 
 
-def score_side(Lev, evs, gev, cov, ref, ref_rich, names):
+def score_side(Lev, evs, gev, cov, ref, ref_rich, names, same=None):
     """Measures 1, 3 (and 2) and 4 for one side's events."""
     hyp = [w for s, e, t in evs for w in g.timed_words(s, e, t, cov)]
-    hyp_rich = [x for s, e, t in evs for x in q.timed_rich(s, e, t, cov)]
+    hyp_rich = q.respell([x for s, e, t in evs for x in q.timed_rich(s, e, t, cov)], same)
     return {
         "W": g.wer_counts(Lev, hyp, ref),
         "Q": q.quality_counts(Lev, hyp_rich, ref_rich, names),
@@ -175,8 +175,9 @@ def compare(a, pysubs2, Lev, rt):
         ref = [w for _s, _e, t in gev for w in g.norm_words(t)]
         ref_rich = [x for _s, _e, t in gev for x in q.rich_words(t)]
         show = g.show_of(it["stem"])
-        names = q.caption_names(ref_rich, glossary_names(a.config, show))
-        so, sn = score_side(Lev, old, gev, cov, ref, ref_rich, names), score_side(Lev, new, gev, cov, ref, ref_rich, names)
+        listed = glossary_names(a.config, show)
+        names, same = q.caption_names(ref_rich, listed), q.same_names(ref_rich, listed)
+        so, sn = (score_side(Lev, evs, gev, cov, ref, ref_rich, names, same) for evs in (old, new))
         if g.wer(sn["W"]) > g.SUSPECT_WER and g.wer(so["W"]) > g.SUSPECT_WER:
             skipped["suspect_gold"] += 1
             continue
