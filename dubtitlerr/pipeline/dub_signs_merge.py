@@ -21,6 +21,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 
 import pysubs2
 
@@ -593,6 +594,29 @@ def _release_tracks(video, cards):
     return tracks
 
 
+# Who made the translation, listed over the ending. Two different roles in one block are a credit list, not a sign.
+# Netflix writes one line: "Subtitle translation by: ...".
+CREDIT_ROLES = re.compile(
+    r"\b(translat(?:ion|or)|timing|typeset(?:ting|ter)?|edit(?:ing|or)|quality check|encod(?:ing|er)|subtitles)\b", re.I
+)
+CREDIT_LINE = re.compile(r"\b(?:subtitle[sd]?|translation|translated) by\b", re.I)
+DOUBLED_SHARE = 0.7
+DOUBLED_MIN_WORDS = 3
+
+
+def _worth_showing(sign, cards):
+    """False for the translators' credits, and for a line the dialogue at the bottom already shows: a sung line the
+    dub's own words cover, or a title read out loud."""
+    start, end, text = sign
+    if CREDIT_LINE.search(text) or len({role.lower()[:5] for role in CREDIT_ROLES.findall(text)}) >= 2:
+        return False
+    words = _plain_words(text)
+    near = Counter(
+        w for c in cards if c.end > start - SPOKEN_NEAR_MS and c.start < end + SPOKEN_NEAR_MS for w in _plain_words(c.text)
+    )
+    return len(words) < DOUBLED_MIN_WORDS or (Counter(words) & near).total() < DOUBLED_SHARE * len(words)
+
+
 def _fullest(options):
     """The option with the most text. A video can hold six releases' versions of the same signs
     (Attack on Titan): one is shown, never all of them on top of each other."""
@@ -627,8 +651,10 @@ def apply_songs_and_signs(video, srt, out_ass):
     elif spans:
         log("  song cards left alone: no reference dialogue to tell a line from a lyric")
     dropped = keep.count(False)
+    kept_cards = [ev for ev, k in zip(cards, keep) if k]
+    signs = [sign for sign in signs if _worth_showing(sign, kept_cards)]
     if lyrics or signs:
-        _write_top_ass(video, [ev for ev, k in zip(cards, keep) if k], lyrics, signs, out_ass)
+        _write_top_ass(video, kept_cards, lyrics, signs, out_ass)
         os.remove(srt)
         return dropped, len(lyrics), len(signs)
     if not dropped:

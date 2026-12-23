@@ -71,6 +71,23 @@ def is_repetition(text: str) -> bool:
     return False
 
 
+# A repeated line is a person shouting ("No! No! No!") or a decoder loop. The decoder is sure of the first and not of
+# the second, or it writes the second faster than anyone speaks. Measured on 65 episodes: of 38 repeated lines the dub
+# captions confirm, every one is at or above CLEAR_PROB; of 98 looped cards with nothing captioned, 71 are below.
+CLEAR_PROB = 0.5
+FASTEST_SPEECH = 7.0  # words a second
+
+
+def heard_clearly(card: dict, probs) -> bool:
+    """True when a repeated line is speech: the decoder was sure of its words, and a person could say them that fast.
+
+    ``probs`` are the word probabilities of the card's own audio; none means no evidence, so False."""
+    if not probs or sum(probs) / len(probs) < CLEAR_PROB:
+        return False
+    span = card.get("source_end", card.get("end", 0.0)) - card.get("source_start", card.get("start", 0.0))
+    return len(re.findall(r"[a-z0-9']+", card.get("text", "").lower())) <= FASTEST_SPEECH * max(span, 0.1)
+
+
 def _tick(rec, rule: str, activated: bool) -> None:
     """Record that ``rule`` was EVALUATED, and separately whether it FIRED.
 
@@ -140,7 +157,7 @@ def has_cjk(text: str) -> bool:
     return bool(CJK.search(text or ""))
 
 
-def drop_reason(card: dict, rec=None) -> str | None:
+def drop_reason(card: dict, rec=None, clear: bool = False) -> str | None:
     """'blocklist' | 'cjk_in_english_dub' | 'repetition' | None — near-certain garbage only.
     The nsp-gated 'music' rule was deleted 2026-08-24 -- see ADR 0002.
 
@@ -159,7 +176,7 @@ def drop_reason(card: dict, rec=None) -> str | None:
     _tick(rec, "cjk_in_english_dub", hit)
     if hit:
         return "cjk_in_english_dub"
-    hit = is_repetition(text)
+    hit = is_repetition(text) and not clear  # `clear`: heard_clearly, a real shout
     _tick(rec, "repetition", hit)
     if hit:
         return "repetition"
@@ -201,7 +218,7 @@ def collapse_runs(cards: list[dict]) -> list[dict]:
     return out
 
 
-def repeat_loops(cards: list[dict], known=()) -> tuple[set[int], dict[int, str]]:
+def repeat_loops(cards: list[dict], known=(), clear=()) -> tuple[set[int], dict[int, str]]:
     """Find a word whisper looped across many short cards ('Xanamon!' x15 in 18 s). Reflow
     leaves these as one- and two-word cards that neither collapse_runs (needs identical cards)
     nor is_repetition (needs >= REPEAT_MIN_TOKENS per card) can see.
@@ -209,7 +226,8 @@ def repeat_loops(cards: list[dict], known=()) -> tuple[set[int], dict[int, str]]
     A loop is a maximal run of consecutive cards that each hold only one token T (repeated any
     number of times, case and punctuation ignored), with >= LOOP_MIN_CARDS cards and
     >= LOOP_MIN_TOKENS tokens. T in ``known`` (the glossary's names and phrases, matched per
-    token) is real and never a loop. Returns (indices to drop, {index: text}) where the second
+    token) is real and never a loop, and so is a run whose cards were mostly heard_clearly (``clear``, one flag per
+    card): collapse_runs then joins it into one card. Returns (indices to drop, {index: text}) where the second
     is the card just before a loop whose TRAILING words are T: its real words stay and the loop
     words are cut. Nothing else is touched."""
     names = {t for k in known for t in re.findall(r"[a-z0-9']+", str(k).lower())}
@@ -222,7 +240,8 @@ def repeat_loops(cards: list[dict], known=()) -> tuple[set[int], dict[int, str]]
         j = i + 1
         while word and j < len(cards) and toks[j] and set(toks[j]) == {word}:
             j += 1
-        if word and word not in names and j - i >= LOOP_MIN_CARDS and sum(len(t) for t in toks[i:j]) >= LOOP_MIN_TOKENS:
+        real = 2 * sum(clear[i:j]) > j - i
+        if word and word not in names and not real and j - i >= LOOP_MIN_CARDS and sum(map(len, toks[i:j])) >= LOOP_MIN_TOKENS:
             drops.update(range(i, j))
             if i and toks[i - 1] and toks[i - 1][-1] == word:
                 text = cards[i - 1]["text"]
