@@ -56,6 +56,8 @@ from dubtitlerr.glossary import glossary_lock
 
 AUDIO_KINDS = ("words", "silence", "cuts")  # made from the audio; kept unless --transcripts ("cuts" is no longer written, #650)
 STAMP_KIND = "done"
+# An interrupted delivery: this record is the only trace of where the good copy is (#619).
+UNFINISHED_KINDS = ("sidecar-pending", "mux-recovery")
 # Files beside a glossary that are not one; older versions wrote more of them.
 SIDECAR = re.compile(r"\.(acquire-cache|lastrun|journal|cleanup)\.json$|\.review-pending|\.bak-")
 GLOSSARY_KEEP = ("show", "wiki", "anilist_id", "verified")  # verified = names the wiki confirmed
@@ -226,8 +228,16 @@ def run(args, path: str | None = None) -> dict:
                 gloss = {"dropped": dropped, "kept_sections": sorted(new), "files_moved": len(beside)}
         report["glossary"] = gloss
 
+    # Read in every run, so a dry run says it too.
+    held = [s for s in stems if any(artifact_store.exists(s, k, path=path) for k in UNFINISHED_KINDS)]
+    report["interrupted_deliveries"] = len(held)
     if not args.apply:
         return report
+    if held:
+        raise SystemExit(
+            "nothing was reset: a delivery was interrupted for these episodes, and a reset would lose its good copy. "
+            "Let a merge pass finish it, or resolve the mux-recovery record (How-To Guides):\n  " + "\n  ".join(held)
+        )
 
     os.makedirs(args.backup, exist_ok=True)
     snap = os.path.join(args.backup, "artifacts.db")

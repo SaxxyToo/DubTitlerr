@@ -669,6 +669,28 @@ def test_plain_rename_failure_takes_no_recovery_path_and_retries(tmp_path, monke
     assert v.read_bytes() == b"muxed-complete-payload"
 
 
+def test_a_copy_across_filesystems_leaves_other_hardlinks_alone(tmp_path, monkeypatch):
+    """#619: the copy wrote into the shared file, so a seeding torrent's data changed too."""
+    v, stem = _real_stamp_setup(tmp_path, monkeypatch)
+    partner = tmp_path / "torrent.mkv"
+    os.link(v, partner)
+
+    def replace(src, dst, *a, **kw):
+        if str(src).endswith(".muxtmp.mkv"):
+            raise OSError(errno.EXDEV, "Invalid cross-device link")
+        return _REAL_REPLACE(src, dst, *a, **kw)
+
+    def move(src, dst):  # what shutil.move does across filesystems
+        shutil.copy2(src, dst)
+        os.unlink(src)
+
+    monkeypatch.setattr(mux.os, "replace", replace)
+    monkeypatch.setattr(mux.shutil, "move", move)
+    assert mux.process(str(v), apply=True) == "muxed"
+    assert v.read_bytes() == b"muxed-complete-payload"
+    assert partner.read_bytes() == b"original-bytes"
+
+
 def test_mp4_recovery_warning_says_original_is_intact(tmp_path, monkeypatch, capsys):
     v, stem = _real_stamp_setup(tmp_path, monkeypatch, name="ep.mp4")
     _break_finalize(monkeypatch, rename_fails=False)

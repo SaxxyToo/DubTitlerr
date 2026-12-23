@@ -262,3 +262,17 @@ def test_a_reset_says_how_many_episodes_it_left_out(tmp_path):
     assert (report["episodes"], report["episodes_left_out"]) == (1, 1)
     report = reset_state.run(_args(tmp_path, show="media"))
     assert (report["episodes"], report["episodes_left_out"]) == (0, 2)
+
+
+@pytest.mark.parametrize("kind", ["sidecar-pending", "mux-recovery"])
+def test_an_interrupted_delivery_stops_the_reset(tmp_path, kind):
+    """#619: its record is the only trace of where the good copy is."""
+    stem = _ep(tmp_path, SHOW, 1, 1)
+    _seed(stem)
+    store.put_json(stem, kind, {"kept": "x"})
+    assert reset_state.run(_args(tmp_path))["interrupted_deliveries"] == 1
+    with pytest.raises(SystemExit, match="nothing was reset"):
+        reset_state.run(_args(tmp_path, apply=True))
+    assert store.exists(stem, kind)
+    assert store.exists(stem, "conf")
+    assert not (tmp_path / "backup").exists()
