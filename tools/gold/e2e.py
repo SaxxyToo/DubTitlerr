@@ -480,7 +480,7 @@ def cmd_score(a):
             if o.get("gold_index") is not None and o["gold_index"] != gold["index"]:
                 raise SystemExit(f"arm {arm}: answer-key track changed since the run; rerun it")
         off = offsets.get(stem, 0.0)
-        gev = [rt.Event(e.start + off, e.end + off, e.text) for e in gold["events"] if not g.is_song(e.text)]
+        gev = [rt.Event(e.start + off, e.end + off, e.text) for e in g.spoken_events(gold["events"])]
         cov = g.merge_intervals([(e.start - g.PAD, e.end + g.PAD) for e in gev])
         ref = [x for e in gev for x in g.norm_words(e.text)]
         cards = {"before": [(c["start"], c["end"], c["text"]) for c in conf]}

@@ -25,6 +25,41 @@ def test_captions_noise_is_stripped():
     assert g.norm_words("NARRATOR: [sighs] Um, it's OK...") == ["it's", "okay"]
 
 
+@pytest.mark.parametrize(
+    ("text", "on_screen"),
+    [
+        ("RULE ONE:\nNO RUNNING", True),
+        ("EPISODE 5 THE TEST", True),
+        ("[MUSIC PLAYING] PLEASE KNOCK", True),
+        ("NO!", False),  # one shouted word
+        ("ANNA (ON PHONE): OK.", False),  # a speaker label, then one word
+        ("ANNA: We should go.", False),
+        ("Go to the NHK office.", False),
+        ("[DOOR SLAMS]", False),  # no words left to score
+        ("", False),
+    ],
+)
+def test_on_screen_text_is_told_from_speech(text, on_screen):
+    assert g.is_on_screen(text) is on_screen
+
+
+def _cues(*texts):
+    from dubtitlerr.core.reftracks import Event
+
+    return [Event(i, i + 1, t) for i, t in enumerate(texts)]
+
+
+def test_the_answer_key_holds_only_what_is_said():
+    cues = _cues("Hello there.", "♪ la la ♪", "PLEASE KNOCK FIRST", "Who is it?", "It's me.", "Come in.")
+    assert [e.text for e in g.spoken_events(cues)] == ["Hello there.", "Who is it?", "It's me.", "Come in."]
+
+
+def test_a_caption_track_written_in_capitals_keeps_its_speech():
+    cues = _cues("HELLO THERE.", "WHO IS IT?", "IT IS ME.", "Come in.")
+    assert g.spoken_events(cues) == cues
+    assert g.spoken_events([]) == []
+
+
 def test_show_is_the_parent_of_the_season_folder():
     assert g.show_of("/media/Anime/Show Name (2020)/Season 1/Show - S01E01") == "Show Name (2020)"
     assert g.show_of("/library/Show/Specials/Show - S00E01") == "Show"
