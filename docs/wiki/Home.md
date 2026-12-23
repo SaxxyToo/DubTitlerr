@@ -44,7 +44,6 @@ It runs as one container, per episode, incrementally.
 4. **Gate** the result — drop hallucinated music and silence lines, collapse runaway
    repetition, and flag what it is unsure about for you to read.
 5. **Add** the release's song lyrics and translated on-screen text at the top, as plain text.
-   `SIGNS_MERGE=1` merges the original typeset signs instead.
 6. **Check and publish.** A subtitle that fails the final check is held, and the previous one
    stays. A passing one is saved beside the video, or muxed into it.
 
