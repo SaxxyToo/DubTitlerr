@@ -822,7 +822,8 @@ def _text_stages(stem, words, segments, audio_duration, rec):
     kept, fixes, dropped = [], 0, 0
     known = [*gc.GLOSS["names"], *gc.GLOSS.get("phrases", [])]
     # a word looped across many short cards is invisible to the per-card rules; glossary names and phrases are exempt
-    loops, trims = hallucination.repeat_loops(cards, known=known)
+    clear = [hallucination.heard_clearly(c, _card_word_probs(c, words)) for c in cards]
+    loops, trims = hallucination.repeat_loops(cards, known=known, clear=clear)
     # a real sentence that ends in the loop word keeps its real words
     if trims:
         cards = [{**c, "text": trims[idx]} if idx in trims else c for idx, c in enumerate(cards)]
@@ -849,7 +850,7 @@ def _text_stages(stem, words, segments, audio_duration, rec):
             log(f"  boilerplate mid-file cue KEPT at {float(a['start'] or 0.0):.3f}s: {a['text']!r}")
     for idx, c in enumerate(cards):
         # repeat-loop / boilerplate / blocklist / repetition -> drop
-        if idx in boiler_drops or idx in loops or hallucination.drop_reason(c, rec=rec):
+        if idx in boiler_drops or idx in loops or hallucination.drop_reason(c, rec=rec, clear=clear[idx]):
             dropped += 1
             continue
         kc = dict(c)
