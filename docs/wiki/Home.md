@@ -15,6 +15,28 @@ It runs as one container, per episode, incrementally.
 
 ---
 
+## What's new in 0.9.0
+
+**Speech-to-text is built in.** A new install needs no separate Whisper server: the images carry
+WhisperX and run it on the processor (`latest`) or on an NVIDIA card (`latest-gpu`). An existing
+install keeps the server and model it already has, so nothing is re-transcribed by the update;
+[choose where speech-to-text runs](How-To-Guides.md#choose-where-speech-to-text-runs) switches it.
+
+- **Fewer mistakes.** On 55 test episodes, measured against official dub captions: word errors
+  6.67% to 5.58%, names right 80.9% to 86.1%.
+- **Daily backups of the config folder**, also taken before an update, with a button to make one.
+- **Better glossaries from the wikis:** made-up words, joined names and common mishearings are
+  found, and a show with no subtitles gets a draft to review.
+- **Repair asks about more:** sound-alike words and missing names, and it uses translated subtitles
+  it used to mistake for dub captions.
+- **Card layout runs after repair,** so a repaired line still obeys the reading rules.
+- **Safer:** a reset stays inside one show, and a key is only sent to the host it belongs to.
+
+The [release page](https://github.com/SaxxyToo/DubTitlerr/releases/latest) has the full list and the
+update notes.
+
+---
+
 ## Start here
 
 | I want to…                                  | Go to                                                                                     |

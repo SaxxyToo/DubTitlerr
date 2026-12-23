@@ -487,6 +487,8 @@ A failed outcome blocks mux for that episode. The merge pass prints a `skip mux:
 episode it holds back and reports `MERGE PASS INCOMPLETE` at the end. That includes an episode
 repair stopped for a soft stop: the next pass clears the `stopped` record and repairs it again.
 
+### The publish gate
+
 **The publish gate, and what happens after it refuses.** Before mux the merge pass runs
 `dubtitlerr.pipeline.publish_gate` on the assembled sidecar. It refuses a file that does not cover
 the episode, is not punctuated as text, does not fit the screen (more than 46 characters on a line,
@@ -500,6 +502,26 @@ the episode is parked exactly as before (mux stage `refused`, a `skip mux:` line
 refusal. The attempt is recorded in the `gate-fix` artifact (cards touched, before/after
 duration and length, outcome) and as the `gate_fix` stage record; an episode that already passes
 is not touched at all.
+
+**The numbers it holds a file to.** The gate is always on: no variable turns it off, there is no
+warn-only mode, and its thresholds are constants in `publish_gate.py` rather than settings, so
+nothing in Settings or the environment can move them.
+
+| Check | Refuses the file when | Constant |
+| --- | --- | --- |
+| Coverage | the dialogue ends before 90% of the video's length | `MIN_COVER = 0.90` |
+| Density | fewer than 6 visible dialogue cards a minute | `MIN_CARDS_PER_MIN = 6.0` |
+| Line length | a line holds more than 46 characters | `MAX_LINE = 46` |
+| Card length | a card holds more than 88 characters | `MAX_CHARS = 88` |
+| Card duration | a card runs longer than 7.5 s, plus one centisecond of display-tick slack | `MAX_DUR = 7.5`, `DUR_EPS = 0.0005` |
+| Punctuation | fewer than half the sentence-final cards end on a punctuation mark | `MIN_PUNCT_ENDED = 0.50` |
+| Cold start | the first card starts after 290 s | hardcoded |
+| Lowercase orphans | more than 15% of cards are a lowercase fragment following a sentence end, which is a transcription that began mid-sentence | `MAX_ORPHAN = 0.15` |
+| Glossary mishears | a `hard_fixes`, token or phrase key of 3 or more characters still appears in the text in a different form | `MIN_NAME_LEN = 3` |
+
+The gate exits `0` when the file passes and `1` when it refuses. It can be run by hand on a working
+file — `python3 -m dubtitlerr.pipeline.publish_gate <stem>` — with `--duration`, `--glossary`,
+`--glossary-dir`, `--max-line` and `--json`; those overrides exist for the command line only.
 
 The merge loop passes the approved subtitle format and
 SHA-256 digest to the publisher for this episode only. A successful repair requires a
@@ -909,8 +931,9 @@ model to point an endpoint at.
 | `ASR_TIMEOUT`                        | `900`                                              | Per-request timeout, seconds                                                                                                                                                               |
 | `ASR_REFERER`                        | this fork's URL                                    | `HTTP-Referer`, sent to OpenRouter only; other endpoints ignore it                                                                                                                         |
 | `ASR_DEVICE`                         | `cuda`                                             | Device faster-whisper runs on. `local` backend only; ignored in endpoint mode                                                                                                              |
-| `OUTPUT_MODE`                        | `sidecar`                                          | `sidecar` saves the subtitle beside the video and never opens the video for writing; `mux` embeds it as a Dubtitles track and rewrites the video. An install from before `sidecar` was the default that never set this gets `mux` stored once, at its first start after the update                                         |
-| `SIDECAR_SUFFIX`                     | `.eng.dubtitles`                                   | Sidecar mode only. House/upstream name is `.eng.dubtitles`; `.dub.en` is the sourced lane and is refused as a delivery target. The builder parks a delivered sidecar on a forced rebuild but never parks `<stem>.dub.en.*` |
+
+`OUTPUT_MODE` and `SIDECAR_SUFFIX` — how a finished episode is delivered — are listed under
+[Mux](#mux), with the rest of the delivery variables.
 
 > **Hosted services:** `openai/whisper-1` shuts down on **2027-02-26**, and no replacement returns
 > word-level timestamps — the `timestamp_granularities[]` parameter that provides them is supported
@@ -1195,6 +1218,8 @@ Every wiki fetch is https-only. A redirect to another scheme is refused before t
 
 | Var                       | Default                  | Meaning                                                                                           |
 | ------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------- |
+| `OUTPUT_MODE`             | `sidecar`                | `sidecar` writes the subtitle beside the video and never opens the video for writing; `mux` embeds it as a `Dubtitles` track and rewrites the video. An install that predates the sidecar default and never set this gets `mux` stored once, at its first start after the update |
+| `SIDECAR_SUFFIX`          | `.eng.dubtitles`         | Sidecar mode only: `<stem><SIDECAR_SUFFIX>.<ass\|srt>` sits beside the video. The house (and upstream) name is `.eng.dubtitles`; `.dub.en` is the sourced-subtitle lane and is refused as a delivery target. A forced rebuild parks a delivered sidecar but never parks `<stem>.dub.en.*` |
 | `KEEP_LANGS`              | `eng,en,dut,nld,nl,und,` | Audio and subtitle languages kept                                                                 |
 | `SUB_LANGS`               | `eng,en,und,`            | Subtitle languages considered as a reference                                                      |
 | `MIN_FREE_GB`             | `5`                      | Skip a mux below this free space rather than failing                                              |
@@ -1443,6 +1468,7 @@ python3 -m dubtitlerr.core.notify subscribed --event episode.delivered   # exit 
 | `review_rulings`     | object | Durable review verdicts, keyed by the casefolded term: `{decision: "dismiss"\|"apply", reason, canonical, by: "auto"\|"operator", policy}`. A dismissed variant never re-queues |
 | `review_policy`      | object | Last per-tier counter snapshot written by the review policy (P33 reads this)                                                                                              |
 | `arc_tags`           | object | Lower-cased name to the arcs it belongs to. Nothing writes it any more; repair still lists a tagged name first in its arc                                                 |
+| `episode_tags`       | object | Lower-cased canonical name to the episode keys proposed it. Written when acquisition records where a name came from; provenance for later audits, not a filter       |
 | `anilist_id`         | int    | The show's AniList id, for when its title matches two anime. Used only when the show has no wiki. You write it                                                             |
 
 **Flag reasons.** What a human sees in `python3 -m dubtitlerr.glossary.glossary_acquire --review`:
@@ -1637,6 +1663,8 @@ Access is controlled by `ROUTE_ROLES`. Every route requires a specific role: `pu
 | GET    | `/api/shared`             | `user`    | Repair pairs occurring across multiple episodes                          |
 | POST   | `/api/shared`             | `user`    | Record verdicts on shared lines                                          |
 | POST   | `/api/apply`              | `user`    | Rewrite subtitle and drop done stamp for re-mux                          |
+| POST   | `/api/safe-fix`           | `user`    | Preview the deterministic layout fix for one episode. `{"stem", "apply": true}` writes it, keeps one copy and re-opens the episode for mux |
+| POST   | `/api/safe-fix/undo`      | `user`    | One step back: restore the copy the batch kept and verify its hash       |
 | GET    | `/api/requests`           | `user`    | List queued and recent run requests                                      |
 | GET    | `/api/schedule`           | `user`    | Read schedule window configuration                                       |
 | GET    | `/api/settings`           | `user`    | Read effective settings values                                           |
@@ -1687,6 +1715,22 @@ Access is controlled by `ROUTE_ROLES`. Every route requires a specific role: `pu
 | GET    | `/api/v1/settings`        | `user`    | Effective settings, read-only, secrets masked                            |
 | GET    | `/api/v1/apikey/info`     | `user`    | API key rotation state, never the key                                    |
 | GET    | `/api/v1/openapi.json`    | `user`    | The OpenAPI document for this surface                                    |
+
+### Run requests on disk
+
+A run request is a JSON file, not a row in a database. `POST /api/requests` writes
+`$REQUESTS_DIR/<id>.json` with `status: "pending"`; the loop renames it to `<id>.running` when the
+request starts; the result lands in `done/<id>.json` or `failed/<id>.json` with `error` and
+`finished_at`. A `<id>.running` file found at startup is moved to `failed/` and marked interrupted by
+the restart. `GET /api/requests` scans all three places, newest first, at most 200 files;
+`GET /api/v1/queue` narrows that to pending and running and adds `counts`.
+
+The body takes `show` (required, an existing folder under `ANIME_ROOT`), `season`, `episode_re`,
+`require_eng`, `webhook` and `force`, and nothing else — an unknown key is a `400`. **One request
+names one season** (a positive integer, or omitted for every season) and optionally an
+`episode_re`; there is no season-range shape. Two seasons are two requests, or one `episode_re` that
+matches both. A request identical to one already pending comes back `409` with the existing id, so a
+double click cannot queue the same work twice.
 
 ### Episode quality report
 
