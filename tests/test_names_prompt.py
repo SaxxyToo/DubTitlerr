@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from dubtitlerr.core import artifact_store
 from dubtitlerr.glossary import wiki_rank
 from dubtitlerr.pipeline import generate, generate_config, names_prompt
 
@@ -76,6 +77,31 @@ def test_unreadable_subtitles_leave_the_glossary_order(show, monkeypatch):
 def test_a_show_without_names_sends_no_prompt(show, monkeypatch):
     monkeypatch.setattr(generate_config, "GLOSS", {"names": [], "initial_prompt": "x"})
     assert generate._names_prompt("ep.mkv") == ""
+
+
+def test_the_prompt_that_was_sent_is_recorded_beside_the_words(show, monkeypatch, tmp_path):
+    """#667: each episode's own. The show's prompt stays too; tools/reapply_glossary.py compares it."""
+    show.found = [_track("Vessa!", "Vessa, run.")]
+    video = tmp_path / "ep.mkv"
+    video.write_bytes(b"x")
+    sent = []
+    segment = {"start": 0.0, "end": 0.9, "text": " Hello.", "no_speech_prob": 0.0}
+
+    def transcribe(wav, episode_id=None, prompt=None):
+        sent.append(prompt)
+        return [segment], [{"start": 0.0, "end": 0.9, "text": "Hello.", "prob": 0.95, "seg": 0}]
+
+    monkeypatch.setattr(generate_config, "ASR_BACKEND", "endpoint")
+    monkeypatch.setattr(generate, "original_state", lambda v: ("dubbed", "test"))
+    monkeypatch.setattr(generate, "eng_audio_index", lambda v: 1)
+    monkeypatch.setattr(generate, "extract_wav", lambda *a: True)
+    monkeypatch.setattr(generate, "media_duration", lambda wav: 1.0)
+    monkeypatch.setattr(generate, "endpoint_transcribe", transcribe)
+    monkeypatch.setattr(generate, "text_stages", lambda *a: "ok")
+    generate.process(str(video))
+    doc = artifact_store.get_json(str(tmp_path / "ep"), "words")
+    assert sent == [doc["sent_prompt"]] == ["Paper Moon. Vessa?"]
+    assert doc["initial_prompt"] == generate_config.INITIAL_PROMPT
 
 
 def test_every_piece_of_a_new_episode_gets_its_names_the_first_one_too(show, monkeypatch, tmp_path):

@@ -167,7 +167,7 @@ def find_matches(root: str) -> list[Match]:
     videos: dict[int, list[str]] = collections.defaultdict(list)
     for dp, _, fns in os.walk(root):
         for fn in fns:
-            if not fn.endswith(VIDEO_EXTS):
+            if not fn.lower().endswith(VIDEO_EXTS):
                 continue
             p = os.path.join(dp, fn)
             try:
@@ -178,7 +178,7 @@ def find_matches(root: str) -> list[Match]:
 
     orphans: list[tuple[str, dict]] = []
     for stem in artifact_store.stems(root=root, kind="done"):
-        if any(os.path.exists(stem + e) for e in VIDEO_EXTS):
+        if common.find_video(stem):
             continue  # its video is still there under this name
         doc = common.read_stamp(stem)
         if doc:

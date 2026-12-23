@@ -103,9 +103,10 @@ def test_needs_work_matrix(tmp_path, monkeypatch):
     assert needs_work(str(v)) is False
     artifact_store.delete(stem, "done")
 
-    # 2. .ass sidecar present -> already assembled -> no work needed
+    # 2. .ass sidecar and its stored cards present -> already assembled -> no work needed
     ass = tmp_path / "ep.eng.dubtitles.ass"
     ass.write_text("x")
+    artifact_store.put_json(stem, "conf", [])
     assert needs_work(str(v)) is False
     ass.unlink()
 

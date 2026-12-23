@@ -9,7 +9,15 @@ import json
 import os
 
 from dubtitlerr.core import artifact_store, common, names
-from dubtitlerr.core.common import STAMP_SUFFIX, atomic_write, read_stamp, read_words, stale_tiers, stamp_valid
+from dubtitlerr.core.common import (
+    STAMP_SUFFIX,
+    atomic_write,
+    delivered_file_missing,
+    read_stamp,
+    read_words,
+    stale_tiers,
+    stamp_valid,
+)
 from dubtitlerr.pipeline import generate_config as gc
 from dubtitlerr.pipeline.generate_artifacts import decoder_identity
 from dubtitlerr.pipeline.generate_common import log
@@ -41,8 +49,9 @@ def _tier_for_file(v):
     stem = os.path.splitext(v)[0]
     if artifact_store.exists(stem, gc.FAIL_KIND):
         return None  # poison marker wins, exactly as in needs_work()
-    stale = stale_tiers(read_stamp(stem + STAMP_SUFFIX), v)
-    if not stale:
+    stamp = read_stamp(stem + STAMP_SUFFIX)
+    stale = stale_tiers(stamp, v)
+    if not stale and not delivered_file_missing(stamp, v):
         return None
     if "transcribe" in stale:
         return "transcribe"
@@ -91,7 +100,8 @@ def scope_report(files, since, statuses):
         if _rebuilt_since(stem, since):
             rep["rebuilt"] += 1
             continue
-        if stamp_valid(read_stamp(stem + STAMP_SUFFIX), v):
+        stamp = read_stamp(stem + STAMP_SUFFIX)
+        if stamp_valid(stamp, v) and not delivered_file_missing(stamp, v):
             key = "delivered"
         elif names.work_files(stem) or any(os.path.exists(stem + s) for s in names.HOUSE_SUFFIXES):
             key = "awaiting_merge"

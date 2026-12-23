@@ -9,6 +9,7 @@ and never dispatches ASR.
 import hashlib
 import json
 import os
+import shutil
 import time
 
 import pytest
@@ -644,6 +645,8 @@ def test_sidecar_redelivery_refreshes_provenance_to_the_new_stamp(tmp_path, monk
     # Change the video: the old stamp no longer matches, so this is a re-delivery.
     with open(video, "wb") as f:
         f.write(b"z" * 250)
+    # What the new transcription leaves for the merge pass.
+    shutil.copy(stem + ".eng.dubtitles.ass", stem + mux.ASS_SUFFIX)
     assert mux.process(video, apply=True) == "sidecar"
     second = _report_view(stem)
     assert second["provenance"]["inputs"]["video_size"] == 250

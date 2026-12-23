@@ -70,6 +70,7 @@ from dubtitlerr.core.common import (
     adopt_legacy_work,
     atomic_write_bytes,
     claim_episode,
+    delivered_file_missing,
     find_video,
     is_our_track,
     legacy_work_source,
@@ -550,7 +551,9 @@ def already_delivered(stamp, video, mode=None) -> bool:
     never gets its track), and a mux stamp would stop sidecar mode from writing the external
     file. Stamps written before OUTPUT_MODE carry no mode and read as "mux" -- which is what
     they all meant."""
-    return stamp_valid(stamp, video) and stamp_mode(stamp) == (mode or OUTPUT_MODE)
+    if not stamp_valid(stamp, video) or stamp_mode(stamp) != (mode or OUTPUT_MODE):
+        return False
+    return not delivered_file_missing(stamp, video)
 
 
 def delivered(stem: str) -> bool:

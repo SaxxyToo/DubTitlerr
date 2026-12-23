@@ -26,7 +26,7 @@ import re
 import subprocess
 import sys
 
-from dubtitlerr.core import detail, names, song_spans
+from dubtitlerr.core import common, detail, names, song_spans
 from dubtitlerr.pipeline import episode_quality
 
 MAX_CHARS = 88
@@ -53,7 +53,6 @@ MIN_CARDS_PER_MIN = 6.0
 MIN_PUNCT_ENDED = 0.50
 MAX_ORPHAN = 0.15
 MIN_NAME_LEN = 3
-VIDEO_EXTS = ("mkv", "mp4", "m4v")
 # Without the video's length nobody knows whether the subtitles stop halfway, so the episode is held (#557).
 NO_LENGTH = "the video's length could not be read, so nothing shows whether the subtitles cover it"
 
@@ -141,22 +140,20 @@ def _read_cues(stem):
 
 
 def video_duration(stem):
-    for ext in VIDEO_EXTS:
-        path = f"{stem}.{ext}"
-        if not os.path.exists(path):
-            continue
-        try:
-            out = subprocess.run(
-                ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", path],
-                capture_output=True,
-                text=True,
-                timeout=60,
-            )
-            seconds = float(out.stdout.strip())
-            return seconds if math.isfinite(seconds) and seconds > 0 else None
-        except (OSError, ValueError, subprocess.SubprocessError):
-            return None
-    return None
+    path = common.find_video(stem)
+    if path is None:
+        return None
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", path],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        seconds = float(out.stdout.strip())
+        return seconds if math.isfinite(seconds) and seconds > 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
 
 
 def glossary_mishears(path):
@@ -274,7 +271,7 @@ def verdict(stem, cues, duration, mishears=(), max_line=MAX_LINE):
     With no video there is nothing to publish to, so that is not one. The re-pass stages call ``evaluate``
     itself: they compare a delivered file with its own rewrite."""
     fails = evaluate(cues, duration, mishears, max_line=max_line)
-    if duration or not any(os.path.exists(f"{stem}.{ext}") for ext in VIDEO_EXTS):
+    if duration or common.find_video(stem) is None:
         return fails
     return [*fails, NO_LENGTH]
 

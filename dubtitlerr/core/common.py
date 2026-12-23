@@ -723,6 +723,22 @@ def stamp_valid(stamp: dict | None, video: str) -> bool:
     return not stale_tiers(stamp, video)
 
 
+def delivered_file_missing(stamp: dict | None, video: str) -> bool:
+    """True if the stamp records a published subtitle file that is no longer there (#670).
+
+    The stamp describes the video, so on its own it calls an episode done after someone deleted
+    the subtitle. An embedded track, or a stamp from before the file was recorded, has none to miss.
+    """
+    output = (stamp or {}).get("output")
+    if not isinstance(output, dict) or not output.get("file"):
+        return False
+    folder = os.path.dirname(video)
+    places = [folder]
+    if OUTPUT_ROOT and folder.startswith(MEDIA_ROOT):
+        places.append(OUTPUT_ROOT + folder[len(MEDIA_ROOT) :])  # out_for() would create the folder
+    return not any(os.path.exists(os.path.join(p, output["file"])) for p in places)
+
+
 def stamp_mode(stamp: dict | None) -> str:
     """How a stamped episode was delivered: "mux" (embedded track) or "sidecar".
 
@@ -912,15 +928,18 @@ def legacy_work_source(stem: str, video: str, mode: str | None = None) -> str | 
     flight at the upgrade -- awaiting assembly, parked by the gate, held for review, or
     reopened by a tool that dropped its stamp -- has its only working copy at that name.
     It is adopted when there is no working file yet and the episode is not delivered for
-    ``mode``. A stale-VERSION stamp is not adopted: that file is last version's output and
-    the episode regenerates, exactly as before.
+    ``mode``. A stamp that is not current is never adopted over: the file is an older version's
+    output, or belongs to a video that has since been replaced (#666), and the episode is rebuilt.
+    Without a stamp the episode's stored cards must still be there; a reset removes both, and
+    its old subtitle must not come back as new.
     """
     if names.work_files(stem):
         return None
     stamp = read_stamp(stem + STAMP_SUFFIX)
-    if stamp_valid(stamp, video) and stamp_mode(stamp) == (mode or output_mode()):
-        return None
-    if stale_version_stamp(stamp, video):
+    if stamp:
+        if not stamp_valid(stamp, video) or stamp_mode(stamp) == (mode or output_mode()):
+            return None
+    elif not _store.exists(stem, "conf"):
         return None
     for house in names.HOUSE_SUFFIXES:
         if os.path.exists(stem + house):

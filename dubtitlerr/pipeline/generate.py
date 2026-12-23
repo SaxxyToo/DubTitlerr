@@ -990,10 +990,7 @@ def _post_multipart(url, fields, filename, payload, content_type, headers, timeo
 
 
 def _video_for(stem):
-    for ext in ("mkv", "mp4", "m4v"):
-        if os.path.exists(f"{stem}.{ext}"):
-            return f"{stem}.{ext}"
-    return None
+    return common.find_video(stem)
 
 
 def silence_regions(stem):
@@ -1554,7 +1551,7 @@ def process(video):
     # longer means "done", because mux.py now drops-and-replaces that track, so a
     # version bump must be able to regenerate an already-dubbed episode.
     stamp = read_stamp(stem + STAMP_SUFFIX)
-    if stamp_valid(stamp, video):  # muxed, current version -> skip
+    if stamp_valid(stamp, video) and not common.delivered_file_missing(stamp, video):  # delivered, current version -> skip
         return "already-muxed"
     # Our own superseded output -> its leftover sidecars are stale too. Skipped for a
     # poison-marked file: that one is never transcribed, so discarding its sidecars would
@@ -1620,8 +1617,10 @@ def process(video):
             artifact_store.put(stem, gc.FAIL_KIND, "")  # in-flight: a segfault leaves it, so a resume skips this file
         except Exception as exc:  # noqa: BLE001
             log(f"  WARNING: could not write the in-flight marker ({type(exc).__name__}); a crash here will not be remembered")
+        sent = None  # the endpoint's prompt is this episode's own (#667)
         if gc.ASR_BACKEND == "endpoint":
-            segments, words = endpoint_transcribe(wav, episode_id=stem, prompt=_names_prompt(video))
+            sent = _names_prompt(video)
+            segments, words = endpoint_transcribe(wav, episode_id=stem, prompt=sent)
         else:
             if WMODEL is None:
                 raise LocalBackendError(
@@ -1704,7 +1703,7 @@ def process(video):
     # episode its cheap path, not its run. It is COUNTED, because an uncacheable episode
     # that says nothing looks identical to one that simply needed transcribing.
     try:
-        write_words(stem, words, segments, audio_duration, initial_prompt=gc.INITIAL_PROMPT)
+        write_words(stem, words, segments, audio_duration, initial_prompt=gc.INITIAL_PROMPT, sent_prompt=sent)
     except Exception as e:  # noqa: BLE001
         rec.count("words_missing")
         log("words.json write failed (episode stays GPU-only):", stem, e)
@@ -1819,8 +1818,8 @@ def main():
             # marker still wins; it is reported, not silently skipped.
             return not artifact_store.exists(stem, gc.FAIL_KIND) and not _rebuilt_since(stem, _request_since())
         stamp = read_stamp(stem + STAMP_SUFFIX)
-        if stamp_valid(stamp, v):
-            return False  # muxed at the current version -> done
+        if stamp_valid(stamp, v) and not common.delivered_file_missing(stamp, v):
+            return False  # delivered at the current version -> done
         if artifact_store.exists(stem, gc.FAIL_KIND):
             return False  # poison marker wins
         # Superseded output: its leftover sidecars are stale, so the checks below must not

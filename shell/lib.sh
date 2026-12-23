@@ -15,6 +15,17 @@ extras_grep_pattern() {
 	printf '(%s)' "$pattern"
 }
 
+# find_video STEM — print the episode's video, the extension in any case ("ep01.MKV"); 1 when there is none.
+find_video() {
+	for _fv in "$1".[mM][kK][vV] "$1".[mM][pP]4 "$1".[mM]4[vV]; do
+		if [ -f "$_fv" ]; then
+			printf '%s\n' "$_fv"
+			return 0
+		fi
+	done
+	return 1
+}
+
 # stop_requested — true once the soft-stop flag file exists. container_run.sh (PID 1) touches
 # $STOP_FLAG on SIGTERM; every loop that STARTS work checks it and winds down instead of
 # starting the next unit. With STOP_FLAG unset (manual runs, tests) nothing ever stops.

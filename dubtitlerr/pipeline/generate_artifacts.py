@@ -20,7 +20,7 @@ from dubtitlerr.pipeline.generate_common import log
 _LAST_WORDS_STATS: dict = {}
 
 
-def write_words(stem, words, segments, audio_duration, initial_prompt=""):
+def write_words(stem, words, segments, audio_duration, initial_prompt="", sent_prompt=None):
     """Persist the word list so a TEXT-tier change can re-run without the GPU.
 
     Written at exactly one point: AFTER punctuation.restore() has mutated word["text"]
@@ -37,6 +37,9 @@ def write_words(stem, words, segments, audio_duration, initial_prompt=""):
     ``initial_prompt`` is stored as the STRING, not as a hash of the glossary file: the
     prompt is the only glossary-derived input the decoder ever sees, so comparing it is
     what distinguishes a glossary edit that needs the GPU from one that does not.
+
+    ``sent_prompt`` is what a transcription server was actually given: this episode's own names,
+    not the show's prompt. Recorded only; nothing is transcribed again over it.
 
     The decoder fields (model, plus the backend marker on the endpoint backend) come from
     _words_decoder_identity(), i.e. from the SAME decoder_identity() read_words compares.
@@ -62,6 +65,8 @@ def write_words(stem, words, segments, audio_duration, initial_prompt=""):
         "segments": segments,
         "words": words,
     }
+    if sent_prompt is not None:
+        doc["sent_prompt"] = sent_prompt
     artifact_store.put_json(stem, "words", doc)
 
 

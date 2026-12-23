@@ -298,6 +298,14 @@ def _gated_run(tmp_path, root, extra_env=None, **stub_modes):
     return res, (tmp_path / "calls.log").read_text().split("\n")[:-1]
 
 
+def test_a_video_with_its_extension_in_capitals_reaches_delivery(tmp_path):
+    """#619: ep01.MKV was transcribed and repaired, then no video was found to deliver it to."""
+    root, stem = _episode(tmp_path)
+    os.rename(stem + ".mkv", stem + ".MKV")
+    _res, calls = _gated_run(tmp_path, root)
+    assert "mux ep01.MKV" in calls
+
+
 def test_failed_repair_skips_signs_and_mux_and_the_stem_is_retried(tmp_path):
     root, stem = _episode(tmp_path)
     res, calls = _gated_run(tmp_path, root, repair="backend-unreachable")
