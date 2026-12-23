@@ -40,10 +40,6 @@ def qc(path: str, doc) -> None:
     seed(path, "qc", doc)
 
 
-def cuts(path: str, doc) -> None:
-    seed(path, "cuts", doc)
-
-
 def seed_aged(path: str, kind: str, obj, at: float) -> None:
     """Seed a row whose ``updated_at`` is ``at`` (seconds).
 
