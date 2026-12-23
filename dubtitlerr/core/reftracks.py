@@ -44,21 +44,18 @@ empty title                  translation   yes — nothing
 ===========================  ============  ===================
 
 When ``sample_text`` (the episode's dub ASR transcript) is supplied every
-non-``ours`` non-``signs`` track is confirmed by word-bigram overlap: the share of
-the track's distinct adjacent word pairs that also occur in the sample. A
-dub-caption track repeats the dub's phrasing, so its pairs mostly match; an
-independent translation paraphrases the same scene and reuses almost none of them.
-Single words are useless here — paraphrases share most of their vocabulary — which
-is why the measure is bigrams. Measured against each episode's own dub sidecar:
-DAN DA DAN dub captions 0.70 vs translation 0.17, Death Note 0.78 vs 0.20-0.26,
-Vinland 0.87 vs 0.42, JJK S3 0.91 vs 0.55 (borderline). ``OVERLAP_MIN`` is the
-split.
+non-``ours`` non-``signs`` track is checked against it. A provisional title is decided
+by ``wording_score``: the share of the track's words the transcript says in the same
+order. Dub captions run word for word beside the dub (97% of them 0.84 or more); a translation keeps
+leaving that order, even one the dub script was adapted from (0.82 at most). The earlier
+measure, shared word pairs, could not separate the two: some JJK S3 and Vinland Saga
+translations share more pairs with the dub than some dub captions do, so the one
+subtitle those episodes had was skipped as dub captions. ``WORDING_MIN`` is the split.
 
-The measurement decides the role, with one asymmetry: an explicit dub title
-(``Dub``, ``Dubtitle``) is only overturned by a clearly low score
+An explicit dub title (``Dub``, ``Dubtitle``) keeps the word-pair measure
+(``overlap_score``) and is only overturned by a clearly low score
 (``OVERLAP_KEEP_MIN``), because ASR spelling drift costs a genuine dub-caption
-track recall while never teaching a paraphrase the dub's word pairs. Provisional
-titles flip at ``OVERLAP_MIN``. ``role_confirmed`` records whether the title was
+track recall while never teaching a paraphrase the dub's word pairs. ``role_confirmed`` records whether the title was
 explicit or the content was measured; ``role_overlap`` holds the score (``None``
 when unmeasured). Without ``sample_text`` the role is the title guess and
 ``role_confirmed`` is False for the provisional rows above.
@@ -129,11 +126,17 @@ DUB_LIKE_TITLE = re.compile(r"\bdub(?:bed|titles?)?\b|\bsdh\b|\bcc\b", re.I)
 # ffprobe codec_name -> scratch extension for the text codecs pysubs2 can read.
 TEXT_CODECS = {"ass": ".ass", "ssa": ".ass", "subrip": ".srt", "mov_text": ".srt"}
 
-# Word-bigram overlap at or above which a track's phrasing counts as the dub's.
+# Word-bigram overlap at or above which a signs track, or the scorer's answer key, counts as the
+# dub's captions. References use WORDING_MIN below.
 # Measured against each episode's dub sidecar: dub captions 0.62-1.00, translations
 # 0.14-0.55 (see the module docstring; one untitled JJK S3 track sits at 0.548,
 # deliberately left on the translation side of the split).
 OVERLAP_MIN = 0.55
+# In-order wording share at or above which a track without an explicit dub title is the dub's own
+# captions (see wording_score). Measured on 257 dubbed episodes: translations 0.20-0.82, dub
+# captions 0.76-1.00 with 97% of them above the cut. Word pairs overlap far more between the two
+# (translations up to 0.62, dub captions from about 0.3), and a better transcript raises both.
+WORDING_MIN = 0.84
 # An explicit Dub/Dubtitle title is only overturned below this: measurement must be
 # decisive to beat a title that names the axis.
 OVERLAP_KEEP_MIN = 0.30
@@ -146,6 +149,9 @@ MIN_SAMPLE_TOKENS = 40
 # picture tracks are still read.
 MIN_DIALOGUE_LINES = 50
 
+# What captions add to speech: "[door slams]", "(sighs)" and a "MIRA:" or "Mira (on phone):" label.
+_SOUND_TAG = re.compile(r"\[[^\]]*\]|\([^)]*\)")
+_SPEAKER = re.compile(r"^[\s\u200e-]*[A-Z][\w.'& -]{0,28}:(?=\s|$)", re.M)
 _TOKEN = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
 
 # Styles that are signs/songs rather than spoken dialogue. Narrower than
@@ -206,14 +212,14 @@ class Track:
     def dub_like(self) -> bool:
         """True when anything marks this track as captions of the dub's spoken audio (#479).
 
-        The title (Dub, Dubbed, Dubtitle, SDH, CC) or a measured overlap at OVERLAP_MIN or above
+        The title (Dub, Dubbed, Dubtitle, SDH, CC) or measured wording at WORDING_MIN or above
         is enough. Stricter than ``role``: a dub- or SDH-titled track that measures as a
         translation is still dub-like, so a real translation with such a title is skipped too --
         the owner's choice over letting dub captions through.
         """
         if dub_like_title(self.title):
             return True
-        return self.role_overlap is not None and self.role_overlap >= OVERLAP_MIN
+        return self.role_overlap is not None and self.role == ROLE_DUB
 
 
 def _probe(video: str) -> list[dict]:
@@ -340,6 +346,34 @@ def overlap_score(events: tuple[Event, ...] | list[Event], sample_text: str) -> 
     return len(track & sample) / len(track)
 
 
+def wording_score(events: tuple[Event, ...] | list[Event], sample_text: str) -> float | None:
+    """Share of the track's words that ``sample_text`` says in the same order.
+
+    Dub captions run word for word beside the transcript. A translation, even one the dub script
+    was adapted from, keeps leaving that order. ``None`` when either side is too thin to measure.
+    """
+    if len(content_tokens(sample_text)) < MIN_SAMPLE_TOKENS:
+        return None
+
+    def words(text):
+        return _TOKEN.findall(text.casefold().replace("\u2019", "'"))
+
+    said = (_SPEAKER.sub("", _SOUND_TAG.sub(" ", ev.text)) for ev in events if "\u266a" not in ev.text)
+    track = [w for text in said for w in words(text)]
+    if len(track) < 2:
+        return None
+    # Longest common subsequence, one bit per track word (Hyyro 2004): milliseconds per episode.
+    where: dict[str, int] = {}
+    for i, w in enumerate(track):
+        where[w] = where.get(w, 0) | 1 << i
+    full = (1 << len(track)) - 1
+    left = full
+    for w in words(sample_text):
+        hit = left & where.get(w, 0)
+        left = ((left + hit) | (left - hit)) & full
+    return 1 - left.bit_count() / len(track)
+
+
 def dub_like_title(title: str) -> bool:
     """True when ``title`` marks a track as dub captions for #479's skip rule (see DUB_LIKE_TITLE)."""
     t = title or ""
@@ -370,13 +404,14 @@ def _measured_role(title, events, sample_text, provenance=PROVENANCE_NATIVE):
     role, confirmed = title_role(title)
     overlap = None
     if sample_text is not None and provenance == PROVENANCE_NATIVE and role != ROLE_SIGNS:
-        overlap = overlap_score(events, sample_text)
+        explicit = confirmed and role == ROLE_DUB
+        overlap = overlap_score(events, sample_text) if explicit else wording_score(events, sample_text)
         if overlap is not None:
-            if confirmed and role == ROLE_DUB:
+            if explicit:
                 # explicit Dub/Dubtitle title: only a decisive low score overturns it
                 role = ROLE_DUB if overlap >= OVERLAP_KEEP_MIN else ROLE_TRANSLATION
             else:
-                role = ROLE_DUB if overlap >= OVERLAP_MIN else ROLE_TRANSLATION
+                role = ROLE_DUB if overlap >= WORDING_MIN else ROLE_TRANSLATION
             confirmed = True
     return role, confirmed, overlap
 
@@ -399,7 +434,7 @@ def classify(video: str, sample_text: str | None = None, sub_langs=None, read_pi
     Returns one :class:`Track` per accepted-language text stream (including ``ours``
     and ``signs``, which callers filter on ``is_reference``), in ffprobe order. A
     stream that fails to extract or parse is skipped. ``sample_text`` is the dub ASR
-    transcript: when given, its word-bigram overlap confirms or overrides the role.
+    transcript: when given, the track's wording confirms or overrides the role.
 
     Without a usable text track, the picture-based ones are read instead. ``read_pictures=False``
     lists them but only uses text already stored, for a caller who cannot wait.

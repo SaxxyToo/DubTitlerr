@@ -73,9 +73,9 @@ library holds three answers, and they are not equally useful.
   uses it** (#479): most users don't have one, so the app assumes nobody does and behaves the
   same on every release. These tracks are the hidden answer key for scoring. The one exception
   is an English-original show, whose English captions transcribe its own audio and may be a
-  repair reference. Measured word-bigram overlap against the episode's own
-  dub transcript separates it from a translation cleanly: DAN DA DAN 0.70 versus 0.17, Death
-  Note 0.78 versus 0.20–0.26, Vinland 0.87 versus 0.42.
+  repair reference. Comparing its words, in order, with the
+  episode's own transcript separates it from a translation: dub captions follow the transcript
+  almost word for word, and no translation measured on 257 episodes passed 82%.
 - **Native translations.** A subtitle track for the _Japanese_ audio, written by a fansub group
   or a licensor. Usually excellent prose, and a **different translation of the same scene** —
   different word choices, different sentence breaks, sometimes a different meaning where the
@@ -87,12 +87,12 @@ library holds three answers, and they are not equally useful.
 Repair decides which of the first two an episode has by classifying every English text track on
 two independent axes: **provenance** (`native`, or `ours`) and **role** (`dub`, `translation`,
 `signs`). The title is the prior and the content is the evidence: an explicit `Dub`/`Dubtitle`
-title is believed; `SDH`, `CC` or a bare `English` stays provisional until bigram overlap against
-the episode's own transcript confirms or overturns it. Signs and songs are never dialogue, and
+title is believed; `SDH`, `CC` or a bare `English` stays provisional until its wording, checked against
+the episode's own transcript, confirms or overturns it. Signs and songs are never dialogue, and
 are never a reference.
 
 Repair skips every track that looks like dub captions: a `Dub`, `Dubbed`, `Dubtitle`, `SDH` or
-`CC` title, or a measured overlap at the dub threshold. A real translation with such a title is
+`CC` title, or wording that follows the transcript at the dub threshold. A real translation with such a title is
 skipped too; that is the price of never letting dub captions in. Signs-track selection skips
 dub-titled tracks the same way. On an English-original show the captions are allowed and rank
 first, for the reasons in Design decisions §6.

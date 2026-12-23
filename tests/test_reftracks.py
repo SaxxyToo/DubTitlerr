@@ -421,8 +421,48 @@ def _track(title, overlap=None, role=reftracks.ROLE_TRANSLATION):
     )
 
 
-def test_a_track_is_dub_like_by_title_or_by_overlap():
+def test_a_track_is_dub_like_by_title_or_by_its_measured_role():
     assert _track("English (SDH)", overlap=0.12).dub_like  # the title alone is enough
-    assert _track("English", overlap=reftracks.OVERLAP_MIN).dub_like  # an untitled dub track, measured
-    assert not _track("English", overlap=reftracks.OVERLAP_MIN - 0.01).dub_like
+    assert _track("English", overlap=0.9, role=reftracks.ROLE_DUB).dub_like  # an untitled dub track, measured
+    assert not _track("English", overlap=0.8).dub_like
     assert not _track("Dialogue").dub_like  # unmeasured, provisional dub role from the title
+
+
+def _lines(words, size=8):
+    return tuple(reftracks.Event(i, i + 1, " ".join(words[i : i + size])) for i in range(0, len(words), size))
+
+
+def test_a_translation_close_to_the_dub_script_is_still_a_translation():
+    """JJK S3: the dub script follows the subtitles closely, and word pairs called them dub captions."""
+    dub = [f"word{i}" for i in range(400)]
+    translation = _lines([w if i % 5 else f"other{i}" for i, w in enumerate(dub)])
+    heard = " ".join(dub)
+    assert reftracks.overlap_score(translation, heard) >= reftracks.OVERLAP_MIN  # the old measure is fooled
+    assert reftracks.wording_score(translation, heard) == pytest.approx(0.8, abs=0.01)
+    role, confirmed, _ = reftracks._measured_role("English", translation, heard)
+    assert (role, confirmed) == (reftracks.ROLE_TRANSLATION, True)
+
+
+def test_untitled_dub_captions_are_recognised_through_transcription_mistakes():
+    dub = [f"word{i}" for i in range(400)]
+    heard = " ".join(w if i % 12 else f"misheard{i}" for i, w in enumerate(dub))
+    assert reftracks._measured_role("", _lines(dub), heard)[0] == reftracks.ROLE_DUB
+
+
+def test_wording_ignores_what_captions_add_to_speech():
+    said = [f"word{i}" for i in range(100)]
+    events = [reftracks.Event(i, i + 1, f"MIRA: {w} [door slams] (sighs)") for i, w in enumerate(said)]
+    events.append(reftracks.Event(200, 201, "[wind howling]\nMira (on phone): word99"))
+    events.append(reftracks.Event(202, 203, "\u266a la la \u266a"))
+    assert reftracks.wording_score(events[:100], " ".join(said)) == 1
+    assert reftracks.wording_score(events, " ".join([*said, "word99"])) == 1
+
+
+def test_wording_needs_the_same_order():
+    said = [f"word{i}" for i in range(100)]
+    assert reftracks.wording_score(_lines(said[::-1]), " ".join(said)) < 0.1
+
+
+def test_wording_is_not_measured_on_a_thin_sample_or_an_empty_track():
+    assert reftracks.wording_score(_lines(["a", "b", "c"]), "too few words") is None
+    assert reftracks.wording_score((), " ".join(f"word{i}" for i in range(100))) is None
