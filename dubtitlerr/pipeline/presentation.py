@@ -152,8 +152,7 @@ _TURN_LINE = re.compile(r"^\s*-\s+")
 #     punctuation goes, an ASCII ellipsis run becomes the single character. Rules that can only
 #     touch case, spaces and ellipsis form, on dialogue cards only -- measured against the
 #     release's own captions, 0.7% of delivered dialogue cards carry a lowercase "i" (audit #462).
-# 10 = a line is held until it can be read, when the time after it is free.
-PRESENTATION_EPOCH = 10
+PRESENTATION_EPOCH = 9
 STAMP_KIND = "presentation"
 
 
@@ -674,8 +673,8 @@ def _time_cards(cards: list[dict], audio_duration: float | None) -> tuple[list[d
 
     Starts are placed first (speech onset minus ``LEAD_IN``), then each end is the
     last thing that has to move: ``LINGER`` past the last word, raised to
-    ``MIN_DISPLAY`` and to the time the text takes to read, capped at ``MAX_DISPLAY``,
-    at the media's end, and at ``MIN_GAP`` before the NEXT card's start -- which is what makes a <80 ms churn gap
+    ``MIN_DISPLAY``, capped at ``MAX_DISPLAY``, at the media's end, and at
+    ``MIN_GAP`` before the NEXT card's start -- which is what makes a <80 ms churn gap
     impossible. A card that cannot reach ``MIN_DISPLAY`` because its neighbour starts
     immediately is counted (``min_duration_clamps``) instead of pushing text forward.
 
@@ -713,9 +712,7 @@ def _time_cards(cards: list[dict], audio_duration: float | None) -> tuple[list[d
 
     def place_end(i: int) -> float:
         c = cards[i]
-        # ...and long enough to read: held into free time only, the ceilings below still win.
-        reading = len(flatten(c["text"])) / reflow.MAX_CPS
-        end = max(c["speech_end"] + LINGER, c["start"] + MIN_DISPLAY, c["start"] + reading)
+        end = max(c["speech_end"] + LINGER, c["start"] + MIN_DISPLAY)
         end = min(end, c["start"] + MAX_DISPLAY)
         if audio_duration is not None:
             end = min(end, audio_duration)
