@@ -16,8 +16,6 @@ web/playwright-report
 # The Dockerfile names what ships. These only keep the build context small, and the scoring data out of tools/.
 tests/
 docs/
-# Its own container; the pipeline image has no speech model.
-asr_server/
 glossaries/
 tools/gold/
 tools/free_lane/

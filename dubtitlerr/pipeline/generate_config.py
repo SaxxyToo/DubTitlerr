@@ -11,7 +11,7 @@ changes where the values are written down, not when or how they are read.
 import os
 import re
 
-from dubtitlerr.core import names
+from dubtitlerr.core import builtin_asr, names
 from dubtitlerr.glossary import glossary
 
 # V2 C1: where per-show run summaries (<show>.lastrun.json) live -- same GLOSSARY_DIR
@@ -58,16 +58,16 @@ MODEL_DIR = os.environ.get("MODEL_DIR", "/subgen/models")
 # --- ASR backend -------------------------------------------------------------------
 # "local"    : faster-whisper in-process. An optional dependency, installed from a
 #              source checkout (`pip install -e ".[local]"`); no image bakes it.
-# "endpoint" : an OpenAI-compatible /audio/transcriptions endpoint (OpenRouter, a
-#              llama-swap whisper, the Nous gateway ...). No model, no torch, no GPU --
-#              this is the backend the published image runs.
+# "endpoint" : an OpenAI-compatible /audio/transcriptions endpoint: the WhisperX server built
+#              into the published images (core/builtin_asr.py), or any other (OpenRouter, a
+#              llama-swap whisper ...). This is the backend the published images run.
 ASR_BACKEND = os.environ.get("ASR_BACKEND", "local").strip().lower()
 
 
-ASR_URL = os.environ.get("ASR_URL", "http://host.docker.internal:11434/v1/audio/transcriptions").strip()
+ASR_URL = (os.environ.get("ASR_URL") or builtin_asr.URL).strip()
 
 
-ASR_MODEL = os.environ.get("ASR_MODEL", "whisper-large-v3-turbo").strip()
+ASR_MODEL = (os.environ.get("ASR_MODEL") or builtin_asr.MODEL).strip()
 
 
 ASR_KEY_ENV = os.environ.get("ASR_KEY_ENV", "").strip()

@@ -15,7 +15,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from dubtitlerr.core import notify
+from dubtitlerr.core import builtin_asr, notify
 from dubtitlerr.review import review_auth, review_settings
 from dubtitlerr.settings import settings_connections as conns
 from dubtitlerr.settings import settings_notifications as notif
@@ -952,6 +952,9 @@ def fetch_models(target, environ=None, opener=None, context=None):
     state = store.load(environ)
     if isinstance(target, dict) and target.get("endpoint") == "transcription":
         asr_url = _effective("ASR_URL", state, environ)
+        if builtin_asr.selected(asr_url) and builtin_asr.installed():
+            # It runs only while a show is transcribed, so there is nothing to ask.
+            return 200, {"ok": True, "models": list(builtin_asr.MODELS), "latency_ms": 0, "error": ""}
         key, withheld = _asr_key_for(asr_url, state, environ)
         if withheld:
             return 200, {"ok": False, "models": [], "latency_ms": 0, "error": withheld}

@@ -16,7 +16,7 @@ Idempotent: each step is recorded last, in CONFIG_DIR/migrations.json,
 and a rerun after a crash imports only what the store does not already hold.
 
 Before that, pin_output_mode keeps an existing install on the delivery it already uses (#534), and pin_library_layout on
-the folders and file owner it already uses (#549)."""
+the folders and file owner it already uses (#549), and pin_transcription on its speech-to-text server (#580)."""
 
 import json
 import math
@@ -192,7 +192,7 @@ def _existing_install(environ):
     return any(os.path.exists(p) for p in (old, old + ".migrated", artifacts))
 
 
-STEPS = ("output_mode", "library_layout", "runtime.env", "profiles")
+STEPS = ("output_mode", "library_layout", "transcription", "runtime.env", "profiles")
 
 # What the code assumed before the Unraid and TRaSH Guides defaults (#549).
 OLD_LAYOUT = {
@@ -201,6 +201,13 @@ OLD_LAYOUT = {
     "MUX_ROOTS": "/media/Anime Library",
     "MEDIA_UID": 1000,
     "MEDIA_GID": 100,
+}
+
+
+# What the code assumed before the images carried speech-to-text (#580).
+OLD_TRANSCRIPTION = {
+    "ASR_URL": "http://host.docker.internal:11434/v1/audio/transcriptions",
+    "ASR_MODEL": "whisper-large-v3-turbo",
 }
 
 
@@ -296,13 +303,22 @@ def pin_library_layout(environ, notes):
     return _pin_once(environ, notes, "library_layout", unset, note)
 
 
+def pin_transcription(environ, notes):
+    """Keep the old speech-to-text address and model for an install that relied on them as defaults (#580).
+
+    A stored transcript belongs to its model, so a changed default would transcribe the whole library again."""
+    unset = {k: v for k, v in OLD_TRANSCRIPTION.items() if not (environ.get(k) or "").strip()}
+    note = "the app now has speech-to-text built in; kept this install's own {keys} (change it in Settings > Transcription)"
+    return _pin_once(environ, notes, "transcription", unset, note)
+
+
 def migrate(environ=None):
     """Run the migrations. Returns the notes (empty when they did nothing or everything was clean). Never raises."""
     environ = os.environ if environ is None else environ
     notes = []
     if _done(environ) is None:
         return ["migrations.json is unreadable; no migration ran. Fix or restore it, then restart"]
-    if not (pin_output_mode(environ, notes) and pin_library_layout(environ, notes)):
+    if not all(pin(environ, notes) for pin in (pin_output_mode, pin_library_layout, pin_transcription)):
         return notes  # nothing below may leave its marker first: a new install would then read as an existing one
     old = runtime_path(environ)
     marker = old + ".migrated"

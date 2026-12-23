@@ -1,18 +1,16 @@
 # syntax=docker/dockerfile:1
 
-# The DubTitlerr image: the pipeline, the review UI, and ASR through an
-# OpenAI-compatible /audio/transcriptions endpoint (OpenRouter, llama-swap whisper,
-# Nous gateway...).
+# The two DubTitlerr images: the pipeline, the review UI, and WhisperX for speech-to-text.
 #
-# Transcription is an endpoint call, so none of the ASR stack is baked in: no torch,
-# no ctranslate2, no Whisper weights. That keeps the image at a few hundred MB
-# instead of ~13 GB, and it is the only image this repository publishes. Set
-# ASR_BACKEND=endpoint plus ASR_URL / ASR_MODEL / ASR_KEY_ENV at runtime.
+#   docker build -t dubtitlerr .                    # speech-to-text on the processor
+#   docker build --target gpu -t dubtitlerr:gpu .   # on an NVIDIA graphics card
+#
+# The app reaches it as an OpenAI-compatible /audio/transcriptions endpoint, so either image can
+# use a server elsewhere instead: set ASR_URL and ASR_MODEL. The speech models are not baked in;
+# they are downloaded to the config folder at the first transcription.
 #
 # Local (in-process) transcription still exists for a source checkout:
 #   pip install -e ".[local]"   # adds faster-whisper; then ASR_BACKEND=local
-#
-#   docker build -t dubtitlerr .
 #
 # The ENTRYPOINT is the supervisor and ignores arguments; for a one-off command use
 #   docker run --rm --entrypoint sh dubtitlerr -c '...'
@@ -47,7 +45,7 @@ WORKDIR /src
 COPY pyproject.toml uv.lock ./
 RUN uv export --frozen --no-dev --no-emit-project --format requirements-txt --output-file /req.txt
 
-FROM python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
+FROM python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS app
 
 ENV PYTHONUNBUFFERED=1 \
     DEBIAN_FRONTEND=noninteractive \
@@ -113,3 +111,28 @@ COPY --from=review-ui /ui/dist/ /app/web/dist/
 # `chmod +x /app/*.sh 2>/dev/null || true` layer whose `|| true` would have swallowed the
 # very failure the layer existed to prevent.
 ENTRYPOINT ["sh", "/app/container_run.sh"]
+
+# --- the two published images: the same app, with speech-to-text built in ---
+# `docker build .` makes the one for the processor; `--target gpu` the one for an NVIDIA card. core/builtin_asr.py starts it.
+# WhisperX lives in its own environment, so its 130 packages and the app's three never meet.
+FROM app AS speech
+COPY --from=ghcr.io/astral-sh/uv:0.11.14@sha256:1025398289b62de8269e70c45b91ffa37c373f38118d7da036fb8bb8efc85d97 /uv /usr/local/bin/uv
+COPY asr_server/requirements.txt /opt/whisperx/
+# The lists are complete and exact, so nothing is resolved.
+RUN uv venv /opt/whisperx/venv \
+ && VIRTUAL_ENV=/opt/whisperx/venv uv pip install --no-cache --no-deps --require-hashes -r /opt/whisperx/requirements.txt
+# WhisperX would download this file at the first transcription, which held it up for three minutes.
+ENV NLTK_DATA=/usr/local/share/nltk_data
+RUN /opt/whisperx/venv/bin/python -c "import nltk, sys; sys.exit(not nltk.download('punkt_tab', download_dir='$NLTK_DATA'))"
+
+FROM speech AS gpu
+COPY asr_server/requirements-gpu.txt /opt/whisperx/
+RUN VIRTUAL_ENV=/opt/whisperx/venv uv pip install --no-cache --no-deps --require-hashes --index-strategy unsafe-best-match -r /opt/whisperx/requirements-gpu.txt
+COPY asr_server/server.py /opt/whisperx/
+RUN echo cuda > /opt/whisperx/device
+
+FROM speech AS cpu
+COPY asr_server/requirements-cpu.txt /opt/whisperx/
+RUN VIRTUAL_ENV=/opt/whisperx/venv uv pip install --no-cache --no-deps --require-hashes --index-strategy unsafe-best-match -r /opt/whisperx/requirements-cpu.txt
+COPY asr_server/server.py /opt/whisperx/
+RUN echo cpu > /opt/whisperx/device

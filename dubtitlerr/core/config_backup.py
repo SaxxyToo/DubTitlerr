@@ -35,7 +35,7 @@ import sys
 import time
 
 import dubtitlerr
-from dubtitlerr.core import artifact_store
+from dubtitlerr.core import artifact_store, builtin_asr
 from dubtitlerr.core.atomic_file import atomic_write_bytes
 
 KEEP = 7
@@ -44,7 +44,17 @@ SPARE = 200 * 1024 * 1024  # free space to leave
 FOLDER, STORE, INFO, STATUS = "backups", "artifacts.db", "backup.json", "status.json"
 NAME = re.compile(r"\d{8}T\d{6}Z")
 # Made again by the app, or true only for the process that wrote it.
-SKIP = (FOLDER, "wiki_cache", "heartbeat.json", "effective.env", "merge-effective.env", "*.lock", "*.tmp", f"{STORE}*")
+SKIP = (
+    FOLDER,
+    builtin_asr.FOLDER,
+    "wiki_cache",
+    "heartbeat.json",
+    "effective.env",
+    "merge-effective.env",
+    "*.lock",
+    "*.tmp",
+    f"{STORE}*",
+)
 NETWORK = re.compile(r"nfs|cifs|smb|sshfs|rclone|9p|glusterfs|ceph")
 
 

@@ -26,12 +26,12 @@ PROFILES = {
 
 @pytest.fixture
 def env(tmp_path):
-    # The output mode and the library layout are set so their pins (tested at the end) stay out of the runtime.env tests.
+    # Set, so the pins of changed defaults (tested at the end) stay out of the runtime.env tests.
     return {
         "CONFIG_DIR": str(tmp_path),
         "EFFECTIVE_ENV_FILE": str(tmp_path / "effective.env"),
         "OUTPUT_MODE": "sidecar",
-        **{k: str(v) for k, v in mig.OLD_LAYOUT.items()},
+        **{k: str(v) for k, v in {**mig.OLD_LAYOUT, **mig.OLD_TRANSCRIPTION}.items()},
     }
 
 
@@ -104,6 +104,7 @@ def test_the_cli_runs_the_migration_and_exits_zero(tmp_path):
         "REQUIRE_ENG": False,
         "OUTPUT_MODE": "mux",
         **mig.OLD_LAYOUT,
+        **mig.OLD_TRANSCRIPTION,
     }
 
 

@@ -17,9 +17,8 @@
 # llama.cpp serving a GGUF) that you run yourself: it is not part of this
 # container. `host.docker.internal` below reaches a server on the Docker host.
 #
-# Transcription is also an endpoint call: this image ships no local ASR stack, no
-# model and no CUDA. Point ASR_URL at an OpenAI-compatible /audio/transcriptions
-# server (llama-swap, OpenRouter, ...) or set the same values in Settings.
+# Speech-to-text is built in and runs on the processor. With an NVIDIA card, add
+# compose.gpu.yaml (one line in .env). To use a speech server elsewhere, set ASR_URL.
 
 services:
   dubtitlerr:
@@ -52,12 +51,12 @@ services:
       DECISIONS_DIR: /config/decisions
       WIKI_CACHE_DIR: /config/wiki_cache
 
-      # --- transcription: an OpenAI-compatible /audio/transcriptions endpoint ---
-      # The image has no local ASR. These are Settings rows too (stored values win).
-      # A keyless LAN endpoint is fine; a key is only sent over https or to loopback.
+      # --- speech-to-text: built in; empty means the built-in one ---
+      # For a server elsewhere set ASR_URL and ASR_MODEL. These are Settings rows too (stored values win).
+      # A server without a key is fine; a key is only sent over https or to loopback.
       ASR_BACKEND: endpoint
-      ASR_URL: ${ASR_URL:-http://host.docker.internal:11434/v1/audio/transcriptions}
-      ASR_MODEL: ${ASR_MODEL:-whisper-large-v3-turbo}
+      ASR_URL: ${ASR_URL:-}
+      ASR_MODEL: ${ASR_MODEL:-}
       ASR_KEY_ENV: ${ASR_KEY_ENV:-}
       REQUIRE_ENG: "1"
 

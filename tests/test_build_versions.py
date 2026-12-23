@@ -98,14 +98,14 @@ def test_the_image_names_no_pip_package_version():
     for line in _dockerfile().splitlines():
         if line.lstrip().startswith("#") or "pip install" not in line:
             continue
-        assert re.search(r"pip install[^&|]*--require-hashes -r ", line), (
+        assert re.search(r"pip install[^&|]*--require-hashes [^&|]*-r ", line), (
             f"a pip install line bypasses the lock's export: {line.strip()}"
         )
 
 
 def test_every_base_image_is_digest_pinned():
     for line in _dockerfile().splitlines():
-        if line.startswith("FROM "):
+        if line.startswith("FROM ") and line.split()[1] not in ("app", "speech"):  # those are stages of this file
             assert "@sha256:" in line, f"base image is not digest-pinned: {line.strip()}"
 
 
