@@ -239,13 +239,7 @@ find "$@" -type f \( -name "*.eng.dubtitles.srt.work" -o -name "*.eng.dubtitles.
 	fi
 	# A claim lasts through repair, signs and publication. Release the preceding
 	# descriptor even after a continue. Never create a lock file beside the video.
-	_video=
-	for ext in mkv mp4 m4v; do
-		if [ -f "$stem.$ext" ]; then
-			_video="$stem.$ext"
-			break
-		fi
-	done
+	_video=$(find_video "$stem") || _video=
 	if [ -n "$_video" ]; then
 		# Redirect a group so a concurrent removal cannot abort a POSIX shell's exec.
 		if ! { exec 8<&7; } 7<"$_video" || ! flock -n 8; then
@@ -402,26 +396,23 @@ find "$@" -type f \( -name "*.eng.dubtitles.srt.work" -o -name "*.eng.dubtitles.
 			continue
 		fi
 	fi
-	for ext in mkv mp4 m4v; do # mux the video (root); embeds + stamps
-		[ -f "$stem.$ext" ] && {
-			python3 -c "import sys; from dubtitlerr.core import common; common.clear_stage(sys.argv[1], 'mux')" "$stem" </dev/null >/dev/null 2>&1 || true
-			DT_GATE_REVISION="$gate_revision" python3 -m dubtitlerr.pipeline.mux --apply "$stem.$ext" </dev/null
-			rc=$?
-			if [ $rc -ne 0 ]; then
-				python3 -c "import sys; from dubtitlerr.core import common; s=sys.argv[1]; rc=sys.argv[2]; sys.exit(0 if 'mux' in common.read_stages(s) else common.write_stage(s, 'mux', 'crashed', 'rc='+rc) or 1)" "$stem" "$rc" </dev/null >/dev/null 2>&1 || true
-			fi
-			# Per-episode delivery event, ONLY when a provider subscribed to it: the whole pass already
-			# asked once, so an unsubscribed install pays nothing here. mux --delivered is the pass's own
-			# definition of delivered (it is what the skip above uses), so the event never claims an
-			# episode the stamp does not.
-			if [ "$_notify_episodes" -eq 1 ] &&
-				python3 -m dubtitlerr.pipeline.mux --delivered "$stem" </dev/null >/dev/null 2>&1; then
-				notify_send --event episode.delivered --summary "delivered $(basename "$stem")" \
-					--loop merge --detail "{\"mode\":\"$_delivery_mode\"}"
-			fi
-			break
-		}
-	done
+	if [ -n "$_video" ] && [ -f "$_video" ]; then # mux the video (root); embeds + stamps
+		python3 -c "import sys; from dubtitlerr.core import common; common.clear_stage(sys.argv[1], 'mux')" "$stem" </dev/null >/dev/null 2>&1 || true
+		DT_GATE_REVISION="$gate_revision" python3 -m dubtitlerr.pipeline.mux --apply "$_video" </dev/null
+		rc=$?
+		if [ $rc -ne 0 ]; then
+			python3 -c "import sys; from dubtitlerr.core import common; s=sys.argv[1]; rc=sys.argv[2]; sys.exit(0 if 'mux' in common.read_stages(s) else common.write_stage(s, 'mux', 'crashed', 'rc='+rc) or 1)" "$stem" "$rc" </dev/null >/dev/null 2>&1 || true
+		fi
+		# Per-episode delivery event, ONLY when a provider subscribed to it: the whole pass already
+		# asked once, so an unsubscribed install pays nothing here. mux --delivered is the pass's own
+		# definition of delivered (it is what the skip above uses), so the event never claims an
+		# episode the stamp does not.
+		if [ "$_notify_episodes" -eq 1 ] &&
+			python3 -m dubtitlerr.pipeline.mux --delivered "$stem" </dev/null >/dev/null 2>&1; then
+			notify_send --event episode.delivered --summary "delivered $(basename "$stem")" \
+				--loop merge --detail "{\"mode\":\"$_delivery_mode\"}"
+		fi
+	fi
 done
 after=$(done_count "$@")
 

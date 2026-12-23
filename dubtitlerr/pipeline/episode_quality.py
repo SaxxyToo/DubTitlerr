@@ -835,7 +835,7 @@ def _provenance(words_doc, transcript_present, done, repair_doc, glossary_path):
             "model_version": words_doc.get("model_version"),
             "compute_type": words_doc.get("compute_type"),
             "beam_size": words_doc.get("beam_size"),
-            "initial_prompt": words_doc.get("initial_prompt"),
+            "initial_prompt": words_doc.get("sent_prompt", words_doc.get("initial_prompt")),
             "transcribe_version": words_doc.get("transcribe_version"),
         }
     repair = None

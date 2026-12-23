@@ -244,8 +244,10 @@ house-named destination is always ours. For a custom `SIDECAR_SUFFIX`, the sidec
 records the delivered file name, size and SHA-256 and authorizes replacing only that exact
 file (an old stamp without output identity refuses rather than overwrite an unrelated file).
 An episode in flight when #429 was deployed has its working copy at the house name; the
-merge pass copies it to the `.work` name once (never moves it) unless the episode is
-delivered or its stamp is from an older version.
+merge pass copies it to the `.work` name once (never moves it). A review that reopens an
+episode works the same way. The delivered file is not reused when the show was reset, the
+video was replaced or its stamp is from an older version: the episode is built again and the old subtitle
+stays until then. If the published subtitle itself is deleted, the next sweep makes it again from the stored transcript.
 the central store described under [Internal artifact store](#internal-artifact-store-p39), and
 a kind stays in this table only until its writer and every reader are migrated in the same
 change. The merged `.ass.work` is published as `...eng.dubtitles.ass`, so it shows up as the Dubtitles track with signs included. If the sidecar came from subgen with `SKIP_IF_EXTERNAL_SUBTITLES_EXIST`, replacing the `.srt` with the merged `.ass` does not trigger a re-transcribe loop.
