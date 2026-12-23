@@ -34,14 +34,12 @@ episode's own ``.dubtitles.words.json`` timeline, and rebuilds the presentation:
     reach ``MIN_DISPLAY`` where the gap to the next card allows it, never exceed
     ``MAX_DISPLAY``, and always leave ``MIN_GAP`` -- so back-to-back <80 ms
     "churn" gaps cannot be produced.
-  * **Speaker turns.** A card that holds TWO utterances with a real pause between
-    them is a merged ping-pong block (`'Where is he?'` / `'Gone.'`). Where the
-    evidence is unambiguous it is written as the fansub two-line block -- each
-    speaker's line prefixed with ``- `` -- so a reader can tell the mouths apart.
-    A card that is one word on each side (`'Pleiades.'` / `'Processor.'`) is left
-    alone: one speaker listing two names sounds exactly the same. The dash is a
-    MARK, never a word: :func:`content_tokens` strips it, and the word invariant is
-    checked on the stripped sequence, so P31's comparison stays mechanical.
+  * **Speaker turns.** A card in which a word is marked as a speaker change (``turn``)
+    is written as the two-line block -- each speaker's line prefixed with ``- `` -- so a
+    reader can tell the mouths apart. Nothing sets that mark today, so no dashes are
+    added: a pause alone does not show who speaks (#630). The dash is a MARK, never a
+    word: :func:`content_tokens` strips it, and the word invariant is checked on the
+    stripped sequence, so P31's comparison stays mechanical.
   * **Nothing else.** No word is added, removed, reordered, re-spelled or
     re-cased. Punctuation and capitalisation belong to the restoration stage
     (P31). The invariant is enforced mechanically:
@@ -146,7 +144,6 @@ MAX_RECORDS = 200  # audit detail cap per episode (counters are never capped)
 
 # Speaker turns (P30). A dash is a MARK, never a word -- see content_tokens().
 TURN_PREFIX = "- "
-TURN_PAUSE = 0.30  # a real pause BETWEEN two speakers, inside one card
 TURN_LINE_MAX = MAX_LINE - len(TURN_PREFIX)  # 40: a turn line must fit ONE display line
 
 SENT_END = ".!?…"
@@ -825,82 +822,32 @@ def _time_cards(cards: list[dict], audio_duration: float | None) -> tuple[list[d
 # --- speaker turns ------------------------------------------------------------------
 
 
-def detect_turn(text: str, word_run: list[dict] | None, display: float) -> tuple[str, float] | None:
-    """Return ``(two-line dash-prefixed text, pause at the seam)`` for a two-speaker card.
+def detect_turn(text: str, word_run: list[dict] | None) -> str | None:
+    """Return the two-line dash-prefixed text of a card in which the speaker changes.
 
-    Every one of these must hold at the seam, or the card is left exactly as it is:
+    Only a word marked ``turn`` counts: a source that knows who speaks says so. A pause between two
+    sentences does not count. Guessing from it marked one person as two far more often than it found a
+    real change (#630: 60 wrong against 6 right where the captions could tell).
 
-      * the card's tokens map 1:1 onto its own words -- a pause has to be MEASURABLE;
-      * the first utterance ENDS a sentence and the second starts a capital or an
-        opening quote -- a lowercase continuation is one sentence, not a reply;
-      * a real pause mid-card (``TURN_PAUSE``) AND a whisper segment boundary, i.e.
-        the ASR itself heard a break rather than a DTW wobble;
-      * both sides are complete sentences (terminal marks on both ends);
-      * each side fits ONE display line including its ``- `` marker, so the card is
-        the classic two-line block rather than a three-line wall;
-      * exactly ONE seam qualifies -- three speakers cannot be a two-line card;
-      * both sides are not one word each. Two one-word utterances around a pause are
-        as likely one speaker listing (`'Pleiades.'` / `'Processor.'`); a wrong
-        attribution reads worse than no attribution, so it is withheld.
+    The layout must hold too: exactly one change, and each side on one line with its marker. Reading
+    speed is not a reason to withhold the dashes: these are fast exchanges whose undashed card is just
+    as fast, and two speakers shown as one is the worse fault (gold set: 106 of 279 such cards in 25
+    episodes were refused on reading speed alone).
 
-    The dashes are a display mark and never part of a word -- :func:`content_tokens`
-    strips them, which is what keeps the word-sequence invariant mechanical.
+    The dashes are a display mark and never part of a word -- :func:`content_tokens` strips them, which
+    is what keeps the word-sequence invariant mechanical.
     """
     toks = tokens(text)
     if len(toks) < 2 or not word_run or len(word_run) != len(toks):
         return None
     flagged = [k for k in range(1, len(toks)) if word_run[k].get("turn")]
-    if flagged:
-        return _flagged_turn(toks, flagged, display)
-    seams: list[int] = []
-    for k in range(1, len(toks)):
-        left, right = " ".join(toks[:k]), " ".join(toks[k:])
-        if not is_terminal(left) or not is_terminal(right):
-            continue
-        if not (right[:1].isupper() or right[:1] in "\"'“‘"):
-            continue
-        if word_run[k].get("seg", 0) == word_run[k - 1].get("seg", 0):
-            continue
-        gap = word_run[k]["start"] - word_run[k - 1]["end"]
-        if gap < TURN_PAUSE - reflow.EPS:
-            continue
-        if len(left) > TURN_LINE_MAX or len(right) > TURN_LINE_MAX:
-            continue
-        if k == 1 and len(toks) == 2:
-            continue  # both sides one word each: indistinguishable from one speaker listing
-        marks = f"{TURN_PREFIX}{left}\n{TURN_PREFIX}{right}"
-        if _hard_faults(marks):
-            continue
-        if reflow.card_cps(marks, max(display, reflow.MIN_DUR)) > MAX_CPS + reflow.EPS:
-            continue
-        seams.append(k)
-    if len(seams) != 1:
-        return None
-    k = seams[0]
-    gap = word_run[k]["start"] - word_run[k - 1]["end"]
-    return f"{TURN_PREFIX}{' '.join(toks[:k])}\n{TURN_PREFIX}{' '.join(toks[k:])}", gap
-
-
-def _flagged_turn(toks: list[str], flagged: list[int], display: float) -> tuple[str, float] | None:
-    """A speaker change the captions themselves mark (``turn`` words, #360): dash it.
-
-    The caption track already said who speaks where, so the audio evidence the unflagged
-    rule needs (pause, segment boundary, terminal marks) is not asked for. Only the layout
-    must hold: exactly one change, each side on one line with its marker. Reading speed is
-    not a reason to withhold the dashes: these are fast exchanges whose undashed card is
-    just as fast, and two speakers shown as one is the worse fault (gold set: 106 of 279
-    such cards in 25 episodes were refused on reading speed alone).
-    """
     if len(flagged) != 1:
         return None
-    k = flagged[0]
-    left, right = " ".join(toks[:k]), " ".join(toks[k:])
+    left, right = " ".join(toks[: flagged[0]]), " ".join(toks[flagged[0] :])
     if len(left) > TURN_LINE_MAX or len(right) > TURN_LINE_MAX:
         return None
     marks = f"{TURN_PREFIX}{left}\n{TURN_PREFIX}{right}"
-    if _hard_faults(marks):
-        return None
-    return marks, 0.0
+    return None if _hard_faults(marks) else marks
 
 
 CONTINUATION_PAUSE = 2.0  # a pause this long is real; shorter is a continuing sentence
@@ -1001,24 +948,20 @@ def apply_song_style(cards: list[dict], report: dict) -> None:
 def _apply_turns(cards: list[dict], report: dict) -> None:
     """Mark speaker turns on already-timed cards; counters and audit go to ``report``.
 
-    Runs AFTER timing because the readability guard needs the display duration, and a
-    dash adds two visible characters per line. Text-only: no time moves, so the
-    timing counters describe exactly the same layout with or without the dashes.
+    Text-only: no time moves, so the timing counters describe exactly the same layout
+    with or without the dashes.
     """
     for c in cards:
         run = c.pop("_run", None)
         if c.get("verbatim") or turn_marked(c["text"]):
             continue
-        found = detect_turn(c["text"], run, c["end"] - c["start"])
-        if not found:
+        marked = detect_turn(c["text"], run)
+        if not marked:
             continue
-        marked, gap = found
         c["text"] = marked
         report["turn_dashes"] += 1
         left, right = (ln[len(TURN_PREFIX) :] for ln in marked.split("\n"))
-        report.setdefault("turn_records", []).append(
-            {"at": round(c["start"], 2), "pause": round(gap, 2), "turn": f"{left} | {right}"}
-        )
+        report.setdefault("turn_records", []).append({"at": round(c["start"], 2), "turn": f"{left} | {right}"})
 
 
 # --- the engine ---------------------------------------------------------------------
@@ -1189,8 +1132,7 @@ def restructure(
                 laid[i]["end"] = ceiling
                 report["churn_clamps"] += 1
 
-    # Speaker turns last: they only add marks, and the readability guard needs the
-    # display duration that timing just decided.
+    # Speaker turns last: they only add marks to the finished cards.
     _apply_turns(laid, report)
     records.extend(report.pop("turn_records", []))
 
