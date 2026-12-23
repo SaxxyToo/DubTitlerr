@@ -31,8 +31,8 @@ def write_words(stem, words, segments, audio_duration, initial_prompt=""):
     each card's no_speech_prob from the SEGMENT list (reflow.py), and that value exists
     nowhere on a word. A sidecar without it would replay every card at nsp 0.0, silently
     disabling the music drop rule and the maybe_silence flag on the cheap path.
-    ``audio_duration`` likewise -- time_cards() clamps the tail against it and raises
-    CascadeInfeasible from it; it is measured from the wav, which is long gone by replay.
+    ``audio_duration`` likewise -- reflow and presentation end the last card by it;
+    it is measured from the wav, which is long gone by replay.
 
     ``initial_prompt`` is stored as the STRING, not as a hash of the glossary file: the
     prompt is the only glossary-derived input the decoder ever sees, so comparing it is
@@ -123,9 +123,8 @@ def park_stale_sidecars(stem):
 
     They are RENAMED to <name>.stale, not deleted. This ran before the already-srt guard
     and before transcription, so on a version bump under the DEFAULT SKIP_IF_SRT=1 the
-    previous srt and conf were destroyed and only THEN could reflow raise
-    CascadeInfeasible -- leaving no srt, no conf and a permanent .fail marker that
-    retires the episode until an operator clears it by hand. Deleting output before
+    previous srt and conf were destroyed before the new run could fail, leaving no srt
+    and no conf. Deleting output before
     knowing a replacement exists is the destructive half of a swap done in the wrong
     order. Parked files are invisible to every consumer (mux, the assemble pass and the
     stall detector all match on exact suffixes), so nothing muxes last version's content
@@ -174,13 +173,6 @@ def park_stale_sidecars(stem):
 # Every file name a park can leave a ``.stale`` copy of: the working files, and the house
 # names a forced redo (or a pre-#429 park) moved aside.
 _PARKABLE_FILES = gc.FILE_SIDECAR_SUFFIXES + names.HOUSE_SUFFIXES
-
-
-def parked_sidecars(stem):
-    """Names of this episode's parked previous output, sorted. Empty when there is none."""
-    found = [os.path.basename(stem + s + gc.STALE_SUFFIX) for s in _PARKABLE_FILES if os.path.exists(stem + s + gc.STALE_SUFFIX)]
-    found += [f"{kind} (store)" for kind in gc.STORE_SIDECAR_KINDS if artifact_store.has_parked(stem, kind)]
-    return sorted(found)
 
 
 def drop_parked_sidecars(stem):

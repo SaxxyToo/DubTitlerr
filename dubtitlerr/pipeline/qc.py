@@ -13,7 +13,10 @@ import json
 import os
 import tempfile
 
-SCHEMA_VERSION = 9  # v9: phrase_loops_collapsed / phrase_loop_words_dropped added (a phrase
+SCHEMA_VERSION = 10  # v10: the first builder no longer times cards (#650), so stolen,
+# displaced, shortened_by_neighbour, unfixable_runts, cascade_infeasible and their quantiles are
+# gone, and the under_min_dur and cps counts describe cards presentation has not timed yet.
+# v9: phrase_loops_collapsed / phrase_loop_words_dropped added (a phrase
 # the transcriber got stuck on, cut from the words before reflow; zero in a v8 sidecar means
 # "not counted", not "none seen").
 # v8: dropped_ghost_span / clamped_ghost_span added (the word-span
@@ -60,11 +63,6 @@ COUNTERS = (
     "over_chars",
     "violations",
     "merged_backward",
-    "stolen",
-    "shortened_by_neighbour",
-    "displaced",
-    "unfixable_runts",
-    "cascade_infeasible",
     "layout_exceptions",
     "token_runs_reduced",  # arm #4: intra-token repetitions reduced before writing
     "dropped_boilerplate",  # arm #5: leading/trailing boilerplate/credit cues removed
@@ -88,7 +86,7 @@ COUNTERS = (
     "restore_words_repunctuated",
 )
 
-METRICS = ("cps", "required_extension", "displacement", "cascade_depth")
+METRICS = ("cps", "required_extension")
 
 
 def _q(vals, p):

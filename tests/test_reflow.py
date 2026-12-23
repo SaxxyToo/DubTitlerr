@@ -318,66 +318,43 @@ def test_wrap_balance_never_ends_a_line_on_a_function_word(text):
     assert reflow._edge_word(lines[0], True).lower() not in FORBIDDEN_LEFT
 
 
-# --- T5: time_cards ----------------------------------------------------------
+# --- T5: card_spans (working spans; presentation times what is shown, #650) ---
 
 
-def test_time_cards_start_is_pinned_to_first_word_onset():
-    groups = [sentence(["Hello", "world."], t0=3.2)]
-    ((start, _end),), _ = reflow.time_cards(groups)
-    assert start == pytest.approx(3.2 - reflow.LEAD_IN)
+def test_a_span_starts_when_its_first_word_is_spoken():
+    ((start, _end),) = reflow.card_spans([sentence(["Hello", "world."], t0=3.2)])
+    assert start == 3.2
 
 
-def test_time_cards_extends_short_card_to_minimum_duration():
-    groups = [[mkword("Oh", 0.5, 0.7)]]  # 0.2s spoken, no trailing card
-    ((start, end),), _ = reflow.time_cards(groups)
-    assert end >= start + reflow.MIN_DUR  # linger may add to it, never subtract
+def test_a_short_card_is_held_for_the_minimum_when_nothing_follows():
+    ((start, end),) = reflow.card_spans([[mkword("Oh", 0.5, 0.7)]])
+    assert end - start == pytest.approx(reflow.MIN_DUR)
 
 
-def test_time_cards_extends_dense_card_for_reading_speed():
-    groups = [[mkword("a" * 68, 1.0, 2.0)]]  # 68 chars / 17 cps = 4.0s needed
-    ((start, end),), _ = reflow.time_cards(groups)
-    assert end >= start + 68 / reflow.MAX_CPS
+def test_a_span_stops_before_the_next_card_and_never_moves_it():
+    spans = reflow.card_spans([[mkword("Oh", 0.0, 0.1)], [mkword("Not now.", 0.5, 1.8)]])
+    assert spans == [(0.0, pytest.approx(0.5 - reflow.MIN_GAP)), (0.5, 1.8)]
 
 
-def test_time_cards_never_exceeds_max_duration():
-    groups = [[mkword("a" * 150, 0.0, 0.5)]]  # would want ~8.8s for cps
-    ((_start, end),), _ = reflow.time_cards(groups)
-    assert end == pytest.approx(reflow.MAX_DUR)
+def test_a_span_is_never_empty_even_when_the_next_card_starts_at_once():
+    (a, b), _ = reflow.card_spans([[mkword("Oh", 1.0, 1.0)], [mkword("no.", 1.0, 2.0)]])
+    assert b > a
 
 
-def test_time_cards_extension_capped_by_next_card_with_gap():
-    groups = [[mkword("a" * 50, 0.0, 0.3)], [mkword("b", 1.5, 1.8)]]
-    times, _ = reflow.time_cards(groups)
-    end0 = times[0][1]
-    assert end0 == pytest.approx(1.5 - reflow.MIN_GAP)  # held off the next card
+def test_times_that_run_backwards_are_put_in_order():
+    spans = reflow.card_spans([[mkword("One", 5.0, 6.0)], [mkword("two.", 4.0, 4.5)]])
+    assert spans[0][0] < spans[0][1] < spans[1][0] < spans[1][1]
 
 
-def test_time_cards_never_overlaps_next_card():
-    groups = [[mkword("a" * 50, 0.0, 0.3)], [mkword("b" * 50, 1.5, 1.8)]]
-    times, _ = reflow.time_cards(groups)
-    assert times[0][1] <= times[1][0] - reflow.MIN_GAP + 1e-9
+def test_a_span_stops_at_the_maximum_and_at_the_end_of_the_media():
+    assert reflow.card_spans([[mkword("Aah", 0.0, 9.5)]]) == [(0.0, reflow.MAX_DUR)]
+    assert reflow.card_spans([[mkword("Oh", 1.0, 1.1)]], audio_duration=1.5) == [(1.0, 1.5)]
 
 
-def test_time_cards_closes_a_short_gap_by_holding_the_earlier_card():
-    groups = [sentence(["Hello", "there"], t0=0.0, dur=0.4, gap=0.1), sentence(["Again"], t0=1.2, dur=0.4)]
-    times, _ = reflow.time_cards(groups)
-    assert times[0][1] == pytest.approx(1.2 - reflow.MIN_GAP)
-
-
-def test_time_cards_chains_across_a_short_measured_pause_too():
-    groups = [sentence(["Hello", "there"], t0=0.0, dur=0.4, gap=0.1), sentence(["Again"], t0=1.2, dur=0.4)]
-    silences = [{"start": 0.85, "end": 1.15}]
-    times, _ = reflow.time_cards(groups, silences=silences)
-    assert times[1][0] - times[0][1] == pytest.approx(reflow.MIN_GAP)  # #283: every gap under 12 frames closes
-
-
-def test_time_cards_trims_a_word_end_that_overran_into_measured_silence():
+def test_a_word_end_that_overran_into_measured_silence_is_trimmed():
     groups = [[mkword("word", 0.0, 1.2)]]
-    silences = [{"start": 0.8, "end": 1.4}]
-    trimmed, _ = reflow.time_cards(groups, silences=silences)
-    untrimmed, _ = reflow.time_cards(groups)
-    assert trimmed[0][1] < untrimmed[0][1] - 0.3
-    assert trimmed[0][1] >= 0.83
+    ((_start, end),) = reflow.card_spans(groups, silences=[{"start": 0.9, "end": 1.4}])
+    assert end == 0.9
 
 
 def test_speech_end_is_not_trimmed_far_into_a_long_silence():
@@ -720,172 +697,6 @@ def test_merge_log_collects_merge_records_from_reflow():
     assert log[0]["reason"] == "runt_backward_merge"
 
 
-# --- T10: time_cards forward steal + cascade ---------------------------------
-
-
-def _overlapping_pair(pred_end=0.083, succ_start=0.050):
-    """The shipped defect, in shape: the degenerate branch ends the predecessor at
-    start+MIN_GAP without ever consulting the successor, so it ends AFTER the
-    successor starts -- 9 such pairs ship today ('Huh.' running -0.083s into
-    "Let's be honest."). Shifting by the MIN_DUR extension delta alone preserves the
-    overlap; the pre-existing gap deficit has to be absorbed too."""
-    return [[mkword("Huh.", 0.0, pred_end, seg=0)], [mkword("Let's be honest.", succ_start, succ_start + 1.4, seg=1)]]
-
-
-def _runt_then_long(runt_dur=0.10, gap=0.05, succ_dur=2.85):
-    """A runt whose successor carries surplus duration: the successor absorbs the
-    whole shift by simply getting shorter, so its END must not move."""
-    t = runt_dur + gap
-    return [[mkword("Oh", 0.0, runt_dur, seg=0)], [mkword("A much longer line here.", t, t + succ_dur, seg=0)]]
-
-
-def _runt_then_tight_chain(n=3):
-    """A runt followed by cards that are exactly MIN_DUR long, exactly MIN_GAP
-    apart: zero surplus and zero gap slack anywhere, so the shift has to travel."""
-    groups = [[mkword("Oh", 0.0, 0.10, seg=0)]]
-    t = 0.15
-    for i in range(n):
-        groups.append([mkword(f"Line {i}.", t, t + reflow.MIN_DUR, seg=0)])
-        t += reflow.MIN_DUR + reflow.MIN_GAP
-    return groups
-
-
-def _single_short_group():
-    return [[mkword("Oh", 0.1, 0.2, seg=0)]]
-
-
-def _dense_no_slack_chain():
-    """The tight chain, tailed by a runt that ends just shy of a 3.0s audio track:
-    every card is inside the media, and there is nowhere for a shift to go."""
-    groups = _runt_then_tight_chain(3)
-    groups.append([mkword("Last.", 2.889, 2.99, seg=0)])
-    return groups
-
-
-def _shifted(groups, dt):
-    return [[{**w, "start": w["start"] + dt, "end": w["end"] + dt} for w in g] for g in groups]
-
-
-def _mixed_corpus():
-    return (
-        _overlapping_pair()
-        + _shifted(_runt_then_long(), 10.0)
-        + _shifted(_runt_then_tight_chain(3), 20.0)
-        + [[mkword("The end.", 30.0, 31.5, seg=9)]]
-    )
-
-
-def test_steal_absorbs_a_preexisting_overlap_not_just_the_deficit():
-    """The 9 live overlaps: predecessor ends AFTER successor starts."""
-    groups = _overlapping_pair(pred_end=0.083, succ_start=0.050)
-    times, _ = reflow.time_cards(groups)
-    for (a, b), (c, _d) in zip(times, times[1:]):
-        assert a < b
-        assert c - b >= reflow.MIN_GAP - reflow.EPS
-    assert times[0][1] - times[0][0] >= reflow.MIN_DUR - reflow.EPS
-
-
-def test_the_cascade_record_names_the_preexisting_deficit():
-    _, records = reflow.time_cards(_overlapping_pair())
-    assert records[0]["preexisting_gap_deficit"] > 0  # the shipped overlap, +MIN_GAP
-
-
-def test_surplus_successor_terminates_the_cascade_in_one_hop():
-    times, records = reflow.time_cards(_runt_then_long())
-    assert records[0]["hops"] == 1
-    # end is the spoken end plus its linger, never displaced by the cascade
-    assert times[1][1] == pytest.approx(_runt_then_long()[1][-1]["end"] + reflow.LINGER, abs=1e-6)
-    assert times[1][0] > _runt_then_long()[1][0]["start"]  # start moved
-
-
-def test_zero_surplus_successor_propagates():
-    _, records = reflow.time_cards(_runt_then_tight_chain())
-    assert records[0]["hops"] > 1
-
-
-def test_last_card_runt_extends_but_never_past_the_audio():
-    times, _ = reflow.time_cards(_single_short_group(), audio_duration=0.5)
-    assert times[-1][1] <= 0.5 + reflow.EPS
-    assert times[-1][0] < times[-1][1]
-
-
-def test_infeasible_cascade_raises_rather_than_emitting_junk():
-    with pytest.raises(reflow.CascadeInfeasible) as e:
-        reflow.time_cards(_dense_no_slack_chain(), audio_duration=3.0)
-    assert e.value.requested == pytest.approx(e.value.applied + e.value.residual, abs=1e-6)
-    assert e.value.residual > 0
-
-
-def test_dense_chain_is_feasible_when_the_audio_length_is_unknown():
-    times, _ = reflow.time_cards(_dense_no_slack_chain())  # audio_duration=None
-    for (_a, b), (c, _d) in zip(times, times[1:]):
-        assert c - b >= reflow.MIN_GAP - reflow.EPS
-
-
-def test_steal_never_reveals_a_card_earlier_than_its_onset():
-    """Late is acceptable, early is not -- an early caption spoils its own line."""
-    groups = _runt_then_tight_chain(4)
-    times, _ = reflow.time_cards(groups)
-    for (start, _end), g in zip(times, groups):
-        assert start >= g[0]["start"] - reflow.EPS
-
-
-def test_the_whole_stream_satisfies_the_profile_after_stealing():
-    times, records = reflow.time_cards(_mixed_corpus())
-    for start, end in times:
-        assert start < end
-        assert end - start >= reflow.MIN_DUR - reflow.EPS
-    for (_a, b), (c, _d) in zip(times, times[1:]):
-        assert c - b >= reflow.MIN_GAP - reflow.EPS
-    assert records
-    for r in records:
-        assert r["requested_shift"] > reflow.EPS
-        assert r["hops"] >= 1
-
-
-def test_a_cascade_record_carries_the_duration_each_hop_found():
-    """B1's event schema names dur_before, and it is unrecoverable from the finished
-    timings: a displaced card whose end had to move ends at exactly MIN_DUR whatever it
-    was before. The cascade is the only place that still knows."""
-    groups = [[mkword("Oh.", 0.0, 0.10, seg=0)], [mkword("A much longer line here.", 0.15, 3.0, seg=0)]]
-    times, records = reflow.time_cards(groups)
-    assert len(records) == 1
-    r = records[0]
-    assert set(r["dur_before"]) == set(r["displaced"])
-    assert r["dur_before"][1] == pytest.approx(2.85, abs=reflow.EPS)  # 3.0 - 0.15, pre-steal
-    assert times[1][1] - times[1][0] < r["dur_before"][1]  # it really lost time
-
-
-def test_a_successful_steal_records_only_what_it_can_measure():
-    """applied_shift and residual_shift were constants wearing meaningful names. _cascade
-    returns its ORIGINAL request on every success path, so every forward_steal record
-    carried applied == requested and residual == 0.0 -- zero nonzero residuals over
-    thousands of generated streams. A future aggregate reporter would read them and
-    conclude "steals always fully fit", a claim the fields are incapable of making.
-
-    They stay on CascadeInfeasible, where the two really do differ and the identity is a
-    live invariant rather than an arithmetic restatement."""
-    times, records = reflow.time_cards(_mixed_corpus())
-    assert records
-    for r in records:
-        assert "applied_shift" not in r
-        assert "residual_shift" not in r
-        assert r["requested_shift"] > reflow.EPS and r["hops"] >= 1
-    groups = [[mkword("Oh.", 0.0, 0.02, seg=0)], [mkword("And then this.", 0.05, 0.9, seg=0)]]
-    with pytest.raises(reflow.CascadeInfeasible) as ei:
-        reflow.time_cards(groups, audio_duration=0.5)
-    e = ei.value
-    assert e.residual > reflow.EPS and e.applied >= 0.0
-    assert e.requested == pytest.approx(e.applied + e.residual, abs=reflow.EPS)
-
-
-def test_a_stream_that_needs_nothing_records_no_cascades():
-    groups = [[mkword("Hello there.", 0.0, 1.2, seg=0)], [mkword("General Kenobi.", 2.0, 3.4, seg=0)]]
-    times, records = reflow.time_cards(groups)
-    assert records == []
-    assert times == [(0.0, 1.2 + reflow.LINGER), (2.0 - reflow.LEAD_IN, 3.4 + reflow.LINGER)]
-
-
 # --- T11: source timing vs display timing (C6) -------------------------------
 
 
@@ -902,16 +713,6 @@ def test_reflow_emits_the_spoken_span_as_the_source_window():
     assert len(cards) == 2
     assert (cards[0]["source_start"], cards[0]["source_end"]) == (0.0, 0.10)
     assert (cards[1]["source_start"], cards[1]["source_end"]) == (0.15, 3.0)
-
-
-def test_source_start_is_the_onset_even_when_the_display_start_was_stolen_forward():
-    """Task 7 pushes a successor's display start later; the audio it describes did not
-    move, so repair must still be able to find the evidence window."""
-    words = _runt_then_surplus_words()
-    segs = [{"start": 0.0, "end": 3.0, "no_speech_prob": 0.1}]
-    cards = reflow.reflow(words, segs)
-    assert cards[1]["start"] > cards[1]["source_start"] + reflow.EPS  # displaced
-    assert cards[1]["source_start"] == 0.15  # onset unmoved
 
 
 def test_source_end_ignores_the_readability_extension():
@@ -934,48 +735,6 @@ def test_merged_card_source_window_is_the_union():
     assert log and log[0]["reason"] == "runt_backward_merge"
     assert card["source_start"] == 0.0
     assert card["source_end"] == pytest.approx(1.38, abs=reflow.EPS)
-
-
-def test_reflow_threads_audio_duration_into_the_cascade():
-    """The runt's forward steal puts its successor's start at 0.913s; declare the audio
-    0.9s long and the shift no longer fits, which only time_cards() can know."""
-    words = _runt_then_surplus_words()
-    segs = [{"start": 0.0, "end": 3.0, "no_speech_prob": 0.1}]
-    with pytest.raises(reflow.CascadeInfeasible):
-        reflow.reflow(words, segs, audio_duration=0.9)
-
-
-def test_reflow_without_an_audio_duration_stays_unbounded():
-    words = _runt_then_surplus_words()
-    segs = [{"start": 0.0, "end": 3.0, "no_speech_prob": 0.1}]
-    cards = reflow.reflow(words, segs)  # audio_duration defaults to None
-    assert [c["start"] for c in cards] == [0.0, pytest.approx(0.913, abs=reflow.EPS)]
-
-
-def test_cascade_log_collects_cascade_records_from_reflow():
-    """generate.py needs time_cards()'s per-cascade records for the QC sidecar
-    (stolen / displaced / cascade_depth). Like merge_log, cascade_log is an optional
-    out-param, so the public return type stays a plain list of cards."""
-    words = sentence(["Oh."], t0=0.0, dur=0.10, seg=0) + sentence(["A much longer line here."], t0=0.15, dur=2.85, seg=0)
-    segs = [{"no_speech_prob": 0.1}]
-    log: list[dict] = []
-    cards = reflow.reflow(words, segs, cascade_log=log)
-    assert len(cards) == 2
-    assert len(log) == 1
-    assert log[0]["reason"] == "forward_steal"
-    assert log[0]["hops"] == 1
-    assert log[0]["displaced"] == [1]  # the successor's start moved
-    assert log[0]["shortened"] == [1]  # ...while its end did not
-
-
-def test_cascade_record_separates_a_displaced_card_from_a_shortened_one():
-    """A zero-surplus chain displaces every hop, but a card whose end has to move with
-    its start is not "shortened by a neighbour" -- the two counters must not conflate."""
-    _times, records = reflow.time_cards(_runt_then_tight_chain(3))
-    r = records[0]
-    assert r["hops"] > 1
-    assert r["displaced"] == list(range(1, 1 + r["hops"]))
-    assert set(r["shortened"]) <= set(r["displaced"])
 
 
 def test_merge_census_counts_a_short_target_too():
@@ -1077,34 +836,6 @@ def test_a_wrappable_group_is_left_alone():
     segs = [{"start": ws[0]["start"], "end": ws[-1]["end"], "text": " ".join(words)}]
     cards = reflow.reflow(ws, segs)
     assert len(cards) == 1
-
-
-# --- lead-in / linger: cards need air, borrowed only from real silence ---
-
-
-def test_a_card_appears_slightly_before_speech_and_stays_a_moment_after():
-    st, en = [1.0, 5.0], [2.0, 6.0]
-    reflow._add_lead_and_linger(st, en, None)
-    assert st[0] == pytest.approx(1.0 - reflow.LEAD_IN)
-    assert en[0] == pytest.approx(2.0 + reflow.LINGER)
-    assert st[1] == pytest.approx(5.0 - reflow.LEAD_IN)
-    assert en[1] == pytest.approx(6.0 + reflow.LINGER)
-
-
-def test_a_card_never_borrows_air_from_a_neighbour():
-    """Back-to-back dialogue leaves nothing to borrow: no lead, no linger."""
-    st, en = [1.0, 1.3], [1.2, 1.5]
-    reflow._add_lead_and_linger(st, en, None)
-    # the gap is smaller than MIN_GAP + LEAD_IN, so there is nothing spare to borrow:
-    # no linger on the first card, no lead-in on the second
-    assert en[0] == pytest.approx(1.2)
-    assert st[1] == pytest.approx(1.3)
-
-
-def test_linger_never_runs_past_the_end_of_the_media():
-    st, en = [10.0], [10.4]
-    reflow._add_lead_and_linger(st, en, 10.5)
-    assert en[0] <= 10.5 + 1e-9
 
 
 # --- a word that is one unit repeated is an ASR loop, not speech ---

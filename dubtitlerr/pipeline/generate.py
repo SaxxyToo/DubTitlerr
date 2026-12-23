@@ -96,7 +96,6 @@ from dubtitlerr.pipeline.generate_artifacts import (
     drop_parked_sidecars,
     force_park_sidecars,
     park_stale_sidecars,
-    parked_sidecars,
     write_words,
 )
 from dubtitlerr.pipeline.generate_common import log
@@ -137,7 +136,6 @@ _CONFIG_NAMES = frozenset(
         "GLOSS",
         "GLOSS_DIR",
         "INITIAL_PROMPT",
-        "MAX_CASCADE_EVENTS",
         "MODEL",
         "MODEL_DIR",
         "NO_SPEECH_KIND",
@@ -324,10 +322,10 @@ def eng_audio_index(video):
 
 def media_duration(path):
     """Duration of ``path`` in seconds via ffprobe, or None when it cannot be measured.
-    None means "unbounded" to reflow.time_cards(): a probe failure must never fail an
+    None means "unbounded" to reflow and presentation: a probe failure must never fail an
     episode, and unbounded is exactly the pre-existing behavior. Called on the EXTRACTED
     WAV, not the container -- whisper's timestamps come out on the wav's timeline, and that
-    is the timeline time_cards()'s end-of-audio guard has to compare against.
+    is the timeline their end-of-audio cap has to compare against.
 
     When the audio stream is delayed, _apply_audio_start_offset moves the words AND this
     duration onto the video timeline together, so the two stay comparable."""
@@ -674,100 +672,6 @@ def _revalidate_after_correction(rec, cards):
 _atomic_write = atomic_write
 
 
-def _record_cascades(rec, cards, cascades):
-    """Fold time_cards()'s per-cascade records into the recorder. The records are
-    positional over the PRE-filter card list -- reflow() emits exactly one card per group
-    -- so a displaced/shortened index there addresses cards[i] here. Counters count CARDS
-    (B1), so overlapping cascades (one can reach into the next one's span) are unioned
-    rather than summed; cascade_depth is per CASCADE, one observation each.
-
-    B1 promises three answers: "counters answer how many; quantiles answer how bad;
-    events answer which ones". The third one needs an event per affected card, because
-    neither a count of 431 nor a p99 displacement can name a card anyone can go and look
-    at. ONE event per card carrying an effect LIST, never one per effect: the counters
-    keep displaced and shortened_by_neighbour deliberately separate, and the same cascade
-    routinely does both to the same card."""
-    displaced, shortened = set(), set()
-    hops, dur_before = {}, {}
-    for r in cascades:
-        if r["unfixable"]:  # the tail clamp: nothing left to steal from
-            rec.count("unfixable_runts")
-            continue
-        rec.count("stolen")  # the runt at r["index"] took the time
-        rec.observe("cascade_depth", r["hops"])
-        displaced.update(r["displaced"])
-        shortened.update(r["shortened"])
-        for i in r["displaced"]:  # first cascade to touch a card saw its true
-            dur_before.setdefault(i, r["dur_before"].get(i))  # "before"; cascades run in order
-            hops[i] = max(hops.get(i, 0), r["hops"])
-    rec.count("displaced", len(displaced))
-    rec.count("shortened_by_neighbour", len(shortened))
-    moved = {i for i in displaced | shortened if i < len(cards)}
-    disp = {i: cards[i]["start"] - cards[i]["source_start"] for i in moved}
-    for i in sorted(displaced & moved):
-        rec.observe("displacement", disp[i])
-    # WORST N ONLY. qc.MAX_EVENTS is 500 and Recorder.event() keeps the FIRST ones, so an
-    # event per moved card (431 on a measured episode) would evict the rare classes that
-    # exist in no counter at all. The quantiles above already carry the whole
-    # distribution; the events only have to name the offenders. Not priority=True either:
-    # that tier is reserved for correction-introduced layout exceptions.
-    for i in sorted(moved, key=lambda i: (-disp[i], i))[: gc.MAX_CASCADE_EVENTS]:
-        c, d0 = cards[i], dur_before.get(i)
-        rec.event(
-            reason="cascade_shift",
-            card_index=i,
-            effects=(["displaced"] if i in displaced else []) + (["shortened"] if i in shortened else []),
-            start=round(c["start"], 3),
-            end=round(c["end"], 3),
-            # the audio window is the durable identity: card_index is positional
-            # over the pre-filter list, and hallucination dropping renumbers it.
-            source_start=round(c["source_start"], 3),
-            source_end=round(c["source_end"], 3),
-            displacement=round(disp[i], 3),
-            hops=hops.get(i, 0),
-            dur_before=None if d0 is None else round(d0, 3),
-            dur_after=round(c["end"] - c["start"], 3),
-        )
-
-
-def _cascade_infeasible(stem, exc):
-    """A2b (strict): the card list cannot satisfy the A5 temporal invariants, so the
-    episode is structurally unfixable. No srt/conf/ass is written and nothing is muxed.
-    The poison marker goes back down -- process() already cleared the in-flight one after
-    transcription -- so the skip-prior-crash path retires this episode instead of letting
-    every sweep re-fail it; main() must never see the exception, because its
-    non-RuntimeError branch REMOVES the marker and schedules exactly that retry loop.
-    The QC sidecar is still written: a failed episode is when the evidence matters most."""
-    try:
-        artifact_store.put(stem, gc.FAIL_KIND, "")
-    except Exception as exc:  # noqa: BLE001 - best effort: an unwritable marker only means the episode re-runs
-        # If the marker cannot be written the episode simply re-runs; the caller's exception must still propagate.
-        log(f"  WARNING: could not write the failure marker ({type(exc).__name__}); the episode will re-run")
-    rec = qc.Recorder()
-    rec.count("cascade_infeasible")
-    # What survived: on a version bump this episode's previous srt/conf are parked
-    # rather than deleted, so "poisoned" is recoverable rather than terminal. Recorded
-    # here because the sidecar is the only durable account a retired episode gets.
-    parked = parked_sidecars(stem)
-    rec.event(
-        reason="cascade_infeasible",
-        card_index=exc.index,
-        requested_shift=exc.requested,
-        applied_shift=exc.applied,
-        residual_shift=exc.residual,
-        audio_duration=exc.audio_duration,
-        retained_prior_output=parked,
-    )
-    _write_qc(rec, stem)
-    log(
-        f"  cascade infeasible at card {exc.index}: {exc.residual:.3f}s of a {exc.requested:.3f}s "
-        f"steal will not fit before {exc.audio_duration}s -- no subtitle written, episode poisoned"
-    )
-    if parked:
-        log(f"  previous output kept as {', '.join(parked)} -- drop the .stale suffix to recover it")
-    return "cascade-infeasible"
-
-
 # Rows the removed caption lane (#360) wrote. Dub captions are scoring-only now (#479): every
 # text build deletes them, so an episode once built from captions keeps nothing of them.
 RETIRED_TEXT_KINDS = ("caption-words", "text-source", "asr-conf")
@@ -795,46 +699,42 @@ def _text_stages(stem, words, segments, audio_duration, rec):
     the text tier, and it costs CPU minutes."""
     # A1: reflow whisper's words into clean, well-timed cards. C1: name-correct each card.
     # B1: drop near-certain hallucinations, flag the suspect, collapse runaway repeat runs.
-    merge_log, cascade_log = [], []
-    try:
-        # LAYER 1 (word_span): clamp/drop the ghost word spans BEFORE anything derives
-        # timing or segmentation from the words -- a card's start is its first word's
-        # onset, so an unchecked >2.5s span shows the card seconds before the audio says
-        # it. Runs here, on the STORED list, so a text-tier replay re-derives sidecars
-        # from cached transcripts with no ASR. Later layers consume THIS cleaned list.
-        words = word_span.sanitise(words, rec=rec)
-        words, unsure = hallucination.drop_unsure_names(words, _name_words(gc.GLOSS))
-        if unsure:
-            log(f"  {unsure} piece(s) of only very unsure names left out")
-        # a phrase the transcriber got stuck on (#628): keep it once, before it becomes cards
-        words, stuck = hallucination.collapse_phrase_loops(words, rec=rec)
-        for r in stuck:
-            log(f"  phrase loop cut at {float(r['start'] or 0.0):.3f}s: {r['repeats']}x {r['phrase']!r} -> kept once")
-        # Silence-anchored decomposition (spec A-D): measured dub-audio silence is the
-        # authority on where pauses are. One hook, two inputs: the regions go to
-        # reflow's gap policy (C) and through the pre-reflow normalization ((B)
-        # over-long-segment decomposition + (D) onset snap). Both run on the words as
-        # stored -- after the word-span sanitize step when that lands first in this
-        # call path -- and never touch the words.json artifact itself, so a text-tier
-        # replay re-derives exactly these cards without the GPU.
-        regions = silence_regions(stem)
-        words, segments = silence.normalize(words, segments, regions)
-        speakers = speaker_cues.for_episode(_video_for(stem), words)
-        if speakers:
-            log(f"  {len(speakers)} speaker change(s) read from the file's subtitles")
-        rec.count("speaker_turns", len(speakers))
-        artifact_store.put_json(stem, speaker_cues.KIND, speakers)  # presentation puts the dashes
-        words = speaker_cues.mark(words, speakers)
-        cards = reflow.reflow(
-            words,
-            segments,
-            merge_log=merge_log,
-            audio_duration=audio_duration,
-            cascade_log=cascade_log,
-            silences=regions,
-        )
-    except reflow.CascadeInfeasible as e:
-        return _cascade_infeasible(stem, e)
+    merge_log = []
+    # LAYER 1 (word_span): clamp/drop the ghost word spans BEFORE anything derives
+    # timing or segmentation from the words -- a card's start is its first word's
+    # onset, so an unchecked >2.5s span shows the card seconds before the audio says
+    # it. Runs here, on the STORED list, so a text-tier replay re-derives sidecars
+    # from cached transcripts with no ASR. Later layers consume THIS cleaned list.
+    words = word_span.sanitise(words, rec=rec)
+    words, unsure = hallucination.drop_unsure_names(words, _name_words(gc.GLOSS))
+    if unsure:
+        log(f"  {unsure} piece(s) of only very unsure names left out")
+    # a phrase the transcriber got stuck on (#628): keep it once, before it becomes cards
+    words, stuck = hallucination.collapse_phrase_loops(words, rec=rec)
+    for r in stuck:
+        log(f"  phrase loop cut at {float(r['start'] or 0.0):.3f}s: {r['repeats']}x {r['phrase']!r} -> kept once")
+    # Silence-anchored decomposition (spec A-D): measured dub-audio silence is the
+    # authority on where pauses are. One hook, two inputs: the regions go to
+    # reflow's gap policy (C) and through the pre-reflow normalization ((B)
+    # over-long-segment decomposition + (D) onset snap). Both run on the words as
+    # stored -- after the word-span sanitize step when that lands first in this
+    # call path -- and never touch the words.json artifact itself, so a text-tier
+    # replay re-derives exactly these cards without the GPU.
+    regions = silence_regions(stem)
+    words, segments = silence.normalize(words, segments, regions)
+    speakers = speaker_cues.for_episode(_video_for(stem), words)
+    if speakers:
+        log(f"  {len(speakers)} speaker change(s) read from the file's subtitles")
+    rec.count("speaker_turns", len(speakers))
+    artifact_store.put_json(stem, speaker_cues.KIND, speakers)  # presentation puts the dashes
+    words = speaker_cues.mark(words, speakers)
+    cards = reflow.reflow(
+        words,
+        segments,
+        merge_log=merge_log,
+        audio_duration=audio_duration,
+        silences=regions,
+    )
     kept, fixes, dropped = [], 0, 0
     known = [*gc.GLOSS["names"], *gc.GLOSS.get("phrases", [])]
     # a word looped across many short cards is invisible to the per-card rules; glossary names and phrases are exempt
@@ -936,7 +836,6 @@ def _text_stages(stem, words, segments, audio_duration, rec):
     # one). merged_backward comes from merge_runts()'s own records, not re-derived.
     rec.count("orphan_candidates", sum(1 for c in cards if c.get("orphan")))
     rec.count("merged_backward", len(merge_log))
-    _record_cascades(rec, cards, cascade_log)
     low = sum(1 for c in conf if c["avg_logprob"] < -0.8 or c["no_speech_prob"] > 0.6)
     flagged = sum(1 for c in conf if c.get("flag"))
     rec.count("low_conf", low)

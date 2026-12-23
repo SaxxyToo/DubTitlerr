@@ -10,14 +10,14 @@ Data shapes
 word    : {"text": str, "start": float|None, "end": float|None,
            "prob": float, "seg": int}   # seg = index into ``segments``
 segment : {"start": float, "end": float, "no_speech_prob": float}
-Card    : {"start": float, "end": float,               # DISPLAY timing (after timing)
+Card    : {"start": float, "end": float,               # working span; presentation sets what is shown
            "source_start": float, "source_end": float, # SOURCE timing (spoken span)
            "text": str,                                # text may hold one '\\n'
            "avg_logprob": float, "no_speech_prob": float}
 
-The cards satisfy the A1 spec: Netflix readability profile, start pinned to the
-spoken onset, never gluing across a >0.5 s pause, end extended into trailing
-silence for readability.
+This step decides which words share a card: never gluing across a >0.5 s pause, and
+never more text than the readability profile allows. ``presentation`` sets the times and
+line breaks the viewer sees (#650).
 Built with help of Claude (Anthropic).
 """
 
@@ -51,8 +51,7 @@ DEJITTER_GAP = GAP_MAX
 # least GAP_SILENCE_MIN is a real pause: it is never closed by _dejitter, split_spans
 # cuts there, and merge_runts never merges across it. The SPLIT_PAUSE_MIN floor is
 # not decoration: a gap below it is word-timing slack around a nearby silence edge,
-# and splitting there makes time_cards' MIN_DUR forward-steal push the later cards
-# across the very silence being respected. With no silences (or none qualifying) the
+# and splitting there leaves a card too short to read. With no silences (or none qualifying) the
 # behavior is exactly the pre-feature one.
 GAP_SILENCE_MIN = 0.30  # a measured region must be this long to make a gap a pause
 SENT_END = ".!?…"
@@ -109,15 +108,6 @@ PROB_FLOOR = 1e-4  # clamp before ln() so prob==0 doesn't give -inf
 EPS = 1e-6  # float slack for every threshold comparison. conf.json stores
 # 3-decimal values, so a duration re-derived from them lands a
 # hair either side of the constant it was set to.
-
-
-MAX_START_TRIM = 2.0  # seconds: the longest leading pause a card start may be trimmed
-# A start trim may skip at most this much SOUND before the pause it jumps to. A short stretch is
-# whisper pulling the first word's onset back into the pause (the 'Himmel' class); a longer one is
-# the first word really spoken before the pause, its end stretched across it. Measured against
-# the dub captions' cue starts on 257 gold episodes (#424): past 0.5 s the untrimmed start sits
-# closer to the caption 740 times vs 254; below 0.3 s the trim wins 483 vs 177.
-MAX_TRIM_SKIPPED_SOUND = 0.5
 
 
 def gap_is_measured_pause(a: float, b: float, silences) -> bool:
@@ -478,111 +468,6 @@ def wrap_balance(text: str, over: int = MAX_LINE) -> str:
     return fallback_text if fallback_text is not None else text
 
 
-class CascadeInfeasible(Exception):
-    """A forward steal ran out of audio: absorbing the rest of the shift would put a
-    card's start at or past the end of the media. Carries the accounting -- with
-    ``requested == applied + residual`` -- so the caller can log exactly how much did
-    not fit. Emitting a knowingly invalid card would be worse than skipping the
-    episode, so time_cards() raises instead of truncating.
-
-    The accounting is CUMULATIVE over the cascade: ``applied`` is the displacement it
-    already realized across every card it hopped, ``residual`` is the push that would
-    not fit at card ``index``, and ``requested`` is their sum. It is deliberately not
-    ``original_ask - remaining``: a zero-surplus card needs a BIGGER push than it
-    received (its end has to move too), so the leftover is not a slice of the original
-    ask and that subtraction goes negative once the cascade hops."""
-
-    def __init__(self, index: int, requested: float, applied: float, residual: float, audio_duration: float | None = None):
-        super().__init__(
-            f"card {index}: {residual:.3f}s of a {requested:.3f}s forward steal does not "
-            f"fit before the end of the audio ({audio_duration}s)"
-        )
-        self.index, self.audio_duration = index, audio_duration
-        self.requested, self.applied, self.residual = requested, applied, residual
-
-
-def _cascade(
-    st: list[float], en: list[float], k: int, shift: float, audio_duration: float | None
-) -> tuple[list[int], list[int], dict[int, float]]:
-    """Push card ``k`` -- and its successors in turn, if it cannot swallow the whole
-    shift -- ``shift`` seconds later. Absorption order: the card's own SURPLUS above
-    MIN_DUR first (it merely gets shorter, its END DOES NOT MOVE, and the cascade
-    terminates), then the gap behind it, then the next card. Mutates ``st``/``en`` in
-    place and returns (displaced, shortened, dur_before). It does NOT return the shift:
-    every success path applies the whole request, so an "applied" result could only ever
-    hand back the caller's own argument. What did not fit is reported by raising.
-
-    ``displaced`` lists every card whose START moved; ``shortened`` the subset that also
-    LOST duration. The two are separate QC counters (B1: "a card that lost duration is a
-    different event from one that started later"), and neither is recoverable from the
-    finished timings -- a hop whose end moved with its start is indistinguishable
-    afterwards from one that was merely displaced -- so the cascade records them here.
-
-    ``dur_before`` maps each touched card to its duration as this hop found it, which is
-    likewise unrecoverable afterwards: a displaced card whose end had to move ends up at
-    exactly MIN_DUR whatever it was before. B1's event schema names it."""
-    applied = 0.0
-    displaced: list[int] = []
-    shortened: list[int] = []
-    durs: dict[int, float] = {}
-    while shift > EPS:
-        if audio_duration is not None and st[k] + shift >= audio_duration - EPS:
-            raise CascadeInfeasible(k, applied + shift, applied, shift, audio_duration)
-        dur_before = en[k] - st[k]
-        st[k] += shift
-        applied += shift
-        displaced.append(k)
-        durs[k] = dur_before
-        if en[k] - st[k] >= MIN_DUR - EPS:  # its own surplus covered it; end unmoved
-            shortened.append(k)  # ...so the whole shift came out of its duration
-            return displaced, shortened, durs
-        en[k] = st[k] + MIN_DUR  # no surplus: its end has to move too
-        if MIN_DUR < dur_before - EPS:  # a runt is LENGTHENED here, not shortened
-            shortened.append(k)
-        if k + 1 == len(st):  # last card: nothing left to push
-            return displaced, shortened, durs
-        shift = max(en[k] + MIN_GAP - st[k + 1], 0.0)  # what the gap behind it cannot absorb
-        k += 1
-    return displaced, shortened, durs
-
-
-def _trim_leading_silence(st: list[float], en: list[float], silences) -> None:
-    """Move a card start out of a measured silence onto the speech onset ending it.
-
-    Reflow pins a card's start to its first word's onset (v16), but that onset itself
-    can begin inside the pause BEFORE the word is spoken -- the leading-word class
-    behind "cards appear too soon": Frieren S01E01's 'Himmel' card at 209.34 while
-    the dub sounds the word at 210.5, so the card held the screen through a second of
-    silence the audio does not fill. With measurement data the start moves FORWARD to
-    the silence's end: never past MIN_DUR, never more than MAX_START_TRIM, and never
-    consuming more than half the card's display, and never over more than
-    MAX_TRIM_SKIPPED_SOUND of sound before the pause. Cards with no leading pause are
-    untouched, so the pre-feature behavior is preserved when there is nothing to trim.
-    """
-    if not silences:
-        return
-    for j in range(len(st)):
-        s = st[j]
-        best = None
-        for reg in silences:
-            a, b = reg.get("start"), reg.get("end")
-            if a is None or b is None or b <= s + EPS:
-                continue
-            if a > s + MAX_TRIM_SKIPPED_SOUND + EPS:
-                continue  # the first word is spoken before this pause: don't jump over it
-            trim = b - s
-            if trim > MAX_START_TRIM:
-                continue
-            if b > en[j] - MIN_DUR:
-                continue
-            if trim > (en[j] - s) / 2.0:
-                continue
-            if best is None or b > best:
-                best = b
-        if best is not None:
-            st[j] = best
-
-
 def _collapse_repeats(words: list[dict]) -> list[dict]:
     """Collapse a "word" that is one short unit repeated many times.
 
@@ -600,39 +485,6 @@ def _collapse_repeats(words: list[dict]) -> list[dict]:
             w = {**w, "text": f"{m.group(1)}{m.group(2) * 3}\u2026"}
         out.append(w)
     return out
-
-
-def _add_lead_and_linger(st: list[float], en: list[float], audio_duration: float | None) -> None:
-    """Give every card a little air, in place, borrowing only from real silence.
-
-    A caption that appears on the first phoneme reads as late — the eye needs a beat to
-    find it — and one that vanishes on the last reads as cut off. Both are the most
-    visible timing complaints a viewer has, and neither costs anything: the time comes
-    from gaps that already exist.
-
-    Ends move first (linger only ever ADDS display time), then starts (lead-in adds it
-    too). A card never overlaps its neighbour, never exceeds MAX_DUR, never runs past
-    the media, and a lead-in is refused when it would take the card back under MIN_DUR.
-    """
-    n = len(st)
-    for j in range(n):
-        if j + 1 < n:
-            # leave the successor's lead-in its room: a gap hosts both the linger that
-            # ends this card and the lead-in that starts the next one
-            room_after = (st[j + 1] - MIN_GAP - LEAD_IN) - en[j]
-        elif audio_duration is not None:
-            room_after = audio_duration - en[j]
-        else:
-            room_after = LINGER
-        room_after = min(room_after, MAX_DUR - (en[j] - st[j]))
-        en[j] += min(LINGER, max(0.0, room_after))
-    for j in range(n):
-        room_before = st[j] if j == 0 else st[j] - (en[j - 1] + MIN_GAP)
-        slack = (en[j] - st[j]) - MIN_DUR
-        # never before t=0, and never long enough to push the card past MAX_DUR
-        headroom = MAX_DUR - (en[j] - st[j])
-        lead = min(LEAD_IN, max(0.0, room_before), max(0.0, slack), st[j], max(0.0, headroom))
-        st[j] -= lead
 
 
 def _speech_end(group: list[dict], silences) -> float:
@@ -659,111 +511,26 @@ def _speech_end(group: list[dict], silences) -> float:
     return trimmed if trimmed is not None else end
 
 
-def _chain_short_gaps(st: list[float], en: list[float], groups: list[list[dict]], silences) -> None:
-    """Close a short inter-card gap by holding the earlier card.
+def card_spans(groups: list[list[dict]], audio_duration: float | None = None, silences=None) -> list[tuple[float, float]]:
+    """(start, end) of each group: when it is spoken, held for MIN_DUR where nothing follows.
 
-    A subtitle area that blinks off for 0.1-0.4 s reads as amateur; Netflix closes
-    every 3-11 frame gap to two frames. Only display time is added, never overlap:
-    the end stops two frames before the successor's start and at MAX_DUR. A measured
-    pause is closed too (#283): the official dub captions close or span most of them,
-    and the presentation re-pass applies the same rule. ``groups``/``silences`` are
-    kept for the call site's signature.
-    """
-    for i in range(len(st) - 1):
-        gap = st[i + 1] - en[i]
-        if gap <= MIN_GAP + EPS or gap >= CHAIN_GAP - EPS:
-            continue
-        candidate = min(st[i + 1] - MIN_GAP, st[i] + MAX_DUR)
-        if candidate > en[i]:
-            en[i] = candidate
-
-
-def time_cards(
-    groups: list[list[dict]],
-    audio_duration: float | None = None,
-    silences=None,
-) -> tuple[list[tuple[float, float]], list[dict]]:
-    """Assign (start, end) to each group in global order. start = first word onset
-    (pinned); end extended into trailing silence to satisfy MIN_DUR/MAX_CPS, capped at
-    MAX_DUR and at MIN_GAP before the next group's start.
-
-    ``silences`` (the same measured regions reflow() receives) does two jobs here:
-    a final-word end that overran into a measured pause is trimmed back to the pause,
-    and a short gap that is NOT measured silence is closed to MIN_GAP by extending the
-    earlier card. Without measurement data both behaviours are off and the pre-feature
-    result is unchanged.
-
-    Where that cap leaves a card under MIN_DUR the time is STOLEN FORWARD: the
-    successor is pushed later (see :func:`_cascade`) until the card fits. The shift is
-    NOT the extension delta -- the pre-cap end can already run past the successor's
-    start (9 such pairs ship today), so the required shift is measured from where the
-    successor must END UP, ``end + MIN_GAP``, absorbing that pre-existing deficit too.
-    Starts only ever move LATER: a caption revealed early spoils its own line.
-
-    Returns the timings plus one record per cascade. Raises :class:`CascadeInfeasible`
-    when a shift would push a start to or past ``audio_duration`` (None == unbounded)."""
-    n = len(groups)
-    st = [g[0]["start"] for g in groups]
-    en: list[float] = []
-    for j, g in enumerate(groups):
-        want = max(_speech_end(g, silences), st[j] + MIN_DUR, st[j] + len(_text(g)) / MAX_CPS)
-        end = min(want, st[j] + MAX_DUR)
-        if j + 1 < n:  # never overlap the next card; keep a 2-frame gap
-            end = min(end, st[j + 1] - MIN_GAP)
-        if end < st[j] + MIN_GAP:  # degenerate (next card starts almost immediately)
-            end = st[j] + MIN_GAP
-        en.append(end)
-
-    records: list[dict] = []
-    for j in range(n):
-        need = max(en[j], st[j] + MIN_DUR)  # ends only ever move later, too
-        if j + 1 < n:
-            shift = need + MIN_GAP - st[j + 1]  # covers deficit AND extension in one measure
-            if shift > EPS:
-                deficit = max(en[j] + MIN_GAP - st[j + 1], 0.0)
-                displaced, shortened, durs = _cascade(st, en, j + 1, shift, audio_duration)
-                # no applied_shift/residual_shift here: a success applies the whole
-                # request, so they were requested and 0.0 on every record ever written --
-                # a reporter reading them would conclude "steals always fully fit", which
-                # is not something a constant can say. They live on CascadeInfeasible and
-                # on the tail clamp below, where the two really do differ.
-                records.append(
-                    {
-                        "reason": "forward_steal",
-                        "index": j,
-                        "requested_shift": shift,
-                        "hops": len(displaced),
-                        "displaced": displaced,
-                        "shortened": shortened,
-                        "dur_before": durs,
-                        "preexisting_gap_deficit": deficit,
-                        "unfixable": False,
-                    }
-                )
-        en[j] = need
-    # the tail has no successor to steal from -- only the media itself bounds it
-    if n and audio_duration is not None and en[-1] > audio_duration + EPS and audio_duration > st[-1] + EPS:
-        en[-1] = audio_duration
-        if is_short(en[-1] - st[-1]):
-            short_by = MIN_DUR - (en[-1] - st[-1])
-            records.append(
-                {
-                    "reason": "audio_truncated_tail",
-                    "index": n - 1,
-                    "requested_shift": short_by,
-                    "applied_shift": 0.0,
-                    "residual_shift": short_by,
-                    "hops": 0,
-                    "displaced": [],
-                    "shortened": [],
-                    "dur_before": {},
-                    "preexisting_gap_deficit": 0.0,
-                    "unfixable": True,
-                }
-            )
-    _chain_short_gaps(st, en, groups, silences)
-    _add_lead_and_linger(st, en, audio_duration)
-    return list(zip(st, en)), records
+    Only a working span. What the viewer sees is set once, later, by ``presentation``
+    (#650). An end stops MIN_GAP before the next start, at MAX_DUR and at the end of the
+    media. Starts are the spoken onsets, except where the transcriber's times collide or
+    run backwards: then the later card starts just after the one before, so the list is
+    always in order and never overlaps."""
+    starts: list[float] = []
+    for g in groups:
+        starts.append(max(g[0]["start"], starts[-1] + 2 * MIN_GAP) if starts else g[0]["start"])
+    spans = []
+    for j, (start, g) in enumerate(zip(starts, groups)):
+        end = min(max(_speech_end(g, silences), start + MIN_DUR), start + MAX_DUR)
+        if j + 1 < len(groups):
+            end = min(end, starts[j + 1] - MIN_GAP)
+        if audio_duration is not None:
+            end = min(end, audio_duration)
+        spans.append((start, max(end, start + MIN_GAP)))
+    return spans
 
 
 def card_confidence(words: list[dict], segments: list[dict]) -> tuple[float, float]:
@@ -915,7 +682,7 @@ def _merge_fits(p: list[dict], g: list[dict], silences=None) -> bool:
 
 def merge_runts(groups: list[list[dict]], silences=None) -> tuple[list[list[dict]], list[dict]]:
     """Absorb a too-short group into its predecessor when the merged card would satisfy
-    the whole profile. Runs at GROUP level, before time_cards(), so timings are
+    the whole profile. Runs at GROUP level, before card_spans(), so timings are
     re-derived rather than hand-patched. Left-to-right, single pass, fixed point: a
     predecessor that already absorbed a runt is a legal target for the next, with all
     four constraints re-evaluated on the merged form. An orphan (Task 5) never merges
@@ -974,16 +741,13 @@ def reflow(
     segments: list[dict],
     merge_log: list[dict] | None = None,
     audio_duration: float | None = None,
-    cascade_log: list[dict] | None = None,
     silences: list[dict] | None = None,
 ) -> list[dict]:
     """Turn whisper word/segment data into finished Cards (see module docstring).
-    ``merge_log`` and ``cascade_log``, if given, are extended with merge_runts()'s
-    per-merge records and time_cards()'s per-cascade records respectively (so a caller
-    like generate.py can count them for the QC sidecar without reflow() itself growing a
-    wider return type). ``audio_duration`` (None == unbounded) is handed to
-    :func:`time_cards`, which raises :class:`CascadeInfeasible` when a forward steal
-    would run past the end of the media.
+    ``merge_log``, if given, is extended with merge_runts()'s per-merge records (so a
+    caller like generate.py can count them for the QC sidecar without reflow() itself
+    growing a wider return type). ``audio_duration`` (None == unbounded) caps the last
+    card in :func:`card_spans`.
 
     ``silences`` (spec C) is the episode's measured silence regions
     (``{"start", "end"}`` dicts, as the ``silence`` artifact stores them). When given,
@@ -1004,24 +768,14 @@ def reflow(
     cards = []
     nxts = groups[1:] + [None]
     prevs = [None] + groups[:-1]
-    times, cascades = time_cards(groups, audio_duration, silences)
-    if silences and times:
-        st = [t[0] for t in times]
-        en = [t[1] for t in times]
-        _trim_leading_silence(st, en, silences)
-        times = list(zip(st, en))
-    if cascade_log is not None:
-        cascade_log.extend(cascades)
+    times = card_spans(groups, audio_duration, silences)
     for (start, end), g, nxt, prv in zip(times, groups, nxts, prevs):
         avg, nsp = card_confidence(g, segments)
         cards.append(
             {
-                # SOURCE timing is the group's natural spoken span, taken before time_cards()
-                # touches anything: DISPLAY start/end may be stolen forward or extended for
-                # readability, but the audio a card describes never moves. Downstream evidence
-                # lookups (repair's overlap_ref) must anchor on the source window, or a
-                # displaced card selects its NEIGHBOUR's subtitle as the justification for a
-                # repair. A merged card carries the union: merge_runts() concatenates word
+                # SOURCE timing is the group's natural spoken span; start/end hold a short
+                # card for MIN_DUR. Downstream evidence lookups (repair's overlap_ref) anchor
+                # on the source window. A merged card carries the union: merge_runts() concatenates word
                 # lists, so g[0]/g[-1] are the first and last groups' outer words.
                 "source_start": g[0]["start"],
                 "source_end": g[-1]["end"],
