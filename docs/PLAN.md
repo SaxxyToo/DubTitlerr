@@ -139,7 +139,7 @@ headline score under rule 3.
    filed from the first pilot (#396) are closed. The clean re-run starts again with wiped
    history and approved glossaries:
    1. back up, then reset the pilot seasons (`reset_state`, #455);
-   2. the owner approves each pilot show's glossary;
+   2. each pilot show's glossary is built from its wiki, without approval (#645);
    3. re-transcribe, rebuild, and compare old against new (`tools/gold/compare_runs.py`);
    4. go library-wide if every pilot show is no worse on words and names, and under 2% of episodes
       are held.

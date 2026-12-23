@@ -71,7 +71,7 @@ from dubtitlerr.core.common import (
     stamp_valid,
     ts_srt,
 )
-from dubtitlerr.glossary import anilist_titles, glossary
+from dubtitlerr.glossary import anilist_titles, draft, episode_names, glossary
 from dubtitlerr.pipeline import (
     budget,
     hallucination,
@@ -869,6 +869,7 @@ def process_text(video):
         _note_words_stats(rec)
         return "no-words"
     _note_words_stats(rec)
+    _choose_names(video, words=doc["words"])
     return text_stages(
         stem,
         doc["words"],
@@ -1517,31 +1518,49 @@ def _names_prompt(video):
 
     Any English subtitle track of the episode says which ones those are. The dub's own captions are not told apart
     here, the one place they are read (#479): they only pick from the glossary, never spell or add a word, and the
-    pick is the same without them (1,072 of 1,077 entries on 59 episodes). Without subtitles: all the names,
-    ranked by the show's wiki.
+    pick is the same without them (1,072 of 1,077 entries on 59 episodes). Without subtitles: the names the web
+    expects in this episode (glossary/episode_names.py).
     """
+    tracks = _tracks(video)
+    chosen = _choose_names(video, tracks)
     names = [n for n in (gc.GLOSS.get("names") or []) if n]
-    if not names:
+    if not names and not chosen:
         return ""
     # The title only: a "[tvdbid-123]" tag in front of every piece raised word error from 6.75% to 7.69% (#527).
     show = anilist_titles.search_name(os.environ.get("SHOW_NAME", "") or gc.GLOSS.get("show", ""))
-    said = names_prompt.episode_terms(names, gc.GLOSS.get("phrases") or [], _subtitle_texts(video))
-    return names_prompt.build_prompt(show, said or _wiki_order(names, video))
+    if chosen and chosen["from"] == "web":
+        return names_prompt.build_prompt(show, chosen["prompt"])
+    # A name only the translation has is worth listening for, though nothing is corrected to it.
+    unknown = [e["name"] for e in chosen["entries"] if e["kind"] == draft.UNDECIDED] if chosen else []
+    texts = [ev.text for t in tracks for ev in t.events]
+    said = names_prompt.episode_terms([*names, *unknown], gc.GLOSS.get("phrases") or [], texts)
+    return names_prompt.build_prompt(show, said or names)
 
 
-def _wiki_order(names, video):
-    from dubtitlerr.glossary import wiki_rank  # the wiki code is only needed here
-
-    show = gc.GLOSS.get("show") or os.environ.get("SHOW_NAME", "")
-    return wiki_rank.rank(names, show, gc.GLOSS.get("wiki"), video)
-
-
-def _subtitle_texts(video):
+def _tracks(video):
     try:
-        return [ev.text for t in reftracks.references(video, include_captions=True) for ev in t.events]
-    except Exception as e:  # noqa: BLE001 -- picking is a refinement; the wiki's order stands in
-        log("names prompt: subtitles unreadable:", e)
+        return reftracks.references(video, include_captions=True)
+    except Exception as e:  # noqa: BLE001 -- picking is a refinement; the web stands in
+        log("episode names: subtitles unreadable:", e)
         return []
+
+
+def _choose_names(video, tracks=None, words=None):
+    """Decide which of the show's names this episode uses, store it, and make them the glossary in use. None when the
+    show's glossary was not built from the web yet: then all of it is used."""
+    gloss_file, stem = os.environ.get("GLOSSARY_FILE", ""), os.path.splitext(video)[0]
+    data = draft.load(gloss_file) if gloss_file else None
+    if not data or data.get("version", 0) < 2:
+        return None
+    chosen = None if tracks is not None else episode_names.stored(stem, data)
+    if chosen is None:
+        chosen = episode_names.pick(data, video, _tracks(video) if tracks is None else tracks)
+    if words:
+        chosen = episode_names.with_heard(data, chosen, words)
+    episode_names.store(stem, data, chosen)
+    gc.GLOSS = glossary.load(gloss_file, stem)
+    log(f"  names of this episode, from {chosen['from']}: {len(gc.GLOSS['names'])} names, {len(gc.GLOSS['phrases'])} phrases")
+    return chosen
 
 
 def process(video):
@@ -1707,6 +1726,7 @@ def process(video):
     except Exception as e:  # noqa: BLE001
         rec.count("words_missing")
         log("words.json write failed (episode stays GPU-only):", stem, e)
+    _choose_names(video, words=words)
     return text_stages(stem, words, segments, audio_duration, rec)
 
 

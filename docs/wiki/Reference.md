@@ -345,6 +345,7 @@ Kinds that used to sit beside the video now live only here:
 | `quality`    | store-only             | `episode_quality.record_episode_quality` (`mux.py`)          | `review_api_v1` (`/api/v1/quality`), `episode_quality` | Per-episode quality report: deterministic metrics, findings and provenance, keyed by artifact revision and policy digest. See [Episode quality report](#episode-quality-report) |
 | `quality.evidence` | store-only       | `episode_quality.record_episode_quality` (`mux.py`)          | `episode_quality.recompute_quality`                  | Normalised cue + evidence snapshot so a policy-only change re-evaluates without the sidecar or ASR                     |
 | `picture-text` | store-only          | `core/picture_subs.py`                                        | `reftracks.py`, `dub_signs_merge.py`                 | Text read from picture-based (PGS) subtitles, kept until the video file changes                                        |
+| `episode-names` | store-only | `generate.py` | every step that corrects or checks names | The show's names this episode uses, and where that choice comes from: `subtitles`, `web` or `transcript` |
 | `speaker-turns` | store-only         | `generate.py` (`speaker_cues.py`)                             | `presentation.py`                                    | Where the file's subtitles show that somebody else starts to speak: a time and a word each. Rewritten by every text build |
 
 `quality` and `quality.evidence` are **store-only** kinds (`artifact_store.STORE_ONLY_KINDS`):
@@ -1070,41 +1071,35 @@ than "done, 12 delivered".
 
 #### How a glossary is built
 
-Each sweep builds the show's glossary from the wiki's own lists of characters, places,
-groups and terms (`glossary/wiki_build.py`). It keeps the pages the translation subtitles mention, and
-adds two kinds of question: names the wiki does not list, and words the speech model may have misheard.
-The **Glossary** page shows it.
+A show's glossary is made from the web: every character, place, group and term its wiki lists
+(`glossary/wiki_build.py`). AniList says who the main characters are. **No video is opened for it,** so everybody gets the
+same glossary, whatever they own. The **Glossary** page shows it.
 
 Each show has **one file**, `GLOSSARY_DIR/<Show folder name>.json` ([what is in it](#glossary-file)). **The pipeline uses it
 as soon as it is built,** and nobody has to approve it. An earlier version had two files per show, or a plain list of names.
 The next sweep makes one file of them: names and fixes a person accepted are kept, and the originals go to
 `GLOSSARY_DIR/replaced/`.
 
-- New entries from later episodes, and your answers, count from the next run on.
-- A name the wiki does not list is left alone until you answer: it is never changed to another name, and
-  no other word is changed to it. **Keep** makes it a name like any other.
-- A suspected mishearing is corrected only after **Keep**.
-- **Your corrections** change one text to another in every episode made from then on. You can also add a name. Both
-  survive every rebuild.
-- Words the show made up and writes in lowercase ("cyberware") are listed under terms, without a wiki page.
-  Repair is told about them; nothing is changed to one by a guess. Song lyrics are left out.
-- A mishearing can also be a first name from the English word list ("Conan" for Kounen) or a two-word name
-  heard as one ("Jufa" for Ju Fa). A name of three letters needs more evidence than a longer one.
-- A show without translation subtitles is built from its transcripts alone, and the page says so. The wiki's
-  names that were heard right are in. A word heard five times or more that sounds like one wiki name is listed as
-  a mishearing of it. With no subtitle to confirm them, about one in five of those is wrong or doubtful, so check them.
-- A wiki name the subtitles never write is kept when the transcripts have it at least twice, also when it was
-  heard as two words ("Judge Man" for Judgeman). A name from the earlier glossary that the wiki's lists do not have
-  is looked up on the wiki, and kept when it has a page and is said.
-- A glossary stays as it is while the folder has under 80% of the episodes it was made from, or while none of its
-  subtitles can be read. Choosing another wiki always makes a new one.
+- You can drop a name, add one, and correct one text to another. All of it survives every rebuild, and counts from the
+  next run on. It does not transcribe anything again, or change finished episodes by itself.
+- The wiki's lists are read again after a week. Choosing another wiki makes a new glossary.
+- **A show without a wiki** gets its characters and their other names from AniList. A glossary made from a wiki is never
+  replaced by one of these.
 
-An answer does not transcribe anything again, and it does not change finished episodes by itself. The first
-sweep reads every video's subtitles once, so it takes longer.
+#### Which names an episode uses
 
-**A show without a wiki** gets one too: its characters and their other names come from AniList, spelled as the
-subtitles spell them, and the rest from the subtitles, for a person to keep or drop. A glossary made from a wiki is
-never replaced by one of these.
+A wiki has hundreds of names. Used all at once they do harm: a word becomes a name nobody in the episode says. So each
+episode gets its own few (`glossary/episode_names.py`), chosen just before it is transcribed:
+
+1. **It has English subtitles:** they say exactly which. They are read from the file being transcribed; no other episode is
+   opened. The translation can also show a name the wiki does not list. Such a word is left as it is.
+2. **It has none:** the wiki's page about the episode, its summary in the `.nfo` beside the video (Sonarr, Jellyfin and
+   Plex write one), and the show's cast, main characters first. The best 20 go to the speech model. After transcription,
+   the names the transcript has right are added.
+
+The episode is found on the wiki by its title, from the `.nfo` or the file name. The choice is stored with the episode, and
+every later step uses it. On 60 test episodes, names right in the raw transcript: 69.8% with no names, 81.4% with names
+from the web, 85.9% with names from the episode's subtitles.
 
 #### How a show's wiki is found
 
@@ -1117,13 +1112,12 @@ never replaced by one of these.
    show, and its address is the whole title or the wiki is named after the show.
 4. If Fandom does not answer or asks to slow down, nothing is decided and the next sweep tries again. A show
    without a wiki is looked up again after a week.
-5. With no wiki at all, names are checked against the show's cast and episode titles on
-   [AniList](https://anilist.co). Its spelling need not be the dub's, so check
-   the words it asks about with extra care. If two anime share the title, set `anilist_id` in the glossary.
+5. With no wiki at all, the names come from [AniList](https://anilist.co), spelled as the episode's subtitles spell them
+   when it has any. If two anime share the title, set `anilist_id` in the glossary.
 
 A saved wiki is never replaced. If it has none of the show's main characters, the Glossary page suggests another.
 
-Only show titles and character names are sent, to Fandom, Wikidata and AniList. The AniDB list is one file, kept in
+Only show titles, episode titles and character names are sent, to Fandom, Wikidata and AniList. The AniDB list is one file, kept in
 `WIKI_CACHE_DIR` and refreshed weekly. None of these needs a key.
 
 ### Wiki fetching
@@ -1366,15 +1360,14 @@ One file per show, `$GLOSSARY_DIR/<Show folder name>.json`:
 {
   "show": "Lantern Bay",
   "wiki": "https://lanternbay.fandom.com",
-  "decisions": { "kestrel": "keep", "koren > korrin": "keep" },
-  "added": [{ "name": "Tolly Marsh", "kind": "place", "used": 0, "episodes": 0 }],
+  "decisions": { "kestrel": "drop" },
+  "added": [{ "name": "Tolly Marsh", "kind": "place" }],
   "fixes": { "Tolly March": "Tolly Marsh" },
   "built_from": "https://lanternbay.fandom.com/api.php",
-  "episodes": 12,
   "entries": [
     {
-      "name": "Korrin Vale", "kind": "character", "wiki_page": "Korrin Vale", "used": 90, "episodes": 12,
-      "short_names": ["Korrin"], "misheard_as": [{ "heard": "Koren", "means": "Korrin", "times": 3, "confirmed": 2 }]
+      "name": "Korrin Vale", "kind": "character", "wiki_page": "Korrin Vale", "cast": 1, "main": true,
+      "short_names": ["Korrin", "Vale"], "also_called": ["Rook"]
     }
   ]
 }
@@ -1388,19 +1381,17 @@ A person's, and never changed by a build:
 | `wiki` | The wiki chosen on the Glossary page. Absent: found automatically |
 | `anilist_id` | The show's AniList id, for when its title matches two anime. You write it |
 | `unanchored_repair` | `true` when your copies of this show carry no English subtitles for the Japanese audio |
-| `decisions` | Answers: a name, or `heard > meant`, to `keep` or `drop` |
+| `decisions` | A name to `drop`, or to `keep` |
 | `added` | Names added by hand |
 | `fixes` | Corrections typed by hand, or accepted in an earlier version |
 | `initial_prompt`, `arc_tags`, `episode_tags` | From earlier versions. Kept, because another prompt would transcribe the show again |
 
-Made by the build, again whenever there are new episodes:
+Made by the build, again when the wiki has something new:
 
 | Key | Meaning |
 | --- | --- |
-| `built_from` | The wiki the entries come from, or `null` for AniList and the subtitles alone |
-| `episodes` | How many episodes it was made from |
-| `entries` | Every character, place, group and term, and the words it asks about (`undecided`) |
-| `heard_only` | `true` when there were no subtitles to compare with |
+| `built_from` | The wiki the entries come from, or `null` for AniList |
+| `entries` | Every character, place, group and term. `cast` is the place in AniList's list, `main` a main character |
 | `better_wiki` | Present when the wiki is probably the wrong one; the suggested one, or `null` |
 | `version` | Format of this part |
 

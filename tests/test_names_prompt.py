@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from dubtitlerr.core import artifact_store
-from dubtitlerr.glossary import wiki_rank
+from dubtitlerr.glossary import episode_names
 from dubtitlerr.pipeline import generate, generate_config, names_prompt
 
 
@@ -16,14 +16,13 @@ def _doc(*words):
 
 
 def _track(*lines):
-    return SimpleNamespace(events=[SimpleNamespace(text=t) for t in lines])
+    return SimpleNamespace(dub_like=False, events=[SimpleNamespace(start=i, end=i + 1, text=t) for i, t in enumerate(lines)])
 
 
 @pytest.fixture
 def show(monkeypatch):
     monkeypatch.setattr(generate_config, "GLOSS", {"names": ["Korrin", "Vessa"], "initial_prompt": ""})
     monkeypatch.setenv("SHOW_NAME", "Paper Moon (2020) [tvdbid-1]")
-    monkeypatch.setattr(wiki_rank, "rank", lambda names, *a: list(names))
     tracks = SimpleNamespace(found=[])
     monkeypatch.setattr(generate.reftracks, "references", lambda v, include_captions: tracks.found if include_captions else [])
     return tracks
@@ -126,17 +125,36 @@ def test_every_piece_of_a_new_episode_gets_its_names_the_first_one_too(show, mon
     assert {s["prompt"] for s in sent} == {"Paper Moon. Vessa?"}
 
 
-def test_an_episode_without_subtitles_asks_the_wiki_for_the_order(show, monkeypatch):
-    asked = []
+@pytest.fixture
+def built(show, monkeypatch, tmp_path):
+    """The show's glossary as built from the web: far more names than one episode says."""
+    entries = [{"name": n, "kind": "character", "wiki_page": n} for n in ("Korrin", "Vessa", "Nobody")]
+    path = tmp_path / "Paper Moon.json"
+    path.write_text(json.dumps({"show": "Paper Moon", "version": 2, "built_from": "https://x/api.php", "entries": entries}))
+    monkeypatch.setenv("GLOSSARY_FILE", str(path))
+    return path
+
+
+def test_an_episode_without_subtitles_gets_the_names_the_web_expects(built, monkeypatch, tmp_path):
     monkeypatch.setattr(
-        wiki_rank, "rank", lambda names, title, wiki, video: asked.append((title, wiki, video)) or ["Vessa", "Korrin"]
+        episode_names, "_from_web", lambda data, video: {"from": "web", "entries": data["entries"][:1], "prompt": ["Korrin"]}
     )
-    monkeypatch.setitem(generate_config.GLOSS, "wiki", "papermoon.fandom.com")
-    assert generate._names_prompt("ep.mkv") == "Paper Moon. Korrin? Vessa!"
-    assert asked == [("Paper Moon (2020) [tvdbid-1]", "papermoon.fandom.com", "ep.mkv")]
+    video = str(tmp_path / "ep.mkv")
+    assert generate._names_prompt(video) == "Paper Moon. Korrin?"
+    assert generate_config.GLOSS["names"] == ["Korrin"], "the later steps work with the same names"
+    heard = [{"text": " " + w, "start": i, "end": i + 0.5} for i, w in enumerate("I saw Vessa there.".split())]
+    generate._choose_names(video, words=heard)
+    assert sorted(generate_config.GLOSS["names"]) == ["Korrin", "Vessa"], "and those the transcript has right"
 
 
-def test_an_episode_with_subtitles_never_asks_the_wiki(show, monkeypatch):
-    show.found = [_track("Vessa!")]
-    monkeypatch.setattr(wiki_rank, "rank", lambda *a: pytest.fail("asked the wiki"))
-    assert generate._names_prompt("ep.mkv") == "Paper Moon. Vessa?"
+def test_an_episode_with_subtitles_never_asks_the_web(show, built, monkeypatch, tmp_path):
+    show.found = [_track("I saw Vessa!")]
+    monkeypatch.setattr(episode_names, "_from_web", lambda *a: pytest.fail("asked the web"))
+    assert generate._names_prompt(str(tmp_path / "ep.mkv")) == "Paper Moon. Vessa?"
+    assert generate_config.GLOSS["names"] == ["Vessa"]
+
+
+def test_a_name_only_the_translation_has_is_listened_for_but_nothing_is_corrected_to_it(show, built, tmp_path):
+    show.found = [_track("I saw Yagara.", "Is Yagara here?", "Then Yagara left with Vessa.")]
+    assert generate._names_prompt(str(tmp_path / "ep.mkv")) == "Paper Moon. Vessa? Yagara!"
+    assert generate_config.GLOSS["names"] == ["Vessa"] and "yagara" in generate_config.GLOSS["protected"]

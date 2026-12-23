@@ -74,7 +74,7 @@ def show_for(stem: str) -> str:
 
 def glossary_for(stem: str) -> dict:
     """Load the glossary for the show that owns `stem`. Mirrors repair.py's lookup."""
-    return glossary.load(os.path.join(GLOSSARY_DIR, show_for(stem) + ".json"))
+    return glossary.load(os.path.join(GLOSSARY_DIR, show_for(stem) + ".json"), stem)
 
 
 def find_confs(target: str) -> list[str]:

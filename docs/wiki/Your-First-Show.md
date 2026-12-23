@@ -169,9 +169,8 @@ episode instead.
 
 In the log you will see, in order:
 
-1. **Glossary** — the names of characters, places and terms, from the show's wiki and the episode's own
-   subtitles. It is used at once; the **Glossary** page asks you only about words nobody could identify and
-   suspected mishearings.
+1. **Glossary** — the names of characters, places and terms, from the show's wiki. No video is
+   opened for it, and it is used at once. Correct it on the **Glossary** page when a name comes out wrong.
 2. **Transcription** — Whisper on the English dub audio. This is the slow part.
 3. **Repair** — the low-confidence and name-suspect lines sent to your model, each anchored on
    one native subtitle track where the episode has one.

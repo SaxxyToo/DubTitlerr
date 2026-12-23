@@ -1095,7 +1095,7 @@ def _glossary_fingerprint(stem):
     """
     try:
         path = publish_gate.glossary_for(stem)
-        gloss = glossary_text.load(path) if path else {}
+        gloss = glossary_text.load(path, stem) if path else {}
     except Exception:  # noqa: BLE001 - a glossary that cannot load must not break the stamp
         return ""
     if not gloss:
@@ -1305,7 +1305,7 @@ def attempt(stem, duration=None, max_line=GATE_MAX_LINE, dry_run=False):
     dur = duration if duration is not None else publish_gate.video_duration(stem)
     gloss_path = publish_gate.glossary_for(stem)
     mishears = publish_gate.glossary_mishears(gloss_path) if gloss_path else []
-    gloss = glossary_text.load(gloss_path) if gloss_path else {}
+    gloss = glossary_text.load(gloss_path, stem) if gloss_path else {}
     before = publish_gate.verdict(stem, cues, dur, mishears, max_line=max_line)
     result["fails"] = before
     detail.log(f"gate_fix: detail {os.path.basename(stem)}: before={before}")

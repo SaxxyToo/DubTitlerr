@@ -6,7 +6,7 @@ import os
 import pytest
 
 from dubtitlerr.core import decisions
-from dubtitlerr.glossary import draft, glossary_lock, wiki_build
+from dubtitlerr.glossary import draft, glossary_lock
 from dubtitlerr.review import review_auth, review_glossary
 from dubtitlerr.review import review_server as rs
 
@@ -73,19 +73,10 @@ def test_answers_are_kept_changed_and_taken_back(gloss):
     assert post(decide=["ubbel"], keep=None)[1]["left"]["names"] == 1
 
 
-def test_a_rebuild_keeps_every_answer(gloss, monkeypatch):
-    post(decide=["ubbel", "koren > korrin"], keep=True)
-    more = [{**ENTRIES[0], "used": 30}, ENTRIES[1], {"name": "Vessa", "kind": "undecided", "used": 2, "episodes": 1}]
-    monkeypatch.setattr(wiki_build.wiki_api, "resolve_wiki", lambda *a, **k: "https://x/api.php")
-    monkeypatch.setattr(wiki_build, "cached_pages", lambda *a: {"Korrin": {"kind": "character"}})
-    monkeypatch.setattr(wiki_build, "episodes", lambda *a: [wiki_build.Episode()] * 2)
-    monkeypatch.setattr(wiki_build, "build", lambda *a: more)
-    wiki_build.run(gloss, "/media")
-    out = get()[1]
-    assert out["entries"] == more and out["decisions"] == {"ubbel": "keep", "koren > korrin": "keep"}
-    assert out["left"] == {"names": 1, "misheard": 0}
-    with glossary_lock.locked(gloss, "webui"):  # a person is deciding right now
-        assert wiki_build.run(gloss, "/media")["note"] == "glossary busy"
+def test_a_rebuild_keeps_every_answer(gloss):
+    post(decide=["korrin"], keep=False)
+    draft.save(gloss, draft.rebuilt(gloss, {"version": 2, "built_from": "https://x/api.php", "entries": ENTRIES[:1]}))
+    assert get()[1]["decisions"] == {"korrin": "drop"} and in_use(gloss)["names"] == []
 
 
 @pytest.mark.parametrize(
@@ -229,7 +220,7 @@ def test_the_gate_and_the_fixer_read_the_new_glossary(gloss, monkeypatch):
 
 def test_a_name_added_by_hand_is_used_and_survives_a_rebuild(gloss):
     out = post(role="user", add=" Vessa Tarn ", kind="character")[1]
-    assert out["entries"][-1] == {"name": "Vessa Tarn", "kind": "character", "used": 0, "episodes": 0}
+    assert out["entries"][-1] == {"name": "Vessa Tarn", "kind": "character"}
     post(add="Tolly", kind="place")
     assert in_use(gloss)["names"] == ["Korrin", "Tolly"] and in_use(gloss)["phrases"] == ["Vessa Tarn"]
     made = {"built_from": "https://x/api.php", "episodes": 3, "entries": [ENTRIES[0], {**ENTRIES[1], "name": "Tolly"}]}

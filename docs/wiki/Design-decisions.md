@@ -690,28 +690,43 @@ date here, and each update needs the transcripts compared again.
 
 ---
 
-## 12. The wiki's names are used at once, a person decides the rest
+## 12. A glossary comes from the web, and each episode uses its own few names
 
 **Accepted 2026-12-23 (#645). It replaces the decision of 2026-12-21 that a person approves each glossary first.**
 
 ### The problem
 
-A wrong entry in a glossary puts a wrong name into every episode of a show. Automatic steps did add wrong ones,
-such as changing one character's name into another's. So every show waited for a person, and most people never
-answer: their shows would get no subtitles at all.
+- **It asked too much of people.** Every show waited for approval, and most people never answer.
+- **It asked too much of the disks.** Names were taken from the subtitles of every episode in the library. Getting subtitles
+  out of a video means reading all of it: 6 hours for a library of 2.3 TB, and often more than once.
+- **It favoured big libraries.** Somebody with one season got a poorer glossary than somebody with all of them.
 
 ### The decision
 
-- **Names from the show's own wiki are used without asking.** The wiki has to have the show's main characters.
-- **What could be wrong waits:** a suspected mishearing corrects nothing, and a word nobody could identify is neither
-  changed nor used to change another, until a person answers on the Glossary page. An answer counts from the next
-  run on.
-- **What a person accepted earlier is kept.** Guesses of the earlier glossary are not.
+- **The show's glossary is made from its wiki,** with AniList to find the right one, and in its place when there is none. No
+  video is opened. Everybody gets the same.
+- **Each episode uses only its own names:** from its own subtitles when it has any, otherwise from the wiki's page about the
+  episode, its summary and the main characters.
+- **Nothing waits for a person.** What a person drops, adds or corrects always wins.
 
 ### Why it is safe
 
-On 60 episodes of 11 shows, with nothing answered, names right after the name step went from 84.0% with the earlier
-glossaries to 85.4%, and wrong names from 228 to 200. The earlier glossaries' own fixes, added to it, made both worse.
+Measured on 60 episodes of 11 shows against the official dub captions.
+
+| The name step alone | Names right | Wrong names |
+| --- | --- | --- |
+| No glossary | 82.4% | 220 |
+| Every name of the wiki | 82.8% | 370 |
+| This episode's, from the web | 84.3% | 243 |
+| This episode's, from its subtitles | 85.3% | 219 |
+
+The subtitles of every other episode add nothing: 85.7% with all of them, 85.8% with only the episode's own (53 episodes).
+
+### What it costs
+
+An episode without subtitles does worse than one with them, most of all in what the speech model hears: 81.4% of names
+right against 85.9%. A show without a wiki gains little when its episodes have no subtitles either: AniList's list says who
+is in the show, not who is in the episode.
 
 ---
 

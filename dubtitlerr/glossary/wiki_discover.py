@@ -222,7 +222,7 @@ def _show(title: str) -> dict | None:
 
 
 def people(title: str, anilist_id: int | None = None) -> list[dict]:
-    """[{name, also}] of the show's characters, the most important first, or []."""
+    """[{name, also, main}] of the show's characters, the most important first, or []."""
     media_id = anilist_id or (_show(title) or {}).get("id")
     return (anilist_titles.fetch_cast(media_id)[0].get("people") or []) if media_id else []
 

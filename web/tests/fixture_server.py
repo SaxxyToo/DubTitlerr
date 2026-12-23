@@ -14,7 +14,6 @@ sys.path.insert(0, str(ROOT))
 # The glossary each show starts with, as built from its wiki; the page edits it.
 BUILT = {
     "built_from": "https://neon.example/api.php",
-    "episodes": 2,
     "entries": [
         {
             "name": "Mira Vale",
