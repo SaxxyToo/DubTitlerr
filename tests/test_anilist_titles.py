@@ -300,3 +300,12 @@ def test_a_second_rate_limit_is_reported_not_retried_forever(monkeypatch):
     monkeypatch.setattr(at, "RETRY_PAUSE", 0)
     with pytest.raises(urllib.error.HTTPError):
         REAL_GRAPHQL(at.ONE_MEDIA_QUERY, {"id": 7})
+
+
+def test_the_cast_has_its_other_names_as_a_subtitle_writes_them(monkeypatch, tmp_path):
+    monkeypatch.setattr(at, "_cache_path", lambda media_id: str(tmp_path / f"{media_id}.json"))
+    nodes = [{"name": {"full": "Korrin Vale", "alternative": ["Rook (\u30eb)", "\u30b3\u30ea\u30f3", "Al"]}}, {"name": {}}]
+    media = {"id": 7, "characters": {"pageInfo": {"hasNextPage": False}, "nodes": nodes}}
+    monkeypatch.setattr(at, "_graphql", lambda query, variables: {"Media": media})
+    entry, _how = at.fetch_cast(7)
+    assert entry["characters"] == ["Korrin Vale"] and entry["people"] == [{"name": "Korrin Vale", "also": ["Rook"]}]

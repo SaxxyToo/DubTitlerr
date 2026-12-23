@@ -52,7 +52,7 @@ query ($id: Int, $page: Int) {
     title { romaji english }
     characters(perPage: 50, page: $page, sort: [ROLE, RELEVANCE]) {
       pageInfo { hasNextPage }
-      nodes { name { full } }
+      nodes { name { full alternative } }
     }
     streamingEpisodes { title }
   }
@@ -225,7 +225,7 @@ def episode_number(title: str) -> int | None:
 
 
 def fetch_cast(media_id: int, ttl: int | None = None) -> tuple[dict, str]:
-    """({characters, episode_titles, title, episodes}, method) for one anime id, cached to disk.
+    """({characters, people: [{name, also}], episode_titles, title, episodes}, method) for one anime id, cached to disk.
 
     Paged: a long shounen carries hundreds of cast entries and the first page is not the cast. The
     cap is applied after the pages, so it truncates a complete list rather than pretending a page is
@@ -234,8 +234,9 @@ def fetch_cast(media_id: int, ttl: int | None = None) -> tuple[dict, str]:
     if not media_id:
         return {}, "no-match"
     entry = _cached(media_id, ttl)
-    if entry is None:
+    if entry is None or "people" not in entry:  # a copy from before other names were kept
         names: list[str] = []
+        people: list[dict] = []
         titles: list[str] = []
         media: dict = {}
         page = 1
@@ -246,7 +247,14 @@ def fetch_cast(media_id: int, ttl: int | None = None) -> tuple[dict, str]:
                 if not media:
                     return {}, "no-match"
                 nodes = (media.get("characters") or {}).get("nodes") or []
-                names += [n["name"]["full"] for n in nodes if (n.get("name") or {}).get("full")]
+                for name in (n.get("name") or {} for n in nodes):
+                    if name.get("full"):
+                        names.append(name["full"])
+                        # "Okarun (オカルン)": the part a subtitle can write
+                        also = [a.split("(")[0].strip() for a in name.get("alternative") or [] if a]
+                        people.append(
+                            {"name": name["full"], "also": [a for a in dict.fromkeys(also) if len(a) > 2 and a.isascii()]}
+                        )
                 if page == 1:
                     titles = [e.get("title") or "" for e in (media.get("streamingEpisodes") or [])]
                 has_next = ((media.get("characters") or {}).get("pageInfo") or {}).get("hasNextPage")
@@ -261,6 +269,7 @@ def fetch_cast(media_id: int, ttl: int | None = None) -> tuple[dict, str]:
             "title": (media.get("title") or {}).get("english") or (media.get("title") or {}).get("romaji") or "",
             "episodes": media.get("episodes"),
             "characters": names[:CAST_CAP],
+            "people": people[:CAST_CAP],
             "episode_titles": [t for t in titles if t],
         }
         _store(media_id, entry)

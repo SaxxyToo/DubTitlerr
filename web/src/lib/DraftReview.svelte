@@ -21,7 +21,7 @@
   type Draft = {
     draft: boolean;
     version: string;
-    wiki: string;
+    wiki: string | null;
     better_wiki?: string | null;
     heard_only?: boolean;
     episodes: number;
@@ -154,9 +154,9 @@
       <div>
         <h2>New glossary</h2>
         <p class="page-sub">
-          Built from <a href={wikiSite(draft.wiki)} target="_blank" rel="noreferrer noopener"
-            >{wikiSite(draft.wiki).replace('https://', '')}</a
-          >
+          Built from {#if draft.wiki}<a href={wikiSite(draft.wiki)} target="_blank" rel="noreferrer noopener"
+              >{wikiSite(draft.wiki).replace('https://', '')}</a
+            >{:else}AniList's cast (no wiki was found){/if}
           and the {draft.heard_only ? 'transcripts' : 'subtitles'} of {draft.episodes}
           {draft.episodes === 1 ? 'episode' : 'episodes'}. {draft.heard_only
             ? 'This show has no subtitles to compare with, so check the mishearings with more care.'
@@ -210,7 +210,7 @@
     >
 
     {#if undecided.length}
-      <h3>Names the wiki does not list ({undecided.length})</h3>
+      <h3>{draft.wiki ? 'Names the wiki does not list' : 'Names to check'} ({undecided.length})</h3>
       <p class="page-sub">
         The subtitles use these as names. Keep the real ones. Until you answer, a word is left as it is.
       </p>
@@ -259,7 +259,7 @@
             {@const dropped = draft.decisions[fold(entry.name)] === 'drop'}
             <li class:dropped>
               <div>
-                {#if entry.wiki_page}
+                {#if draft.wiki && entry.wiki_page}
                   <a href={pageUrl(draft.wiki, entry.wiki_page)} target="_blank" rel="noreferrer noopener"
                     >{entry.name}</a
                   >

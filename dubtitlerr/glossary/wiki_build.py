@@ -355,6 +355,39 @@ class _Usage:
         return sum(counts), {i for i, n in enumerate(counts) if n}
 
 
+# --- A show without a wiki ------------------------------------------------------------------------
+
+
+def _short_vowels(word: str) -> str:
+    """'kyoujurou' and 'kyojuro' are one name: a long vowel is written either way."""
+    return re.sub(r"ou|oo|oh(?![aeiou])", "o", word).replace("uu", "u")
+
+
+def cast_pages(people: list[dict], eps: list[Episode]) -> dict:
+    """AniList's characters in the form of ``wiki_pages``, for a show without a wiki.
+
+    AniList says who exists; the subtitles say how a name is written. It spells every long vowel ("Tanjirou"), and
+    used as it stands that turned right names wrong: of 11 shows built this way, one lost 18 points of its names."""
+    usage = _Usage(eps)
+    written: dict = {}
+    for key, n in usage.capital.items():
+        written.setdefault(_short_vowels(key), collections.Counter())[key] += n
+
+    def as_written(name):
+        def one(m):
+            ways = written.get(_short_vowels(fold(m[0])))
+            return usage.written[ways.most_common(1)[0][0]].most_common(1)[0][0] if ways else m[0]
+
+        return WORD.sub(one, name)
+
+    pages: dict = {}
+    for person in people:
+        also = [as_written(a) for a in person["also"] if not glossary.is_ordinary_word(a)]
+        page = pages.setdefault(as_written(person["name"]), {"kind": "character", "also": []})
+        page["also"] += [a for a in also if a not in page["also"]]
+    return pages
+
+
 # --- Entries --------------------------------------------------------------------------------------
 
 
@@ -457,11 +490,6 @@ def forms(entry: dict) -> list[str]:
 # "BooTuber" and "BDs" are words; "GIYUsTOMIOKA" and "IbaraKi" are two lines run together or a misread picture.
 _WELL_FORMED = re.compile(r"(?:[A-Z]?[^\WA-Z\d_]+|(?:[A-Z][^\WA-Z\d_]{2,})+|[A-Z]{2,5}s?)")
 _STUTTER = re.compile(r"^(?:(\w{1,4})-)+(?=\1)")
-
-
-def _short_vowels(word: str) -> str:
-    """'kyoujurou' and 'kyojuro' are one name: a long vowel is written either way."""
-    return re.sub(r"ou|oo|oh(?![aeiou])", "o", word).replace("uu", "u")
 
 
 def _same_word(key: str, taken: set, short: set) -> bool:
@@ -818,6 +846,8 @@ def _better_draft(gloss_path: str, api: str, episodes: int, heard_only: bool) ->
 
     found = draft.load(gloss_path)
     old = found[1] if found else {}
+    if old.get("entries") and old.get("wiki") and not api:
+        return "kept: made from the show's wiki, which is not found now"
     if not old.get("entries") or old.get("wiki") != api:
         return ""  # nothing to lose, or a person chose another wiki
     if heard_only and not old.get("heard_only"):
@@ -837,9 +867,12 @@ def run(gloss_path: str, show_dir: str) -> dict:
     show = cfg.get("show") or os.path.basename(gloss_path)[:-5]
     api = glossary_verify.resolve_wiki(show, cfg.get("wiki"))
     pages = cached_pages(api, show) if api else {}
-    if not pages:
+    if api and not pages:
         return {"show": show, "wiki": api, "note": "no wiki lists"}
-    pages = earlier_pages(api, pages, cfg)
+    if not api and wiki_discover.unsettled(show):
+        return {"show": show, "wiki": None, "note": "the search for its wiki did not end"}
+    if api:
+        pages = earlier_pages(api, pages, cfg)
     transcripts: list = []
     eps = episodes(show, show_dir, transcripts)
     if stop_requested():  # half the subtitles may be unread: not the time to decide there are none
@@ -852,8 +885,13 @@ def run(gloss_path: str, show_dir: str) -> dict:
     if kept := _better_draft(gloss_path, api, len(eps), heard_only):
         log(f"wiki build: {show}: {kept}")
         return {"show": show, "wiki": api, "episodes": len(eps), "note": kept}
+    if not api:
+        pages = cast_pages(wiki_discover.people(show, cfg.get("anilist_id")), eps)
     entries = build_heard(pages, eps) if heard_only else build(pages, eps, spoken(transcripts))
-    doubt = wiki_doubt(entries, show, api)
+    if not api:
+        for e in entries:
+            e.pop("wiki_page", None)
+    doubt = wiki_doubt(entries, show, api) if api else {}
     if doubt:
         log(f"wiki build: {show}: most names in the subtitles are not on {api}; better: {doubt['better_wiki'] or 'none found'}")
     from dubtitlerr.glossary import draft  # it imports this module

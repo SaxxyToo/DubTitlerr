@@ -633,6 +633,17 @@ test.describe('new glossary from the wiki', () => {
     await expect(page.getByLabel('New term')).toBeVisible();
   });
 
+  test('says what a show without a wiki was built from, and links nowhere', async ({ page }) => {
+    await withDraft(page, { wiki: null });
+    const view = page.getByRole('region', { name: 'New glossary' });
+    await expect(
+      view.getByText("Built from AniList's cast (no wiki was found)", { exact: false }),
+    ).toBeVisible();
+    await expect(view.getByRole('heading', { name: 'Names to check (1)' })).toBeVisible();
+    await expect(view.getByText('Misa Amara')).toBeVisible();
+    await expect(view.getByRole('link')).toHaveCount(0);
+  });
+
   test('keeps the remaining mishearings at once, filters, and is approved', async ({ page }) => {
     const posted = await withDraft(page);
     const view = page.getByRole('region', { name: 'New glossary' });
