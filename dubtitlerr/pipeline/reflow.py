@@ -443,8 +443,13 @@ def _break_score(left: str, right: str) -> float:
     return score
 
 
-def wrap_balance(text: str) -> str:
-    """Wrap ``text`` to <=MAX_LINES lines of <=MAX_LINE chars.
+WORTH_BREAKING = -100.0  # below this every break splits words that belong together, or leaves one word on the first line
+
+
+def wrap_balance(text: str, over: int = MAX_LINE) -> str:
+    """Wrap ``text`` to <=MAX_LINES lines of <=MAX_LINE chars. Text of ``over`` chars or fewer stays on one line.
+
+    Text that fits on one line is only broken where the break reads well.
 
     Picks the highest-scoring legal split (see :func:`_break_score`) rather than the
     most balanced one. Falls back to the split that minimises the longest line when no
@@ -452,7 +457,7 @@ def wrap_balance(text: str) -> str:
     split on.
     """
     text = text.strip()
-    if len(text) <= MAX_LINE:
+    if len(text) <= over:
         return text
     words = text.split()
     best = None  # (score, -index, text) for a split where both lines fit
@@ -468,6 +473,8 @@ def wrap_balance(text: str) -> str:
             candidate = (_break_score(l1, l2), -i, l1 + "\n" + l2)
             if best is None or candidate[:2] > best[:2]:
                 best = candidate
+    if best and len(text) <= MAX_LINE and best[0] < WORTH_BREAKING:
+        return text
     if best:
         return best[2]
     return fallback_text if fallback_text is not None else text
