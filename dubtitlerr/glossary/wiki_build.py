@@ -793,8 +793,12 @@ def draft_path(gloss_path: str) -> str:
 
 
 def wiki_doubt(entries: list[dict], show: str, api: str) -> dict:
-    """{} when the wiki knows the show, else {"better_wiki": api or None}: most of the names the subtitles use
-    are not on it, so it is likely a stub or another show's. A person decides; the wiki is not switched here."""
+    """{} when the wiki knows the show, else {"better_wiki": api or None}: it has none of the show's main
+    characters, or, when those are not known, most of the names the subtitles use are not on it. It is likely
+    a stub or another show's. A person decides; the wiki is not switched here, since a saved choice may be theirs."""
+    there = wiki_discover.has_cast(api, wiki_discover.main_cast(show))
+    if there is not None:
+        return {} if there else {"better_wiki": wiki_discover.fallback(show)}
     used: collections.Counter = collections.Counter()
     for e in entries:
         used[e["kind"] == UNDECIDED] += e["used"]

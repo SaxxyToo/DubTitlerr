@@ -3,6 +3,7 @@
 import gzip
 import json
 import os
+import urllib.error
 import urllib.parse
 
 import pytest
@@ -202,3 +203,101 @@ def test_find_is_admin_only(tmp_path, monkeypatch, net):
     headers = {"Cookie": f"dubtitlerr_session={review_auth.sessions().create('alice', False)}", "X-DubTitlerr-Request": "1"}
     status, payload, _ = rs.route_full("POST", "/api/glossary/wiki-find", {"show": "x"}, None, headers=headers)
     assert (status, payload) == (403, {"error": "admin only"}) and not net.asked
+
+
+# --- the cast proves the wiki (#646) ------------------------------------------------------------
+
+CAST = ("Mira Tolle", "Oren Vash", "Pell Dane", "Suri Kaan")
+
+
+def _http(code):
+    return urllib.error.HTTPError("https://x", code, "no", {}, None)
+
+
+@pytest.fixture
+def cast(monkeypatch, tmp_path):
+    """Fandom with ``wikis``: {subdomain: (articles, [page titles]) or an error}, and AniList knowing the cast."""
+    monkeypatch.setattr(gv, "CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(wd, "ADDRESS_PAUSE", 0)
+    monkeypatch.setattr(wd, "_known", lambda title: (CAST, ("Hoshi no Minato",)))
+    monkeypatch.setattr(wd, "anidb_titles", lambda title: [])
+    monkeypatch.setattr(wd, "wikidata", lambda title, known=(): ([], []))
+
+    class Net:
+        wikis: dict = {}
+        asked: list = []
+
+    n = Net()
+    n.wikis, n.asked = {}, []
+
+    def fake(url):
+        sub = urllib.parse.urlsplit(url).hostname.split(".")[0]
+        n.asked.append(sub)
+        found = n.wikis.get(sub, _http(404))
+        if isinstance(found, Exception):
+            raise found
+        articles, pages = found
+        asked = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["titles"][0].split("|")
+        return {
+            "query": {
+                "general": {"sitename": sub, "base": f"https://{sub}.fandom.com/wiki/Main"},
+                "statistics": {"articles": articles},
+                "pages": {str(i): {"title": t} if t in pages else {"title": t, "missing": ""} for i, t in enumerate(asked)},
+            }
+        }
+
+    monkeypatch.setattr(gv, "_http_json", fake)
+    return n
+
+
+def test_a_large_wiki_with_the_right_name_and_none_of_the_cast_is_refused(cast):
+    cast.wikis["starsharbor"] = (9000, ["Harbor", "Star"])
+    cast.wikis["hoshi-no-minato"] = (300, ["Mira Tolle", "Vash Oren"])  # one name the other way round
+    assert gv.resolve_wiki("Stars Harbor") == "https://hoshi-no-minato.fandom.com/api.php"
+
+
+def test_one_character_is_no_proof(cast):
+    cast.wikis["starsharbor"] = (9000, ["Mira Tolle"])
+    assert gv.resolve_wiki("Stars Harbor") is None
+
+
+def test_a_nearly_empty_second_wiki_loses_to_the_full_one(cast):
+    cast.wikis["starsharbor"] = (60, list(CAST))
+    cast.wikis["hoshi-no-minato"] = (900, list(CAST))
+    assert gv.resolve_wiki("Stars Harbor") == "https://hoshi-no-minato.fandom.com/api.php"
+
+
+def test_a_full_wiki_ends_the_search(cast):
+    cast.wikis["starsharbor"] = (900, list(CAST))
+    gv.resolve_wiki("Stars Harbor")
+    assert cast.asked == ["starsharbor"]
+
+
+def test_a_show_without_a_wiki_is_not_looked_up_again_for_a_week(cast, monkeypatch):
+    assert gv.resolve_wiki("Stars Harbor") is None and cast.asked
+    cast.asked.clear()
+    assert gv.resolve_wiki("Stars Harbor") is None and not cast.asked
+    now = wd.time.time()
+    monkeypatch.setattr(wd.time, "time", lambda: now + wd.NONE_TTL + 1)
+    gv.resolve_wiki("Stars Harbor")
+    assert cast.asked
+
+
+@pytest.mark.parametrize("error", [_http(429), _http(503), TimeoutError()])
+def test_a_busy_host_is_left_alone_and_is_not_no_wiki(cast, error):
+    cast.wikis["starsharbor"] = error
+    assert gv.resolve_wiki("Stars Harbor") is None
+    assert cast.asked == ["starsharbor"], "no further request"
+    cast.wikis["starsharbor"] = (900, list(CAST))
+    assert gv.resolve_wiki("Stars Harbor") == "https://starsharbor.fandom.com/api.php"
+
+
+def test_a_saved_wiki_is_never_replaced(cast):
+    cast.wikis["stars"] = (900, [])
+    assert gv.resolve_wiki("Stars Harbor", "https://stars.fandom.com") == "https://stars.fandom.com/api.php" and not cast.asked
+    assert wd.has_cast("https://stars.fandom.com/api.php", CAST) is False
+
+
+def test_without_the_cast_one_word_of_the_title_is_not_enough(net):
+    net.wikis["harbor"] = _site("harbor", "Harbor Wiki", 900)
+    assert gv.resolve_wiki("Stars Harbor") is None

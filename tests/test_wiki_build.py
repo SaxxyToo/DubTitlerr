@@ -580,3 +580,15 @@ def test_a_mishearing_is_listed_as_the_transcript_writes_it(word):
     assert [m["heard"] for m in named(build({name: page("character")}, [subs]))[name]["misheard_as"]] == [word]
     out = named(wiki_build.build_heard({name: page("character")}, wiki_build.spoken([heard(*[f"I saw {word} today."] * 5)])))
     assert [m["heard"] for m in out[name]["misheard_as"]] == [word]
+
+
+def test_a_saved_wiki_without_the_shows_cast_is_reported_not_switched(show, monkeypatch):
+    """#646: Monster was saved with a wiki about monsters. The saved choice may be a person's, so it stays."""
+    gloss, media, _read, _season = show
+    monkeypatch.setattr(wiki_build.wiki_discover, "main_cast", lambda title: ("Korrin Vale", "Tolly Marsh"))
+    monkeypatch.setattr(wiki_build.wiki_discover, "has_cast", lambda api, cast: False)
+    monkeypatch.setattr(wiki_build.wiki_discover, "fallback", lambda title: "https://y/api.php")
+    report = wiki_build.run(gloss, media)
+    assert report["better_wiki"] == "https://y/api.php" and report["wiki"] == "https://x/api.php"
+    monkeypatch.setattr(wiki_build.wiki_discover, "has_cast", lambda api, cast: True)
+    assert "better_wiki" not in wiki_build.run(gloss, media)
