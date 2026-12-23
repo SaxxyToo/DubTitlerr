@@ -173,7 +173,7 @@ def drop_reason(card: dict, rec=None, clear: bool = False) -> str | None:
     captions no song lyrics at all and so cannot be helped by the signs-track song-span
     drop: it removes 10 of the 15 hallucinated OP cards and touches no dialogue."""
     text = card.get("text", "")
-    hit = bool(BLOCKLIST.search(text))
+    hit = bool(BLOCKLIST.search(" ".join(text.split())))  # a phrase may be wrapped over two lines
     _tick(rec, "blocklist", hit)
     if hit:
         return "blocklist"

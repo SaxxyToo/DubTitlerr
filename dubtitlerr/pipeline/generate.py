@@ -73,7 +73,6 @@ from dubtitlerr.core.common import (
 )
 from dubtitlerr.glossary import anilist_titles, glossary
 from dubtitlerr.pipeline import (
-    boilerplate,
     budget,
     hallucination,
     names_prompt,
@@ -713,15 +712,11 @@ def _text_stages(stem, words, segments, audio_duration, rec):
     words, stuck = hallucination.collapse_phrase_loops(words, rec=rec)
     for r in stuck:
         log(f"  phrase loop cut at {float(r['start'] or 0.0):.3f}s: {r['repeats']}x {r['phrase']!r} -> kept once")
-    # Silence-anchored decomposition (spec A-D): measured dub-audio silence is the
-    # authority on where pauses are. One hook, two inputs: the regions go to
-    # reflow's gap policy (C) and through the pre-reflow normalization ((B)
-    # over-long-segment decomposition + (D) onset snap). Both run on the words as
-    # stored -- after the word-span sanitize step when that lands first in this
-    # call path -- and never touch the words.json artifact itself, so a text-tier
-    # replay re-derives exactly these cards without the GPU.
+    # Measured dub-audio silence is the authority on where pauses are: a word that starts inside one is
+    # moved to its end, and reflow's gap policy gets the regions. The stored words are never touched, so
+    # a text-tier replay re-derives exactly these cards without the GPU.
     regions = silence_regions(stem)
-    words, segments = silence.normalize(words, segments, regions)
+    words = silence.snap_onsets(words, regions)
     speakers = speaker_cues.for_episode(_video_for(stem), words)
     if speakers:
         log(f"  {len(speakers)} speaker change(s) read from the file's subtitles")
@@ -754,19 +749,9 @@ def _text_stages(stem, words, segments, audio_duration, rec):
             f"{r['repeats']}x{r['period']}-char run -> {r['after']!r} ({len(r['before'])} chars)"
         )
     rec.count("token_runs_reduced", len(token_runs))
-    # Arm #5: unique non-dialogue boilerplate/credit text, which no repetition arm can see.
-    # Position, not text, is the safety property: only a LEADING or TRAILING run is
-    # removed; a mid-file match is counted and audited and stays. Runs are computed on the
-    # pre-drop list, so their indices line up with `loops` above.
-    boiler_drops, boiler_audits = boilerplate.drop_indices(cards, rec=rec)
-    for a in boiler_audits:
-        if a["dropped"]:
-            log(f"  boilerplate {a['run']} cue dropped at {float(a['start'] or 0.0):.3f}s: {a['text']!r}")
-        else:
-            log(f"  boilerplate mid-file cue KEPT at {float(a['start'] or 0.0):.3f}s: {a['text']!r}")
     for idx, c in enumerate(cards):
-        # repeat-loop / boilerplate / blocklist / repetition -> drop
-        if idx in boiler_drops or idx in loops or hallucination.drop_reason(c, rec=rec, clear=clear[idx]):
+        # repeat-loop / blocklist / repetition -> drop
+        if idx in loops or hallucination.drop_reason(c, rec=rec, clear=clear[idx]):
             dropped += 1
             continue
         kc = dict(c)
@@ -852,7 +837,6 @@ def _text_stages(stem, words, segments, audio_duration, rec):
     collapsed_n = len(kept) - len(collapsed)
     log(
         f"  cards={len(rows)} name-fixes={fixes} dropped-hallucination={dropped} "
-        f"dropped-boilerplate={len(boiler_drops)} "
         f"dropped-ghost-spans={rec.counters['dropped_ghost_span']} "
         f"clamped-ghost-spans={rec.counters['clamped_ghost_span']} "
         f"collapsed={collapsed_n} token-runs={len(token_runs)} flagged={flagged} low-conf={low} "
@@ -864,7 +848,6 @@ def _text_stages(stem, words, segments, audio_duration, rec):
         {
             "cards_written": len(rows),
             "dropped_hallucination": dropped,
-            "dropped_boilerplate": len(boiler_drops),
             "collapsed_runs": collapsed_n,
             "token_runs_reduced": len(token_runs),
             "flagged": flagged,
@@ -1015,7 +998,7 @@ def _video_for(stem):
 
 def silence_regions(stem):
     """Measured silence regions for this episode's dub stream, on the words' timeline
-    (silence-anchored decomposition). Measured once per source
+    (the onset snap and reflow's gap policy). Measured once per source
     file and cached in the store (``silence`` artifact, fingerprint-keyed); any probe,
     decode or missing-file failure degrades to [] -- no measured silence is exactly
     the pre-feature gap behavior, never a failed episode.
@@ -1747,7 +1730,6 @@ def build_lastrun(show, elapsed_s, episodes_total, transcribed, totals, census, 
         "episodes_transcribed": transcribed,
         "cards_written": totals["cards_written"],
         "dropped_hallucination": totals["dropped_hallucination"],
-        "dropped_boilerplate": totals.get("dropped_boilerplate", 0),
         "collapsed_runs": totals["collapsed_runs"],
         "token_runs_reduced": totals["token_runs_reduced"],
         "flagged": totals["flagged"],
