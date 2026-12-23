@@ -712,3 +712,29 @@ answer: their shows would get no subtitles at all.
 
 On 60 episodes of 11 shows, with nothing answered, names right after the name step went from 84.0% with the earlier
 glossaries to 85.4%, and wrong names from 228 to 200. The earlier glossaries' own fixes, added to it, made both worse.
+
+---
+
+## 13. Where a subtitle ends is learned from official dub captions
+
+**Accepted 2026-12-23 (#650).** The code is `dubtitlerr/pipeline/breaks.py`, used by `presentation.py`; the weights are in
+`data/break_weights.json`.
+
+Hand-made rules joined and split cards before: continue a sentence, join a short card, cut an over-long one. Each was
+checked against official captions but not derived from them. Now every place between two words gets a score from the pause,
+the punctuation, the lengths on both sides and the words around it, and the best layout within the limits of a card wins.
+The weights are fitted on what official dub captions did in 128,000 such places. It is a weighted sum of 46 readable
+facts: no language model, no graphics card, the same result every time.
+
+### Why it is safe
+
+- **Tested on shows it had not seen.** Each of 11 shows was laid out with weights fitted on the other ten. Break places
+  right (F1) went from 83.6 to 86.5, and starts, ends, one-word cards and two speakers without dashes improved too.
+- **Words never change.** The check that refuses a rebuild with other words is still there.
+- **The limits are not learned.** 42 characters a line, two lines, and a dash for each known speaker hold always.
+
+### What it costs
+
+"Official" is not one style. Netflix puts two sentences on one card more often and seldom cuts a sentence; Crunchyroll and
+the discs do the reverse. The weights are a blend. Only two Netflix dubs were at hand, and weights from one of them did
+worse on the other than the blend did.

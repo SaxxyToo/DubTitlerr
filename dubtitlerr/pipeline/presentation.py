@@ -13,18 +13,11 @@ whatever the words looked like, and ``repair`` edited text one card at a time.
 This module is that owner. It takes the cards a file already shows and the
 episode's own ``.dubtitles.words.json`` timeline, and rebuilds the presentation:
 
-  * **Sentence units.** Adjacent cards that continue one sentence are joined
-    (the previous card has no terminal mark and the next starts lowercase, or
-    the two are literally adjacent words, or the previous card is a 1-2 word
-    runt). A unit is split only where its TEXT cannot be one card (the 84-char
-    target / 88-char gate ceiling); the cut lands on a sentence end, else a
-    clause mark, else the most balanced word boundary -- never at the largest
-    pause, which is what cut `'Gotta say,'` off. A slow or long SPAN is not a
-    reason to split: the display is clamped to `MAX_DISPLAY` and the rest of
-    that speech is left untracked, because `'It'` + `'hurts...'` is a fragment.
-  * **Orphans.** A card of one or two words that does not end a sentence is
-    absorbed into the sentence it belongs to. A complete one-word line
-    (`'Yes.'`) stays a card: it is a line, not a fragment.
+  * **Which words share a card.** Every place between two words is scored by how
+    official dub captions treat places like it (:mod:`breaks`, weights in
+    ``data/break_weights.json``), and the best layout within the limits of a card
+    wins (#650). One step joins and splits: a short `'Wait.'` goes with the line
+    after it, a long sentence is cut at its comma.
   * **Timing from word timestamps.** The word list's durations are used, but not
     trusted blindly: a word stretched past ``STRETCH_WORD_MAX`` (whisper's DTW
     pins a segment's first word to the segment start and lets one token swallow
@@ -91,7 +84,7 @@ import time
 
 from dubtitlerr.core import names, song_spans
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write
-from dubtitlerr.pipeline import dialogue_style, mechanics, reflow, speaker_cues
+from dubtitlerr.pipeline import breaks, dialogue_style, mechanics, reflow, speaker_cues
 
 # --- the display profile ------------------------------------------------------------
 # The reflow profile is the TARGET; publish_gate's looser numbers (88 chars, 46-char
@@ -134,15 +127,7 @@ EARLY = 0.10
 # A card longer than this goes on two lines although it fits on one. Official dub captions break 61% of
 # their cards of 30-35 characters and 89% of 36-41 (#650).
 ONE_LINE_MAX = 32
-MERGE_PAUSE = reflow.GAP_MAX  # 0.5 s -- never join cards across a real pause
-MAX_UNIT_SPAN = 21.0  # a "sentence" longer than this is several utterances
-ORPHAN_WORDS = 2  # a 1-2 word card that does not end a sentence is a fragment
 STRETCH_WORD_MAX = 1.5  # a single word claiming longer than this is a DTW artifact
-# Below this many visible characters per second the WORD TIMES are not describing the
-# speech: a segment that claims 20 seconds for six words is a song/chant or a broken
-# DTW, and cutting inside it on word boundaries produces one-word cards. Such a span is
-# laid out by BALANCED word count instead, which keeps every card readable.
-MIN_TRUST_CPS = 4.0
 MAX_RECORDS = 200  # audit detail cap per episode (counters are never capped)
 
 # Speaker turns (P30). A dash is a MARK, never a word -- see content_tokens().
@@ -151,7 +136,6 @@ ANY_DASH = re.compile(r"^[-\u2010-\u2015\s]+(?=\S)")
 TURN_LINE_MAX = MAX_LINE - len(TURN_PREFIX)  # 40: a turn line must fit ONE display line
 
 SENT_END = ".!?…"
-CLAUSE = ",;:"
 _TRAILING_QUOTES = "\"'”’)]}*"
 _TURN_LINE = re.compile(r"^\s*-\s+")
 
@@ -213,20 +197,6 @@ def is_terminal(text: str) -> bool:
     while t and t[-1] in _TRAILING_QUOTES:
         t = t[:-1].rstrip()
     return bool(t) and t[-1] in SENT_END
-
-
-def _ends_clause(text: str) -> bool:
-    t = flatten(text)
-    while t and t[-1] in _TRAILING_QUOTES:
-        t = t[:-1].rstrip()
-    return bool(t) and t[-1] in CLAUSE
-
-
-def _first_letter(text: str) -> str:
-    for ch in flatten(text):
-        if ch.isalpha():
-            return ch
-    return ""
 
 
 def _wrappable(text: str) -> bool:
@@ -473,180 +443,83 @@ def order_speech(
     return out
 
 
-# --- unit assembly ------------------------------------------------------------------
-
-
-def _continues(prev: dict, nxt: dict, prev_rng, nxt_rng, speech_gap: float) -> bool:
-    """True when ``nxt`` continues the sentence ``prev`` started.
-
-    Only signals that cannot be a new sentence are accepted: the previous card has no
-    terminal mark AND one of
-
-      * the next card begins in lowercase -- it cannot start a sentence;
-      * the two cards hold literally adjacent word indices -- one utterance cut in
-        half by the segmenter (`'Handler 1 to'` / `'Undertaker.'`);
-      * the previous card is a 1-2 word runt -- a fragment by construction, and
-        absorbing it is the point (`'As'` / `'anyone out'`). A runt is joined when the
-        two DISPLAY cards are back-to-back even if the word times claim a pause
-        between them: those timings are exactly what produced the seven-second
-        `'As'`, so they are not evidence against a visible fragment.
-
-    A card that ends a sentence never absorbs the next one, so `'Yes.'` + `'No.'`
-    stay two cards however close together they are.
-    """
-    if is_terminal(prev.get("text", "")):
-        return False
-    if len(tokens(prev.get("text", ""))) <= ORPHAN_WORDS:
-        # Either evidence of continuity will do: the cards are back-to-back on screen,
-        # or their words are contiguous in the audio. The broken sidecar and the broken
-        # DTW each lie in one of those two ways, never in both.
-        return min(nxt["start"] - prev["end"], speech_gap) <= MERGE_PAUSE + reflow.EPS
-    if speech_gap > MERGE_PAUSE + reflow.EPS:
-        return False
-    if _first_letter(nxt.get("text", "")).islower():
-        return True
-    return prev_rng is not None and nxt_rng is not None and nxt_rng[0] - prev_rng[1] <= 1
+# --- layout: which words share a card --------------------------------------------------
 
 
 def _join_text(parts: list[str]) -> str:
     return " ".join(p for p in (flatten(x) for x in parts) if p)
 
 
-def _join_short(prev: dict, nxt: dict, prev_speech: tuple[float, float], nxt_speech: tuple[float, float], gap: float) -> bool:
-    """Join two BACK-TO-BACK cards when at least one cannot be read on its own.
+def _spread(toks: list[str], start: float, end: float) -> list[tuple[float, float]]:
+    """Times for words that have none of their own: the span, shared out by length."""
+    total = sum(len(t) + 1 for t in toks)
+    out, t = [], start
+    for tok in toks:
+        step = max(end - start, 0.0) * (len(tok) + 1) / total
+        out.append((t, t + step))
+        t += step
+    return out
 
-    A card spoken for less than ``MIN_DISPLAY`` whose successor starts on the next
-    frame cannot be held on screen long enough to read: the two are one visual beat.
-    This is the churn rule -- it is the only path that joins across a terminal mark,
-    and only when the pair is literally contiguous (< ``MIN_GAP`` apart) and the
-    merged card still fits the display budget.
+
+def _timed_tokens(card: dict, rng: tuple[int, int] | None, words: list[dict] | None) -> list[dict]:
+    """The card's words as ``{text, start, end, turn, held}``.
+
+    ``held``: the word's time is a guess, so the card is not cut before it unless it must be. A repair can
+    change the number of words, so a word without a partner in the transcript takes its share of the time
+    between its neighbours.
     """
-    if gap >= MIN_GAP - reflow.EPS:
-        return False
-    if prev_speech[1] - prev_speech[0] >= MIN_DISPLAY and nxt_speech[1] - nxt_speech[0] >= MIN_DISPLAY:
-        return False
-    merged = _join_text([prev["text"], nxt["text"]])
-    span = nxt_speech[1] - prev_speech[0]
-    return len(merged) <= MAX_CHARS and span <= MAX_DISPLAY and _wrappable(merged)
+    toks = tokens(card["text"])
+    if words is None or rng is None:
+        times = _spread(toks, card["speech_start"], card["speech_end"])
+        return [{"text": t, "start": a, "end": b, "turn": False, "held": k > 0} for k, (t, (a, b)) in enumerate(zip(toks, times))]
+    run = words[rng[0] : rng[1] + 1]
+    if len(run) == len(toks):
+        return [
+            {"text": t, "start": w["start"], "end": w["end"], "turn": bool(w.get("turn")), "held": False}
+            for t, w in zip(toks, run)
+        ]
+    own: list[dict | None] = [None] * len(toks)
+    matcher = difflib.SequenceMatcher(None, [_norm(t) for t in toks], [_norm(w.get("text", "")) for w in run], autojunk=False)
+    for a, b, size in matcher.get_matching_blocks():
+        for k in range(size):
+            own[a + k] = run[b + k]
+    out: list[dict] = []
+    k = 0
+    while k < len(toks):
+        w = own[k]
+        if w is not None:
+            out.append({"text": toks[k], "start": w["start"], "end": w["end"], "turn": bool(w.get("turn")), "held": False})
+            k += 1
+            continue
+        z = k
+        while z < len(toks) and own[z] is None:
+            z += 1
+        nxt = own[z] if z < len(toks) else None
+        lo = out[-1]["end"] if out else run[0]["start"]
+        hi = nxt["start"] if nxt is not None else run[-1]["end"]
+        for tok, (a, b) in zip(toks[k:z], _spread(toks[k:z], lo, max(lo, hi))):
+            out.append({"text": tok, "start": a, "end": b, "turn": False, "held": False})
+        k = z
+    # a speaker change on a word the repair replaced belongs to the word now said at that moment
+    for w in run:
+        if w.get("turn") and not any(t["turn"] and t["start"] == w["start"] for t in out):
+            next((t for t in out if t["start"] >= w["start"] - reflow.EPS), out[-1])["turn"] = True
+    return out
 
 
-# --- layout: one unit -> 1..n display cards -----------------------------------------
+def _lay_out(run: list[dict]) -> list[list[dict]]:
+    """Cut a run of words into cards at the places :mod:`breaks` scores best."""
 
+    def fits(i: int, j: int) -> bool:
+        text = " ".join(t["text"] for t in run[i:j])
+        turns = [k for k in range(i + 1, j) if run[k]["turn"]]
+        if turns:  # two speakers share a card only where each gets a line with a dash
+            sides = (" ".join(t["text"] for t in run[i : turns[0]]), " ".join(t["text"] for t in run[turns[0] : j]))
+            return len(turns) == 1 and max(map(len, sides)) <= TURN_LINE_MAX
+        return len(text) <= MAX_LINE or _wrappable(text)
 
-def _cut_score(toks: list[str], k: int) -> tuple:
-    """Rank a cut before ``toks[k]``: sentence end, then clause mark, then balance.
-
-    The old overflow splitter cut at the LARGEST PAUSE, which is what turned one
-    sentence into `'Gotta say,'` plus the rest: the 0.47 s breath after a comma is the
-    biggest gap in the card and it sits eleven characters in. Balance is measured on
-    characters, with a penalty for a half under three words so a stub is never chosen.
-    """
-    left, right = " ".join(toks[:k]), " ".join(toks[k:])
-    prev = toks[k - 1].rstrip()
-    rank = 0 if prev.endswith(tuple(SENT_END)) else (1 if prev.endswith(tuple(CLAUSE)) else 2)
-    stub = 60 if min(k, len(toks) - k) < 3 else 0
-    return (rank, stub, abs(len(left) - len(right)), k)
-
-
-def _split_text(
-    text: str, speech: tuple[float, float], word_run: list[dict] | None
-) -> list[tuple[str, tuple[float, float], list[dict] | None]]:
-    """Break one unit's text into display cards, recursively, at ranked cuts.
-
-    ``word_run`` (the unit's own words, in order) lets a cut land on a real audio
-    boundary; a unit whose tokens and words do not line up 1:1 falls back to dividing
-    the span by character share. A piece that already fits the display budget is
-    returned as-is -- the recursion stops there, which is what keeps a sentence from
-    being shredded into one card per word.
-    """
-    toks = tokens(text)
-    dur = speech[1] - speech[0]
-    if len(toks) < 2:
-        return [(text, speech, word_run)]
-    if len(text) <= MAX_CHARS and _wrappable(text):
-        # The text fits ONE card. A long or slow span is not a reason to cut a
-        # sentence in half: the display is clamped to MAX_DISPLAY, so a slow line
-        # shows what it can and leaves the rest of its speech untracked rather than
-        # shipping `'It'` / `'hurts...'` or `'Handler One'` / `'to'` / `'all'`.
-        return [(text, speech, word_run)]
-    # A span too slow to be real speech gets balanced word counts, not word-time cuts:
-    # its own timestamps would carve single words onto the screen for seconds each.
-    balanced_only = dur > 0 and reflow.card_cps(text, dur) < MIN_TRUST_CPS
-    aligned = word_run is not None and len(word_run) == len(toks)
-    min_half = 3 if len(toks) >= 8 else (2 if len(toks) >= 3 else 1)
-    if balanced_only:
-        k = min_half + (len(toks) - 2 * min_half) // 2
-        k = max(min_half, min(k, len(toks) - min_half))
-        left, right = " ".join(toks[:k]), " ".join(toks[k:])
-        share = len(left) / (len(left) + len(right))
-        mid = speech[0] + dur * share
-        lr = word_run[:k] if aligned else None
-        rr = word_run[k:] if aligned else None
-        return _split_text(left, (speech[0], mid), lr) + _split_text(right, (mid, speech[1]), rr)
-    for k in sorted(range(1, len(toks)), key=lambda k: _cut_score(toks, k)):
-        if min(k, len(toks) - k) < min_half:
-            continue  # a cut that leaves a stub is never preferred
-        left, right = " ".join(toks[:k]), " ".join(toks[k:])
-        share = len(left) / (len(left) + len(right))
-        candidates = []
-        if aligned:
-            candidates.append(word_run[k - 1]["end"] - speech[0])  # type: ignore[index]
-        candidates.append(dur * share)
-        for d1 in candidates:
-            d2 = dur - d1
-            if d1 < MIN_GAP or d2 < MIN_GAP:
-                continue
-            if _hard_faults(left, d1) or _hard_faults(right, d2):
-                continue
-            mid = speech[0] + d1
-            lr = word_run[:k] if aligned else None
-            rr = word_run[k:] if aligned else None
-            return [(left, (speech[0], mid), lr)] + _split_text(right, (mid, speech[1]), rr)
-    # No cut satisfies the display budget: split at the word midpoint and let both
-    # halves recurse (a leaf that still does not fit is caught by _unit_cards, which
-    # fails closed to the original cards). The fallback divides the span by character
-    # share -- cut times from the word stream were already tried and rejected above.
-    k = len(toks) // 2
-    left, right = " ".join(toks[:k]), " ".join(toks[k:])
-    share = len(left) / (len(left) + len(right))
-    mid = speech[0] + dur * share
-    lr = word_run[:k] if aligned else None
-    rr = word_run[k:] if aligned else None
-    return _split_text(left, (speech[0], mid), lr) + _split_text(right, (mid, speech[1]), rr)
-
-
-def _unit_cards(unit: list[dict], ranges: list[tuple[int, int] | None], words: list[dict] | None) -> tuple[list[dict], dict]:
-    """Display cards for one sentence unit, plus this unit's contribution to the audit."""
-    info = {"splits": 0, "clause_splits": 0, "refused": False}
-    if len(unit) == 1 and unit[0].get("sourced_turn"):
-        # A sourced track's own attribution is a deliverable, not a guess: the card is
-        # kept verbatim (both lines, both markers) and never merged, split or wrapped.
-        c = unit[0]
-        s0, e0 = _speech(c, ranges[0], words)
-        return [{"text": c["text"], "speech_start": s0, "speech_end": e0, "verbatim": True}], info
-    text = _join_text([c["text"] for c in unit])
-    speech = (_speech(unit[0], ranges[0], words)[0], _speech(unit[-1], ranges[-1], words)[1])
-    run = None
-    if words is not None and ranges[0] is not None and ranges[-1] is not None:
-        run = words[ranges[0][0] : ranges[-1][1] + 1]
-    # A unit splits when its TEXT cannot be displayed as one card. A long speech span
-    # is handled by clamping the display (see _time_cards), never by cutting the
-    # sentence: `'It'` + `'hurts...'` was the old span rule, and it is a fragment.
-    needs_split = len(text) > MAX_CHARS or not _wrappable(text)
-    pieces = _split_text(text, speech, run) if needs_split else [(text, speech, run)]
-    cards = []
-    for piece, pspeech, prun in pieces:
-        # A piece past the hard ceiling is the one fault this stage cannot repair
-        # without changing words: fail closed to the original cards. Duration is not
-        # checked here -- the display is clamped below MAX_DISPLAY, under the gate's.
-        if _hard_faults(piece):
-            info["refused"] = True
-            return [dict(c) for c in unit], info
-        cards.append({"text": piece, "speech_start": pspeech[0], "speech_end": pspeech[1], "_run": prun})
-    if len(cards) > 1:
-        info["splits"] = len(cards) - 1
-        info["clause_splits"] = sum(1 for c in cards[:-1] if _ends_clause(c["text"]))
-    return cards, info
+    cards = breaks.choose([t["text"] for t in run], [(t["start"], t["end"]) for t in run], fits, [t["held"] for t in run])
+    return [run[i:j] for i, j in cards]
 
 
 # --- timing -------------------------------------------------------------------------
@@ -989,11 +862,8 @@ def restructure(
     report = {
         "cards_before": len(cards),
         "cards_after": 0,
-        "fragments_merged": 0,
-        "orphans_merged": 0,
-        "churn_merges": 0,
-        "structural_splits": 0,
-        "clause_splits": 0,
+        "cards_joined": 0,
+        "cards_split": 0,
         "min_duration_clamps": 0,
         "churn_clamps": 0,
         "lead_clamps": 0,
@@ -1005,7 +875,7 @@ def restructure(
         "fast_held": 0,
         "led_early": 0,
         "unmapped_cards": 0,
-        "refused_units": 0,
+        "refused_cards": 0,
         "stretched_segments": 0,
         "stretched_words": 0,
         "turn_dashes": 0,
@@ -1043,79 +913,57 @@ def restructure(
 
     before_tokens = [t for c in norm for t in content_tokens(c["text"])]
 
-    # --- assemble sentence units ---
-    units: list[tuple[list[dict], list]] = []
-    cur, cur_ranges = [norm[0]], [ranges[0]]
-    for i in range(1, len(norm)):
-        prev, nxt = norm[i - 1], norm[i]
-        prev_speech = _speech(prev, ranges[i - 1], repaired)
-        nxt_speech = _speech(nxt, ranges[i], repaired)
-        gap = nxt_speech[0] - prev_speech[1]
-        unit_start = _speech(cur[0], cur_ranges[0], repaired)[0]
-        # An unmapped card is a BARRIER when a word list is available: nothing joins
-        # across it, because nothing can prove the two sides are one utterance. The one
-        # exception is a REPEATED-RUN fragment (`'Nooooooo…'` broken across two cards by
-        # a line break): the repetition itself proves one vocalisation, so the unit is
-        # joined on display evidence and timed from its cue bounds.
-        usable = repaired is None or (ranges[i - 1] is not None and ranges[i] is not None)
-        runt_bridge = (
-            not usable
-            and not prev.get("sourced_turn")
-            and not nxt.get("sourced_turn")
-            and _repeat_run(prev["text"])
-            and nxt["start"] - prev["end"] <= MERGE_PAUSE + reflow.EPS
-            and len(_join_text([prev["text"], nxt["text"]])) <= MAX_CHARS
-        )
-        # A caption speaker change (#360) joins only where it can still be dashed.
-        if usable and repaired is not None and cur_ranges[0] is not None:
-            turn_ok = reflow.turn_merge_ok(repaired[cur_ranges[0][0] : ranges[i][0]], repaired[ranges[i][0] : ranges[i][1] + 1])
-        else:
-            turn_ok = True
-        same_unit = (
-            turn_ok
-            and nxt_speech[1] - unit_start <= MAX_UNIT_SPAN
-            and (
-                (
-                    usable
-                    and not prev.get("sourced_turn")
-                    and not nxt.get("sourced_turn")
-                    and (
-                        (not is_terminal(prev["text"]) and _continues(prev, nxt, ranges[i - 1], ranges[i], gap))
-                        or _join_short(prev, nxt, prev_speech, nxt_speech, gap)
-                    )
-                )
-                or runt_bridge
-            )
-        )
-        if same_unit:
-            cur.append(nxt)
-            cur_ranges.append(ranges[i])
-            report["fragments_merged"] += 1
-            if len(tokens(prev["text"])) <= ORPHAN_WORDS:
-                report["orphans_merged"] += 1
-            if gap < reflow.MIN_GAP:
-                report["churn_merges"] += 1
-        else:
-            units.append((cur, cur_ranges))
-            cur, cur_ranges = [nxt], [ranges[i]]
-    units.append((cur, cur_ranges))
-
-    # --- lay each unit out, then time the result ---
+    # --- runs of words with nothing uncertain between them, each cut into cards ---
     laid: list[dict] = []
-    records: list[dict] = []
-    for unit, uranges in units:
-        cards_out, info = _unit_cards(unit, uranges, repaired)
-        if info["refused"]:
-            report["refused_units"] += 1
-            for c, r in zip(unit, uranges):
-                s0, e0 = _speech(c, r, repaired)
-                laid.append({"text": flatten(c["text"]), "speech_start": s0, "speech_end": e0})
+    run: list[dict] = []
+    opens = set()  # the first word of every card that came in
+
+    def close() -> None:
+        for card in _lay_out(run) if run else []:
+            text = " ".join(t["text"] for t in card)
+            report["cards_split"] += id(card[0]) not in opens
+            report["cards_joined"] += sum(id(t) in opens for t in card[1:])
+            report["refused_cards"] += bool(_hard_faults(text))  # one word longer than a line; nothing to cut
+            laid.append({"text": text, "speech_start": card[0]["start"], "speech_end": card[-1]["end"], "_run": card})
+        run.clear()
+
+    i = 0
+    while i < len(norm):
+        c, rng = norm[i], ranges[i]
+        i += 1
+        if c.get("sourced_turn"):
+            # A sourced track's own attribution is a deliverable, not a guess: kept verbatim, both lines.
+            close()
+            s0, e0 = _speech(c, rng, repaired)
+            laid.append({"text": c["text"], "speech_start": s0, "speech_end": e0, "verbatim": True})
             continue
-        report["structural_splits"] += info["splits"]
-        report["clause_splits"] += info["clause_splits"]
-        if len(unit) > 1 or info["splits"]:
-            records.append({"merged": len(unit), "split": info["splits"], "text": _join_text([c["text"] for c in unit])[:160]})
-        laid.extend(cards_out)
+        # A card that matches no words is a barrier: nothing proves it belongs to its neighbours. The one
+        # exception is a scream (`'Nooooooo…'`) broken over two cards: the repetition proves one voice.
+        while (
+            i < len(norm)
+            and repaired is not None
+            and (rng is None or ranges[i] is None)
+            and not norm[i].get("sourced_turn")
+            and _repeat_run(c["text"])
+            and norm[i]["start"] - c["end"] <= reflow.GAP_MAX + reflow.EPS
+            and len(_join_text([c["text"], norm[i]["text"]])) <= MAX_CHARS
+        ):
+            nxt = norm[i]
+            s0, e0 = _speech(c, rng, repaired)[0], _speech(nxt, ranges[i], repaired)[1]
+            c = {**c, "end": nxt["end"], "text": _join_text([c["text"], nxt["text"]]), "speech_start": s0, "speech_end": e0}
+            rng = None
+            i += 1
+            report["cards_joined"] += 1
+        alone = repaired is not None and rng is None
+        if alone:
+            close()
+        words_of = _timed_tokens(c, rng, repaired)
+        if words_of:
+            opens.add(id(words_of[0]))
+            run.extend(words_of)
+        if alone:
+            close()
+    close()
 
     if repaired:
         laid, tstats = _time_cards(laid, audio_duration)
@@ -1144,7 +992,6 @@ def restructure(
         # The invariant is the owner's rule ("words never change"). A rebuild that
         # would break it is not a rebuild -- return the input, unchanged.
         report["words_preserved"] = False
-        report["refused_units"] += 1
         return [{"start": c["start"], "end": c["end"], "text": c["text"]} for c in norm], report
     # Punctuation-only, after the word-sequence guard: ellipsis/dash normalisation is a
     # presentation edit the owner explicitly allows, so it must not be mistaken for a
@@ -1153,7 +1000,7 @@ def restructure(
     apply_mechanics(laid, report)
     # Speaker turns after those: they rewrite a card as one line, which would put the second dash in mid-line.
     _apply_turns(laid, report)
-    records.extend(report.pop("turn_records", []))
+    records = report.pop("turn_records", [])
     apply_song_style(laid, report)
     out = [
         {
@@ -1708,8 +1555,7 @@ def main(argv=None) -> int:
     else:
         print(
             f"presentation: {report.get('outcome')} cards {report.get('cards_before')}->{report.get('cards_after')} "
-            f"merged={report.get('fragments_merged')} orphans={report.get('orphans_merged')} "
-            f"churn={report.get('churn_merges')} splits={report.get('structural_splits')} "
+            f"joined={report.get('cards_joined')} split={report.get('cards_split')} "
             f"min-dur-clamps={report.get('min_duration_clamps')}"
         )
         for f in report.get("fails", []):

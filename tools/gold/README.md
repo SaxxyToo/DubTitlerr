@@ -18,6 +18,18 @@ written beside the media. Set `WORDLIST_PATH` to the same word list the containe
 says them. The rule reads only the captions. Scores made before it are not comparable: score both
 runs again.
 
+## Fitting the subtitle breaks
+
+`fit_breaks.py` learns from the dub captions where one card ends and the next begins, and writes
+`data/break_weights.json`. It prints how often it is right on each show with weights fitted on the other shows
+only, so the number says what to expect on a new show. Run it again after a change to `breaks.facts`, or with
+more captions:
+
+```sh
+uv run --with numpy python tools/gold/fit_breaks.py --db COPY.db --candidates $GOLD_DIR/candidates.json \
+    --cache $GOLD_DIR/cache --write
+```
+
 ## The gold set in the repo
 
 `tools/gold/gold_set.json` is the gold set as a manifest: 257 episodes from 13 shows, each with
