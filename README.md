@@ -84,10 +84,10 @@ Pick your server. Each guide sets up the container and tries it on **one season*
      https://raw.githubusercontent.com/SaxxyToo/DubTitlerr/main/deploy/unraid/dubtitlerr.xml
    ```
 
-2. Go to **Docker > Add Container**, choose the **dubtitlerr** template, check the anime folder and the speech-to-text address, and press **Apply**.
+2. Go to **Docker > Add Container**, choose the **dubtitlerr** template, check the anime folder, and press **Apply**.
 3. Open the **WebUI** and follow [the first run](docs/wiki/Installation.md#first-run). DubTitlerr starts paused, so nothing happens until you press **Start**.
 
-The template and these guides need version 0.8.0 or later.
+The template and these guides need version 0.9.0 or later.
 
 ### Folders
 

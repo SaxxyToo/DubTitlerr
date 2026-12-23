@@ -2,7 +2,7 @@
 
 Set up the container on your server, then follow [the first run](#first-run), which is the same everywhere.
 
-**[Pick your image](#pick-your-image)** · **[Unraid](#unraid)** · **[TrueNAS](#truenas)** · **[Synology](#synology)** · **[Other Docker hosts](#other-docker-hosts)** · **[Updating from 0.7.3 or earlier](#updating-from-073-or-earlier)**
+**[Pick your image](#pick-your-image)** · **[Unraid](#unraid)** · **[TrueNAS](#truenas)** · **[Synology](#synology)** · **[Other Docker hosts](#other-docker-hosts)** · **[Updating from 0.8.0](#updating-from-080)** · **[Updating from 0.7.3 or earlier](#updating-from-073-or-earlier)**
 
 > This page is for version **0.9.0 and later**: 0.8.0 has no built-in speech-to-text. The Unraid template and the TrueNAS and Synology steps are
 > new and have not been tried on real servers yet. Please
@@ -291,6 +291,16 @@ folders too.
 
 `artifacts.db-wal` and `artifacts.db-shm` belong to `artifacts.db`. Stop the container before copying the
 folder, so the three match.
+
+---
+
+## Updating from 0.8.0
+
+Update the container as usual. **It keeps using the speech-to-text server and model you have now,** and finished episodes
+are not transcribed again.
+
+To use the built-in speech-to-text instead, [switch to it](How-To-Guides.md#choose-where-speech-to-text-runs) when it suits
+you: a new model transcribes your whole library again. With an NVIDIA card, change the image to `latest-gpu` first.
 
 ---
 
