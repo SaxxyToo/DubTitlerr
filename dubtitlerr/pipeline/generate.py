@@ -807,6 +807,10 @@ def _text_stages(stem, words, segments, audio_duration, rec):
         words, unsure = hallucination.drop_unsure_names(words, _name_words(gc.GLOSS))
         if unsure:
             log(f"  {unsure} piece(s) of only very unsure names left out")
+        # a phrase the transcriber got stuck on (#628): keep it once, before it becomes cards
+        words, stuck = hallucination.collapse_phrase_loops(words, rec=rec)
+        for r in stuck:
+            log(f"  phrase loop cut at {float(r['start'] or 0.0):.3f}s: {r['repeats']}x {r['phrase']!r} -> kept once")
         cut_list = scene_cuts(_video_for(stem))
         # Silence-anchored decomposition (spec A-D): measured dub-audio silence is the
         # authority on where pauses are. One hook, two inputs: the regions go to

@@ -568,6 +568,13 @@ offline sweep for already-delivered sidecars and the pipeline cannot disagree ab
 boilerplate is. A VAD speech check was considered and skipped: it is not wired into the
 text-tier stages, and whole-cue matching on unique phrases already keeps precision high.
 
+A phrase of 2 to 6 words that the transcriber repeats 10 or more times in a row is a loop too, but
+it is spread over many cards, so no rule that reads one card can see it. It is cut from the word
+list before cards are built, and the first repeat stays, because that one is often really said
+(#628). The limit was measured on 60 pilot episodes: real speech repeats such a phrase at most 7
+times, loops over speech ran 13 to 32 times. Cutting the words, not the cards, also stops the
+repeats from pushing the lines after them late.
+
 ### What it costs
 
 Harder, and accepted: a boilerplate variant not in the template list survives (conservative by
