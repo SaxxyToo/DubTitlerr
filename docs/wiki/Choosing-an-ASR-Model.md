@@ -344,6 +344,12 @@ What did not help: whisper.cpp's own voice detection (it cuts real lines), remov
 overlapping chunks, and the quiet-speech audio filter DubTitlerr used to apply. A 32 kbps mp3 upload cost
 WhisperX 1.7 points, so audio is now sent as FLAC.
 
+**The names are picked for each episode** (#636). The names, places and terms the episode's English
+subtitles say are sent, the most used ones last, and nothing they do not say. Without subtitles, the
+glossary's names are ranked by the wiki's page about the episode, then by how many wiki pages link to them.
+The episode's title goes to the show's wiki for that, and the answer is kept. Neither way depends on how much
+of the show is in the library.
+
 **It also makes names appear where nobody speaks.** WhisperX writes a name from the prompt over music
 or a grunt, and is very unsure of it. A piece that holds only show names, each under 15% sure, is left
 out before cards are made (#634): on 60 dubbed episodes that removed 125 name words the captions do not have

@@ -149,6 +149,7 @@ def load_dict(cfg: dict) -> dict:
         # never the word another one is changed to.
         "protected": frozenset(str(w).lower() for w in cfg.get("protected") or ()),
         "initial_prompt": cfg.get("initial_prompt") or "",
+        "wiki": cfg.get("wiki") or "",
         # A2: whether this show's copies lack a fansub reference track, so repair may
         # run unanchored. Normalised here because load_dict drops every key it does not
         # name, so a field absent from this dict never reaches repair.skips_unanchored.

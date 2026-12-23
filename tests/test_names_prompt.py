@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from dubtitlerr.glossary import wiki_rank
 from dubtitlerr.pipeline import generate, generate_config, names_prompt
 
 
@@ -13,24 +14,41 @@ def _doc(*words):
     return json.dumps({"text": " ".join(words), "segments": [{"start": 0.0, "end": 4.0, "text": " ".join(words)}], "words": ws})
 
 
-def _translation(*lines):
-    return SimpleNamespace(role=generate.reftracks.ROLE_TRANSLATION, events=[SimpleNamespace(text=t) for t in lines])
+def _track(*lines):
+    return SimpleNamespace(events=[SimpleNamespace(text=t) for t in lines])
 
 
 @pytest.fixture
 def show(monkeypatch):
     monkeypatch.setattr(generate_config, "GLOSS", {"names": ["Korrin", "Vessa"], "initial_prompt": ""})
     monkeypatch.setenv("SHOW_NAME", "Paper Moon (2020) [tvdbid-1]")
-    monkeypatch.setattr(generate.artifact_store, "get_json", lambda *a: None)
-    tracks = SimpleNamespace(calls=[], found=[])
-    monkeypatch.setattr(generate.reftracks, "references", lambda v, sample_text: tracks.calls.append(sample_text) or tracks.found)
+    monkeypatch.setattr(wiki_rank, "rank", lambda names, *a: list(names))
+    tracks = SimpleNamespace(found=[])
+    monkeypatch.setattr(generate.reftracks, "references", lambda v, include_captions: tracks.found if include_captions else [])
     return tracks
 
 
-def test_names_the_translation_says_come_last_most_said_last_of_all():
-    ranked = names_prompt.rank_names(["Ada", "Bram", "Cole"], ["Cole! Cole, wait.", "Bram is here."])
-    assert ranked == ["Cole", "Bram", "Ada"]
-    assert names_prompt.build_prompt("Paper Moon", ranked) == "Paper Moon. Ada? Bram! Cole."
+def test_only_what_the_translation_says_is_sent_most_said_last():
+    ranked = names_prompt.episode_terms(["Ada", "Bram", "Cole"], [], ["Cole! Cole, wait.", "Bram is here."])
+    assert ranked == ["Cole", "Bram"]
+    assert names_prompt.build_prompt("Paper Moon", ranked) == "Paper Moon. Bram? Cole!"
+
+
+def test_terms_and_multi_word_names_are_sent_too():
+    phrases = ["moonrooting", "Iron Harbor", "Vessa Korrin", "Captain", "Captain Tarn"]
+    said = ["Moonrooting again?", "To Iron Harbor!", "Vessa Korrin.", "Captain Tarn. The Captain."]
+    # "Vessa Korrin" adds nothing to its two words, and "Captain" alone is an ordinary word
+    assert set(names_prompt.episode_terms(["Vessa", "Korrin"], phrases, said)) == {
+        "moonrooting",
+        "Iron Harbor",
+        "Vessa",
+        "Korrin",
+        "Captain Tarn",
+    }
+
+
+def test_a_name_inside_another_word_is_not_said():
+    assert names_prompt.episode_terms(["Ada"], [], ["Adamant."]) == []
 
 
 def test_the_prompt_holds_at_most_forty_names():
@@ -38,16 +56,13 @@ def test_the_prompt_holds_at_most_forty_names():
 
 
 def test_the_folder_year_and_tag_never_reach_the_prompt(show):
-    assert generate._names_prompt("ep.mkv", "ep")([]) == "Paper Moon. Vessa? Korrin!"
-    assert show.calls == [], "nothing was heard yet, so the subtitle tracks cannot be told apart"
+    assert generate._names_prompt("ep.mkv") == "Paper Moon. Vessa? Korrin!"
 
 
-def test_a_stored_transcript_ranks_the_names_from_the_first_piece(show, monkeypatch):
-    show.found = [_translation("Vessa!", "Vessa, run.")]
-    monkeypatch.setattr(generate.artifact_store, "get_json", lambda *a: {"words": [{"text": " hello"}]})
-    prompt = generate._names_prompt("ep.mkv", "ep")
-    assert prompt([]).endswith("Vessa!") and prompt([{"text": " more"}]).endswith("Vessa!")
-    assert show.calls == [" hello"], "the tracks are read once per episode"
+def test_every_subtitle_track_counts_whatever_audio_it_is_for(show):
+    """#636: names are the same in the translation and in the dub's captions, so nobody needs to tell them apart."""
+    show.found = [_track("Vessa!", "Vessa, run."), _track("Korrin.", "Not in the glossary: Tolly.")]
+    assert generate._names_prompt("ep.mkv") == "Paper Moon. Korrin? Vessa!"
 
 
 def test_unreadable_subtitles_leave_the_glossary_order(show, monkeypatch):
@@ -55,16 +70,16 @@ def test_unreadable_subtitles_leave_the_glossary_order(show, monkeypatch):
         raise OSError("gone")
 
     monkeypatch.setattr(generate.reftracks, "references", broken)
-    assert generate._names_prompt("ep.mkv", "ep")([{"text": " hi"}]) == "Paper Moon. Vessa? Korrin!"
+    assert generate._names_prompt("ep.mkv") == "Paper Moon. Vessa? Korrin!"
 
 
 def test_a_show_without_names_sends_no_prompt(show, monkeypatch):
     monkeypatch.setattr(generate_config, "GLOSS", {"names": [], "initial_prompt": "x"})
-    assert generate._names_prompt("ep.mkv", "ep")([]) == ""
+    assert generate._names_prompt("ep.mkv") == ""
 
 
-def test_a_new_episode_is_sent_once_and_its_first_piece_ranks_the_names_for_the_rest(show, monkeypatch, tmp_path):
-    show.found = [_translation("Vessa!", "Vessa, run.")]
+def test_every_piece_of_a_new_episode_gets_its_names_the_first_one_too(show, monkeypatch, tmp_path):
+    show.found = [_track("Vessa!", "Vessa, run.")]
     wav = tmp_path / "a.wav"
     wav.write_bytes(b"0" * 2048)
     sent = []
@@ -80,7 +95,22 @@ def test_a_new_episode_is_sent_once_and_its_first_piece_ranks_the_names_for_the_
     monkeypatch.setattr(generate, "_detect_silences", lambda w: [])
     monkeypatch.setattr(generate_config, "ASR_URL", "http://asr.lan:9000/v1/audio/transcriptions")
     pieces = len(generate.plan_chunks(1400.0, []))
-    generate.endpoint_transcribe(str(wav), episode_id="ep", prompt=generate._names_prompt("ep.mkv", "ep"))
+    generate.endpoint_transcribe(str(wav), episode_id="ep", prompt=generate._names_prompt("ep.mkv"))
     assert len(sent) == pieces > 1, "no extra request"
-    assert sent[0]["prompt"] == "Paper Moon. Vessa? Korrin!"
-    assert {s["prompt"] for s in sent[1:]} == {"Paper Moon. Korrin? Vessa!"}
+    assert {s["prompt"] for s in sent} == {"Paper Moon. Vessa?"}
+
+
+def test_an_episode_without_subtitles_asks_the_wiki_for_the_order(show, monkeypatch):
+    asked = []
+    monkeypatch.setattr(
+        wiki_rank, "rank", lambda names, title, wiki, video: asked.append((title, wiki, video)) or ["Vessa", "Korrin"]
+    )
+    monkeypatch.setitem(generate_config.GLOSS, "wiki", "papermoon.fandom.com")
+    assert generate._names_prompt("ep.mkv") == "Paper Moon. Korrin? Vessa!"
+    assert asked == [("Paper Moon (2020) [tvdbid-1]", "papermoon.fandom.com", "ep.mkv")]
+
+
+def test_an_episode_with_subtitles_never_asks_the_wiki(show, monkeypatch):
+    show.found = [_track("Vessa!")]
+    monkeypatch.setattr(wiki_rank, "rank", lambda *a: pytest.fail("asked the wiki"))
+    assert generate._names_prompt("ep.mkv") == "Paper Moon. Vessa?"

@@ -11,20 +11,27 @@ A whisper.cpp server started with ``--max-context 0`` drops the prompt, so sendi
 from __future__ import annotations
 
 import re
-from collections import Counter
+
+from dubtitlerr.glossary import glossary
 
 MARKS = ("?", "!", ".", "...")
 NAMES_MAX = 40  # about 200 tokens with a title; the decoder keeps 223
 
 
-def rank_names(names: list[str], texts: list[str]) -> list[str]:
-    """``names`` ordered by how often the episode's translation subtitles say them, most first;
-    names never said keep their glossary order after them."""
+def episode_terms(names: list[str], phrases: list[str], texts: list[str]) -> list[str]:
+    """The names, places and terms the episode's subtitles say, most said first; nothing they do not (#636).
+
+    ``phrases`` are the glossary's multi-word names and its terms ("transfloration"). One is left out when it is an
+    ordinary word ("Light" alone), or when each of its words is said and listed anyway. A lower-case term counts
+    however it is written."""
     blob = " ".join(texts)
-    counts = Counter({n: len(re.findall(r"\b" + re.escape(n) + r"\b", blob)) for n in names}) if blob else Counter()
-    said = [n for n, c in counts.most_common() if c]
-    seen = set(said)
-    return said + [n for n in names if n not in seen]
+    terms = [*names, *(p for p in phrases if not glossary.is_ordinary_word(p))]
+    counts = {}
+    for t in dict.fromkeys(terms):
+        counts[t] = len(re.findall(r"(?<!\w)" + re.escape(t) + r"(?!\w)", blob, re.I if t.islower() else 0))
+    said = sorted((t for t in counts if counts[t]), key=lambda t: -counts[t])
+    single = {t for t in said if " " not in t}
+    return [t for t in said if " " not in t or not set(t.split()) <= single]
 
 
 def build_prompt(show: str, ranked: list[str]) -> str:
