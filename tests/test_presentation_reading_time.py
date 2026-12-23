@@ -1,4 +1,4 @@
-"""A card too fast to read is held into the free time after it. Starts, words and the next card never move."""
+"""A card too fast to read takes the free time after it, then a little before it. Words and other cards never move."""
 
 import pytest
 
@@ -29,6 +29,31 @@ def test_the_hold_stops_at_its_limit():
     assert out[0]["end"] == pytest.approx(11.0 + presentation.READ_HOLD)
     assert _cps(out[0]) > presentation.READ_CPS  # helped, still fast: the words came that fast
     assert stats["fast_held"] == 1
+
+
+def test_a_card_still_too_fast_starts_a_little_sooner():
+    out, stats = presentation._time_cards([_card("Wait.", 5.0, 6.0), _card(FAST, 10.0, 11.0)], None)
+    assert out[1]["start"] == pytest.approx(10.0 - presentation.LEAD_IN - presentation.READ_LEAD)
+    assert stats["fast_led"] == 1
+
+
+def test_a_card_made_readable_by_the_hold_does_not_start_sooner():
+    out, stats = presentation._time_cards([_card("Wait.", 5.0, 6.0), _card(FAST, 10.0, 11.8)], None)
+    assert out[1]["start"] == pytest.approx(10.0 - presentation.LEAD_IN)
+    assert stats["fast_led"] == 0
+
+
+def test_a_sooner_start_stops_at_the_card_before_and_does_not_shorten_it():
+    alone, _ = presentation._time_cards([_card("We should go now.", 8.0, 9.44)], None)
+    out, stats = presentation._time_cards([_card("We should go now.", 8.0, 9.44), _card(FAST, 10.0, 11.0)], None)
+    assert out[0]["end"] == pytest.approx(alone[0]["end"])
+    assert out[1]["start"] - out[0]["end"] == pytest.approx(reflow.MIN_GAP)
+    assert stats["fast_led"] == 1
+
+
+def test_a_sooner_start_never_goes_below_zero():
+    out, _ = presentation._time_cards([_card(FAST, 0.15, 1.0)], None)
+    assert out[0]["start"] == pytest.approx(0.0)
 
 
 def test_the_hold_stops_before_the_next_card_and_does_not_move_it():

@@ -130,6 +130,9 @@ MIN_CARD = 0.85
 # many cards over 20.
 READ_CPS = 20.0
 READ_HOLD = 0.8  # ...and at most this long after the last word, so it does not hang
+# If that is not enough it also appears this much sooner, into free time only. More would show a
+# line noticeably before it is said.
+READ_LEAD = 0.10
 MERGE_PAUSE = reflow.GAP_MAX  # 0.5 s -- never join cards across a real pause
 MAX_UNIT_SPAN = 21.0  # a "sentence" longer than this is several utterances
 ORPHAN_WORDS = 2  # a 1-2 word card that does not end a sentence is a fragment
@@ -697,8 +700,10 @@ def _time_cards(cards: list[dict], audio_duration: float | None) -> tuple[list[d
     does not fit (``zero_shown``).
 
     Then a card over ``READ_CPS`` is held until it can be read, up to ``READ_HOLD`` after its
-    last word and ``MIN_GAP`` before the next start (``fast_held``). Only ends move: a card
-    with speech right behind it stays fast, because the words come that fast.
+    last word and ``MIN_GAP`` before the next start (``fast_held``). If it is still too fast it also starts
+    up to ``READ_LEAD`` sooner, never into the card before it (``fast_led``): the one place a
+    start moves earlier. A card with speech right before and behind it stays fast, because
+    the words come that fast.
 
     Last, every gap under ``reflow.CHAIN_GAP`` (12 frames) is closed to ``MIN_GAP`` by
     holding the earlier card, the Netflix rule the scoreboard measures (#283). A
@@ -716,6 +721,7 @@ def _time_cards(cards: list[dict], audio_duration: float | None) -> tuple[list[d
         "zero_shown": 0,
         "gaps_chained": 0,
         "fast_held": 0,
+        "fast_led": 0,
     }
     n = len(cards)
     for c in cards:
@@ -798,6 +804,12 @@ def _time_cards(cards: list[dict], audio_duration: float | None) -> tuple[list[d
         if end > c["end"] + reflow.EPS:
             c["end"] = end
             stats["fast_held"] += 1
+        if want > c["end"] + reflow.EPS:
+            floor = cards[i - 1]["end"] + MIN_GAP if i else 0.0
+            start = max(c["start"] - min(want - c["end"], READ_LEAD), floor)
+            if start < c["start"] - reflow.EPS:
+                c["start"] = start
+                stats["fast_led"] += 1
     for i in range(n - 1):
         c, nxt = cards[i], cards[i + 1]
         gap = nxt["start"] - c["end"]
@@ -1042,6 +1054,7 @@ def restructure(
         "zero_shown": 0,
         "gaps_chained": 0,
         "fast_held": 0,
+        "fast_led": 0,
         "unmapped_cards": 0,
         "refused_units": 0,
         "stretched_segments": 0,
