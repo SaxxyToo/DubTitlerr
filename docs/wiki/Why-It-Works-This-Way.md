@@ -38,8 +38,14 @@ from the rest, and it hid how good the transcript path really was.
 Now every episode goes through the same steps, and the project uses dub captions as the hidden answer key when it
 scores accuracy. Two things may come from any subtitle in the file, dub captions included: how a name is spelled, and
 where somebody else starts to speak (#630). A subtitle tells the second by naming the speaker of a line, by a label, or
-by a dash. The pipeline then shows the two people in separate cards or gives each a dash. It never shows the names. The one
-exception for the words is a show made in English, whose captions repair may consult; see
+by a dash. The pipeline then shows the two people in separate cards or gives each a dash. It never shows the names.
+
+Many files say nothing about speakers. There the voices decide: the speech server hears which stretches are the same
+voice, and two neighbouring sentences count as two people when each is mostly one voice and the voices differ. This was
+right in 91% of cases on 40 episodes it was not set up on. It only works with DubTitlerr's own speech server. An episode is
+never sent to any other server for this.
+
+The one exception for the words is a show made in English, whose captions repair may consult; see
 [three kinds of anchor](#three-kinds-of-anchor-not-two).
 
 ---

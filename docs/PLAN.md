@@ -62,7 +62,9 @@ on-screen text and accepts one name in two spellings (#609, #621). With today's 
 **Measure 5** is new (2026-12-23, #630), from the v0.9.1 run: 137 of the 217 such changes are shown apart. In others
 we do not have the words of both sides, which measure 1 already counts. About a third of the dashes that v0.9.1
 adds itself split one speaker in two (69 of 202), because it guesses them from pauses. Those guesses are gone (#641);
-dashes now come from the speakers the file's subtitles name or mark. No
+dashes now come from the speakers the file's subtitles name or mark and, where they are silent, from the voices. On 65
+test episodes whose dub captions the code did not see, that shows 81.4% apart (175 of 215) with 4 of 215 comparable
+dashes wrong; subtitles alone gave 71.6%. A full run with repair has not confirmed it yet. No
 character names: a wrong name is worse than none.
 
 The milestones for sentence ends, capitals and presentation are reached. New ones are an **[owner]** decision.
@@ -260,6 +262,7 @@ come from the owner's plan interview on 2026-12-20 (#388) unless dated otherwise
 | 2026-12-21 | **Bazarr panel** lists every subtitle, with dub captions marked "not used". |
 | 2026-12-22 | **Skip rule, measured by word order.** A track without a dub title is dub captions when at least 84% of its words are in our transcript in the same order. This replaces the word-pair overlap of 0.55, which skipped the real translation on 8 of 61 pilot episodes. |
 | 2026-12-23 | **Names and speakers may come from any subtitle, dub captions included (#630).** This narrows #479: the words still come from the audio alone, and scores are still taken without the captions. |
+| 2026-12-23 | **Speakers by voice (#630):** NVIDIA's Nemotron 3 model in our own speech server tells who speaks when, only where no subtitle does. It runs on `transformers`, which WhisperX brings, and needs no account. |
 | 2026-12-23 | **New milestones:** words 4.5%, names 94%, and speaker cues as a fifth measure (80% of marked speaker changes shown apart). |
 | 2026-12-22 | **The full typeset merge is removed; song lyrics stay (#614).** It was off by default. Dropping lyrics too would not have turned any of 66 test episodes back into an `.srt`. |
 | 2026-12-20 | *(The full merge was removed by #614.)* **Signs and songs are not a requirement.** The full merge is optional and off by default (#425). With it off, lyrics and translated on-screen text show at the top as plain text (#497, #501). |

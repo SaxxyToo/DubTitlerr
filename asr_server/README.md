@@ -21,7 +21,8 @@ docker run -d --name dubtitlerr-whisperx --gpus all --restart unless-stopped \
   -p 8178:8178 -v whisperx-models:/models dubtitlerr-whisperx
 ```
 
-The first start downloads about 2 GB of models. It is ready when this answers `{"status": "ok"}`:
+The first start downloads about 2 GB of models, and the first episode another 0.4 GB. It is ready when this answers
+with `"status": "ok"`:
 
 ```sh
 curl http://localhost:8178/health
@@ -63,7 +64,7 @@ An episode takes about 20 seconds on a graphics card. One request runs at a time
 
 ## Privacy
 
-Audio stays on this machine. The server goes online only to download its models, at the first start or after you change
+Audio stays on this machine. The server goes online only to download its models: at the first start, with the first episode, and after you change
 the model. Usage reporting in the libraries it is built on is switched off.
 
 ## What it adds to WhisperX
@@ -73,5 +74,9 @@ the model. Usage reporting in the libraries it is built on is switched off.
   them and spreads them over the chunk.
 - **A second try when it gets stuck.** The model sometimes repeats one phrase over and over, and the speech under it is
   lost. This server then listens to that chunk again without the names, and in shorter parts if that does not help.
+- **Who speaks when.** `/v1/audio/speakers` takes a whole episode and returns its voices as numbers with their times.
+  DubTitlerr uses it to give two people in one subtitle a dash each. It runs NVIDIA's
+  [Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization) (OpenMDW 1.1 license): about 5 seconds
+  an episode on an RTX 5060, 40 seconds on a desktop processor.
 
 The three `requirements` files hold the exact versions, with checksums. DubTitlerr's own images install the same ones.

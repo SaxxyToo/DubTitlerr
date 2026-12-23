@@ -200,7 +200,7 @@ SUFFIX_KINDS = {suffix: kind for kind, suffix in KIND_SUFFIXES.items()}
 
 # Reports and the in-flight sidecar journal have no beside-media filename. Never
 # export or prune the journal as a report. It can hold the only previous delivery.
-STORE_ONLY_KINDS = ("quality", "quality.evidence", "sidecar-pending", "safe-fix", "picture-text", "speaker-turns")
+STORE_ONLY_KINDS = ("quality", "quality.evidence", "sidecar-pending", "safe-fix", "picture-text", "speaker-turns", "voices")
 
 # A parked artifact is the previous payload of a live kind, kept in the store under
 # ``<kind>.parked`` while a rebuild is in flight. Parking exists for the reason the old
