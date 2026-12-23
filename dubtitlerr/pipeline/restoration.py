@@ -374,7 +374,9 @@ def relayout(original: str, restored: str) -> str | None:
             at += 1
             if got >= n:
                 break
-        out.append(("- " if marked else "") + " ".join(line))
+        said = " ".join(line)
+        # the model may write the speaker's dash its own way: one dash a speaker, and it is ours
+        out.append("- " + presentation.ANY_DASH.sub("", said) if marked else said)
     if at != len(toks):
         return None
     if max((len(ln) for ln in out), default=0) > presentation.MAX_LINE and not any(marked for marked, _n in groups):

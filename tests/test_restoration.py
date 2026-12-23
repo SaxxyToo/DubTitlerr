@@ -378,3 +378,23 @@ def test_a_speaker_turn_keeps_its_break_when_a_line_overflows():
     before = "- We were supposed to be there by noon toda\n- Or so I heard"
     after = restoration.relayout(before, "We were supposed to be there by noon toda. Or so I heard.")
     assert after == "- We were supposed to be there by noon toda.\n- Or so I heard."
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "— Again.\n— Thank you!",
+        "— Again. — Thank you!",
+        "–Again.\n–Thank you!",
+        "- — Again.\n- — Thank you!",
+        "- - Again.\n- - Thank you!",
+        "Again.\nThank you!",
+    ],
+)
+def test_each_speaker_keeps_exactly_one_dash(reply):
+    """The model answered a dashed card with long dashes, and the card came out as "- — Again." (#630)."""
+    assert restoration.relayout("- again\n- thank you", reply) == "- Again.\n- Thank you!"
+
+
+def test_a_long_dash_in_a_card_without_speakers_stays():
+    assert restoration.relayout("and then\nhe left", "— and then\nhe left.") == "— and then\nhe left."
