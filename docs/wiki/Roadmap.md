@@ -27,8 +27,6 @@ The aim is subtitles as good as official dub captions. Current scores and target
 - **Miss fewer words** ([#527](https://github.com/SaxxyToo/DubTitlerr/issues/527)). Speech-to-text is now built in and
   makes fewer mistakes. It still leaves out about 3 words in 100. The next test listens again only where
   it wrote nothing but the translated subtitles have a line.
-- **Stop signs covering dialogue** ([#454](https://github.com/SaxxyToo/DubTitlerr/issues/454)) when the
-  original typeset signs are merged.
 - **Fix what the code reviews found** ([#557](https://github.com/SaxxyToo/DubTitlerr/issues/557),
   [#577](https://github.com/SaxxyToo/DubTitlerr/issues/577),
   [#619](https://github.com/SaxxyToo/DubTitlerr/issues/619)).
@@ -76,8 +74,6 @@ Ideas without a commitment.
 
 Proposals that would change something already decided. Nobody works on them until the maintainer says yes.
 
-- **Dialogue-only subtitle files** ([#614](https://github.com/SaxxyToo/DubTitlerr/issues/614)): drop song lyrics from
-  the normal output and retire the full merge of typeset signs.
 - **Test a hosted speech model again** ([#593](https://github.com/SaxxyToo/DubTitlerr/issues/593)). Paid audio models are
   ruled out today.
 - **Test language models at home again** for the repair steps
@@ -102,6 +98,8 @@ Proposals that would change something already decided. Nobody works on them unti
 
 - **Using dub captions as subtitle text or repair evidence.** They are for scoring only (#479).
 - **Paid audio models** as the transcriber or as a second opinion (#397).
+- **Copying a release's original sign and karaoke styling.** It caused more trouble than it was worth. Signs and lyrics
+  show as plain text at the top ([#614](https://github.com/SaxxyToo/DubTitlerr/issues/614)).
 - **A bigger speech model by default.** After repair, `large-v3` is not measurably better than turbo
   ([#527](https://github.com/SaxxyToo/DubTitlerr/issues/527)).
 - **Removing music before transcription.** Tested on 65 episodes; it made the words slightly worse

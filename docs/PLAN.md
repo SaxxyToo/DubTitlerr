@@ -104,8 +104,8 @@ scoreboard post a week shows whether we are getting closer.
   were all tried and did not help.
 - **Presentation:** 98% of cards pass on current `main` (#343, #348). Reading speed is reported and
   no longer refuses a repair (#418).
-- **Signs and songs:** the full typeset merge is off by default (#425). Instead, lyrics and
-  translated on-screen text show at the top as plain text (#497, #501).
+- **Signs and songs:** lyrics and translated on-screen text show at the top as plain text (#497,
+  #501). The full typeset merge is gone (#614).
 - **Glossary:** a show is not transcribed until a person approves its glossary, and no automatic step
   changes an approved one (#464, #471, #524).
 - **Library files** were built by several text versions; they are legacy until the clean re-run
@@ -146,8 +146,7 @@ headline score under rule 3.
    gave no gain (sentence ends 92.7% against 92.6%), so nothing changed. Both punctuation calls
    stay: the second, on finished cards, still removes about 1 sentence-end error per 100 (#512).
 8. **Presentation and delivery** (measure 4). Done: lyrics and on-screen text at the top (#497,
-   #501). Open: translation-track cue timing as a check on our card timing, and signs that overlap
-   dialogue when the full merge is on (#454).
+   #501). Open: translation-track cue timing as a check on our card timing.
 9. **English originals. Published** through the same pipeline (#417) and scored as their own row.
 
 **Tried, not in the order:** removing music before transcription (#465). Rejected: on 65 episodes, word
@@ -243,7 +242,8 @@ come from the owner's plan interview on 2026-12-20 (#388) unless dated otherwise
 | 2026-12-21 | **Pipeline order reviewed and kept (#512).** Rebuilding cards before repair looked better on transcripts without the punctuation pass, but made no difference on the full chain (22 episodes). Fixing names on whole sentences instead of lines gains 0.007 points: fold it in if the card builder is ever rewritten, not before. |
 | 2026-12-21 | **Bazarr panel** lists every subtitle, with dub captions marked "not used". |
 | 2026-12-22 | **Skip rule, measured by word order.** A track without a dub title is dub captions when at least 84% of its words are in our transcript in the same order. This replaces the word-pair overlap of 0.55, which skipped the real translation on 8 of 61 pilot episodes. |
-| 2026-12-20 | **Signs and songs are not a requirement.** The full merge is optional and off by default (#425). With it off, lyrics and translated on-screen text show at the top as plain text (#497, #501). |
+| 2026-12-22 | **The full typeset merge is removed; song lyrics stay (#614).** It was off by default. Dropping lyrics too would not have turned any of 66 test episodes back into an `.srt`. |
+| 2026-12-20 | *(The full merge was removed by #614.)* **Signs and songs are not a requirement.** The full merge is optional and off by default (#425). With it off, lyrics and translated on-screen text show at the top as plain text (#497, #501). |
 | 2026-12-20 | **Local whisper stays the speech model.** No paid audio model, as transcriber or as a second opinion (#397). |
 | 2026-12-21 | **Clean re-run (#450):** wipe derived outputs and glossary history, and re-transcribe the pilot seasons. The glossary is the source of truth, spelled as the wiki does, and the owner approves each show's once. Only held episodes and name decisions reach the owner. A failed final check keeps the previous subtitle. |
 | 2026-12-21 | **Local models:** in this project's own tests and deployment, the GPU runs whisper, and music removal ahead of it, but no language model. Every language-model stage uses a hosted endpoint. Other installs may still use local models. |
