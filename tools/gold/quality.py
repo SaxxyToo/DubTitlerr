@@ -127,6 +127,43 @@ def caption_names(ref_rich, glossary_names=(), words=None):
     return names
 
 
+def _sound_spelling(word):
+    """A name without what romanisations differ in: apostrophes, long vowels, "tch" for "cch"."""
+    word = word.replace("'", "")
+    for a, b in (("ou", "o"), ("oo", "o"), ("uu", "u"), ("tch", "ch"), ("cch", "ch")):
+        word = word.replace(a, b)
+    return word
+
+
+def same_names(ref_rich, glossary_names, words=None):
+    """{our spelling: the captions' spelling} for one name written two ways ("Zenin" and "Zen'in").
+
+    A viewer reads the glossary's spelling in every episode, so it is no mistake. Decided from the captions and the
+    glossary alone, never from the text being scored. Left out: a caption word the glossary has too, an ordinary word,
+    two glossary names that sound alike, and a glossary spelling the captions also use (then they are two names)."""
+    words = dictionary() if words is None else words
+    listed = {w for n in glossary_names for w in g.norm_words(str(n))}
+    by_sound = {}
+    for w in listed:
+        by_sound.setdefault(_sound_spelling(w), set()).add(w)
+    said = {w for w, _, _ in ref_rich}
+    out = {}
+    for w in said:
+        base = w.removesuffix("'s")
+        ours = by_sound.get(_sound_spelling(base), ())
+        if len(base) < 4 or base in listed or base in words or len(ours) != 1:
+            continue
+        (mine,) = ours
+        if mine not in said and f"{mine}'s" not in said:
+            out[mine + w[len(base) :]] = w
+    return out
+
+
+def respell(hyp_rich, same):
+    """The text with each name of ``same`` in the captions' spelling. For names and punctuation; word error keeps the text."""
+    return [(same.get(w, w), c, p) for w, c, p in hyp_rich] if same else hyp_rich
+
+
 def quality_counts(Lev, hyp_rich, ref_rich, names):
     """Measures 2 and 3 for one episode and one stage, as counts that pool across episodes."""
     c = Counter()

@@ -489,7 +489,8 @@ def cmd_score(a):
             cards[arm] = [(t[0], t[1], x) for t, x in zip(times, o["texts"], strict=True)]
         rows = {k: [g.timed_words(st, en, t, cov) for st, en, t in v] for k, v in cards.items()}
         ref_rich = [x for e in gev for x in q.rich_words(e.text)]
-        names = q.caption_names(ref_rich, g.glossary_names(a.config, g.show_of(stem)))
+        listed = g.glossary_names(a.config, g.show_of(stem))
+        names, same = q.caption_names(ref_rich, listed), q.same_names(ref_rich, listed)
         ep = {
             "stem": stem,
             "refs": any(summaries[arm].get(stem, {}).get("refs") for arm in arms),
@@ -502,7 +503,7 @@ def cmd_score(a):
         rich = {}
         for k, rw in rows.items():
             ep["W"][k] = g.wer_counts(Lev, [x for r in rw for x in r], ref)
-            rich[k] = [x for st, en, t in cards[k] for x in q.timed_rich(st, en, t, cov)]
+            rich[k] = q.respell([x for st, en, t in cards[k] for x in q.timed_rich(st, en, t, cov)], same)
             ep["Q"][k] = q.quality_counts(Lev, rich[k], ref_rich, names)
         for arm in arms:
             ep["N"][arm] = q.name_changes(Lev, rich["before"], rich[arm], ref_rich, names)
