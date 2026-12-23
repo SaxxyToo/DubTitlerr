@@ -13,15 +13,12 @@ Last checked on 2026-12-22, for v0.9.0.
 The aim is subtitles as good as official dub captions. Current scores and targets are in the
 [plan](../PLAN.md#1-goals-and-scoreboard).
 
-- **Measure v0.9.0 from start to finish** and compare it with the original project
-  ([#610](https://github.com/SaxxyToo/DubTitlerr/issues/610)). The scores in the README are from before
-  speech-to-text was built in.
 - **Prove it on real shows** ([#450](https://github.com/SaxxyToo/DubTitlerr/issues/450)). Rebuild a few
   seasons from a clean start and compare them with the old subtitles. The rest of the library follows
   only if no show gets worse.
 - **Get more names right** ([#339](https://github.com/SaxxyToo/DubTitlerr/issues/339),
   [#517](https://github.com/SaxxyToo/DubTitlerr/issues/517),
-  [#466](https://github.com/SaxxyToo/DubTitlerr/issues/466)). Names are the weakest score. Work covers
+  [#466](https://github.com/SaxxyToo/DubTitlerr/issues/466)). About one in eleven is still wrong. Work covers
   names missing from a show's list and names the speech model mishears. New glossaries are built from the
   wiki's own lists ([#537](https://github.com/SaxxyToo/DubTitlerr/issues/537)).
 - **Miss fewer words** ([#527](https://github.com/SaxxyToo/DubTitlerr/issues/527)). Speech-to-text is now built in and
