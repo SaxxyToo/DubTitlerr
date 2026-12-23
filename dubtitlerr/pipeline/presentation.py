@@ -512,19 +512,31 @@ def _join_text(parts: list[str]) -> str:
     return " ".join(p for p in (flatten(x) for x in parts) if p)
 
 
-def _join_short(prev: dict, nxt: dict, prev_speech: tuple[float, float], nxt_speech: tuple[float, float], gap: float) -> bool:
-    """Join two BACK-TO-BACK cards when at least one cannot be read on its own.
+def _join_short(
+    prev: dict, nxt: dict, prev_speech: tuple[float, float], nxt_speech: tuple[float, float], gap: float, alone: bool = True
+) -> bool:
+    """Join two cards that read as one beat: a single word and the line after it, or two BACK-TO-BACK cards
+    of which at least one cannot be read on its own.
+
+    A single word followed within ``MERGE_PAUSE`` shares the card of what follows ("Wait. I'm coming with
+    you."), as the official dub captions do in seven of ten such cases (#650). Not after a question mark: the
+    next line is then often somebody else's answer. A single word is not joined to the line BEFORE it, where
+    the captions mostly keep the two apart. ``alone`` is False when ``prev`` is the tail of a longer sentence,
+    which is not a single word.
 
     A card spoken for less than ``MIN_DISPLAY`` whose successor starts on the next
     frame cannot be held on screen long enough to read: the two are one visual beat.
-    This is the churn rule -- it is the only path that joins across a terminal mark,
-    and only when the pair is literally contiguous (< ``MIN_GAP`` apart) and the
-    merged card still fits the display budget.
+    That pair has to be literally contiguous (< ``MIN_GAP`` apart).
+
+    This is the only path that joins across a terminal mark, and only when the merged
+    card still fits the display budget.
     """
-    if gap >= MIN_GAP - reflow.EPS:
-        return False
-    if prev_speech[1] - prev_speech[0] >= MIN_DISPLAY and nxt_speech[1] - nxt_speech[0] >= MIN_DISPLAY:
-        return False
+    lone_word = alone and len(tokens(prev["text"])) == 1 and not flatten(prev["text"]).rstrip(_TRAILING_QUOTES).endswith("?")
+    if not (lone_word and gap <= MERGE_PAUSE):
+        if gap >= MIN_GAP - reflow.EPS:
+            return False
+        if prev_speech[1] - prev_speech[0] >= MIN_DISPLAY and nxt_speech[1] - nxt_speech[0] >= MIN_DISPLAY:
+            return False
     merged = _join_text([prev["text"], nxt["text"]])
     span = nxt_speech[1] - prev_speech[0]
     return len(merged) <= MAX_CHARS and span <= MAX_DISPLAY and _wrappable(merged)
@@ -1081,7 +1093,7 @@ def restructure(
                     and not nxt.get("sourced_turn")
                     and (
                         (not is_terminal(prev["text"]) and _continues(prev, nxt, ranges[i - 1], ranges[i], gap))
-                        or _join_short(prev, nxt, prev_speech, nxt_speech, gap)
+                        or _join_short(prev, nxt, prev_speech, nxt_speech, gap, alone=len(cur) == 1)
                     )
                 )
                 or runt_bridge
