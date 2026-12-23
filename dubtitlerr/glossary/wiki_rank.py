@@ -17,7 +17,7 @@ import urllib.parse
 from collections import Counter
 
 from dubtitlerr.core.common import log
-from dubtitlerr.glossary import glossary_verify, wiki_build
+from dubtitlerr.glossary import wiki_api, wiki_build
 
 MAX_LINK_REQUESTS = 60
 MIN_PAGE = 800  # characters: a shorter page about an episode is a stub
@@ -121,7 +121,7 @@ def _links(api: str, show: str, names: list[str]) -> dict[str, int]:
 
 def rank(names: list[str], show: str, wiki: str | None, video: str) -> list[str]:
     """``names``, the likeliest in this episode first. The given order when there is no wiki or it does not answer."""
-    api = glossary_verify.normalize_api(wiki) if wiki else None
+    api = wiki_api.normalize_api(wiki) if wiki else None
     if not api or not names:
         return list(names)
     said: dict[str, int] = {}

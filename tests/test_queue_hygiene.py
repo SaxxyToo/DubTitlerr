@@ -4,19 +4,18 @@ import json
 import time
 
 from dubtitlerr.core import queue_hygiene, unresolved
+from dubtitlerr.glossary import draft, wiki_build
 
 DAY = 86400.0
 NOW = 1_800_000_000.0
 
 
-def _gloss_dir(tmp_path, n_flags, age_days=20):
+def _gloss_dir(tmp_path, n_questions, age_days=20):
     d = tmp_path / "glossaries"
     d.mkdir()
-    doc = {
-        "show": "Show",
-        "flagged": {f"T{i}": {"reason": "unseen-needs-evidence", "first_seen": NOW - age_days * DAY} for i in range(n_flags)},
-    }
-    (d / "Show.json").write_text(json.dumps(doc))
+    (d / "Show.json").write_text(json.dumps({"show": "Show"}))
+    entries = [{"name": f"T{i}", "kind": "undecided", "used": 3, "episodes": 1} for i in range(n_questions)]
+    draft.save(str(d / "Show.json"), {"entries": entries})
     return d
 
 
@@ -25,11 +24,12 @@ def test_the_sweep_counts_name_decisions_and_never_drops_one(tmp_path):
     gloss = _gloss_dir(tmp_path, 700, age_days=20)
     media = tmp_path / "media"
     media.mkdir()
-    before = (gloss / "Show.json").read_text()
+    path = wiki_build.draft_path(str(gloss / "Show.json"))
+    before = open(path).read()
     digest = queue_hygiene.run(str(gloss), [str(media)], now=NOW)
     assert digest["counts"]["queued"] == 700
     assert digest["counts"]["expired"] == digest["counts"]["bounded"] == 0
-    assert (gloss / "Show.json").read_text() == before
+    assert open(path).read() == before
 
 
 def queue_policy_max():
@@ -58,11 +58,11 @@ def test_an_episode_sidecar_is_expired_by_the_same_sweep(tmp_path):
 def test_an_unreadable_glossary_does_not_stop_the_sweep(tmp_path):
     gloss = _gloss_dir(tmp_path, 1, age_days=1)
     (gloss / "Broken.json").write_text("{not json")
+    (gloss / "drafts" / "Broken.json").write_text("{not json")
     media = tmp_path / "media"
     media.mkdir()
     digest = queue_hygiene.run(str(gloss), [str(media)], now=NOW)
-    assert digest["glossaries"]["errors"]
-    assert len(json.loads((gloss / "Show.json").read_text())["flagged"]) == 1
+    assert digest["glossaries"]["queued"] == 1
 
 
 def test_the_digest_is_one_event_and_escalates_only_exception_classes(monkeypatch, tmp_path):

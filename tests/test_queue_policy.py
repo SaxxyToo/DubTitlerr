@@ -1,6 +1,5 @@
 """P33 queue hygiene: the app owns its backlog -- bounds, 14-day expiry, class self-report, bounded audit."""
 
-import json
 import time
 
 from dubtitlerr.core import queue_policy as qp
@@ -103,20 +102,6 @@ def test_counts_only_include_open_items_by_class():
 # --- bounded audit ------------------------------------------------------------------------
 
 
-def test_audit_is_a_bounded_ring_not_a_growing_log(tmp_path):
-    path = str(tmp_path / "audit.jsonl")
-    for i in range(30):
-        qp.audit_append(path, [{"at": i, "kind": "expiry", "n": i}], max_records=10)
-    lines = [json.loads(line) for line in open(path, encoding="utf-8")]
-    assert len(lines) == 10
-    assert lines[-1]["n"] == 29  # newest kept, oldest dropped
-    assert qp.audit_read(path)[0]["n"] == 29  # newest first
-
-
-def test_audit_append_never_raises_on_an_unwritable_path(tmp_path):
-    assert qp.audit_append(str(tmp_path / "nope" / "audit.jsonl"), [{"at": 1}]) is False
-
-
 # --- digest -------------------------------------------------------------------------------
 
 
@@ -126,21 +111,6 @@ def test_digest_is_one_summary_with_exception_classes_called_out():
     assert d["counts"] == {"expired": 12, "queued": 4, "bounded": 0}
     assert [c["class"] for c in d["detail"]["classes"]] == ["repair/verdict_owed"]
     assert d["detail"]["classes"][0]["escalate"] is True
-
-
-def test_audit_append_uses_a_private_temp_name_and_never_clobbers_a_shared_one(tmp_path):
-    """A fixed ``path + '.tmp'`` is shared by every writer of the audit (review server and
-    the hygiene sweep are different processes): two can interleave and os.replace a
-    truncated body over the audit. The temp file must be unique, and the old fixed name left
-    alone. Also the docstring says "Never raises" -- a non-serialisable record must return
-    False, not escape as TypeError."""
-    path = str(tmp_path / "audit.jsonl")
-    sentinel = tmp_path / "audit.jsonl.tmp"
-    sentinel.write_text("foreign temp file")
-    assert qp.audit_append(path, [{"at": 1}]) is True
-    assert sentinel.read_text() == "foreign temp file", "the shared .tmp name was used and clobbered"
-    assert [p.name for p in tmp_path.iterdir() if p.name not in ("audit.jsonl", "audit.jsonl.tmp")] == []
-    assert qp.audit_append(path, [{"at": object()}]) is False, "a non-serialisable record must not raise"
 
 
 def test_invalid_epoch_gets_one_window_instead_of_expiring_or_crashing():

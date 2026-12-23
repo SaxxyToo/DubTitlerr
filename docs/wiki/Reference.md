@@ -30,24 +30,17 @@ follows the newest release, never `main`. A locally date-suffixed tag
 | Merge    | `merge_pass.sh`    | every `MERGE_INTERVAL`                    | CPU + LLM: repair, merge signs, mux, Plex refresh |
 | Review   | `dubtitlerr/review/review_server.py` | restarts after `REVIEW_RESTART` s on exit | HTTP review UI                                    |
 
-**Stage order within `gen_loop.sh`:** `dubtitlerr.pipeline.watch_queue` → `dubtitlerr.glossary.mine_glossary` →
-`dubtitlerr.glossary.glossary_acquire` → `dubtitlerr.glossary.glossary_verify` → `dubtitlerr.pipeline.generate`
+**Stage order within `gen_loop.sh`:** `dubtitlerr.pipeline.watch_queue` → `dubtitlerr.glossary.wiki_build` →
+`dubtitlerr.pipeline.generate`
 
 **Stage order within `merge_pass.sh`:** `dubtitlerr.pipeline.repair` → `dubtitlerr.pipeline.dub_signs_merge` →
 `dubtitlerr.pipeline.restoration` (which first runs `dubtitlerr.pipeline.presentation` when the layout is out of
 date, as it is after every repair) → `dubtitlerr.pipeline.mux` → `dubtitlerr.pipeline.plex_refresh`
 
 Script stems are shorthand for the pipeline package: `generate.py` is `dubtitlerr/pipeline/generate.py`,
-`common.py` is `dubtitlerr/core/common.py`, `glossary_*` live in `dubtitlerr/glossary/`, `review_*` in
+`common.py` is `dubtitlerr/core/common.py`, `glossary_*` and `wiki_*` live in `dubtitlerr/glossary/`, `review_*` in
 `dubtitlerr/review/`, `settings_*` in `dubtitlerr/settings/`. The shells drive stages as
 `python3 -m dubtitlerr.<sub>.<module>`.
-
-`mine_glossary.py` bootstraps a show that has no `<Show>.json`: its sweep re-mines the show's
-already-delivered episodes to create that first glossary (newest first, bounded to the most
-recent episodes that carry a mineable English track), so a delivered show is never stuck
-fileless. `--bootstrap` runs the same walk on demand (gen_loop never passes it) and refuses
-when a glossary file already exists. See
-[Bootstrap a glossary for a show that shipped without one](How-To-Guides.md#bootstrap-a-glossary-for-a-show-that-shipped-without-one).
 
 A failed repair or signs stage skips mux for that episode. The episode is retried on the next
 pass. See [Stage outcomes](#stage-outcomes).
@@ -330,7 +323,7 @@ Kinds that used to sit beside the video now live only here:
 | `done`   | `.dubtitles.done`      | `common.write_stamp` (`mux.py`, migration tools)              | `generate.py`, `mux.py`, `review_*`, `tools/*`        | Completion stamp: muxed size, mtime, tier versions, decoder identity (`asr_backend`, `asr_model`)  |
 | `stages` | `.dubtitles.stages.json` | `repair.py`, `dub_signs_merge.py`, `mux.py`, `merge_pass.sh` | `merge_pass.sh`, `mux.py`, `review_status.py`         | One outcome per stage (repair, signs, mux). See [Stage outcomes](#stage-outcomes)                  |
 | `words`  | `.dubtitles.words.json` | `generate.py`                                                | `generate.py`                                         | Per-word confidences and audio duration, plus the decoder identity (`backend`, `model`) it was produced under; lets a text-tier re-run skip the GPU |
-| `conf`   | `.dubtitles.conf.json` | `generate.py`, `repair.py`                                   | `repair.py`, `glossary_acquire.py`, `recreate_srt.py`, `review_*`, `unresolved.py`, `mux.py` | Per-cue `avg_logprob` and `no_speech_prob`, the decisions every repair-stage reader shares |
+| `conf`   | `.dubtitles.conf.json` | `generate.py`, `repair.py`                                   | `repair.py`, `recreate_srt.py`, `review_*`, `unresolved.py`, `mux.py` | Per-cue `avg_logprob` and `no_speech_prob`, the decisions every repair-stage reader shares |
 | `qc`     | `.dubtitles.qc.json`   | `generate.py`                                                | `mux.py`                                              | Quality counters, cps quantiles, layout violations, and duration flags (schema version 5: overlong and drip_chain) |
 | `cuts`   | `.dubtitles.cuts.json` | nothing any more                                             | nothing any more                                      | Camera-cut times from versions up to 0.9.1. Old rows are harmless; a reset with `--transcripts` removes them |
 | `silence` | `.dubtitles.silence.json` | `generate.py` (`silence_regions`)                        | `generate.py`                                         | Measured dub-audio silence regions (ffmpeg `silencedetect`, noise=-30dB d=0.25) on the words' timeline, keyed by the source file's fingerprint (path+size+mtime); feeds the silence-anchored card decomposition. Born in the store — it never sat beside the video |
@@ -386,12 +379,9 @@ A `.stale` suffix is appended to prior-version working files during a version up
 `.eng.dubtitles.srt.work.stale`; the delivered file stays until the rebuild publishes (a
 forced redo is the exception and parks it as `.eng.dubtitles.srt.stale`). The stored `done` artifact is the only already-done signal: an embedded Dubtitles track alone does not count, so episodes muxed before stamps existed regenerate on the first sweep. Run `scripts/migrate_write_v1_stamps.py` first (dry run by default, `--apply` to write); it writes `done` rows into the store, never touches media, and never overwrites an existing stamp.
 
-Per **show** rather than per episode: `.lastrun.json` and the glossary's
-`.acquire-cache.json`.
+Per **show** rather than per episode: `.lastrun.json`.
 
-Beside each glossary: `<glossary>.json.lock` (an advisory lock; the file is harmless to delete),
-`<glossary>.json.review-pending` (answers a human gave while a stage held the lock, applied at the next `--review`)
-and `<glossary>.json.review-pending.bad` (a pending file that did not parse; kept, never trusted).
+Beside each glossary: `<glossary>.json.lock` (an advisory lock; the file is harmless to delete).
 
 ### Crash-marked episodes
 
@@ -834,8 +824,7 @@ these fields still read.
 
 ### External reference acquisition (Jimaku)
 
-A release that ships no subtitle track has nothing to classify, which is also the case
-`glossary_acquire` documents: no mineable track means no names. `dubtitlerr/core/refs/` fills that
+A release that ships no subtitle track has nothing to classify, and its names can only be read from the wiki. `dubtitlerr/core/refs/` fills that
 gap by fetching one Japanese track from [Jimaku](https://jimaku.cc) (the Kitsunekko successor,
 keyed to AniList IDs) and **refusing it unless it provably belongs to this video**. An acquired
 track has `translation` provenance, never `dub`: it is the original-language wording, which is a
@@ -1008,8 +997,8 @@ re-transcription, not a text-tier rebuild.
 | `REPAIR_MAX_TOKENS`                  | `1024`                                             | `max_tokens` for the `openai` backend, and for `llamacpp` when set (unset, llama.cpp repair asks for `80`: one line with thinking off). A reasoning model that spends all of it thinking returns empty content, which repair counts as the backend being unreachable. A value that is not a number logs a warning and uses the default                                                                               |
 | `REPAIR_EXTRA_BODY`                  | _(unset)_                                          | JSON object merged into the request body, for provider options such as `{"enable_thinking": false}`. It cannot replace `model` or `messages`. A value that is not a JSON object makes every call fail as unreachable                                                                                                |
 | `REPAIR_FALLBACK_MODELS`             | _(unset)_                                          | JSON array of extra hosted endpoints tried, in order, when the repair model returns no usable reply (transport failure, 5xx, 429 after retries, length-truncated). Each entry: `{"model", "url", "key_env", "max_tokens", "extra_body"}`; omitted fields inherit the primary connection. A client 4xx is an answer for that line and does **not** fall through. Malformed JSON is logged once and ignored                                                       |
-| `LLM_FALLBACK_MODELS`               | _(unset)_                                          | JSON array (or comma list) of endpoints tried by the chat stages — verify, acquire, restore — when the primary returns no usable reply: transport failure, 5xx, 429 after retries, truncated or empty answer. A client 4xx is an answer and does not fall through. Same shape as `REPAIR_FALLBACK_MODELS`                                                                                     |
-| `VERIFY_FALLBACK_MODELS`             | _(unset)_                                          | The chain for verify and acquire; overrides `LLM_FALLBACK_MODELS` when set                                                                                                                                                                                                                                                                                                                     |
+| `LLM_FALLBACK_MODELS`               | _(unset)_                                          | JSON array (or comma list) of endpoints tried by the chat stages when the primary returns no usable reply: transport failure, 5xx, 429 after retries, truncated or empty answer. A client 4xx is an answer and does not fall through. Same shape as `REPAIR_FALLBACK_MODELS`                                                                                     |
+| `VERIFY_FALLBACK_MODELS`             | _(unset)_                                          | No longer does anything                                                                                                                                                                                                                                                                                                                     |
 | `RESTORE_FALLBACK_MODELS`            | _(unset)_                                          | The chain for the restore (punctuation) stage; overrides `LLM_FALLBACK_MODELS` when set                                                                                                                                                                                                                                                                                                        |
 | `REPAIR_REF_SCOPE`                   | `0`                                                | `1` shows the fansub reference slice only on lines where a name is suspicious, instead of on every line. Cuts reference borrowing at a measured cost of ~30% of word-changing repairs; byte-identical to today when unset                                                                                                                                                                                                                                                      |
 | `REPAIR_BATCH_SIZE`                  | `10`                                               | Lines per request in the repair stage (2–20; `0`/`1` = one line per request). Only acts on an OpenAI-compatible backend. On the current model, 10 lines a request is as accurate as one and about three times as fast (#498). Any transport failure, unparsable reply or short group falls back to per-line requests |
@@ -1067,40 +1056,33 @@ than "done, 12 delivered".
 | `RESTORE_MIN_RUN`     | `2`                                | Minimum run of unpunctuated cues to act on |
 | `RESTORE_MAX_TOKENS`  | `2048`                             | Generation cap                             |
 
-### Glossary mining, acquisition and verification
+### Glossary
 
-> **No longer part of a sweep (#645).** Mining, acquisition, verification and the names audit are being removed.
-> A show's glossary is built from its wiki instead: see *The new glossary, drafted from the wiki* below.
+| Var | Default | Meaning |
+| --- | --- | --- |
+| `WIKI_HTTP_TIMEOUT` | `20` | Seconds |
+| `WORDLIST_PATH` | `/usr/share/dict/american-english` | The English dictionary that tells ordinary words from names. Required: without it nothing starts |
 
-| Var                  | Default                            | Meaning                                                                                                  |
-| -------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `MINE_MIN_COUNT`     | `3`                                | Occurrences before a mined term is kept                                                                  |
-| `ACQUIRE_MIN_COUNT`  | `3`                                | Occurrences before a candidate is considered                                                             |
-| `ACQUIRE_MIN_SHARE`  | `0.80`                             | Share of occurrences that must agree                                                                     |
-| `ACQUIRE_MIN_SIM`    | `0.72`                             | Similarity floor for a candidate match                                                                   |
-| `ACQUIRE_UNSEEN_SIM` | `0.98`                             | Similarity above which a term counts as already known                                                    |
-| `ACQUIRE_GROWTH_MAX` | `2`                                | Cap on glossary growth per pass                                                                          |
-| `VERIFY_MODEL`       | `qwen3:8b`                         | Adjudication model for wiki verification                                                                 |
-| `VERIFY_BACKEND`     | _(unset)_                          | Backend for verification and acquisition. See [Decision backend](#decision-backend) for what unset means |
-| `VERIFY_WORKERS`     | `4`                                | Concurrent wiki lookups                                                                                  |
-| `WIKI_HTTP_TIMEOUT`  | `20`                               | Seconds                                                                                                  |
-| `WIKI_CACHE_TTL`     | `2592000`                          | 30 days, in seconds                                                                                      |
-| `WORDLIST_PATH`      | `/usr/share/dict/american-english` | The English dictionary that tells ordinary words from names. Required: without it nothing starts         |
+> **Settings that no longer do anything:** everything that starts with `MINE_`, `ACQUIRE_` or `VERIFY_`, and
+> `WIKI_CACHE_TTL` and `AUDIT_TIMEOUT`. The steps they belonged to are gone (#645). A config that still has them works as before.
 
-#### The new glossary, drafted from the wiki
+#### How a glossary is built
 
 Each sweep builds the show's glossary from the wiki's own lists of characters, places,
 groups and terms (`glossary/wiki_build.py`). It keeps the pages the translation subtitles mention, and
 adds two kinds of question: names the wiki does not list, and words the speech model may have misheard.
-The **Glossary** page shows it under **Open new glossary**.
+The **Glossary** page shows it.
 
-It is in `drafts/` inside `GLOSSARY_DIR`. **The pipeline uses it as soon as it is there,** in place of the
-show's earlier glossary, and nobody has to approve it. Names and fixes a person accepted in the earlier one are kept.
+It is in `drafts/` inside `GLOSSARY_DIR`. **The pipeline uses it as soon as it is there,** and nobody has to
+approve it. If the show has a glossary from an earlier version, names and fixes a person accepted in it are kept, and the file
+is left as it is.
 
 - New entries from later episodes, and your answers, count from the next run on.
 - A name the wiki does not list is left alone until you answer: it is never changed to another name, and
   no other word is changed to it. **Keep** makes it a name like any other.
 - A suspected mishearing is corrected only after **Keep**.
+- **Your corrections** change one text to another in every episode made from then on. You can also add a name. Both
+  survive every rebuild.
 - Words the show made up and writes in lowercase ("cyberware") are listed under terms, without a wiki page.
   Repair is told about them; nothing is changed to one by a guess. Song lyrics are left out.
 - A mishearing can also be a first name from the English word list ("Conan" for Kounen) or a two-word name
@@ -1113,10 +1095,8 @@ show's earlier glossary, and nobody has to approve it. Names and fixes a person 
   is looked up on the wiki, and kept when it has a page and is said.
 - A draft stays as it is while the folder has under 80% of the episodes it was made from, or while none of its
   subtitles can be read. Choosing another wiki always makes a new one.
-- What a person decided in the earlier glossary is kept. Automatic guesses are not.
-- **Withdraw approval** puts the earlier glossary back.
 
-Approving does not transcribe anything again, and it does not change finished episodes by itself. The first
+An answer does not transcribe anything again, and it does not change finished episodes by itself. The first
 sweep reads every video's subtitles once, so it takes longer.
 
 **A show without a wiki** gets one too: its characters and their other names come from AniList, spelled as the
@@ -1136,82 +1116,20 @@ never replaced by one of these.
    without a wiki is looked up again after a week.
 5. With no wiki at all, names are checked against the show's cast and episode titles on
    [AniList](https://anilist.co). Its spelling need not be the dub's, so check
-   its proposals with extra care. If two anime share the title, set `anilist_id` in the glossary.
+   the words it asks about with extra care. If two anime share the title, set `anilist_id` in the glossary.
 
 A saved wiki is never replaced. If it has none of the show's main characters, the Glossary page suggests another.
 
 Only show titles and character names are sent, to Fandom, Wikidata and AniList. The AniDB list is one file, kept in
 `WIKI_CACHE_DIR` and refreshed weekly. None of these needs a key.
 
-### Glossary write guards and the review queue
-
-Verify turns a model's pick into one of three outcomes: a proposal to add the name, a flag for a
-human, or a record that nobody sees. Two guards choose, and both always run: the term must be a whole
-word of the title, and an ordinary word (`castle`) is never expanded into a name. They were measured on
-163 blind-judged writes from a rebuild of the One Pace glossary: unguarded, the Jev decision backend
-proposed 87 expansions of which 45% were right; with both guards it proposed 29, 86% right, and sent 58
-to the queue.
-
-**Every glossary change waits for a person.** Acquire, verify and the miner leave an
-`awaiting-approval` flag instead of writing a name or a fix. These flags never expire, and a decision
-a person made is not asked again.
-
-**A show without a new glossary is approved once, as a whole,** on the review page's **Glossary** tab. That is
-rare: a show gets a new one on the first sweep that can read its subtitles or a transcript. A show
-that waits is marked "needs approval" in the show list, and its page lists every name, phrase and hard
-fix with where it came from: **wiki** (verify confirmed it), **you** (a person accepted it),
-**learned** (acquire wrote it) or **no record** (the file does not say). An admin presses **Approve
-glossary**, which accepts every proposal still pending (one that would be refused stays under Flagged
-terms) and records who approved it and when. Approval covers everything the glossary holds at that
-moment: no later run removes or replaces one of its fixes; a run that disagrees asks. **Withdraw
-approval** puts the show back on hold. Until a show is approved:
-
-- the generate step transcribes none of its episodes and logs `held: N episode(s) wait because …`.
-  The merge pass is not held, and subtitles already delivered stay;
-- a show whose release has no English subtitles gets an empty glossary, so there is something to
-  approve.
-
-Notifications (`review.pending`): one that names the shows waiting for a first approval, sent once per
-show, and one whenever the glossary step leaves new proposals. The sweep's names audit only reports
-likely junk; delete it on the page, or run `glossary_audit --fix` by hand.
-
-Setting `REPAIR_AUTO_DISMISS_WORDS` below 4 hides fixes a human would have accepted.
-
-### Decision backend
-
-With `VERIFY_BACKEND=decision`, verify asks a decision model to pick among the wiki candidates
-instead of asking a chat model to write JSON. Each call sends the **show name, the term and the
-candidate titles** to the provider; no dialogue leaves the machine. Acquire stays on the local
-model unless you set `ACQUIRE_BACKEND=decision`.
-
-| Var                             | Default                                                                               | Meaning                                                                                                                                                                                                                                                                     |
-| ------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `VERIFY_BACKEND`                | _(unset)_                                                                             | `llamacpp`, `ollama`, `openai` or `decision`. Unset follows `REPAIR_BACKEND` only when that is `llamacpp` or `ollama`; with `REPAIR_BACKEND=openai` the stage **refuses** until you set it                                                                                  |
-| `ACQUIRE_BACKEND`               | _(unset)_                                                                             | Backend for acquire's LLM calls. Unset, acquire follows `VERIFY_BACKEND`, except that when that is `decision` it uses the local backend: the decision model scored 47% against the local model's 72% on the blind acquire pairs. `ACQUIRE_BACKEND=decision` opts acquire in |
-| `VERIFY_DECISION_MODEL`         | `typesafe/jev-1.13` | Decision model. Live OpenRouter set (2026-11-26): the default `typesafe/jev-1.13`, `upstage/solar-decide-flash`, `openai/gpt-6-luna-decisions`; `mercury-decide:free` and `pplx-decider` were retired upstream and are refused. CommandCode serves `typesafe/jev` (paid). Span models are refused: they score one candidate at a time |
-| `VERIFY_DECISION_URL`           | _(the provider's endpoint)_                                                           | Override the endpoint. It must be https and on the provider's host                                                                                                                                                                                                          |
-| `VERIFY_DECISION_KEY_ENV`       | `OPENROUTER_JEV_API_KEY` for OpenRouter models, `COMMANDCODE_API_KEY` for CommandCode | The **name** of the variable that holds the key, never the key. Read at call time, never logged                                                                                                                                                                             |
-| `VERIFY_DECISION_TAU`           | `0.5` (0 to 1)                                                                        | A pick at or above this confidence is `high` and may be written; below it, it is flagged                                                                                                                                                                                    |
-| `ACQUIRE_DECISION_TAU`          | `0.8` (0.5 to 1)                                                                      | The same threshold for acquire's same-entity question                                                                                                                                                                                                                       |
-| `VERIFY_DECISION_FALLBACK`      | `none`                                                                                | `none`: a failed call leaves the term pending for the next sweep. `local`: the local model decides instead                                                                                                                                                                  |
-| `VERIFY_DECISION_LOCAL_BACKEND` | `REPAIR_BACKEND` if that is `llamacpp` or `ollama`, else `ollama`                     | The local backend the fallback uses                                                                                                                                                                                                                                         |
-| `VERIFY_DECISION_BREAKER`       | `5` (0 to 1000)                                                                       | After this many failed terms in a row the provider is not called again this run. `0` turns the breaker off                                                                                                                                                                  |
-| `VERIFY_DECISION_WORKERS`       | `1` (1 to 16)                                                                         | Concurrent decisions. One keeps a rate limit from multiplying                                                                                                                                                                                                               |
-| `VERIFY_DECISION_RETRIES`       | `0` (0 to 5)                                                                          | Retries after a 429 or 5xx inside one call. The next sweep retries anyway                                                                                                                                                                                                   |
-| `VERIFY_OPENAI_URL`             | _(unset)_                                                                             | Chat-completions URL for `VERIFY_BACKEND=openai`                                                                                                                                                                                                                            |
-| `VERIFY_OPENAI_KEY_ENV`         | _(unset, no default name)_                                                            | The name of the variable that holds that key                                                                                                                                                                                                                                |
-| `VERIFY_OPENAI_EXTRA_BODY`      | _(unset)_                                                                             | JSON object merged into the request body                                                                                                                                                                                                                                    |
-
-At the end of a run verify prints one line, for example
-`decision backend: model=typesafe/jev calls=986 ok=985 failures=1 fallbacks=0 pending=1`.
-
 ### Wiki fetching
 
 | Var                 | Default                     | Meaning                                                                                                                                                                                                                                                             |
 | ------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `WIKI_HOST_ALLOW`   | _(unset)_                   | Legacy, no longer consulted. Kept so an existing config still validates                                                                                                               |
-| `WIKI_ALLOW_HTTP`   | _(unset)_                   | `1` lets `glossary_verify` fetch an `http://` wiki, for tests.                                                                                                                                                                         |
-| `WIKI_MIN_ARTICLES` | `50`                        | A wiki found automatically must hold at least this many articles, so a small wiki that shares the show's name is skipped for the next candidate. A wiki set by hand is used as given; the glossary audit warns when a stored wiki is smaller (#349)                 |
+| `WIKI_ALLOW_HTTP`   | _(unset)_                   | `1` allows an `http://` wiki, for tests.                                                                                                                                                                         |
+| `WIKI_MIN_ARTICLES` | `50`                        | A wiki found automatically must hold at least this many articles, so a small wiki that shares the show's name is skipped for the next candidate. A wiki set by hand is used as given                 |
 
 Every wiki fetch is https-only. A redirect to another scheme is refused before the request is made.
 
@@ -1220,7 +1138,7 @@ Every wiki fetch is https-only. A redirect to another scheme is refused before t
 | Var                              | Default | Meaning                                                                                                                                                            |
 | -------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `GLOSSARY_LOCK_WAIT`             | `5`     | Seconds an unattended stage waits for a busy glossary. After that it logs `glossary busy: <stage> skipped` and exits 0, so the nightly loop never waits on a human |
-| `GLOSSARY_LOCK_WAIT_INTERACTIVE` | `600`   | Seconds a human's `--review`, `--revert` or `--prune-no-match` waits for the final write. On a timeout the answers are saved and applied at the next `--review`    |
+| `GLOSSARY_LOCK_WAIT_INTERACTIVE` | `600`   | No longer does anything: the command-line review it was for is gone (#645) |
 
 ### Mux
 
@@ -1299,9 +1217,6 @@ replacement — once Plex, WatchState or Jellyfin is configured, that source own
 | `PROCESSING_STATE_FILE`                    | `$CONFIG_DIR/processing.json` | Persisted `running` / `paused` / `stopped` state, with who and when. Created as `paused` at boot when absent |
 | `PROCESSING_POLL_INTERVAL`                 | `15`                   | Seconds a paused loop sleeps between boundary checks                                                                                                    |
 | `RESCAN_INTERVAL`                          | `21600`                | Idle seconds after a full generate sweep                                                                                                                 |
-| `ACQUIRE_TIMEOUT`                          | `1800`                 | Seconds                                                                                                                                                  |
-| `VERIFY_TIMEOUT`                           | `1200`                 | Seconds                                                                                                                                                  |
-| `AUDIT_TIMEOUT`                            | `300`                  | Seconds the per-show names-hygiene audit may take (read-only; a timeout just logs)                                                                       |
 | `LLM_TIMEOUT_CONNECT` / `LLM_TIMEOUT_READ` | `10` / `120`           | Seconds                                                                                                                                                  |
 
 ---
@@ -1355,8 +1270,7 @@ Rules a saved Connection obeys:
 - The extra request body is write-only too. The page shows Set or Not set and a Replace body field. Only an OpenAI-compatible Connection carries one.
 - Changing a URL or a kind clears the stored key unless you enter the key in the same save.
 - The decision stage accepts only the hosts the decision client calls: openrouter.ai, api.commandcode.ai, or loopback.
-- Verify and acquire can each **Follow the decision stage** instead of naming a connection. Acquire on the decision model
-  uses `ACQUIRE_DECISION_TAU` (default 0.8) as its cut-off; verify can keep its own text model at the same time.
+- The Verify, Decision and Acquire stages no longer do anything (#645). They will be removed from this page.
 - **Test** asks the server to probe a saved Connection with its own timeouts.
 - **Probe** asks a saved Connection's model a few questions and remembers the answers. It sends at most seven small synthetic requests (admin-only `POST /api/settings/probe` with `{"connection": "<name>"}`), to that Connection's own address only, the same way **Test** does, with the key in the header. It finds out:
   - whether the model thinks before answering, and if so which known request field turns that off. It tries `reasoning: {enabled: false}` (OpenRouter), `chat_template_kwargs: {enable_thinking: false}` (vLLM, SGLang, llama.cpp), then `reasoning_effort` `none` and `minimal` (OpenAI-style), and keeps the first that gets a plain answer. A llama.cpp or Ollama Connection already sends its own off switch, so a probe only reports whether the model still thinks;
@@ -1366,7 +1280,7 @@ Rules a saved Connection obeys:
   The stage settings then send the field that worked, underneath the Connection's own extra request body, which always wins. A probe never changes a token limit. Changing the Connection's URL, kind or model forgets the probe. `GET /api/settings` shows each probe under `probes` (what it found and when, never the URL or the key). Each saved Connection card shows its last probe in one line, and a hosted Connection that has never been probed says **Not probed yet**. Like **Test**, **Probe** works only on a saved, unedited Connection.
 - **Fetch models** asks the server what it offers and fills the Model field from the answer. The probe is one admin-only `POST /api/settings/models` with `{"connection": "<name>"}`; the server reads the stored key, never returns it, and never follows a redirect. An OpenAI-compatible or llama.cpp Connection is asked at its base `/v1/models`, Ollama at `/api/tags`, and the two operations are stripped from the stored URL first (`/chat/completions`, `/audio/transcriptions`, `/api/generate`). A server that needs no key (a llama-swap on loopback) answers fine; a server that does not answer at all leaves the free-text field as the fallback. Picking an id only fills the field: nothing is saved until **Save Changes**, like every other edit.
 
-Model choice, in short (the pages linked below argue it): repair tolerates a small 3–4B instruct model, restore runs the same family as repair, and verify, decision and acquire reason over names and need a capable model. The Connections page carries these hints under each stage picker and links [Choosing a repair model](Choosing-a-repair-model.md).
+Model choice, in short (the pages linked below argue it): repair tolerates a small 3–4B instruct model, and restore runs the same family as repair. The Connections page carries these hints under each stage picker and links [Choosing a repair model](Choosing-a-repair-model.md).
 
 Secrets (the Plex token, the WatchState and Jellyfin keys, the Jimaku key, the webhook token, Connection keys and notification credentials) are entered only by a signed-in admin. Until login is enabled the page shows "available after login is enabled" and a plain set or not set.
 
@@ -1443,7 +1357,9 @@ python3 -m dubtitlerr.core.notify subscribed --event episode.delivered   # exit 
 
 ## Glossary file
 
-`$GLOSSARY_DIR/<Show folder name>.json`. Keys not listed here are ignored on load. The wiki-verifier is reusable on its own: it makes any mined or community-submitted glossary as accurate as a hand-curated one.
+`$GLOSSARY_DIR/<Show folder name>.json`. Keys not listed here are ignored on load. The names
+themselves are in `drafts/<Show folder name>.json`; this file holds the show's own settings, and what an earlier
+glossary or a person put in it.
 
 ```json
 {
@@ -1453,9 +1369,7 @@ python3 -m dubtitlerr.core.notify subscribed --event episode.delivered   # exit 
   "unanchored_repair": false,
   "names": ["Luffy", "Zoro", "Spandam"],
   "phrases": ["Enies Lobby", "Water 7"],
-  "hard_fixes": { "ruffy": "Luffy", "spondum": "Spandam" },
-  "verified": ["Luffy", "Zoro"],
-  "flagged": { "Raftel": { "reason": "respelling-needs-review", "canonical": "Ratel" } }
+  "hard_fixes": { "ruffy": "Luffy", "spondum": "Spandam" }
 }
 ```
 
@@ -1467,36 +1381,10 @@ python3 -m dubtitlerr.core.notify subscribed --event episode.delivered   # exit 
 | `unanchored_repair`  | bool   | `true` when your copies of this show carry no English subtitles for the Japanese audio                                                                                    |
 | `names`              | list   | Proper nouns                                                                                                                                                              |
 | `phrases`            | list   | Multi-word terms                                                                                                                                                          |
-| `hard_fixes`         | object | Exact replacements. A key containing a space is matched as a phrase, otherwise as a token. Keys are lowercased on load                                                    |
-| `verified`           | list   | Verifier bookkeeping                                                                                                                                                      |
-| `flagged`            | object | Terms a human still has to decide, or that the verifier could not confirm. Each value is a reason string or an object `{"reason", "canonical", ...}`. See the table below |
-| `known`              | list   | Terms a human marked correct as they stand                                                                                                                                |
-| `acquired`           | object | Provenance of each name acquisition or a human review wrote                                                                                                               |
-| `review_rulings`     | object | Durable review verdicts, keyed by the casefolded term: `{decision: "dismiss"\|"apply", reason, canonical, by: "auto"\|"operator", policy}`. A dismissed variant never re-queues |
-| `review_policy`      | object | Last per-tier counter snapshot written by the review policy (P33 reads this)                                                                                              |
+| `hard_fixes`         | object | Exact replacements. A key containing a space is matched as a phrase, otherwise as a token. Keys are lowercased on load. Used until the show has a glossary built from its wiki, except those a person accepted                                                    |
+| `acquired`           | object | Fixes a person accepted in the review are marked `"run": "review"` here, so they are kept |
 | `arc_tags`           | object | Lower-cased name to the arcs it belongs to. Nothing writes it any more; repair still lists a tagged name first in its arc                                                 |
-| `episode_tags`       | object | Lower-cased canonical name to the episode keys proposed it. Written when acquisition records where a name came from; provenance for later audits, not a filter       |
 | `anilist_id`         | int    | The show's AniList id, for when its title matches two anime. Used only when the show has no wiki. You write it                                                             |
-
-**Flag reasons.** What a human sees in `python3 -m dubtitlerr.glossary.glossary_acquire --review`:
-
-| Reason                      | What it asks                                                                                                    | `y` does                            |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| `respelling-needs-review`   | The model picked a different spelling, or a same-length expansion the whole-word guard refused                  | Writes the fix                      |
-| `common-word`               | An ordinary one-word term the model wants to expand                                                             | Writes the expansion to `phrases`   |
-| `not-in-arc-pages`          | The title is on no arc page, in glossaries written by an older version                                          | Writes the expansion to `phrases`   |
-| `expansion-guarded`         | An expansion a guard blocked, in glossaries written by an older version                                        | Writes the expansion to `phrases`   |
-| `low-confidence`            | The model had a candidate and was not sure                                                                      | Accepts the candidate               |
-| `possessive_floor_crossing` | A possessive form that crossed the mining floor                                                                 | Keeps both forms                    |
-| `unseen-needs-evidence`     | A real spelling difference the transcript never corroborates                                                    | Accepts the candidate               |
-| `conflicts-with-curated-fix`| The proposal disagrees with a fix a person owns                                                                 | Overrides the curated fix           |
-| `no-wiki-match`             | A tier-B candidate from a different lookup, not on this wiki's title list                                       | Accepts the candidate               |
-| `no-match`                  | No candidate. Not queued; only in glossaries written by an older version                                        | Marks the term correct as it stands |
-
-`--review` lists decisions first, in that order, and collapses the no-match terms into one line;
-`--review --all` lists them too, and `--review --prune-no-match` removes the stored ones.
-An answer is applied only to the proposal the human saw: if the term was flagged again with a
-different canonical before the answer could be written, the answer is skipped and logged.
 
 ### Wiki address
 
@@ -1505,66 +1393,9 @@ The `wiki` URL is not Fandom-only: any public https MediaWiki `api.php` works, W
 only; a plain MediaWiki is an explicit per-show choice. A URL that is not an `api.php` endpoint, a
 non-https URL, or an internal/link-local host is refused before any request.
 
-### Names-hygiene audit
-
-`glossary_audit` cross-references a glossary's `names` against its own `flagged` map and the wiki
-cache, and **acts on** entries that are junk-classified yet still listed as names: a flag reason
-(`english-word`, `sentence-initial-only`, `common-word`, `no-match`, `below-floor`)
-or a capitalised ordinary English word with no exact wiki page. An exact wiki title protects a name
-however ordinary it looks (`Fern`, `Hero`, `Land`), and a lowercase entry (`mana`, `mage`) is treated
-as curated prompt vocabulary, never junk. It runs in the nightly sweep right after VERIFY with
-`--fix`, which removes what it reported and logs the removal to `<glossary>.cleanup.json` (newest 20
-runs); a second sweep finds nothing and writes no new log entry. Without a cached wiki index nothing
-is removed: the entries are listed as `unevaluated` rather than guessed, because the exact-title
-check is what protects real cast. By hand:
-
-```sh
-python3 -m dubtitlerr.glossary.glossary_audit "/config/glossaries/<Show>.json" [--titles FILE] [--fix]
-```
-
-Exit `0` = nothing left to fix (clean, or clean after `--fix`), `1` = junk reported but not removed
-(`--fix` had no wiki to decide on, or the report-only mode was used), `2` = the glossary could not be
-read.
-
-### Review policy: tiers, durable verdicts and backfill
-
-VERIFY and ACQUIRE re-classify the same unsettled terms every sweep, so guard verdicts used to pile
-up as review entries (Frieren: ~666 of 798; the live library reached 1,877, 82% of them
-`english-word`). The review policy now resolves each generated verdict by tier, at generation time:
-
-| Tier | Reasons | What happens |
-| ---- | ------- | ------------ |
-| 1 | `english-word`, `below-floor`, `sentence-initial-only` | Dismissed into `archived_flags` counts + `.archived.jsonl`. **Guardrail:** only when the variant matches no exact wiki title, no cast term (`names`/`phrases`/`known`/`acquired`) and no `hard_fix`; without cached wiki titles the verdict is queued (fail-closed) |
-| 2 | `respelling-needs-review`, `possessive_floor_crossing` | The correction is applied as a `hard_fix` only when the canonical is already a glossary canonical (names/phrases/fix value), the effect is a spelling fix, and no curated fix disagrees. Anything else is queued |
-| 3 | `unseen-needs-evidence`, `conflicts-with-curated-fix`, `no-wiki-match`, and every unknown reason | Queued: the only entries that need a person |
-| — | `common-word`, `no-match` | Collapsed to counts (P24); neither carries a decision |
-
-Every dismissal/approval (auto or operator) writes a durable `review_rulings` entry, so the same
-variant+reason cannot re-enter the queue on a later sweep. Auto decisions also append a JSON line to
-`<glossary>.review-audit.jsonl` with the shape shared with the P33 audit view:
-
-```json
-{"at": 1795319493.2, "term": "Magic", "reason": "english-word", "decision": "dismiss",
- "tier": 1, "canonical": "Magic Knight", "applied": null, "guard": null,
- "by": "auto", "policy": "p32-v1", "show": "Frieren ..."}
-```
-
-`undo` removes an auto ruling and the fix only if the policy wrote it (a human-owned `run: review`
-fix is never touched). Drain an existing pile with the backfill tool; it reads each show's cached
-wiki titles and leaves the file byte-identical when nothing is due:
-
-```sh
-python3 -m dubtitlerr.glossary.review_policy "/config/glossaries/<Show>.json" [--titles FILE] [--dry-run]
-python3 -m dubtitlerr.glossary.review_policy --dir /config/glossaries --dry-run   # whole library
-python3 -m dubtitlerr.glossary.review_policy "/config/glossaries/<Show>.json" --undo <Term>
-```
-
-A bulk rewrite first copies the glossary to `<file>.bak-p32-<UTC stamp>`. Exit `0` = drained or
-nothing due, `1` = a load/write failure, `2` = bad arguments.
-
 ### Queue hygiene: the app owns its backlog (P33)
 
-P32 stops the noise at the source; the queues that remain are still bounded and self-reporting, and
+The review queues are bounded and self-reporting, and
 every automatic decision is inspectable and reversible from the workspace.
 
 | Rule | Value | What it does |
@@ -1591,29 +1422,12 @@ python3 -m dubtitlerr.core.queue_hygiene [--glossary-dir DIR] [--media-root DIR]
 ```
 
 The sweep runs at the end of every generate pass. Notifications are batched: one `review.digest`
-event per sweep, and `review.pending` fires only for the exception classes (P32 tier 3 plus
-`decision_unfittable`/`verdict_owed`) — there are no per-item notifications.
+event per sweep, and `review.pending` fires only for the exception classes (`decision_unfittable`, `verdict_owed`) — there are no per-item notifications.
 
 The `unresolved` artifact is now counters + sampled evidence, not an append-only log: every record bumps
 the `unresolved.counters` artifact (per day and per class), while evidence lines are kept
 only up to the daily sample cap. `unresolved.metrics(stem)` returns the per-day aggregates, and
 queue expiry/undo events go to the `unresolved.audit` artifact.
-
-### Bounded flag storage
-
-Guard verdicts still land in `archived_flags` as counts by class
-(`{"counts": {"english-word": 412, "below-floor": 180, ...}, "total": 666}`), recomputed on each
-write and therefore stable across reruns, while their full entries are appended (deduplicated by
-term+reason) to `<glossary>.archived.jsonl`. Entry-form `flagged` is kept for the classes a human
-actually decides: `respelling-needs-review`, `low-confidence`, `unseen-needs-evidence`,
-`conflicts-with-curated-fix`, `possessive_floor_crossing`, `transcript-new-term`, `no-wiki-match`
-(and acquire's `share-too-close`/`not-in-arc-pages`/`expansion-guarded`).
-
-`glossary_verify` can be run by hand:
-
-```sh
-python3 -m dubtitlerr.glossary.glossary_verify "/config/glossaries/<Show>.json" [--wiki URL] [--force]
-```
 
 ---
 
@@ -1677,15 +1491,15 @@ Access is controlled by `ROUTE_ROLES`. Every route requires a specific role: `pu
 | GET    | `/api/settings`           | `user`    | Read effective settings values                                           |
 | GET    | `/api/settings/schema`    | `user`    | Read settings registry schema metadata                                   |
 | GET    | `/api/status`             | `user`    | Read builder status, active sweeps, and heartbeat                        |
-| GET    | `/api/glossary`           | `user`    | List glossary shows or read one show glossary                            |
-| POST   | `/api/glossary`           | `user`*   | Add, update, or delete glossary terms (*editing `wiki` requires `admin`) |
+| GET    | `/api/glossary`           | `user`    | List the shows, or read one show's wiki and switches                         |
+| POST   | `/api/glossary`           | `user`*   | Set the show's `wiki` (`admin` only) or `unanchored_repair` |
 | GET    | `/api/me`                 | `user`    | Return authenticated username and role                                   |
 | PUT    | `/api/me/password`        | `user`    | Self-service password change for currently signed-in user                |
 | POST   | `/api/logout`             | `user`    | End session and revoke session token                                     |
 | POST   | `/api/glossary/wiki-test` | `admin`   | Probe MediaWiki siteinfo for a wiki URL override                         |
 | POST   | `/api/glossary/wiki-find` | `admin`   | List the wikis that could be a show's, with name, size and which one is in use |
 | GET    | `/api/glossary/draft?show=` | `user` | The glossary drafted from the show's wiki, with the answers given so far. `draft: false` when there is none |
-| POST   | `/api/glossary/draft`   | `user`    | `decide` (a list of names) with `keep` true, false or null. The answer counts from the next run on |
+| POST   | `/api/glossary/draft`   | `user`    | One of: `decide` (a list of names) with `keep` true, false or null; `add` (a name) with `kind`; `heard` with `means` (null removes it). Counts from the next run on |
 | POST   | `/api/requests`           | `admin`   | Enqueue a new run request                                                |
 | PUT    | `/api/schedule`           | `admin`   | Update schedule window settings                                          |
 | PUT    | `/api/settings`           | `admin`   | Save setting values, connections, and stage assignments                  |

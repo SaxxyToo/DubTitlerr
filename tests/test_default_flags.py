@@ -2,19 +2,7 @@
 legacy behaviour. One place per flag, read per call."""
 
 from dubtitlerr.core import unresolved
-from dubtitlerr.glossary import glossary
-from dubtitlerr.glossary import glossary_verify as gv
 from dubtitlerr.pipeline import repair
-
-
-def test_the_whole_word_guard_always_runs():
-    assert gv.auto_writes("Usop", "Usopp") is False  # a respelling is flagged, not written
-    assert gv.auto_writes("Luffy", "Monkey D. Luffy") is True
-
-
-def test_the_common_word_guard_always_runs(monkeypatch):
-    monkeypatch.setattr(glossary, "is_ordinary_word", lambda t: t.lower() == "castle")
-    assert gv.write_decision("castle", "Castle Rock") == "common-word"
 
 
 def test_auto_dismiss_defaults_to_6_and_off_disables_it(monkeypatch):

@@ -79,14 +79,6 @@ services:
       # MUX_KEEP_ALL_SUBS: "1"    # keep every embedded subtitle track instead of the KEEP_LANGS whitelist
       # REPAIR_AUTO_DISMISS_WORDS: "6" # "off": never dismiss; a whole number sets the word-change limit
       # REPAIR_TRANSPORT_RETRIES: "2" # "0": single attempt (openai backend only; 0 to 5)
-      # The decision model is NOT enabled here. To use it for verify: VERIFY_BACKEND: decision and
-      # VERIFY_DECISION_MODEL: typesafe/jev, plus the key: add
-      #   COMMANDCODE_API_KEY: ${COMMANDCODE_API_KEY:-}
-      # to this block and put the value in .env. The .env file only feeds ${...}
-      # substitution (there is no env_file), so a key that is not listed here never
-      # reaches the container. Acquire stays on the local model unless ACQUIRE_BACKEND: decision.
-      # ACQUIRE_BACKEND: "" # unset: local when VERIFY_BACKEND is decision; llamacpp|ollama|openai|decision to force
-      # VERIFY_BACKEND: decision
 
       # --- Plex refresh (optional: blank skips it) ---
       PLEX_URL: ${PLEX_URL:-}

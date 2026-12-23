@@ -26,17 +26,18 @@
     episodes: number;
     entries: Entry[];
     decisions: Record<string, 'keep' | 'drop'>;
+    corrections: Record<string, string>;
     left: { names: number; misheard: number };
   };
 
   let {
     api,
     show,
-    open = $bindable(false),
+    dirty = $bindable(false),
   }: {
     api: (path: string, body?: object) => Promise<any>;
     show: string;
-    open?: boolean;
+    dirty?: boolean;
   } = $props();
 
   let draft = $state<Draft | null>(null);
@@ -45,6 +46,12 @@
   let query = $state('');
   let newName = $state('');
   let newKind = $state('character');
+  let loaded = $state(false);
+  let heardText = $state('');
+  let meansText = $state('');
+  $effect(() => {
+    dirty = [newName, heardText, meansText].some((t) => t.trim() !== '');
+  });
 
   const matches = (...texts: (string | undefined)[]) =>
     !query.trim() || texts.some((t) => t && fold(t).includes(fold(query.trim())));
@@ -61,6 +68,11 @@
       ),
     })).filter((group) => group.rows.length > 0),
   );
+  const corrections = $derived(
+    Object.entries(draft?.corrections ?? {})
+      .filter(([heard, means]) => matches(heard, means))
+      .sort(([a], [b]) => a.localeCompare(b)),
+  );
   const total = $derived((draft?.entries ?? []).filter((e) => e.kind !== UNDECIDED).length);
   const waiting = $derived(draft ? draft.left.names + draft.left.misheard : 0);
 
@@ -75,9 +87,9 @@
       draft = data.draft ? data : null;
     } catch (exc) {
       draft = null;
-      if (open) fail(exc, 'Could not load the new glossary.');
+      fail(exc, 'Could not load this glossary.');
     }
-    if (!draft) open = false;
+    loaded = true;
   }
 
   async function send(change: object) {
@@ -99,6 +111,12 @@
   }
 
   const decide = (keys: string[], keep: boolean | null) => void send({ decide: keys, keep });
+  async function addCorrection(event: SubmitEvent) {
+    event.preventDefault();
+    if (!heardText.trim() || !meansText.trim()) return;
+    await send({ heard: heardText.trim(), means: meansText.trim() });
+    if (!errorMsg) heardText = meansText = '';
+  }
   async function addName(event: SubmitEvent) {
     event.preventDefault();
     const name = newName.trim();
@@ -131,43 +149,29 @@
   </div>
 {/snippet}
 
-{#if draft && !open}
-  <div class="notice info-notice draft-offer" role="status">
-    <span>
-      <strong>This show uses its new glossary.</strong>
+{#if draft}
+  <section class="draft" aria-label="Entries">
+    <p class="page-sub">
       {total}
-      {total === 1 ? 'entry' : 'entries'}{waiting
-        ? `, and ${waiting} ${waiting === 1 ? 'question' : 'questions'} for you`
-        : ''}. The one below is not used.
-    </span>
-    <button class="primary" type="button" onclick={() => (open = true)}>Open new glossary</button>
-  </div>
-{:else if draft}
-  <section class="draft" aria-label="New glossary">
-    <header>
-      <div>
-        <h2>New glossary</h2>
-        <p class="page-sub">
-          Built from {#if draft.wiki}<a href={wikiSite(draft.wiki)} target="_blank" rel="noreferrer noopener"
-              >{wikiSite(draft.wiki).replace('https://', '')}</a
-            >{:else}AniList's cast (no wiki was found){/if}
-          and the {draft.heard_only ? 'transcripts' : 'subtitles'} of {draft.episodes}
-          {draft.episodes === 1 ? 'episode' : 'episodes'}. {draft.heard_only
-            ? 'This show has no subtitles to compare with, so check the mishearings with more care.'
-            : ''}
-          It is in use, and your answers count from the next run on.
-          {waiting ? `${waiting} not answered.` : 'Everything is answered.'}
-        </p>
-      </div>
-      <button class="secondary" type="button" onclick={() => (open = false)}>Back to the old glossary</button>
-    </header>
+      {total === 1 ? 'entry' : 'entries'}, built from {#if draft.wiki}<a
+          href={wikiSite(draft.wiki)}
+          target="_blank"
+          rel="noreferrer noopener">{wikiSite(draft.wiki).replace('https://', '')}</a
+        >{:else}AniList's cast (no wiki was found){/if}
+      and the {draft.heard_only ? 'transcripts' : 'subtitles'} of {draft.episodes}
+      {draft.episodes === 1 ? 'episode' : 'episodes'}. {draft.heard_only
+        ? 'This show has no subtitles to compare with, so check the mishearings with more care.'
+        : ''}
+      Your answers count from the next run on.
+      {waiting ? `${waiting} not answered.` : 'Everything is answered.'}
+    </p>
 
     {#if errorMsg}<p class="notice failure" role="alert">{errorMsg}</p>{/if}
     {#if draft.better_wiki !== undefined}
       <p class="notice failure" role="alert">
         Most names in the subtitles are not on this wiki, so it is probably the wrong one.
         {#if draft.better_wiki}A better match is {wikiSite(draft.better_wiki)}.{/if}
-        Go back and use Find wikis to change it. The next sweep then builds this again.
+        Use Find wikis above to change it. The next sweep then builds this again.
       </p>
     {/if}
 
@@ -183,7 +187,7 @@
     </form>
 
     <label class="search-field"
-      ><input bind:value={query} placeholder="Filter…" aria-label="Filter the new glossary" /></label
+      ><input bind:value={query} placeholder="Filter…" aria-label="Filter the entries" /></label
     >
 
     {#if undecided.length}
@@ -228,6 +232,32 @@
       </ul>
     {/if}
 
+    <h3>Your corrections ({corrections.length})</h3>
+    <p class="page-sub">The first text is always changed to the second, in every episode made from now on.</p>
+    <form class="add" onsubmit={addCorrection}>
+      <input bind:value={heardText} aria-label="Heard as" placeholder="Heard as…" autocomplete="off" />
+      <input bind:value={meansText} aria-label="Should be" placeholder="Should be…" autocomplete="off" />
+      <button class="secondary" type="submit" disabled={saving || !heardText.trim() || !meansText.trim()}
+        >Correct</button
+      >
+    </form>
+    {#if corrections.length}
+      <ul>
+        {#each corrections as [heard, means] (heard)}
+          <li>
+            <div><strong>{heard} → {means}</strong></div>
+            <button
+              class="secondary"
+              type="button"
+              disabled={saving}
+              aria-label="Remove {heard} to {means}"
+              onclick={() => void send({ heard, means: null })}>Remove</button
+            >
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
     {#each listed as group (group.kind)}
       <details open={group.kind === 'character' || query.trim() !== ''}>
         <summary>{group.label} ({group.rows.length})</summary>
@@ -261,10 +291,16 @@
         </ul>
       </details>
     {/each}
-    {#if query.trim() && !undecided.length && !heard.length && !listed.length}
+    {#if query.trim() && !undecided.length && !heard.length && !listed.length && !corrections.length}
       <p class="page-sub" role="status">Nothing matches.</p>
     {/if}
   </section>
+{:else if errorMsg}
+  <p class="notice failure" role="alert">{errorMsg}</p>
+{:else if loaded}
+  <p class="page-sub" role="status">
+    This show has no entries yet. The next sweep builds them from its wiki and its episodes.
+  </p>
 {/if}
 
 <style>
@@ -280,23 +316,6 @@
   }
   .draft {
     max-width: 56rem;
-  }
-  .draft header,
-  .draft-offer {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-    align-items: center;
-    justify-content: space-between;
-  }
-  .draft header > div,
-  .draft-offer > span {
-    flex: 1 1 18rem;
-  }
-  h2,
-  h3 {
-    margin: 0;
-    font-size: var(--text-xl);
   }
   h3 {
     margin-top: var(--space-6);

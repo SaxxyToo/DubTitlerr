@@ -6,12 +6,9 @@ a thinking block, the prompt's own "Corrected line:" label echoed back, a chat p
 markdown emphasis, a code fence, curly quotes.
 """
 
-import json
-
 import pytest
 
 from dubtitlerr.core import common, llm_reply
-from dubtitlerr.glossary import glossary_verify as gv
 from dubtitlerr.pipeline import repair_batch, repair_http
 
 ANSWER = "It worked. Now we run."
@@ -149,14 +146,3 @@ def test_chat_stages_local_paths(monkeypatch, backend):
     fake = (lambda url, body: {"response": raw}) if backend == "ollama" else (lambda url, body: _reply(raw))
     monkeypatch.setattr(common, "_post_json", fake)
     assert common.llm_chat("P", backend=backend, ollama_url="http://127.0.0.1:1", llamacpp_url="http://127.0.0.1:1") == ANSWER
-
-
-def test_adjudication_survives_braces_inside_reasoning(monkeypatch):
-    """The adjudication parser grabs the outermost {...}; a brace in the reasoning used to widen that
-    span into something that is not JSON, and a correct verdict was journalled as unavailable."""
-    verdict = {"canonical": "Roronoa Zoro", "confidence": "high", "dub_note": ""}
-    raw = f'<think>options are {{"Zoro"}} or {{"Zolo"}}</think>\n{json.dumps(verdict)}'
-    monkeypatch.setattr(common, "_post_json", lambda url, body: _reply(raw))
-    out = common.llm_chat("P", backend="llamacpp", llamacpp_url="http://127.0.0.1:1", first_line=False, max_tokens=200)
-    parsed, decoded = gv.parse_adjudication_checked(out)
-    assert decoded and parsed["canonical"] == "Roronoa Zoro"

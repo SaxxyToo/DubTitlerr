@@ -264,27 +264,12 @@ Both the glossary and the repair stage hand decisions to a human. As the guards 
 queues grew faster than anyone could read them, so each queue now has to carry a decision. The
 changes below come from measuring the queues, not from trimming them by feel.
 
-### The glossary queue was mostly empty questions
+### The glossary asks only what it cannot know
 
-A rebuild of the One Pace glossary flagged 687 terms. 578 of them were `no-match`: the wiki had
-no candidate, so there was nothing to accept or reject. 109 carried a decision. A term with no
-candidate is now recorded as checked and counted, and the review lists the other 109.
-
-### Two write guards, and what they cost
-
-Verify writes an expansion such as `Momonosuke` → `Kouzuki Momonosuke` next to the short form,
-and never over it, so a wrong write costs one unused phrase. Wrong writes still add up: with the
-guards off, the Jev decision backend wrote 87 expansions and 45% were right. Two guards fix most of it.
-
-- **Whole word.** `Usop` → `Usopp` is a spelling fix and `Burn` → `Coburn` is a different word, but
-  a substring test passes both. The term must now be a whole word of the title.
-- **Common word.** `Castle` → `Hancock Castle` expands an ordinary word into a name. A term the
-  word list spells in lowercase is now flagged. The list capitalises names (`Hancock`,
-  `Rayleigh`), so real names are not caught.
-
-With both on, Jev wrote 29 expansions, 86% right, and sent 58 to the queue, of which 14 were
-right. That is the price: a person reads 58 items to find 14. Not queuing
-them would mean 9 correct fuller names are never offered, so they are always queued.
+An earlier version asked a language model about every unknown word: a rebuild of the One Pace glossary flagged 687 terms,
+and 578 of them had no candidate to accept or reject. Names now come from the show's own wiki and are used at once. A
+person is only asked about words nobody could identify and about suspected mishearings. See
+[decision 12](Design-decisions.md#12-the-wikis-names-are-used-at-once-a-person-decides-the-rest).
 
 ### The repair queue: the guards were right
 

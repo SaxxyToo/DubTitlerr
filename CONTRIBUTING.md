@@ -65,7 +65,7 @@ npx playwright test
 | --- | --- |
 | `dubtitlerr/core/` | Shared leaves: atomic file, settings state, reference tracks, decisions |
 | `dubtitlerr/pipeline/` | generate → repair → hallucination → reflow/punctuation → signs merge → mux/publish |
-| `dubtitlerr/glossary/` | Mining, acquisition, verification, locking |
+| `dubtitlerr/glossary/` | Building a show's glossary from its wiki, the answers given to it, locking |
 | `dubtitlerr/review/` | Web server, API v1, glossary editor, run requests |
 | `dubtitlerr/settings/` | Registry, store, connections, notifications |
 | `web/` | Svelte review UI |

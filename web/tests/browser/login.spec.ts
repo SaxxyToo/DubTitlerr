@@ -99,7 +99,7 @@ test('first run: the setup form creates the admin, checks the confirm field and 
         policy: 'p33-v1',
         expiry_days: 14,
         max: 500,
-        glossary: { queued: 0, expired: 0, by_class: {}, report: [] },
+        glossary: { files: 0, queued: 0, errors: [] },
       }),
     ),
   );

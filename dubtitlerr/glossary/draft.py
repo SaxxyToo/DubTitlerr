@@ -58,7 +58,7 @@ def save(gloss_path: str, data: dict) -> bytes:
 def carried(gloss_path: str) -> dict:
     """What a rebuild must keep from the draft on disk."""
     found = load(gloss_path)
-    return {k: found[1][k] for k in ("decisions", "added") if found[1].get(k)} if found else {}
+    return {k: found[1][k] for k in ("decisions", "added", "fixes") if found[1].get(k)} if found else {}
 
 
 def rebuilt(gloss_path: str, made: dict) -> dict:
@@ -104,6 +104,20 @@ def add(data: dict, name: str, kind: str) -> dict:
     return decide(data, [key], True)
 
 
+def correct(data: dict, heard: str, means: str | None) -> dict:
+    """The draft with a correction a person typed in, or without the one for ``heard`` when ``means`` is None."""
+    fixes = {k: v for k, v in data.get("fixes", {}).items() if fold(k) != fold(heard)}
+    return {**data, "fixes": {**fixes, heard: means} if means else fixes}
+
+
+def corrections(data: dict, person: dict | None = None) -> dict:
+    """{heard: means} a person typed in here, or accepted earlier: in the review, or in the show's old glossary."""
+    said = data.get("decisions") or {}
+    old = {k: v for k, v in ((person or {}).get("hard_fixes") or {}).items() if said.get(heard_key(k, v)) != DROP}
+    mine = data.get("fixes", {})
+    return {**{k: v for k, v in old.items() if fold(k) not in map(fold, mine)}, **mine}
+
+
 def view(data: dict, person: dict | None = None) -> dict:
     """The glossary this draft stands for: ``names``, ``phrases``, ``hard_fixes`` and ``protected``.
 
@@ -122,9 +136,10 @@ def view(data: dict, person: dict | None = None) -> dict:
     for f in dict.fromkeys(written):
         (phrases if " " in f or f.islower() or glossary.is_english(fold(f)) else names).append(f)
     protected |= {n + "s" for n in names if not n.endswith("s")} | {n[:-1] for n in names if n.endswith("s") and len(n) > 5}
-    fixes = {k: v for k, v in (person.get("hard_fixes") or {}).items() if said.get(heard_key(k, v)) != DROP}
+    fixes = corrections(data, person)
+    typed = {fold(k) for k in data.get("fixes", {})}
     for m in (m for e in kept for m in e.get("misheard_as", [])):
-        if said.get(heard_key(m["heard"], m["means"])) == KEEP:
+        if said.get(heard_key(m["heard"], m["means"])) == KEEP and fold(m["heard"]) not in typed:
             fixes = {k: v for k, v in fixes.items() if fold(k) != fold(m["heard"])}
             fixes[m["heard"]] = m["means"]
     known = {fold(n) for n in names} | {fold(k) for k in fixes}

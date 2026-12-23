@@ -74,25 +74,13 @@ export function isUndoable(item) {
   return item?.undoable === true;
 }
 
-/** Queue health rows, biggest first; `escalate` marks the classes that needed the owner. @param {any} queues */
-export function classRows(queues) {
-  const byClass = queues?.glossary?.by_class ?? {};
-  return Object.entries(byClass)
-    .map(([cls, count]) => ({ cls, count: Number(count) || 0 }))
-    .sort((a, b) => b.count - a.count || a.cls.localeCompare(b.cls));
-}
-
-/** The whole queue section's claim, backed by the numbers the server returned. @param {any} queues */
+/** How many glossary questions wait for a person, and what happens until they are answered. @param {any} queues */
 export function queueHeadline(queues) {
-  const q = queues?.glossary ?? {};
-  const queued = Number(q.queued ?? 0);
-  const expired = Number(q.expired ?? 0);
-  const days = Number(queues?.expiry_days ?? 14);
-  const max = Number(queues?.max ?? 0);
+  const queued = Number(queues?.glossary?.queued ?? 0);
   return {
     queued,
-    expired,
-    max,
-    note: `Anything untouched for ${days} days is dismissed automatically; a queue is capped at ${max}. ${expired} dismissed so far.`,
+    note: queued
+      ? 'Names and mishearings to check on the Glossary page. Until you answer, those words are left as they are.'
+      : 'Nothing is queued. That is the normal state now.',
   };
 }

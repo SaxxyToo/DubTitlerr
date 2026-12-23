@@ -2,9 +2,8 @@
 
 Thirty-odd call sites look a binary up on PATH at the moment they need it, so a host that is
 missing one fails inside a single episode and the failure can read as ordinary work ("nothing
-mined", "no streams"). Measured 2026-12-20: a host without ffprobe made mine_glossary report
-`probed 12 / mineable 0 -- NOTHING MINEABLE` for two shows that do carry subtitles, and both
-stayed without a glossary until someone ran it by hand and read the warning.
+mined", "no streams"). Measured 2026-12-20: a host without ffprobe left two
+shows that do carry subtitles without a glossary until someone ran the stage by hand.
 
 Tiers, because the requirements are not equally strict:
 

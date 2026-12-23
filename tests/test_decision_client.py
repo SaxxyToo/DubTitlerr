@@ -601,7 +601,7 @@ def test_loopback_may_still_use_plain_http_on_any_port():
 
 
 def test_the_client_is_a_top_level_production_module():
-    """Production (glossary_verify / glossary_acquire) imports it; the tools import it from the same place."""
+    """The tools import it from the package, not from a copy of their own."""
     import pathlib
 
     root = pathlib.Path(__file__).resolve().parent.parent

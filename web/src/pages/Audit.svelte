@@ -15,7 +15,6 @@
   } from '@lucide/svelte';
   import {
     auditSummary,
-    classRows,
     decisionLabel,
     decisionReason,
     decisionTitle,
@@ -112,7 +111,6 @@
   onMount(load);
 
   const headline = $derived(queueHeadline(queues));
-  const classes = $derived(classRows(queues));
   const summary = $derived(auditSummary(counts));
 </script>
 
@@ -174,15 +172,6 @@
     <span class="count">{formatCount(headline.queued)} open</span>
   </div>
   <p class="page-sub">{headline.note}</p>
-  {#if classes.length}
-    <ul class="class-list">
-      {#each classes as row (row.cls)}
-        <li><span class="class-name">{row.cls}</span><span class="count">{formatCount(row.count)}</span></li>
-      {/each}
-    </ul>
-  {:else}
-    <p class="empty-small">Nothing is queued. That is the normal state now.</p>
-  {/if}
 </section>
 
 <section class="audit-feed" aria-label="Recent auto decisions">
@@ -268,23 +257,6 @@
     color: var(--muted);
     font-size: 0.85em;
     white-space: nowrap;
-  }
-  .class-list {
-    list-style: none;
-    margin: 0.5em 0 0;
-    padding: 0;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5em 1.25em;
-  }
-  .class-list li {
-    display: flex;
-    align-items: center;
-    gap: 0.45em;
-  }
-  .class-name {
-    font-family: ui-monospace, SFMono-Regular, monospace;
-    font-size: 0.9em;
   }
   .audit-list {
     list-style: none;

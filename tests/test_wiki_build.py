@@ -8,7 +8,7 @@ import pytest
 
 from dubtitlerr.core import artifact_store, reftracks
 from dubtitlerr.glossary import glossary, wiki_build
-from dubtitlerr.glossary import glossary_verify as gv
+from dubtitlerr.glossary import wiki_api as gv
 from dubtitlerr.glossary.wiki_build import UNDECIDED, Episode, build, forms
 
 
@@ -600,7 +600,7 @@ def test_a_saved_wiki_without_the_shows_cast_is_reported_not_switched(show, monk
 @pytest.fixture
 def no_wiki(show, monkeypatch):
     """The show above with no wiki anywhere; AniList knows two of its characters."""
-    monkeypatch.setattr(wiki_build.glossary_verify, "resolve_wiki", lambda *a: None)
+    monkeypatch.setattr(wiki_build.wiki_api, "resolve_wiki", lambda *a: None)
     monkeypatch.setattr(wiki_build.wiki_discover, "unsettled", lambda title: False)
     cast = [{"name": "Korrin Vale", "also": ["Rook", "Light"]}, {"name": "Nobody Here", "also": []}]
     monkeypatch.setattr(wiki_build.wiki_discover, "people", lambda title, anilist_id: cast)
@@ -637,9 +637,7 @@ def test_while_the_wiki_is_only_busy_a_new_show_starts_with_its_cast_and_an_old_
 def test_the_wiki_found_once_is_not_looked_for_again(show, monkeypatch):
     gloss, media, _read, _season = show
     asked = []
-    monkeypatch.setattr(
-        wiki_build.glossary_verify, "resolve_wiki", lambda title, saved: asked.append(saved) or "https://x/api.php"
-    )
+    monkeypatch.setattr(wiki_build.wiki_api, "resolve_wiki", lambda title, saved: asked.append(saved) or "https://x/api.php")
     wiki_build.run(gloss, media)
     wiki_build.run(gloss, media)
     assert asked[1] == "https://x/api.php"
@@ -649,7 +647,7 @@ def test_a_glossary_from_the_wiki_is_not_replaced_when_the_wiki_is_gone(show, mo
     gloss, media, _read, _season = show
     wiki_build.run(gloss, media)
     before = open(wiki_build.draft_path(gloss)).read()
-    monkeypatch.setattr(wiki_build.glossary_verify, "resolve_wiki", lambda *a: None)
+    monkeypatch.setattr(wiki_build.wiki_api, "resolve_wiki", lambda *a: None)
     monkeypatch.setattr(wiki_build.wiki_discover, "unsettled", lambda title: False)
     assert wiki_build.run(gloss, media)["note"].startswith("kept: made from the show's wiki")
     assert open(wiki_build.draft_path(gloss)).read() == before

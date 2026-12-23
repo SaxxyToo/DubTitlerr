@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   auditSummary,
-  classRows,
   decisionLabel,
   decisionReason,
   decisionTitle,
@@ -61,21 +60,8 @@ test('only a reversible row offers undo', () => {
   assert.equal(isUndoable({}), false);
 });
 
-test('classRows sorts the queue health biggest first', () => {
-  const rows = classRows({
-    glossary: { by_class: { 'unseen-needs-evidence': 4, 'english-word': 12 } },
-  });
-  assert.deepEqual(rows, [
-    { cls: 'english-word', count: 12 },
-    { cls: 'unseen-needs-evidence', count: 4 },
-  ]);
-  assert.deepEqual(classRows(null), []);
-});
-
-test('queueHeadline states the policy the numbers actually follow', () => {
-  const h = queueHeadline({ glossary: { queued: 7, expired: 41 }, expiry_days: 14, max: 200 });
-  assert.equal(h.queued, 7);
-  assert.equal(h.expired, 41);
-  assert.match(h.note, /14 days/);
-  assert.match(h.note, /capped at 200/);
+test('queueHeadline counts the open glossary questions and says what waits', () => {
+  assert.equal(queueHeadline({ glossary: { files: 3, queued: 7, errors: [] } }).queued, 7);
+  assert.match(queueHeadline({ glossary: { queued: 7 } }).note, /Glossary page/);
+  assert.match(queueHeadline(null).note, /Nothing is queued/);
 });

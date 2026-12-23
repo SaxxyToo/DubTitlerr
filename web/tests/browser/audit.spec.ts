@@ -36,7 +36,7 @@ test('the empty landing explains itself: zero decisions is a designed state, not
         policy: 'p33-v1',
         expiry_days: 14,
         max: 500,
-        glossary: { queued: 0, expired: 0, by_class: {}, report: [] },
+        glossary: { files: 0, queued: 0, errors: [] },
       }),
     ),
   );

@@ -55,9 +55,7 @@ def key(text: str) -> str:
     The ONE punctuation exception is the apostrophe. U+2019 and U+0027 are two renderings
     of one character, not two characters: Whisper and the repair LLM each emit either, and
     English dub dialogue is mostly contractions, so this is not an edge case but most
-    lines. `glossary_acquire.reduce_form` folds both for the same reason (_REDUCE_RE,
-    glossary_acquire.py:33) and records the trap that comes with it -- the curly glyph
-    "gets silently normalised to U+0027 by editors in this toolchain", so it is written
+    lines. Editors silently turn the curly glyph into U+0027, so it is written
     here as chr(0x2019) rather than literally, or the fold would quietly stop working and
     still read correctly in review."""
     return " ".join((text or "").replace(chr(0x2019), chr(0x27)).lower().split())
@@ -132,10 +130,8 @@ def record(store: dict, orig: str, proposed: str, verdict: str, text: str = "", 
         entry["promoted"] = promoted
     # REPLACE, never append a second verdict for one pair. lookup() returns the first
     # match, so appending would leave a reviewer's correction written to the file, shipped
-    # to git, and permanently unreachable -- the human could never change their mind. This
-    # mirrors the I3/C2 invariant in `glossary_acquire.apply_proposals`
-    # (glossary_acquire.py:668): every verdict clears what a prior run left for the same
-    # key, "exactly the both-states bug this module exists to avoid reintroducing."
+    # to git, and permanently unreachable -- the human could never change their mind. So
+    # every verdict clears what a prior run left for the same key.
     entries = store.setdefault("decisions", [])
     for i, e in enumerate(entries):
         if e.get("orig") == o and e.get("proposed") == p:
@@ -373,9 +369,7 @@ def promote(gloss: dict, promoted: dict) -> tuple:
     single-token difference between two ordinary English words, so the rule would promote
     show-wide the exact regression this store exists to catch.
 
-    Deep-copies, per this repo's convention for every glossary write path
-    (`glossary_acquire.apply_proposals`, `record_decision`, `revert`,
-    `glossary_verify.apply_results`).
+    Deep-copies: the caller's glossary is never changed.
 
     Refuses to overwrite an entry already present, comparing keys CASE-INSENSITIVELY
     because `glossary.load_dict` lowercases every `hard_fixes` key at load -- `samadai` and
@@ -392,11 +386,9 @@ def promote(gloss: dict, promoted: dict) -> tuple:
         if not variant or not canonical or str(variant).lower() in existing:
             continue
         fixes[variant] = canonical
-        # run == "review" is the marker glossary_acquire.revert refuses to delete (R4), so
-        # an automated sweep can never undo what a person decided here.
+        # run == "review" marks what a person decided: the wiki-built glossary keeps it.
         g.setdefault("acquired", {})[variant] = {"canonical": canonical, "run": "review"}
-        # A human accepting a fix outranks an earlier rejection of the same spelling, the
-        # same way record_decision clears it (glossary_acquire.py:800).
+        # A human accepting a fix outranks an earlier rejection of the same spelling.
         if variant in g.get("known", []):
             g["known"] = [k for k in g["known"] if k != variant]
         applied[variant] = canonical

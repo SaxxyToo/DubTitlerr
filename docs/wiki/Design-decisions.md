@@ -53,8 +53,8 @@ Rejected alternatives:
   invariant in the operator's head. Two silent-degradation bugs in the same review were
   "configuration that looked applied and was not"; this would have been a third by construction.
 - **Hashing the glossary file to decide transcription staleness.** Intuitive and wrong: the glossary
-  reaches the decoder by exactly one route, `initial_prompt`, while `mine_glossary.py` appends
-  `hard_fixes` on every sweep of a watched show. Hashing would re-queue a whole show for the GPU on
+  reaches the decoder by exactly one route, `initial_prompt`, while a
+  rebuild can add fixes on every sweep of a watched show. Hashing would re-queue a whole show for the GPU on
   edits that changed nothing about the decoder input. Classification compares the stored prompt
   string instead.
 

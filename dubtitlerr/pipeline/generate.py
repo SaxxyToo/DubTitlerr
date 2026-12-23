@@ -34,7 +34,7 @@ Env:
                   duration. The stream pick reads the same remote file as the decode)
   MEDIA_UID/GID   default 99/100
   GLOSSARY_DIR    default /config/glossaries  (V2 C1: where <show>.lastrun.json is written,
-                  same dir mine_glossary.py/repair.py use for the show's glossary itself)
+                  same dir repair.py uses for the show's glossary itself)
 Built with help of Claude (Anthropic).
 """
 

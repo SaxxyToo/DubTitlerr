@@ -110,7 +110,7 @@ def test_an_episode_no_decision_matches_is_left_completely_alone(tmp_path):
 
 
 def test_dry_run_writes_nothing_and_reports_the_plan(tmp_path):
-    """Repo convention (mux.py, glossary_acquire.py, tools/reapply_glossary.py)."""
+    """Repo convention (mux.py, tools/reapply_glossary.py)."""
     rows = [{"start": 0.0, "end": 2.0, "text": "I saw spondum"}]
     stem = _muxed(tmp_path, "ep_dry", rows)
     store = decisions.record({}, "I saw spondum", "I saw Spandam", "reject")

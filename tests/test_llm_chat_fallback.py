@@ -10,7 +10,6 @@ import json
 from fake_servers import FakeServer, chat_reply
 
 from dubtitlerr.core import common
-from dubtitlerr.glossary import glossary_verify as gv
 from dubtitlerr.pipeline import punctuation as pu
 
 KEY = "sk-tes...6789"  # gitleaks:allow -- test fixture, not a real credential
@@ -128,24 +127,6 @@ def test_the_shared_env_chain_applies_when_no_explicit_chain_is_passed(monkeypat
         bad.close()
         good.close()
     assert out == "via LLM_FALLBACK_MODELS"
-
-
-def test_the_verify_stage_takes_its_own_chain_before_the_shared_one(monkeypatch):
-    monkeypatch.setenv("VERIFY_FALLBACK_MODELS", '[{"model": "verify-backup"}]')
-    monkeypatch.setenv("LLM_FALLBACK_MODELS", '[{"model": "shared"}]')
-    assert gv.llm_settings("openai")["openai_fallback"] == '[{"model": "verify-backup"}]'
-
-
-def test_the_verify_stage_falls_back_to_the_shared_chain_when_its_own_is_unset(monkeypatch):
-    monkeypatch.delenv("VERIFY_FALLBACK_MODELS", raising=False)
-    monkeypatch.setenv("LLM_FALLBACK_MODELS", '[{"model": "shared"}]')
-    assert gv.llm_settings("openai")["openai_fallback"] == '[{"model": "shared"}]'
-
-
-def test_with_neither_chain_set_the_verify_stage_passes_none(monkeypatch):
-    monkeypatch.delenv("VERIFY_FALLBACK_MODELS", raising=False)
-    monkeypatch.delenv("LLM_FALLBACK_MODELS", raising=False)
-    assert gv.llm_settings("openai").get("openai_fallback") is None
 
 
 def test_the_restore_stage_passes_its_chain_to_llm_chat(monkeypatch):

@@ -154,6 +154,7 @@ elif show == 'Show2':
     assert stages[stages.index("generate Show1") + 1 :] == [
         "glossary Frieren",
         "generate Frieren",
+        "glossary Show2",
         "generate Show2",
     ]
 

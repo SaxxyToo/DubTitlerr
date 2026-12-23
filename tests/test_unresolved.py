@@ -1,5 +1,5 @@
 """Per-stage unresolved queue -- the missing human rung of the deterministic -> LLM -> human
-ladder for the subtitle path (glossary_acquire already has one; repair/punctuation did not)."""
+ladder for the subtitle path."""
 
 import os
 import time
@@ -82,7 +82,7 @@ def test_torn_final_line_costs_only_that_entry(tmp_path):
 
 def test_resolve_marks_without_deleting_evidence(tmp_path):
     """A reviewed entry keeps its evidence -- the queue is the audit trail, not a worklist
-    that shrinks. Mirrors glossary_acquire.record_decision."""
+    that shrinks."""
     stem = str(tmp_path / "ep")
     unresolved.record(stem, "repair", "no_reference", original_text="Gum -gum!")
     assert unresolved.resolve(stem, 0, accept=True, note="fansub missing, text is fine") is True

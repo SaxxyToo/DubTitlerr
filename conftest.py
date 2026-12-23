@@ -36,10 +36,10 @@ def _host_git_settings_do_not_apply(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _isolated_wiki_cache(monkeypatch, tmp_path):
-    """glossary_verify keeps its adjudication journal and wiki title cache under CACHE_DIR; no test may touch a real one."""
-    from dubtitlerr.glossary import glossary_verify
+    """wiki_api keeps its adjudication journal and wiki title cache under CACHE_DIR; no test may touch a real one."""
+    from dubtitlerr.glossary import wiki_api
 
-    monkeypatch.setattr(glossary_verify, "CACHE_DIR", str(tmp_path / "wiki_cache"))
+    monkeypatch.setattr(wiki_api, "CACHE_DIR", str(tmp_path / "wiki_cache"))
 
 
 @pytest.fixture(autouse=True)

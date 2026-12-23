@@ -27,7 +27,7 @@ import time
 import urllib.error
 import urllib.request
 
-from dubtitlerr.glossary import glossary_verify
+from dubtitlerr.glossary import wiki_api
 
 ANILIST_URL = "https://graphql.anilist.co"
 HTTP_TIMEOUT = 20
@@ -193,7 +193,7 @@ def resolve(
 
 
 def _cache_path(media_id: int) -> str:
-    return os.path.join(glossary_verify.CACHE_DIR, "anilist-" + str(int(media_id)) + ".json")
+    return os.path.join(wiki_api.CACHE_DIR, "anilist-" + str(int(media_id)) + ".json")
 
 
 def _cached(media_id: int, ttl: int | None = None) -> dict | None:
@@ -209,19 +209,13 @@ def _cached(media_id: int, ttl: int | None = None) -> dict | None:
 
 def _store(media_id: int, entry: dict) -> None:
     try:
-        os.makedirs(glossary_verify.CACHE_DIR, exist_ok=True)
+        os.makedirs(wiki_api.CACHE_DIR, exist_ok=True)
         tmp = _cache_path(media_id) + ".tmp"
         with open(tmp, "w") as fh:
             json.dump(entry, fh)
         os.replace(tmp, _cache_path(media_id))
     except OSError:
         pass  # a read-only cache dir costs a refetch, never the run
-
-
-def episode_number(title: str) -> int | None:
-    """The number a streaming-episode title states ("Episode 8 - The Journey's End")."""
-    m = _EPISODE_NUMBER.match(title or "")
-    return int(m.group(1)) if m else None
 
 
 def fetch_cast(media_id: int, ttl: int | None = None) -> tuple[dict, str]:
@@ -274,41 +268,3 @@ def fetch_cast(media_id: int, ttl: int | None = None) -> tuple[dict, str]:
         }
         _store(media_id, entry)
     return entry, "cache" if entry.get("characters") else "empty"
-
-
-def universe(
-    show: str,
-    year: int | None = None,
-    episodes: int | None = None,
-    explicit_id: int | None = None,
-    aliases=(),
-) -> tuple[set[str], dict]:
-    """(terms, detail) -- the show's cast plus its episode titles, or an empty set with the reason.
-
-    Terms are returned as the strings AniList prints. Callers compare them the way they compare any
-    other harvest (normalised), and the verify gate decides what is really a name of this show.
-    """
-    media, method = resolve(show, year, episodes, explicit_id, aliases)
-    detail: dict = {"method": method}
-    if not media:
-        detail["reason"] = method
-        return set(), detail
-    entry, how = fetch_cast(media.get("id"), None)
-    detail.update(
-        {
-            "method": method,
-            "cache": how,
-            "anilist_id": media.get("id"),
-            "title": entry.get("title") or "",
-            "episodes": entry.get("episodes"),
-            "characters": len(entry.get("characters") or []),
-            "episode_titles": len(entry.get("episode_titles") or []),
-        }
-    )
-    if not entry.get("characters") and not entry.get("episode_titles"):
-        detail["reason"] = how
-        return set(), detail
-    terms = set(entry.get("characters") or [])
-    for title in entry.get("episode_titles") or []:
-        terms.add(_EPISODE_NUMBER.sub("", title).strip() or title)
-    return {t for t in terms if t}, detail

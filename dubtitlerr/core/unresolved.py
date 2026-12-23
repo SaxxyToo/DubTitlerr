@@ -2,9 +2,7 @@
 """Per-episode UNRESOLVED queue — the human rung of the deterministic → LLM → human ladder,
 for the subtitle path.
 
-`glossary_acquire.py` already implements that ladder properly: candidates the deterministic
-gates cannot settle become `flagged`, and `--review` walks them with their evidence attached.
-The subtitle path had no equivalent. Repair increments `skipped_no_ref` and `rejected` and
+Before this module the subtitle path had no human rung. Repair increments `skipped_no_ref` and `rejected` and
 continues; punctuation restoration records `restore_empty` and leaves the old text in place.
 Each is a *safe* fallback, and each is invisible: `common.llm_chat()` returns "" on every
 transport failure, so a dead endpoint produces a clean-looking run with a slightly higher
@@ -624,8 +622,7 @@ def record(stem: str, stage: str, reason: str, **fields) -> bool:
 
 def resolve(stem: str, index: int, accept: bool, note: str = "") -> bool:
     """Mark one entry reviewed. The entry KEEPS its evidence: this file is the audit trail,
-    not a worklist that shrinks. Mirrors glossary_acquire.record_decision, where a human
-    rejection is itself durable information (it stops the next sweep re-proposing it)."""
+    not a worklist that shrinks."""
     doc = items(stem)
     if not (0 <= index < len(doc)):
         return False
@@ -673,7 +670,7 @@ def resolve_many(stem: str, updates: list) -> bool:
 
 
 # --- review CLI ---------------------------------------------------------------------------
-# Mirrors glossary_acquire.py's --review: walk what the automation could not settle, show the
+# Walk what the automation could not settle, show the
 # evidence that stage's triage actually needs, record the decision. Unified walk, stage-keyed
 # storage -- one pass for the operator, but a repair entry still arrives with its reference
 # and a punctuation entry with its run.

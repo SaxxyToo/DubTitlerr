@@ -253,7 +253,7 @@ def test_phonetic_graceful_if_jellyfish_missing(monkeypatch):
 
 
 def test_hard_fix_never_fires_inside_a_longer_token():
-    """glossary_acquire writes short variants as hard_fixes; token-level substitution is
+    """A fix can be a short word; token-level substitution is
     what keeps 'Hoshi' from rewriting the middle of 'Shirahoshi'."""
     g = glossary.load_dict({"names": [], "hard_fixes": {"hoshi": "Hoshi"}})
     out, n = glossary.correct("Shirahoshi met Hoshi", g)
@@ -289,7 +289,7 @@ def test_an_explicit_show_overrides_the_glossarys_own():
 
 
 def test_a_hard_fixes_only_edit_does_not_change_the_prompt():
-    """mine_glossary.py appends hard_fixes on EVERY sweep of a watched show. Those never
+    """A rebuild can add fixes on every sweep. Those never
     reach initial_prompt, so they must not mark anything transcription-stale -- hashing
     the glossary FILE would flag every episode of the show and re-queue it for the GPU."""
     before = glossary.load_dict({"show": "One Pace", "hard_fixes": {"hockey": "Haki"}})
@@ -348,37 +348,6 @@ def test_arc_for_survives_a_malformed_season_nfo(tmp_path):
     assert glossary.arc_for(str(d / "ep.mkv")) is None
 
 
-def test_source_episodes_parses_a_range(tmp_path):
-    p = tmp_path / "ep.nfo"
-    p.write_text("<plot>Dressrosa!\n\nCovers anime episode(s): 628 - 631\n</plot>")
-    assert glossary.source_episodes(str(p)) == [628, 629, 630, 631]
-
-
-def test_source_episodes_parses_comma_and_single_and_mixed_forms(tmp_path):
-    p1 = tmp_path / "a.nfo"
-    p1.write_text("Covers anime episode(s): 628, 630, 645")
-    assert glossary.source_episodes(str(p1)) == [628, 630, 645]
-    p2 = tmp_path / "b.nfo"
-    p2.write_text("Covers anime episode(s): 628")
-    assert glossary.source_episodes(str(p2)) == [628]
-    p3 = tmp_path / "c.nfo"
-    p3.write_text("Covers anime episode(s): 628-630, 645")
-    assert glossary.source_episodes(str(p3)) == [628, 629, 630, 645]
-
-
-def test_source_episodes_absent_line_and_missing_file(tmp_path):
-    p = tmp_path / "d.nfo"
-    p.write_text("<plot>No mapping here.</plot>")
-    assert glossary.source_episodes(str(p)) == []
-    assert glossary.source_episodes(str(tmp_path / "missing.nfo")) == []
-
-
-def test_source_episodes_survives_a_truncated_file(tmp_path):
-    p = tmp_path / "e.nfo"
-    p.write_bytes(b"Covers anime episode(s): 6")  # cut mid-number, still parses as [6]
-    assert glossary.source_episodes(str(p)) == [6]
-
-
 def test_load_dict_propagates_arc_and_episode_tags():
     cfg = {
         "show": "One Piece",
@@ -428,20 +397,6 @@ def test_load_reaches_repair_glossary_terms_through_the_real_load_path(tmp_path)
     gloss = glossary.load(str(p))
     terms = repair._glossary_terms(gloss, arc="Dressrosa").split(", ")
     assert terms.index("Doflamingo") < terms.index("Zoro")
-
-
-def test_add_episode_tag_writes_sorted_unioned_keys():
-    g = {}
-    glossary.add_episode_tag(g, "Doflamingo", {"S31E02", "S31E01"})
-    assert g["episode_tags"]["doflamingo"] == ["S31E01", "S31E02"]
-    glossary.add_episode_tag(g, "Doflamingo", {"S31E03"})
-    assert g["episode_tags"]["doflamingo"] == ["S31E01", "S31E02", "S31E03"]
-
-
-def test_add_episode_tag_is_a_noop_with_no_episode_keys():
-    g = {}
-    glossary.add_episode_tag(g, "Doflamingo", set())
-    assert "episode_tags" not in g
 
 
 # --- possessive hard_fix forms (P18: Frieren S01E27) --------------------------

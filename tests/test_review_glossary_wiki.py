@@ -7,7 +7,7 @@ import json
 import pytest
 
 from dubtitlerr.core import decisions
-from dubtitlerr.glossary import glossary_verify
+from dubtitlerr.glossary import wiki_api
 from dubtitlerr.review import review_auth, review_glossary
 from dubtitlerr.review import review_server as rs
 
@@ -99,18 +99,6 @@ def test_wiki_edit_is_logged_like_term_edits(gdir, monkeypatch):
     assert any("glossary edit:" in s and "key=wiki" in s and "https://yugioh.fandom.com" in s for s in lines)
 
 
-def test_term_op_still_needs_op_and_key_without_wiki(gdir):
-    p = _put(gdir)
-    assert _post(p)[0] == 400  # neither a term op nor a wiki field
-
-
-def test_wiki_and_term_op_together_apply_both(gdir):
-    p = _put(gdir)
-    assert _post(p, wiki="https://yugioh.fandom.com", op="add", key="names", term="Kaiba")[0] == 200
-    disk = json.loads(p.read_text())
-    assert disk["wiki"] == "https://yugioh.fandom.com" and disk["names"] == ["Yugi", "Kaiba"]
-
-
 def test_wiki_test_ok(monkeypatch):
     seen = []
 
@@ -118,7 +106,7 @@ def test_wiki_test_ok(monkeypatch):
         seen.append(url)
         return {"query": {"general": {"sitename": "Yu-Gi-Oh! Wiki"}}}
 
-    monkeypatch.setattr(glossary_verify, "_http_json", fake)
+    monkeypatch.setattr(wiki_api, "_http_json", fake)
     status, payload = review_glossary.wiki_test({"url": "https://yugioh.fandom.com/wiki/Main"})
     assert (status, payload) == (200, {"ok": True, "api": "https://yugioh.fandom.com/api.php", "sitename": "Yu-Gi-Oh! Wiki"})
     assert seen == ["https://yugioh.fandom.com/api.php?action=query&meta=siteinfo&format=json"]
@@ -128,21 +116,21 @@ def test_wiki_test_failure_is_200_ok_false(monkeypatch):
     def boom(url):
         raise OSError("connection refused")
 
-    monkeypatch.setattr(glossary_verify, "_http_json", boom)
+    monkeypatch.setattr(wiki_api, "_http_json", boom)
     status, payload = review_glossary.wiki_test({"url": "https://nope.example"})
     assert status == 200 and payload["ok"] is False and payload["api"] == "https://nope.example/api.php"
     assert "connection refused" in payload["error"]
 
 
 def test_wiki_test_without_siteinfo_is_ok_false(monkeypatch):
-    monkeypatch.setattr(glossary_verify, "_http_json", lambda url: {"error": {"code": "x"}})
+    monkeypatch.setattr(wiki_api, "_http_json", lambda url: {"error": {"code": "x"}})
     status, payload = review_glossary.wiki_test({"url": "https://nope.example"})
     assert status == 200 and payload["ok"] is False and payload["error"]
 
 
 @pytest.mark.parametrize("bad", ["file:///etc/passwd", "yugioh", "", None, 5])
 def test_wiki_test_invalid_url_is_400(monkeypatch, bad):
-    monkeypatch.setattr(glossary_verify, "_http_json", lambda url: pytest.fail("must not fetch"))
+    monkeypatch.setattr(wiki_api, "_http_json", lambda url: pytest.fail("must not fetch"))
     assert review_glossary.wiki_test({"url": bad})[0] == 400
 
 
@@ -153,7 +141,7 @@ def test_wiki_test_route_is_admin_json_only(tmp_path, monkeypatch):
     review_auth.create_user("alice", "user", "user-password-10ch")
     sid = review_auth.sessions().create("alice", False)
     headers = {"Cookie": f"dubtitlerr_session={sid}", "X-DubTitlerr-Request": "1"}
-    monkeypatch.setattr(glossary_verify, "_http_json", lambda url: pytest.fail("a user must not trigger a fetch"))
+    monkeypatch.setattr(wiki_api, "_http_json", lambda url: pytest.fail("a user must not trigger a fetch"))
     status, payload, _ = rs.route_full("POST", "/api/glossary/wiki-test", {"url": "https://a.com"}, None, headers=headers)
     assert (status, payload) == (403, {"error": "admin only"})
 
@@ -167,18 +155,6 @@ def test_user_role_wiki_write_is_403_and_file_unchanged(gdir):
     assert p.read_bytes() == before and not list(gdir.glob("*.bak-*"))
     # the default is the closed one
     assert review_glossary.handle("POST", "/api/glossary", body)[0] == 403
-
-
-def test_user_role_term_edit_still_works(gdir):
-    p = _put(gdir)
-    body = {
-        "show": SHOW,
-        "expected_version": hashlib.sha256(p.read_bytes()).hexdigest(),
-        "op": "add",
-        "key": "names",
-        "term": "Kaiba",
-    }
-    assert review_glossary.handle("POST", "/api/glossary", body, role="user")[0] == 200
 
 
 @pytest.mark.parametrize(
@@ -201,21 +177,21 @@ def test_user_role_term_edit_still_works(gdir):
     ],
 )
 def test_internal_hosts_are_refused_everywhere(gdir, monkeypatch, bad):
-    assert glossary_verify._wiki_url_problem(bad, ("https", "http"))
-    assert glossary_verify.normalize_api(bad) is None
+    assert wiki_api._wiki_url_problem(bad, ("https", "http"))
+    assert wiki_api.normalize_api(bad) is None
     p = _put(gdir)
     assert _post(p, wiki=bad)[0] == 400
-    monkeypatch.setattr(glossary_verify, "_http_json", lambda url: pytest.fail("must not fetch"))
+    monkeypatch.setattr(wiki_api, "_http_json", lambda url: pytest.fail("must not fetch"))
     assert review_glossary.wiki_test({"url": bad})[0] == 400
 
 
 def test_public_hosts_still_pass():
     for ok in ("https://yugioh.fandom.com", "https://1.1.1.1/", "https://[2606:4700::1111]/", "https://localhost.example.com"):
-        assert glossary_verify._wiki_url_problem(ok) == "", ok
+        assert wiki_api._wiki_url_problem(ok) == "", ok
 
 
 def test_redirect_to_loopback_is_refused():
-    h = glossary_verify._GuardedRedirect()
+    h = wiki_api._GuardedRedirect()
     with pytest.raises(ValueError):
         h.redirect_request(None, None, 302, "Found", {}, "https://127.0.0.1/api.php")
 
@@ -268,12 +244,12 @@ def test_route_passes_the_session_identity_and_role(gdir, tmp_path, monkeypatch)
     ],
 )
 def test_legacy_ipv4_forms_and_cgnat_are_refused(bad):
-    assert glossary_verify._wiki_url_problem(bad, ("https", "http")), bad
+    assert wiki_api._wiki_url_problem(bad, ("https", "http")), bad
 
 
 def test_real_hostnames_with_digits_still_pass():
     for ok in ("https://yugioh.fandom.com", "https://3dsmax.fandom.com", "https://0x.example.com", "https://8.8.8.8"):
-        assert glossary_verify._wiki_url_problem(ok) == "", ok
+        assert wiki_api._wiki_url_problem(ok) == "", ok
 
 
 def test_refusal_text_says_https(gdir):

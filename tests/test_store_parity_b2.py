@@ -6,7 +6,7 @@ compares what a consumer derives from that row against the derivation computed f
 same bytes parsed as JSON -- which was the old reader's entire job. The file-shaped
 document is the oracle; the store row is what ships.
 
-Covers the acceptance criterion that ``repair``, ``glossary_acquire``, ``recreate_srt`` and
+Covers the acceptance criterion that ``repair``, ``recreate_srt`` and
 ``review_apply`` reach the same conf decisions from the store as from the old file bytes, and
 that a text-tier replay still reads its word list (and its scene-cut cache) without the
 decoder.
@@ -18,7 +18,6 @@ import repair_ref_stub
 
 from dubtitlerr.core import artifact_store, common, decisions, unresolved
 from dubtitlerr.glossary import glossary as _glossary
-from dubtitlerr.glossary import glossary_acquire
 from dubtitlerr.pipeline import mux, recreate_srt, reflow, repair
 from dubtitlerr.review import review_apply
 
@@ -122,14 +121,6 @@ def test_review_apply_matches_verdicts_against_the_stored_conf_the_same_way(tmp_
 
     assert res["cards"] == len(rows)
     assert res["changed"] == sum(1 for r in rows if decisions.for_orig(store, r["text"]))
-
-
-def test_glossary_acquire_reads_the_same_dialogue_text(tmp_path):
-    """Tier-B/Tier-C pair mining joins all conf text newline-separated; the store row must
-    produce exactly the string the file produced."""
-    stem = str(tmp_path / "ep")
-    rows = _legacy_conf(stem)
-    assert glossary_acquire._conf_text(stem) == "\n".join(r["text"] for r in rows)
 
 
 def test_the_unresolved_readers_answer_from_the_store_like_from_the_bytes(tmp_path):

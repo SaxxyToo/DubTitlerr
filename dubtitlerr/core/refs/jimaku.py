@@ -3,7 +3,7 @@
 
 Jimaku is the Kitsunekko successor: users upload Japanese subtitle files per anime entry,
 keyed to AniList IDs. That is the one external source this pipeline wants, because the gap
-it fills is names, not dialogue — ``glossary_acquire`` can only learn a show's names from a
+it fills is names, not dialogue: a show's own names come from a
 fansub track, and Jimaku is where those tracks live for shows whose releases ship none.
 
 Three details cost real debugging on the ported code (Sublarr, GPL-3.0), and all three are

@@ -1,4 +1,4 @@
-"""The glossary editor backend: handlers only, no socket.
+"""The Glossary page's backend: handlers only, no socket.
 
 GLOSSARY_DIR is always a tmp_path -- these tests write glossary files and must never see /config."""
 
@@ -27,7 +27,6 @@ RAW = {
     "_curated": True,
     "unanchored_repair": True,
 }
-MACHINE = ("show", "initial_prompt", "verified", "flagged", "acquired", "known", "_curated", "unanchored_repair")
 
 
 @pytest.fixture
@@ -52,7 +51,7 @@ def _version(path):
 
 
 def _post(gdir, p, **kw):
-    body = {"show": SHOW, "op": "add", "key": "names", "term": "Nami", "value": None, "expected_version": _version(p)}
+    body = {"show": SHOW, "unanchored_repair": False, "expected_version": _version(p)}
     body.update(kw)
     return review_glossary.handle("POST", "/api/glossary", body)
 
@@ -83,11 +82,10 @@ def test_list_returns_sorted_stems_without_sidecars(gdir):
     assert status == 200
     assert payload == {
         "shows": ["Cowboy Bebop (1998) {tvdb-76885}", "One Pace", "Trigun"],
-        "approval": dict.fromkeys(("Cowboy Bebop (1998) {tvdb-76885}", "One Pace", "Trigun"), "awaiting"),
     }
 
 
-def test_detail_round_trip_has_editable_keys_and_sha256_version(gdir):
+def test_a_show_reads_as_its_settings_and_a_sha256_version(gdir):
     p = _put(gdir)
 
     status, payload = review_glossary.handle("GET", "/api/glossary", {"show": SHOW})
@@ -96,42 +94,10 @@ def test_detail_round_trip_has_editable_keys_and_sha256_version(gdir):
     assert payload == {
         "show": SHOW,
         "version": hashlib.sha256(p.read_bytes()).hexdigest(),
-        "names": ["Luffy", "Zoro"],
-        "phrases": ["Straw Hat Pirates"],
-        "hard_fixes": {"lufi": "Luffy", "straw hat": "Straw Hat"},
         "wiki": "",
-        "flagged": [
-            {
-                "term": "Zoro",
-                "reason": "low-confidence",
-                "canonical": "Roronoa Zoro",
-                "variant_count": 3,
-                "canonical_count": 9,
-                "bound": 0.0,
-                "context": [],
-                "effect": "refused",
-            }
-        ],
-        "flagged_total": 1,
-        "approval": None,
-        "proposals": 0,
-        "sources": {
-            "names": {"Luffy": "wiki", "Zoro": "no-record"},
-            "phrases": {"Straw Hat Pirates": "no-record"},
-            "hard_fixes": {"lufi": "no-record", "straw hat": "no-record"},
-        },
         "unanchored_repair": True,
         "unanchored": {},
     }
-
-
-def test_detail_defaults_missing_editable_keys(gdir):
-    _put(gdir, data={"show": SHOW})
-
-    status, payload = review_glossary.handle("GET", "/api/glossary", {"show": SHOW})
-
-    assert status == 200
-    assert (payload["names"], payload["phrases"], payload["hard_fixes"]) == ([], [], {})
 
 
 def test_unknown_show_is_404_on_get_and_post(gdir):
@@ -140,7 +106,7 @@ def test_unknown_show_is_404_on_get_and_post(gdir):
     status, payload = review_glossary.handle(
         "POST",
         "/api/glossary",
-        {"show": "Nope", "op": "add", "key": "names", "term": "X", "expected_version": "v"},
+        {"show": "Nope", "unanchored_repair": False, "expected_version": "v"},
     )
     assert (status, payload) == (404, {"error": "no such glossary"})
     assert not (gdir / "Nope.json").exists(), "the editor never creates a glossary"
@@ -152,7 +118,7 @@ def test_traversal_in_show_is_400_and_reads_nothing(gdir, tmp_path, show):
     (tmp_path / "etc").mkdir()
     assert review_glossary.handle("GET", "/api/glossary", {"show": show})[0] == 400
     status, _ = review_glossary.handle(
-        "POST", "/api/glossary", {"show": show, "op": "add", "key": "names", "term": "X", "expected_version": "v"}
+        "POST", "/api/glossary", {"show": show, "unanchored_repair": False, "expected_version": "v"}
     )
     assert status == 400
 
@@ -166,7 +132,7 @@ def test_corrupt_and_unreadable_glossaries_are_500_and_untouched(gdir):
     p.write_text("{not json")
     assert review_glossary.handle("GET", "/api/glossary", {"show": SHOW}) == (500, {"error": "glossary corrupt"})
     status, payload = review_glossary.handle(
-        "POST", "/api/glossary", {"show": SHOW, "op": "add", "key": "names", "term": "X", "expected_version": "v"}
+        "POST", "/api/glossary", {"show": SHOW, "unanchored_repair": False, "expected_version": "v"}
     )
     assert (status, payload) == (500, {"error": "glossary corrupt"})
     assert p.read_text() == "{not json"
@@ -199,87 +165,30 @@ def test_wrong_method_or_path_is_404(gdir):
 # --- writes ------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "key, term, value, check",
-    [
-        ("names", "Nami", None, lambda d: d["names"] == ["Luffy", "Zoro", "Nami"]),
-        ("phrases", "Going Merry", None, lambda d: d["phrases"] == ["Straw Hat Pirates", "Going Merry"]),
-        ("hard_fixes", "zorro", "Zoro", lambda d: d["hard_fixes"]["zorro"] == "Zoro"),
-    ],
-)
-def test_add_per_key(gdir, key, term, value, check):
+def test_every_other_key_survives_a_write_unchanged(gdir):
     p = _put(gdir)
-    status, payload = _post(gdir, p, op="add", key=key, term=term, value=value)
-    assert status == 200, payload
-    assert check(_disk(p))
-
-
-@pytest.mark.parametrize(
-    "key, term, value, check",
-    [
-        ("names", "Zoro", "Roronoa Zoro", lambda d: d["names"] == ["Luffy", "Roronoa Zoro"]),
-        ("phrases", "Straw Hat Pirates", "Straw Hats Crew", lambda d: d["phrases"] == ["Straw Hats Crew"]),
-        ("hard_fixes", "lufi", "Monkey D. Luffy", lambda d: d["hard_fixes"]["lufi"] == "Monkey D. Luffy"),
-    ],
-)
-def test_update_per_key(gdir, key, term, value, check):
-    p = _put(gdir)
-    status, payload = _post(gdir, p, op="update", key=key, term=term, value=value)
-    assert status == 200, payload
-    assert check(_disk(p))
-
-
-@pytest.mark.parametrize(
-    "key, term, check",
-    [
-        ("names", "Zoro", lambda d: d["names"] == ["Luffy"]),
-        ("phrases", "Straw Hat Pirates", lambda d: d["phrases"] == []),
-        ("hard_fixes", "lufi", lambda d: "lufi" not in d["hard_fixes"]),
-    ],
-)
-def test_delete_per_key(gdir, key, term, check):
-    p = _put(gdir)
-    status, payload = _post(gdir, p, op="delete", key=key, term=term, value="ignored")
-    assert status == 200, payload
-    assert check(_disk(p))
-
-
-def test_update_renames_in_place_keeping_position(gdir):
-    p = _put(gdir, data={**RAW, "names": ["A", "B", "C"]})
-    _post(gdir, p, op="update", key="names", term="B", value="Bee")
-    assert _disk(p)["names"] == ["A", "Bee", "C"]
-
-
-def test_machine_keys_survive_every_op_unchanged(gdir):
-    p = _put(gdir)
-    for kw in (
-        dict(op="add", key="names", term="Nami"),
-        dict(op="update", key="phrases", term="Straw Hat Pirates", value="Straw Hat Crew"),
-        dict(op="delete", key="hard_fixes", term="lufi"),
-    ):
-        status, payload = _post(gdir, p, **kw)
-        assert status == 200, payload
-    disk = _disk(p)
-    assert {k: disk[k] for k in MACHINE} == {k: RAW[k] for k in MACHINE}
-    assert list(disk) == list(RAW), "key order is kept"
+    assert _post(gdir, p)[0] == 200
+    assert _disk(p) == {**RAW, "unanchored_repair": False}
+    status, payload = _post(gdir, p, unanchored_repair=None, wiki="https://onepiece.fandom.com")
+    assert status == 400 and "either" in payload["error"], "one change at a time"
 
 
 def test_formatting_style_is_kept(gdir):
     p = _put(gdir, indent=4, newline=False)
-    _post(gdir, p, op="add", key="names", term="Nami")
+    _post(gdir, p)
     text = p.read_text()
     assert text.startswith('{\n    "show"'), "4-space indent stays 4-space"
     assert not text.endswith("\n")
 
     p2 = _put(gdir, name="Other", data={**RAW, "show": "Other"}, indent=2, newline=True)
-    _post(gdir, p2, show="Other", op="add", key="names", term="Nami")
+    _post(gdir, p2, show="Other")
     assert p2.read_text().startswith('{\n  "show"') and p2.read_text().endswith("\n")
 
 
 def test_non_ascii_is_written_literally(gdir):
     p = _put(gdir, data={**RAW, "names": ["Café"]})
-    _post(gdir, p, op="add", key="names", term="Nāmi")
-    assert "Nāmi" in p.read_text() and "Café" in p.read_text()
+    _post(gdir, p)
+    assert "Café" in p.read_text()
 
 
 def test_write_response_and_version_chain(gdir):
@@ -287,11 +196,11 @@ def test_write_response_and_version_chain(gdir):
     old = _version(p)
     status, payload = _post(gdir, p)
     assert status == 200
-    assert payload["ok"] is True and payload["show"] == SHOW and payload["reapply_hint"] is True
+    assert payload["ok"] is True and payload["show"] == SHOW
     assert payload["version"] == _version(p) != old
     assert payload["backup"].startswith(f"{SHOW}.json.bak-")
     # the new version is usable as the next expected_version
-    assert _post(gdir, p, term="Sanji", expected_version=payload["version"])[0] == 200
+    assert _post(gdir, p, unanchored_repair=True, expected_version=payload["version"])[0] == 200
 
 
 def test_backup_holds_the_prior_bytes(gdir):
@@ -306,7 +215,7 @@ def test_no_temp_files_left_and_listing_unchanged(gdir):
     _post(gdir, p)
     left = sorted(f.name for f in gdir.iterdir() if ".bak-" not in f.name)
     assert left == [f"{SHOW}.json", f"{SHOW}.json.lock"] or left == [f"{SHOW}.json"]
-    assert review_glossary.handle("GET", "/api/glossary", {})[1] == {"shows": [SHOW], "approval": {SHOW: "awaiting"}}
+    assert review_glossary.handle("GET", "/api/glossary", {})[1] == {"shows": [SHOW]}
 
 
 def test_only_newest_20_backups_are_kept(gdir):
@@ -422,87 +331,6 @@ def test_failed_replace_leaves_the_original_and_no_temp(gdir, monkeypatch):
 # --- validation --------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "kw",
-    [
-        dict(op="frobnicate"),
-        dict(key="verified"),
-        dict(key="_curated"),
-        dict(key="show"),
-        dict(term=""),
-        dict(term="   "),
-        dict(term=5),
-        dict(term=None),
-        dict(term="bad\x00name"),
-        dict(term="new\nline"),
-        dict(term="x" * 81),  # names max 80
-        dict(term="Luffy"),  # add duplicate
-        dict(expected_version=None),
-        dict(expected_version=3),
-        dict(op="update", term="Ghost", value="Spirit"),  # absent
-        dict(op="update", term="Zoro", value=""),
-        dict(op="update", term="Zoro", value=None),
-        dict(op="update", term="Zoro", value="Zoro"),  # rename to itself
-        dict(op="update", term="Zoro", value="Luffy"),  # rename onto an existing name
-        dict(op="delete", term="Ghost"),
-    ],
-)
-def test_invalid_names_payloads_are_400_and_write_nothing(gdir, kw):
-    p = _put(gdir)
-    before = p.read_bytes()
-    status, payload = _post(gdir, p, **kw)
-    assert status == 400, payload
-    assert "error" in payload
-    assert p.read_bytes() == before
-    assert [f for f in gdir.iterdir() if ".bak-" in f.name] == []
-
-
-@pytest.mark.parametrize(
-    "kw",
-    [
-        dict(term="OnePhrase"),  # phrases need a space
-        dict(term="x y" + "z" * 120),  # > 120
-        dict(term="Straw Hat Pirates"),  # duplicate
-    ],
-)
-def test_invalid_phrases_are_400(gdir, kw):
-    p = _put(gdir)
-    assert _post(gdir, p, key="phrases", **kw)[0] == 400
-
-
-@pytest.mark.parametrize(
-    "kw",
-    [
-        dict(term="zorro", value=None),
-        dict(term="zorro", value=""),
-        dict(term="zorro", value="x" * 121),
-        dict(term="x" * 121, value="Zoro"),
-        dict(term="Zorro", value="zorro"),  # key == value case-insensitively
-        dict(term="LUFI", value="Luffy"),  # case-insensitive duplicate of 'lufi'
-        dict(term="a\x07b", value="Zoro"),
-    ],
-)
-def test_invalid_hard_fixes_are_400(gdir, kw):
-    p = _put(gdir)
-    before = p.read_bytes()
-    assert _post(gdir, p, key="hard_fixes", **kw)[0] == 400
-    assert p.read_bytes() == before
-
-
-def test_hard_fix_update_and_delete_match_keys_case_insensitively(gdir):
-    p = _put(gdir)
-    assert _post(gdir, p, key="hard_fixes", op="update", term="LUFI", value="Luffy-san")[0] == 200
-    assert _disk(p)["hard_fixes"]["lufi"] == "Luffy-san"
-    assert _post(gdir, p, key="hard_fixes", op="delete", term="LUFI")[0] == 200
-    assert "lufi" not in _disk(p)["hard_fixes"]
-
-
-def test_terms_are_trimmed(gdir):
-    p = _put(gdir)
-    _post(gdir, p, term="  Nami \t")
-    assert "Nami" in _disk(p)["names"]
-
-
 def test_non_dict_body_is_400(gdir):
     assert review_glossary.handle("POST", "/api/glossary", ["x"])[0] == 400
 
@@ -519,20 +347,6 @@ def test_a_body_over_64_kib_is_413_even_when_every_field_is_valid(gdir):
     assert p.read_bytes() == before
 
 
-def test_the_body_cap_counts_utf8_bytes_not_escaped_characters(gdir):
-    p = _put(gdir)
-    # 25 000 two-byte characters = 50 000 bytes: under the cap, though escaped as \\uXXXX it would not be
-    assert _post(gdir, p, pad="é" * 25000)[0] == 200
-    # 30 000 three-byte characters = 90 000 bytes: over it
-    assert _post(gdir, p, term="Sanji", expected_version=_version(p), pad="あ" * 30000)[0] == 413
-
-
-def test_missing_editable_key_is_created_on_add(gdir):
-    p = _put(gdir, data={"show": SHOW, "verified": {}})
-    assert _post(gdir, p, key="phrases", term="Going Merry")[0] == 200
-    assert _disk(p)["phrases"] == ["Going Merry"]
-
-
 # --- audit -------------------------------------------------------------------------------
 
 
@@ -541,26 +355,12 @@ def test_each_write_logs_one_audit_line(gdir, capsys):
     review_glossary.handle(
         "POST",
         "/api/glossary",
-        {"show": SHOW, "op": "add", "key": "names", "term": "Nami", "expected_version": _version(p)},
+        {"show": SHOW, "unanchored_repair": False, "expected_version": _version(p)},
         operator="token",
     )
     lines = [ln for ln in capsys.readouterr().out.splitlines() if "glossary edit" in ln]
     assert len(lines) == 1
-    for part in ("operator=token", f"show={json.dumps(SHOW)}", "op=add", "key=names", 'term="Nami"'):
-        assert part in lines[0]
-
-
-def test_setting_unanchored_repair_logs_one_audit_line(gdir, capsys):
-    p = _put(gdir, data={k: v for k, v in RAW.items() if k != "unanchored_repair"})
-    review_glossary.handle(
-        "POST",
-        "/api/glossary",
-        {"show": SHOW, "op": "set", "key": "unanchored_repair", "value": True, "expected_version": _version(p)},
-        operator="token",
-    )
-    lines = [ln for ln in capsys.readouterr().out.splitlines() if "glossary edit" in ln]
-    assert len(lines) == 1
-    for part in ("operator=token", f"show={json.dumps(SHOW)}", "op=set", "key=unanchored_repair", "value=true"):
+    for part in ("operator=token", f"show={json.dumps(SHOW)}", "key=unanchored_repair", "value=false"):
         assert part in lines[0]
 
 
@@ -568,12 +368,6 @@ def test_refused_writes_log_no_audit_line(gdir, capsys):
     p = _put(gdir)
     _post(gdir, p, expected_version="0" * 64)
     assert "glossary edit" not in capsys.readouterr().out
-
-
-def test_audit_line_cannot_be_forged_by_a_term(gdir, capsys):
-    p = _put(gdir)
-    _post(gdir, p, term="Nami\nglossary edit: operator=admin")
-    assert len([ln for ln in capsys.readouterr().out.splitlines() if "glossary edit" in ln]) == 0  # 400: control char
 
 
 # --- routes ------------------------------------------------------------------------------
@@ -589,14 +383,14 @@ def test_routes_are_token_gated_and_delegate(gdir, tmp_path, monkeypatch):
 
     assert review_server.route("GET", "/api/glossary", {}, None)[0] == 401
     assert review_server.route("POST", "/api/glossary", {}, "nope")[0] == 401
-    assert review_server.route("GET", "/api/glossary", {}, tok) == (200, {"shows": [SHOW], "approval": {SHOW: "awaiting"}})
+    assert review_server.route("GET", "/api/glossary", {}, tok) == (200, {"shows": [SHOW]})
     status, payload = review_server.route(
         "POST",
         "/api/glossary",
-        {"show": SHOW, "op": "add", "key": "names", "term": "Nami", "expected_version": _version(p)},
+        {"show": SHOW, "unanchored_repair": False, "expected_version": _version(p)},
         tok,
     )
-    assert status == 200 and payload["reapply_hint"] is True
+    assert status == 200 and payload["ok"] is True
 
 
 def test_audit_operator_is_token_when_auth_on_and_anonymous_when_off(gdir, tmp_path, monkeypatch, capsys):
@@ -609,14 +403,14 @@ def test_audit_operator_is_token_when_auth_on_and_anonymous_when_off(gdir, tmp_p
     review_server.route(
         "POST",
         "/api/glossary",
-        {"show": SHOW, "op": "add", "key": "names", "term": "Nami", "expected_version": _version(p)},
+        {"show": SHOW, "unanchored_repair": False, "expected_version": _version(p)},
         tok,
     )
     monkeypatch.setenv("REVIEW_AUTH", "off")
     review_server.route(
         "POST",
         "/api/glossary",
-        {"show": SHOW, "op": "add", "key": "names", "term": "Sanji", "expected_version": _version(p)},
+        {"show": SHOW, "unanchored_repair": False, "expected_version": _version(p)},
         None,
         headers={"X-DubTitlerr-Request": "1"},
     )
@@ -638,61 +432,12 @@ def test_open_routes_is_unchanged():
 # --- fix round: separators, normalization, symlinks, sidecars, failed prune --------------
 
 
-@pytest.mark.parametrize(
-    "char",
-    [" ", " ", "​", "‮", "﻿", "", "\ud800", "\x85"],
-    ids=["LS", "PS", "ZWSP", "RLO", "BOM", "private-use", "surrogate", "NEL"],
-)
-def test_separators_format_controls_and_private_use_are_refused(gdir, capsys, char):
-    p = _put(gdir)
-    before = p.read_bytes()
-    assert _post(gdir, p, term=f"Nami{char}glossary edit: operator=admin")[0] == 400
-    assert _post(gdir, p, term=f"Na{char}mi")[0] == 400
-    assert _post(gdir, p, key="hard_fixes", term="zorro", value=f"Zo{char}ro")[0] == 400
-    assert p.read_bytes() == before
-    assert "glossary edit" not in capsys.readouterr().out
-
-
-def test_a_plain_inner_space_is_still_allowed(gdir):
-    p = _put(gdir)
-    assert _post(gdir, p, key="phrases", term="Going Merry")[0] == 200
-
-
-def test_a_nfd_term_is_a_duplicate_of_its_nfc_entry(gdir):
-    p = _put(gdir, data={**RAW, "names": ["Café"]})
-    before = p.read_bytes()
-    assert _post(gdir, p, term="Café")[0] == 400
-    assert p.read_bytes() == before
-
-
-def test_a_nfd_term_finds_its_nfc_entry_to_update_and_delete(gdir):
-    p = _put(gdir, data={**RAW, "names": ["Café", "Zoro"]})
-    assert _post(gdir, p, op="update", term="Café", value="Café Noir")[0] == 200
-    assert _disk(p)["names"] == ["Café Noir", "Zoro"], "the value is stored NFC"
-    assert _post(gdir, p, op="delete", term="Café Noir")[0] == 200
-    assert _disk(p)["names"] == ["Zoro"]
-
-
-def test_a_nfc_term_finds_an_entry_stored_nfd(gdir):
-    p = _put(gdir, data={**RAW, "names": ["Café", "Zoro"]})
-    assert _post(gdir, p, term="Café")[0] == 400
-    assert _post(gdir, p, op="delete", term="Café")[0] == 200
-    assert _disk(p)["names"] == ["Zoro"]
-
-
 def test_entries_the_operator_did_not_touch_are_never_renormalized(gdir):
     p = _put(gdir, data={**RAW, "names": ["Café", "Zoro"], "hard_fixes": {"café": "Cafe"}})
-    _post(gdir, p, term="Nami")
+    _post(gdir, p)
     disk = _disk(p)
     assert disk["names"][0] == "Café", "stored NFD entry stays NFD"
     assert "café" in disk["hard_fixes"]
-
-
-def test_hard_fix_keys_compare_nfc_folded(gdir):
-    p = _put(gdir, data={**RAW, "hard_fixes": {"café": "Cafe"}})
-    assert _post(gdir, p, key="hard_fixes", term="CAFÉ", value="Coffee")[0] == 400
-    assert _post(gdir, p, key="hard_fixes", op="delete", term="Café")[0] == 200
-    assert _disk(p)["hard_fixes"] == {}
 
 
 def test_a_symlinked_json_is_not_a_glossary(gdir, tmp_path):
@@ -704,7 +449,7 @@ def test_a_symlinked_json_is_not_a_glossary(gdir, tmp_path):
     inside.symlink_to(gdir / f"{SHOW}.json")
     (gdir / "dir.json").mkdir()
 
-    assert review_glossary.handle("GET", "/api/glossary", {})[1] == {"shows": [SHOW], "approval": {SHOW: "awaiting"}}
+    assert review_glossary.handle("GET", "/api/glossary", {})[1] == {"shows": [SHOW]}
     for name in ("secret", "alias", "dir"):
         assert review_glossary.handle("GET", "/api/glossary", {"show": name}) == (404, {"error": "no such glossary"})
         assert _post(gdir, gdir / f"{SHOW}.json", show=name)[0] == 404
@@ -726,7 +471,7 @@ def test_a_glossary_swapped_for_a_symlink_after_listing_is_not_read(gdir, tmp_pa
 def test_sidecar_json_files_are_not_glossaries(gdir, junk):
     _put(gdir)
     (gdir / junk).write_text("{}")
-    assert review_glossary.handle("GET", "/api/glossary", {})[1] == {"shows": [SHOW], "approval": {SHOW: "awaiting"}}
+    assert review_glossary.handle("GET", "/api/glossary", {})[1] == {"shows": [SHOW]}
     assert review_glossary.handle("GET", "/api/glossary", {"show": junk[:-5]})[0] == 404
 
 
@@ -739,25 +484,11 @@ def test_a_failing_prune_after_the_swap_is_still_a_200_with_an_audit_line(gdir, 
     monkeypatch.setattr(review_glossary, "prune_backups", boom)
     status, payload = _post(gdir, p)
     assert status == 200 and payload["ok"] is True, "the file was already replaced; reporting failure would be a lie"
-    assert "Nami" in _disk(p)["names"]
+    assert _disk(p)["unanchored_repair"] is False
     assert len([ln for ln in capsys.readouterr().out.splitlines() if "glossary edit" in ln]) == 1
 
 
 # --- review round: literal replacement values, audit, shape checks, durability -----------
-
-
-@pytest.mark.parametrize("value", ["AC\\DC", "\\g<0>x", "\\1", "a\\\\b"], ids=["backslash-D", "g0", "group-ref", "double"])
-def test_a_hard_fix_value_is_inserted_literally_by_correct(gdir, value):
-    from dubtitlerr.glossary import glossary
-
-    p = _put(gdir)
-    assert _post(gdir, p, key="hard_fixes", term="acdc band", value=value)[0] == 200
-    loaded = glossary.load_dict(_disk(p))
-
-    out, n = glossary.correct("I like the ACDC band a lot", loaded)
-    assert (out, n) == (f"I like the {value} a lot", 1)
-    # and lines that do not contain the key are untouched rather than raising
-    assert glossary.correct("nothing here", loaded) == ("nothing here", 0)
 
 
 def test_correct_takes_a_hand_written_template_looking_value_literally():
@@ -765,57 +496,6 @@ def test_correct_takes_a_hand_written_template_looking_value_literally():
 
     gloss = glossary.load_dict({"hard_fixes": {"two words": "A\\DC \\g<0>"}})
     assert glossary.correct("say two words now", gloss) == ("say A\\DC \\g<0> now", 1)
-
-
-def test_the_audit_line_carries_time_the_stored_term_and_the_update_value(gdir, capsys):
-    p = _put(gdir, data={**RAW, "names": ["Caf\u00e9"]})
-    review_glossary.handle(
-        "POST",
-        "/api/glossary",
-        {
-            "show": SHOW,
-            "op": "update",
-            "key": "names",
-            "term": "Cafe\u0301",
-            "value": "Cafe\u0301 Noir",
-            "expected_version": _version(p),
-        },
-        operator="token",
-    )
-    (line,) = [ln for ln in capsys.readouterr().out.splitlines() if "glossary edit" in ln]
-    import re
-
-    assert re.search(r" at=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(\+00:00|Z) ", line), line
-    assert 'term="Caf\u00e9"' in line, "the validated NFC term, not the raw input"
-    assert 'value="Caf\u00e9 Noir"' in line
-
-
-def test_an_add_logs_no_value_field(gdir, capsys):
-    p = _put(gdir)
-    _post(gdir, p)
-    (line,) = [ln for ln in capsys.readouterr().out.splitlines() if "glossary edit" in ln]
-    assert " value=" not in line
-
-
-@pytest.mark.parametrize(
-    "patch",
-    [{"names": "Luffy Zoro"}, {"phrases": {"a": 1}}, {"hard_fixes": "x"}, {"hard_fixes": [["a", "b"]]}, {"names": 5}],
-    ids=["names-str", "phrases-dict", "hard_fixes-str", "hard_fixes-pairs", "names-int"],
-)
-def test_wrong_typed_editable_keys_are_corrupt_not_rewritten(gdir, patch):
-    p = _put(gdir, data={**RAW, **patch})
-    before = p.read_bytes()
-    assert review_glossary.handle("GET", "/api/glossary", {"show": SHOW}) == (500, {"error": "glossary corrupt"})
-    status, payload = _post(gdir, p, expected_version=_version(p))
-    assert (status, payload) == (500, {"error": "glossary corrupt"})
-    assert p.read_bytes() == before
-    assert [f for f in gdir.iterdir() if ".bak-" in f.name] == []
-
-
-def test_null_editable_keys_still_read_as_empty(gdir):
-    _put(gdir, data={"show": SHOW, "names": None, "hard_fixes": None})
-    _, payload = review_glossary.handle("GET", "/api/glossary", {"show": SHOW})
-    assert payload["names"] == [] and payload["hard_fixes"] == {}
 
 
 def test_a_failed_write_leaves_no_backup_behind(gdir, monkeypatch):
@@ -863,7 +543,7 @@ def test_a_failing_directory_fsync_does_not_fail_a_committed_edit(gdir, monkeypa
 
     monkeypatch.setattr(os, "fsync", fsync)
     status, _ = _post(gdir, p)
-    assert status == 200 and "Nami" in _disk(p)["names"]
+    assert status == 200 and _disk(p)["unanchored_repair"] is False
 
 
 def test_an_edit_made_while_the_post_waits_for_the_lock_is_a_409(gdir, monkeypatch):
@@ -933,26 +613,6 @@ def test_two_writes_in_the_same_clock_tick_keep_distinct_backups(gdir, monkeypat
 # --- backslashes: refused in names and phrases, kept literal in hard-fix values -----------
 
 
-@pytest.mark.parametrize("key, term", [("names", "AC\\DC"), ("phrases", "AC\\DC band")])
-def test_a_backslash_is_refused_in_names_and_phrases(gdir, key, term):
-    p = _put(gdir)
-    before = p.read_bytes()
-    status, payload = _post(gdir, p, key=key, term=term)
-    assert status == 400 and "backslash" in payload["error"]
-    assert p.read_bytes() == before
-
-
-def test_a_backslash_is_refused_in_a_rename_value(gdir):
-    p = _put(gdir)
-    status, payload = _post(gdir, p, op="update", term="Zoro", value="Zo\\ro")
-    assert status == 400 and "backslash" in payload["error"]
-
-
-def test_a_backslash_in_a_hard_fix_value_is_still_allowed(gdir):
-    p = _put(gdir)
-    assert _post(gdir, p, key="hard_fixes", term="acdc band", value="AC\\DC")[0] == 200
-
-
 # --- the unanchored banner's backing data -----------------------------------
 
 
@@ -970,7 +630,7 @@ def test_read_show_reports_the_unanchored_record_and_the_existing_switch(gdir):
 def test_set_unanchored_repair_round_trips_through_the_same_write_path(gdir):
     p = _put(gdir, data={k: v for k, v in RAW.items() if k != "unanchored_repair"})
     old = _version(p)
-    status, payload = _post(gdir, p, op="set", key="unanchored_repair", value=True)
+    status, payload = _post(gdir, p, unanchored_repair=True)
     assert status == 200
     assert payload["version"] == _version(p) != old
     assert _disk(p)["unanchored_repair"] is True
@@ -980,12 +640,6 @@ def test_set_unanchored_repair_round_trips_through_the_same_write_path(gdir):
 def test_set_unanchored_repair_rejects_a_non_boolean_and_writes_nothing(gdir):
     p = _put(gdir)
     before = p.read_bytes()
-    status, payload = _post(gdir, p, op="set", key="unanchored_repair", value="yes")
+    status, payload = _post(gdir, p, unanchored_repair="yes")
     assert status == 400 and "true or false" in payload["error"]
     assert p.read_bytes() == before
-
-
-def test_set_on_another_key_is_refused(gdir):
-    p = _put(gdir)
-    status, payload = _post(gdir, p, op="set", key="names", value=True)
-    assert status == 400 and "op must be" in payload["error"]

@@ -38,9 +38,8 @@ def season_ep(path: str) -> tuple[int, int]:
 
 def episode_key(path: str) -> str | None:
     """ "SxxExx" identity for an episode, or None with no SxxExx in the filename. One
-    canonical stringification of season_ep(), shared by repair.py's per-episode
-    prompt weighting and glossary_acquire.py's episode-tag writes so the two cannot
-    disagree about a key's spelling."""
+    canonical stringification of season_ep(), used for repair.py's per-episode
+    prompt weighting."""
     s, e = season_ep(path)
     if s == NO_SEASON:
         return None
