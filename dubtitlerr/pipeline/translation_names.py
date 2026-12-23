@@ -15,10 +15,17 @@ Rules, each measured on the gold set (52-episode wide subset, dub captions hidde
   its spelling: the dub and the fansub romanise differently, and the dub captions follow the dub.
 - A lowercase word that is exactly a nearby name (not a dictionary word) gets its capital.
 - A possessive ``'s`` is kept.
+- A contraction is never a name and never changes. The word list holds none, so "I'm" passed for an unknown name and
+  took the spelling of a nearby "I'd".
+- A name that is the start of the word, or the other way round, changes nothing: that is a plural, or a name cut off
+  in mid-word ("Edwa--" for "Edward").
 
-Measured with this module: names right 69.9% -> 74.6% on the main run (121 fixed, 5 broken,
+Measured when it was built, with whisper.cpp transcripts: names right 69.9% -> 74.6% on the main run (121 fixed, 5 broken,
 10 inserted) and 72.5% -> 75.7% on a second run (84 fixed, 6 broken, 9 inserted), 44 episodes
 each; word error went down slightly on both.
+
+Measured again with WhisperX transcripts, which leave fewer names to fix (64 episodes): 25 fixed and 40 broken, 29 of
+them contractions. With the last two rules: 24 fixed, none broken.
 """
 
 from __future__ import annotations
@@ -35,6 +42,7 @@ MIN_LEN = 3
 
 _TOKEN = re.compile(r"[A-Za-z][A-Za-z'’-]*[A-Za-z]")
 _POSSESSIVE = re.compile(r"['’]s$")
+_CONTRACTION = re.compile(r"['’](?:m|d|ll|ve|re|t)$", re.I)
 _SENTENCE_END = ".?!…"
 
 
@@ -65,7 +73,13 @@ def translation_names(tracks, ordinary) -> list[tuple[float, float, str]]:
                 if m:
                     word = m.group(0)
                     base = _POSSESSIVE.sub("", word)
-                    if word[0].isupper() and not prev_end and len(base) >= MIN_LEN and base.lower() not in ordinary:
+                    if (
+                        word[0].isupper()
+                        and not prev_end
+                        and len(base) >= MIN_LEN
+                        and not _CONTRACTION.search(base)
+                        and base.lower() not in ordinary
+                    ):
                         out.append((ev.start, ev.end, base))
                 prev_end = raw[-1:] in _SENTENCE_END
     return out
@@ -90,7 +104,7 @@ def snap_text(text: str, near, ordinary, glossary_names) -> tuple[str, int]:
         tail = poss.group(0) if poss else ""
         base = tok[: poss.start()] if poss else tok
         low = base.lower()
-        if len(base) < MIN_LEN or low in ordinary:
+        if len(base) < MIN_LEN or low in ordinary or _CONTRACTION.search(base):
             return tok
         if low in by_lower:
             name = by_lower[low]
@@ -104,6 +118,8 @@ def snap_text(text: str, near, ordinary, glossary_names) -> tuple[str, int]:
         if _similarity(low, best.lower()) < MIN_SIMILARITY:
             return tok
         if _romaji_key(base) == _romaji_key(best):
+            return tok
+        if low.startswith(best.lower()) or best.lower().startswith(low):
             return tok
         changed += 1
         return best + tail
