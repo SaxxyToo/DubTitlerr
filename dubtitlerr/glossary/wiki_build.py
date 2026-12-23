@@ -40,7 +40,7 @@ import jellyfish
 from dubtitlerr.core import artifact_store, reftracks, song_spans
 from dubtitlerr.core.atomic_file import atomic_write_bytes
 from dubtitlerr.core.common import log, stop_requested
-from dubtitlerr.glossary import glossary, glossary_lock, glossary_verify, mine_glossary, wiki_discover
+from dubtitlerr.glossary import anilist_titles, glossary, glossary_lock, glossary_verify, mine_glossary, wiki_discover
 
 DRAFT_VERSION = 1
 KINDS = ("character", "place", "group", "term")
@@ -61,6 +61,7 @@ CATEGORY_DEPTH = 2
 LISTS_TTL = 7 * 86400
 PAUSE = 0.2  # seconds between wiki requests
 
+_CODE = re.compile(r"\bS(\d{1,2})[ ._-]*E(\d{1,4})\b", re.I)
 WORD = re.compile(r"[^\W\d_][\w'’-]*")
 _SMALL = frozenset("the of and de von van a an to in for no".split())
 _HONORIFIC = re.compile(r"-(san|sama|chan|kun|dono|sensei|senpai|tan)$")
@@ -196,10 +197,11 @@ def cached_pages(api: str, show: str) -> dict:
 
 @dataclass
 class Episode:
-    """``cues``: the translation subtitles, ``words``: the raw transcript; both as (start, end, text)."""
+    """``cues``: the translation subtitles, ``words``: the raw transcript; both as (start, end, text). ``code``: "S01E03"."""
 
     cues: list = field(default_factory=list)
     words: list = field(default_factory=list)
+    code: str = ""
 
 
 def transcript_words(doc) -> list:
@@ -269,7 +271,8 @@ def episodes(show: str, show_dir: str, transcripts: list | None = None) -> list[
             if transcripts is not None and words:
                 transcripts.append(words)
             if cues:
-                out.append(Episode([tuple(c) for c in cues], words))
+                code = _CODE.search(name)
+                out.append(Episode([tuple(c) for c in cues], words, f"S{int(code[1]):02d}E{int(code[2]):02d}" if code else ""))
     return out
 
 
@@ -307,6 +310,7 @@ class _Usage:
         self.written: dict = collections.defaultdict(collections.Counter)
         self.exact: collections.Counter = collections.Counter()
         self.texts = []
+        self.codes = [ep.code for ep in eps]
         sung = _sung(eps)
         for i, ep in enumerate(eps):
             for _start, _end, text in ep.cues:
@@ -369,6 +373,54 @@ def _short_names(name: str, kind: str) -> list[str]:
     return [w for w in parts if w not in english or (len(words) == 2 and len(english) == 1)]
 
 
+def show_people(show: str, anilist_id: int | None = None) -> list[dict]:
+    """The show's characters as AniList has them, kept for a week. Without an answer the last copy is used, so an
+    entry does not lose its details and get them back; [] when there is none."""
+    path = _cache(show, "people")
+    old = _read(path)
+    if old.get("anilist_id") == anilist_id and time.time() - old.get("at", 0) < LISTS_TTL:
+        return old["people"]
+    year = re.search(r"\((\d{4})\)", show)
+    name, aired = anilist_titles.search_name(show), int(year[1]) if year else None
+    media, how = anilist_titles.resolve(name, aired, explicit_id=anilist_id)
+    if how == "no-match":  # a folder name loses punctuation; AniDB's title list has it
+        media, how = anilist_titles.resolve(name, aired, aliases=wiki_discover.anidb_titles(name))
+    found = anilist_titles.people(media["id"]) if media else []
+    if found:
+        _write(path, {"anilist_id": anilist_id, "at": time.time(), "people": found})
+        return found
+    return old.get("people", []) if old.get("anilist_id") == anilist_id else []
+
+
+def with_people(pages: dict, people: list[dict]) -> dict:
+    """``pages`` with what AniList knows of each character: its other names join the page's redirects, so
+    "Okarun" is known to be Ken Takakura, and ``about`` holds the role, gender and who it is. A title that is one
+    ordinary word ("General") names nobody and is left out.
+
+    A page and a person are one when a full name of either is a full name of the other, in any order."""
+
+    def keys(names):
+        return {" ".join(sorted(_short_vowels(fold(_untitled(n))).split())) for n in names}
+
+    out = {t: dict(m) for t, m in pages.items()}
+    by_name: dict = {}
+    for title, meta in out.items():
+        if meta["kind"] == "character":
+            for k in keys([title, *meta.get("also", [])]):
+                by_name.setdefault(k, title)
+    for person in people:
+        title = next((by_name[k] for k in sorted(keys([person["name"]])) + sorted(keys(person["also"])) if k in by_name), None)
+        if title is None or "about" in out[title]:
+            continue
+        have = keys([title, *out[title].get("also", [])])
+        out[title]["also"] = [
+            *out[title].get("also", []),
+            *(a for a in person["also"] if not keys([a]) & have and not glossary.is_ordinary_word(a)),
+        ]
+        out[title]["about"] = {k: person[k] for k in ("role", "gender", "who") if person.get(k)}
+    return out
+
+
 def _things(pages: dict, usage: _Usage) -> list[dict]:
     """One record per thing on the wiki. Two pages of one name (a film's version of a character) are one."""
     out: dict = {}
@@ -392,6 +444,7 @@ def _things(pages: dict, usage: _Usage) -> list[dict]:
         if same:
             same["also"] += [a for a in also if a not in same["also"]]
             same["page"] = min(same["page"], page, key=len)
+            same["about"] = same["about"] or meta.get("about", {})
         else:
             out[fold(name)] = {
                 "name": name,
@@ -399,6 +452,7 @@ def _things(pages: dict, usage: _Usage) -> list[dict]:
                 "page": page,
                 "also": also,
                 "parts": _short_names(name, meta["kind"]),
+                "about": meta.get("about", {}),
             }
     return list(out.values())
 
@@ -446,7 +500,9 @@ def _used(thing: dict, usage: _Usage, owners: dict) -> dict | None:
     entry = {"name": thing["name"], "kind": thing["kind"], "wiki_page": thing["page"], "used": count, "episodes": len(where)}
     short = [f for f in said if f in thing["parts"]]
     also = [f for f in said if f != thing["name"] and f not in thing["parts"]]
-    return {**entry, **({"short_names": short} if short else {}), **({"also_called": also} if also else {})}
+    seen = sorted({usage.codes[i] for i in where} - {""})
+    more = {"short_names": short, "also_called": also, "in": seen, **thing.get("about", {})}
+    return {**entry, **{k: v for k, v in more.items() if v}}
 
 
 def forms(entry: dict) -> list[str]:
@@ -680,7 +736,7 @@ def build_heard(pages: dict, eps: list[Episode]) -> list[dict]:
             continue
         form, t = names[name]
         entry = entries.setdefault(
-            t["name"], {"name": t["name"], "kind": t["kind"], "wiki_page": t["page"], "used": 0, "episodes": 0}
+            t["name"], {"name": t["name"], "kind": t["kind"], "wiki_page": t["page"], "used": 0, "episodes": 0, **t["about"]}
         )
         if form != t["name"] and form not in forms(entry):
             entry.setdefault("short_names" if form in t["parts"] else "also_called", []).append(form)
@@ -744,7 +800,7 @@ def _only_heard(things: list[dict], owners: dict, entries: list[dict], eps: list
         form, t = names[name]
         entry = out.setdefault(
             t["name"],
-            {"name": t["name"], "kind": t["kind"], "wiki_page": t["page"], "used": 0, "episodes": 0},
+            {"name": t["name"], "kind": t["kind"], "wiki_page": t["page"], "used": 0, "episodes": 0, **t["about"]},
         )
         if form not in forms(entry):
             entry.setdefault("short_names" if form in t["parts"] else "also_called", []).append(form)
@@ -835,7 +891,7 @@ def run(gloss_path: str, show_dir: str) -> dict:
     pages = cached_pages(api, show) if api else {}
     if not pages:
         return {"show": show, "wiki": api, "note": "no wiki lists"}
-    pages = earlier_pages(api, pages, cfg)
+    pages = with_people(earlier_pages(api, pages, cfg), show_people(show, cfg.get("anilist_id")))
     transcripts: list = []
     eps = episodes(show, show_dir, transcripts)
     if stop_requested():  # half the subtitles may be unread: not the time to decide there are none

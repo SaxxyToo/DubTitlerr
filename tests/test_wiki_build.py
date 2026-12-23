@@ -580,3 +580,37 @@ def test_a_mishearing_is_listed_as_the_transcript_writes_it(word):
     assert [m["heard"] for m in named(build({name: page("character")}, [subs]))[name]["misheard_as"]] == [word]
     out = named(wiki_build.build_heard({name: page("character")}, wiki_build.spoken([heard(*[f"I saw {word} today."] * 5)])))
     assert [m["heard"] for m in out[name]["misheard_as"]] == [word]
+
+
+# --- what AniList knows of a character (#645) ----------------------------------------------------
+
+VALE = {"name": "Korrin Vale", "also": ["Rook", "General"], "role": "main", "gender": "female", "who": "A rower."}
+
+
+def test_a_nickname_makes_the_character_known_by_it():
+    pages = wiki_build.with_people(
+        {"Vale Korrin": page("character"), "Cole": page("place")}, [VALE, {**VALE, "name": "Nobody Here", "also": []}]
+    )
+    entries = wiki_build.build(pages, [wiki_build.Episode([(0, 1, "Where is Rook?"), (2, 3, "Rook left.")], [], "S01E03")])
+    assert [(e["name"], e["also_called"], e["in"], e["role"], e["gender"], e["who"]) for e in entries] == [
+        ("Vale Korrin", ["Rook"], ["S01E03"], "main", "female", "A rower.")
+    ]
+
+
+def test_a_title_of_one_ordinary_word_is_no_name():
+    out = wiki_build.with_people({"Korrin Vale": page("character")}, [{**VALE, "also": ["Light", "Rook"]}])
+    assert out["Korrin Vale"]["also"] == ["Rook"]
+
+
+def test_a_place_is_never_taken_for_a_person():
+    pages = {"Korrin Vale": page("place")}
+    assert wiki_build.with_people(pages, [VALE]) == pages
+
+
+def test_the_details_stay_when_anilist_does_not_answer(monkeypatch):
+    answer = [({"id": 1}, "search"), (None, "error: OSError")]
+    monkeypatch.setattr(wiki_build.anilist_titles, "resolve", lambda *a, **k: answer.pop(0))
+    monkeypatch.setattr(wiki_build.anilist_titles, "people", lambda media_id: [VALE])
+    assert wiki_build.show_people("Paper Moon (2020)") == [VALE]
+    monkeypatch.setattr(wiki_build, "LISTS_TTL", -1)  # a week later
+    assert wiki_build.show_people("Paper Moon (2020)") == [VALE] and not answer

@@ -3,7 +3,7 @@
   // approved, the pipeline uses it as it was at that moment; later answers count when it is approved again.
   import { onMount } from 'svelte';
   import { ApiError } from './api.js';
-  import { fold, heardKey, KIND_LABELS, mishearings, pageUrl, UNDECIDED, usage } from './draft.js';
+  import { about, fold, heardKey, KIND_LABELS, mishearings, pageUrl, UNDECIDED, usage } from './draft.js';
   import { describeError, wikiSite } from './glossary.js';
   import { isAdmin } from './roles.js';
 
@@ -17,6 +17,9 @@
     short_names?: string[];
     also_called?: string[];
     misheard_as?: Misheard[];
+    role?: string;
+    gender?: string;
+    who?: string;
   };
   type Draft = {
     draft: boolean;
@@ -270,6 +273,7 @@
                     >{[...(entry.short_names ?? []), ...(entry.also_called ?? [])].join(', ')}</span
                   >{/if}
                 <span class="page-sub">{usage(entry)}</span>
+                {#if about(entry)}<p class="page-sub about">{about(entry)}</p>{/if}
               </div>
               <button
                 class="secondary"
@@ -291,6 +295,9 @@
 {/if}
 
 <style>
+  .about {
+    margin: 0;
+  }
   .draft {
     max-width: 56rem;
   }
