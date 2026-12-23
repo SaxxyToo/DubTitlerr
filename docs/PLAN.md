@@ -41,16 +41,21 @@ captions. Every number is reported show by show.
 
 | # | Measure | How it is scored against the hidden dub captions | Now | Next milestone | Target |
 |---|---|---|---|---|---|
-| 1 | **Words** | Word error rate (case- and punctuation-blind) | 6.9% | **5%** | ≤ 3% |
-| 2 | **Names** | Character and world names in the captions that our text spells exactly right | 77% | **80%** | ≥ 98% |
-| 3 | **Punctuation, grammar, capitalisation** | On aligned words: sentence ends (`.` `?` `!`), commas, capital letters | ends F1 89%, commas F1 77%, capitals 96% | ends 92%, commas 82%, capitals 97% | ends ≥ 95%, commas ≥ 90%, capitals ≥ 98% |
-| 4 | **Presentation** | Netflix timed-text rules: ≤ 42 characters a line, ≤ 2 lines, 20 frames to 7 s, 2-frame gaps | 98% of cards (current `main`, not yet in the library) | **99%** | 100% |
+| 1 | **Words** | Word error rate (case- and punctuation-blind) | 5.3% | **5%** | ≤ 3% |
+| 2 | **Names** | Character and world names in the captions that our text spells exactly right | 91% | **80%**, reached | ≥ 98% |
+| 3 | **Punctuation, grammar, capitalisation** | On aligned words: sentence ends (`.` `?` `!`), commas, capital letters | ends F1 94%, commas F1 81%, capitals 98% | ends 92% and capitals 97%, reached; commas 82% | ends ≥ 95%, commas ≥ 90%, capitals ≥ 98% |
+| 4 | **Presentation** | Netflix timed-text rules: ≤ 42 characters a line, ≤ 2 lines, 20 frames to 7 s, 2-frame gaps | 99.4% of cards | **99%**, reached | 100% |
 
-"Now" for measures 1–3 is the headline run of 2026-12-21 (#479): `main` on 44 episodes from 11
-shows, after repair. Repair lowers word error there from 7.57% to 6.91% (95% interval −0.84 to −0.48
-points) and lifts names from 61.9% to 76.8%. It used stored whisper.cpp transcripts, from before WhisperX
-became the built-in transcriber (v0.9.0), so it understates all three. A headline run on v0.9.0 is still to do. The milestones were set against the 2026-12-20 baseline (#391): 7.2% word
-error and 70% of names.
+"Now" for measures 1–3 is the headline run of 2026-12-22 ([#610](https://github.com/SaxxyToo/DubTitlerr/issues/610#issuecomment-7979143152)): v0.9.0 on 60 dubbed
+episodes from 11 shows, after repair, with approved glossaries and the dub captions removed from the files. 5.3%
+counts every dialogue word shown; counting only while the captions have speech, as earlier figures did, it is 5.1%.
+Measure 4 is from v0.9.1 (#450). That run, on copies that still held the captions, scored 5.0% and 91.3% of names.
+
+**Do not compare with figures from before 2026-12-22**, such as 6.9% and 77%. Since then the scorer leaves out
+on-screen text and accepts one name in two spellings (#609, #621). With today's scorer, v0.9.1 lowers word error from
+6.08% to 5.02% against the whisper.cpp setup before it, and lifts names from 86.3% to 91.3% (#450).
+
+The names, sentence-end and capitals milestones are reached. New ones are an **[owner]** decision.
 
 ### Other rows
 
@@ -89,12 +94,12 @@ scoreboard post a week shows whether we are getting closer.
 
 - **Caption lane removed** (#479: #480, #481, #482). Episodes already built from captions keep
   their files until the #450 clean re-run.
-- **Words.** 6.9% after repair on the headline score. About 40% of the remaining error is words the
-  transcription never wrote. Transcribing the front-centre channel of surround dubs helps (#344).
+- **Words.** 5.3% after repair on the headline score. More than half of the remaining error is missing
+  words. Transcribing the front-centre channel of surround dubs helps (#344).
 - **Disagreement with the captions** sits where whisper is unsure: its confidence on disputed
   words is 29–51%, against 78–90% overall, and a second whisper model sides with the captions on
   17–42% of disputed caption words. This is the case for a second opinion.
-- **Names** are the weakest measure: 77% in the headline run. The translation track supplies spellings
+- **Names:** 91% in the headline run, still 7 points from the target. The translation track supplies spellings
   (#398, #436), and stub wikis are skipped (#349).
 - **WhisperX is the built-in transcriber since v0.9.0** (#527, #587, #613). Told the show's names, it takes
   names from 80.9% to 86.1% and word error from 6.67% to 5.58% after repair, on 55 episodes measured with an

@@ -37,16 +37,16 @@ It does not translate, and it does not download video, audio or dub subtitles. I
 
 ## How accurate is it?
 
-Good enough to follow a show, but not yet as good as official dub captions. **Names are the weakest part.**
+Close to official dub captions, but not there yet. **About one name in eleven is still wrong.**
 
 | | Now | Goal |
 | --- | --- | --- |
-| Words wrong, missing or added | 6.9% | 3% or less |
-| Names spelled exactly right | 77% | 98% or more |
-| Sentence endings (F1 score) | 89% | 95% or more |
-| Subtitles that meet layout and timing rules | 98% | 100% |
+| Words wrong, missing or added | 5.3% | 3% or less |
+| Names spelled exactly right | 91% | 98% or more |
+| Sentence endings (F1 score) | 94% | 95% or more |
+| Subtitles that meet layout and timing rules | 99% | 100% |
 
-Measured on 2026-12-21, before better speech-to-text was built in with version 0.9.0; new scores are on the way. The answer key was official dub captions, on 44 episodes from 11 shows that also have translated subtitles. DubTitlerr never sees those captions. Results vary by show and are a little lower without translated subtitles. The [plan](docs/PLAN.md#1-goals-and-scoreboard) has the full method.
+Measured on version 0.9 against official dub captions, on 60 dubbed episodes from 11 shows ([full results](https://github.com/SaxxyToo/DubTitlerr/issues/610#issuecomment-7979143152)). The captions were taken out of the files first, so DubTitlerr never had them. Expect somewhat less on your own shows: it was tuned on these, and their name lists had been checked by a person. Results also vary by show, from about 2% to 17% wrong words. The [plan](docs/PLAN.md#1-goals-and-scoreboard) has the full method.
 
 ## What you need
 
