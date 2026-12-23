@@ -59,10 +59,8 @@ or mux. The unit already running finishes, then the container prints `soft stop 
 exits 0. The flag is deleted at startup, so a stale flag never stops a fresh run. What the fresh
 run then does is decided by the persisted processing state (below), not by a hard-coded boot.
 `docker stop` sends SIGKILL once its `-t` grace period is over (10 seconds by default), so set
-`-t` above your longest single unit of work. Inside the glossary steps, `mine_glossary.py`,
-`glossary_acquire.py` and `glossary_verify.py` also check the flag between episodes, terms and
-escalation pairs. Releases up to 0.2.2 check it only before a glossary step starts, so an
-glossary build runs to its end, 30 minutes at most.
+`-t` above your longest single unit of work. The glossary step checks the flag
+between videos and runs 30 minutes at most.
 
 The container runs as **root** so the pipeline can chown into a bind-mounted media tree:
 `python3 -m dubtitlerr.pipeline.generate` writes each sidecar as `MEDIA_UID:MEDIA_GID`, and
