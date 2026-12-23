@@ -123,14 +123,16 @@ Finished episodes are remembered, so later runs only handle what is new or out o
 
 | I want to… | Read |
 | --- | --- |
-| Install it on my server | [Install](docs/wiki/Installation.md) |
-| Follow one show from start to finish | [Your first show](docs/wiki/Your-First-Show.md) |
-| Solve one problem | [How-to guides](docs/wiki/How-To-Guides.md) |
-| Look up a setting or file | [Reference](docs/wiki/Reference.md) |
-| Connect Sonarr, Radarr or Scryer | [Connect them](docs/wiki/How-To-Guides.md#connect-sonarr-radarr-and-scryer) |
-| Control it from a script or AI agent | [Drive DubTitlerr from an agent](docs/wiki/How-To-Guides.md#drive-dubtitlerr-from-an-agent) |
-| See what is coming | [Roadmap](docs/wiki/Roadmap.md) |
-| Browse everything | [Documentation home](docs/wiki/Home.md) |
+| Install it on my server | [Install](https://github.com/SaxxyToo/DubTitlerr/wiki/Installation) |
+| Follow one show from start to finish | [Your first show](https://github.com/SaxxyToo/DubTitlerr/wiki/Your-First-Show) |
+| Solve one problem | [How-to guides](https://github.com/SaxxyToo/DubTitlerr/wiki/How-To-Guides) |
+| Look up a setting or file | [Reference](https://github.com/SaxxyToo/DubTitlerr/wiki/Reference) |
+| Connect Sonarr, Radarr or Scryer | [Connect them](https://github.com/SaxxyToo/DubTitlerr/wiki/How-To-Guides#connect-sonarr-radarr-and-scryer) |
+| Control it from a script or AI agent | [Drive DubTitlerr from an agent](https://github.com/SaxxyToo/DubTitlerr/wiki/How-To-Guides#drive-dubtitlerr-from-an-agent) |
+| See what is coming | [Roadmap](https://github.com/SaxxyToo/DubTitlerr/wiki/Roadmap) |
+| Browse everything | [Documentation home](https://github.com/SaxxyToo/DubTitlerr/wiki) |
+
+The wiki is published from [`docs/wiki/`](docs/wiki) in this repository, so the two read the same files.
 
 ## Project status
 
