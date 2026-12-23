@@ -15,7 +15,7 @@ import time
 import store_seed
 
 from dubtitlerr.core import artifact_store
-from dubtitlerr.pipeline import presentation, publish_gate
+from dubtitlerr.pipeline import presentation, publish_gate, reflow
 
 ART = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "artifacts")
 
@@ -535,4 +535,16 @@ def test_apply_mechanics_never_changes_a_word():
 
 
 def test_presentation_epoch_moved_for_the_pass():
-    assert presentation.PRESENTATION_EPOCH == 9
+    assert presentation.PRESENTATION_EPOCH == 10
+
+
+def test_a_line_is_held_until_it_can_be_read_but_never_into_the_next_one():
+    text = "This sentence was spoken quickly, and it takes a while to read."
+
+    def words(at):
+        return {"speech_start": at, "speech_end": at + 1.5, "text": text}
+
+    alone, _ = presentation._time_cards([words(10.0)], 60.0)
+    assert reflow.card_cps(text, alone[0]["end"] - alone[0]["start"]) <= reflow.MAX_CPS + 0.01
+    pair, _ = presentation._time_cards([words(10.0), words(12.0)], 60.0)
+    assert pair[0]["end"] <= pair[1]["start"] - reflow.MIN_GAP + 0.001

@@ -693,3 +693,18 @@ def test_an_earlier_ass_that_cannot_be_removed_stops_the_merge(tmp_path, monkeyp
     monkeypatch.setattr(dsm.os, "remove", refuse)
     assert dsm.process_one(srt) == "build-error"
     assert common.read_stages(stem)["signs"]["outcome"] == "build-error"
+
+
+def test_translator_credits_and_lines_the_dialogue_shows_are_not_put_at_the_top():
+    cards = [pysubs2.SSAEvent(start=10000, end=12000, text="Carry on the oath until my last scene.")]
+
+    def keep(text, at=10000):
+        return dsm._worth_showing((at, at + 2000, text), cards)
+
+    assert not keep("Translation\\NA. Person\\NSubtitle Timing\\NB. Person\\NQuality Check", 90000)
+    assert not keep("Subtitle translation by: A. Person", 90000)
+    assert not keep("Carry on the oath until my last scene")
+    assert keep("Carry on the oath until my last scene", 60000), "the same words much later are a sign"
+    assert keep("Translation Bureau", 90000), "one such word is just a sign"
+    assert keep("Medical College\\NHospital")
+    assert keep("Last scene"), "two words are too few to call it doubled"
