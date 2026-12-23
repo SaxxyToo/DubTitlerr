@@ -177,7 +177,7 @@ In the log you will see, in order:
 4. **Repair** — the low-confidence and name-suspect lines sent to your model, each anchored on
    one native subtitle track where the episode has one.
 5. **Signs, check and mux** — song lyrics and translated on-screen text go at the top as plain
-   text (`SIGNS_MERGE=1` merges the original typesetting instead). The subtitle is then checked and
+   text. The subtitle is then checked and
    written into the MKV as a default track named _Dubtitles_.
 
 Then open the episode in your player. There is a subtitle track called **Dubtitles**. Play a

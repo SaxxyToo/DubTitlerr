@@ -15,10 +15,14 @@ It runs as one container, per episode, incrementally.
 
 ---
 
-## What's new in 0.9.0
+## What's new in 0.9
 
-**Speech-to-text is built in.** A new install needs no separate Whisper server: the images carry
-WhisperX and run it on the processor (`latest`) or on an NVIDIA card (`latest-gpu`). An existing
+**0.9.1 — the original typeset signs are gone.** Merging a release's own sign and karaoke styling was
+switched off by default in 0.7.2 and removed in 0.9.1: signs and lyrics show at the top as plain text,
+in this project's own styling. Repair also no longer respells a contraction as a name.
+
+**0.9.0 — speech-to-text is built in.** A new install needs no separate Whisper server: the images
+carry WhisperX and run it on the processor (`latest`) or on an NVIDIA card (`latest-gpu`). An existing
 install keeps the server and model it already has, so nothing is re-transcribed by the update;
 [choose where speech-to-text runs](How-To-Guides.md#choose-where-speech-to-text-runs) switches it.
 
@@ -32,8 +36,8 @@ install keeps the server and model it already has, so nothing is re-transcribed 
 - **Card layout runs after repair,** so a repaired line still obeys the reading rules.
 - **Safer:** a reset stays inside one show, and a key is only sent to the host it belongs to.
 
-The [release page](https://github.com/SaxxyToo/DubTitlerr/releases/latest) has the full list and the
-update notes.
+The [release pages](https://github.com/SaxxyToo/DubTitlerr/releases) have the full list and the update
+notes.
 
 ---
 
@@ -67,7 +71,6 @@ update notes.
 4. **Gate** the result — drop hallucinated music and silence lines, collapse runaway
    repetition, and flag what it is unsure about for you to read.
 5. **Add** the release's song lyrics and translated on-screen text at the top, as plain text.
-   `SIGNS_MERGE=1` merges the original typeset signs instead.
 6. **Check and publish.** A subtitle that fails the final check is held, and the previous one
    stays. A passing one is saved beside the video, or muxed into it.
 

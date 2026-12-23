@@ -39,7 +39,7 @@ ROLE_ENTRIES = {
     ("POST", "/api/system/stop"): "admin",
 }
 SECRETS_NEED_LOGIN = "secrets can be changed only after login is enabled"
-RETIRED_ENV = ("REPAIR_PROFILES", "RUNTIME_VERIFY_BACKENDS", "RUNTIME_DECISION_MODELS")
+RETIRED_ENV = ("REPAIR_PROFILES", "RUNTIME_VERIFY_BACKENDS", "RUNTIME_DECISION_MODELS", "SIGNS_MERGE")
 
 
 def _env(environ):
@@ -188,8 +188,14 @@ def get_settings(environ=None):
         "store_error": state.error,
         "secrets_error": state.secrets_error,
         "secrets_writable": _secrets_writable() and not state.secrets_error,
-        "retired_env": [name for name in RETIRED_ENV if (environ.get(name) or "").strip()],
+        "retired_env": [name for name in RETIRED_ENV if _still_asked_for(name, environ, state)],
     }
+
+
+def _still_asked_for(name, environ, state):
+    """A retired setting somebody still counts on: set on the container, or saved from the Settings page, and not to off."""
+    asked = (environ.get(name), state.unknown.get(name))
+    return any(str(v or "").strip().lower() not in ("", "0", "false", "off", "no") for v in asked)
 
 
 # --- writing --------------------------------------------------------------------------------------------------------------

@@ -771,7 +771,6 @@ def test_a_text_forced_track_is_the_signs_source_only_when_the_release_has_no_as
     monkeypatch.setattr(common, "subprocess", _fake_ffprobe(text_only))
     assert common.signs_sub_streams("fake.mkv", {"eng"}) == [3]
     assert common.signs_track_dedicated("fake.mkv", {"eng"}) is True
-    assert common.signs_track_is_text("fake.mkv", {"eng"}) is True
     # a text DIALOGUE track alone is never read: plain text cannot tell its signs from its lines
     monkeypatch.setattr(common, "subprocess", _fake_ffprobe([_sub(2, codec="subrip", title="English")]))
     assert common.signs_sub_streams("fake.mkv", {"eng"}) == []
@@ -779,7 +778,6 @@ def test_a_text_forced_track_is_the_signs_source_only_when_the_release_has_no_as
     mixed = [_sub(2, codec="ass", title="English"), _sub(3, codec="subrip", title="Forced")]
     monkeypatch.setattr(common, "subprocess", _fake_ffprobe(mixed))
     assert common.signs_sub_streams("fake.mkv", {"eng"}) == [2]
-    assert common.signs_track_is_text("fake.mkv", {"eng"}) is False
     # text tracks never become repair/dialogue context
     monkeypatch.setattr(common, "subprocess", _fake_ffprobe(text_only))
     assert common.eng_sub_streams("fake.mkv", {"eng"}) == []

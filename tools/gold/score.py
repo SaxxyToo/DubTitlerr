@@ -567,11 +567,14 @@ def shipped_events(video, pysubs2):
 
 
 def glossary_names(config, show):
-    """Read this snapshot only. A later run may replace the glossary in the same directory."""
+    """The names in use in this snapshot: the approved wiki-built glossary when there is one, like the pipeline.
+    Read each time: a later run may replace the glossary in the same directory."""
     if not config:
         return []
+    from dubtitlerr.glossary import glossary
+
     try:
-        return list(_load_json(os.path.join(config, "glossaries", show + ".json")).get("names") or [])
+        return list(glossary.read(os.path.join(config, "glossaries", show + ".json")).get("names") or [])
     except (OSError, ValueError):
         return []
 
@@ -661,7 +664,9 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
         lin["repair_problem"] = problem
         if not a.allow_mixed:
             b_rich = [x for c in conf for x in _q().timed_rich(c["start"], c["end"], c.get("text", ""), cov)]
-            names_b = _q().caption_names(ref_rich, _gloss_for(a, glossary, gloss_cache, show_of(stem)).get("names") or [])
+            listed = _gloss_for(a, glossary, gloss_cache, show_of(stem)).get("names") or []
+            names_b = _q().caption_names(ref_rich, listed)
+            b_rich = _q().respell(b_rich, _q().same_names(ref_rich, listed))
             return {
                 "Q": {"B": _q().quality_counts(Lev, b_rich, ref_rich, names_b)},
                 "stem": stem,
@@ -838,10 +843,11 @@ def score_episode(item, a, db, rt, pysubs2, Lev, glossary, repair_targets, gloss
     # glossary, so a name the glossary lacks is still scored; punctuation and capitals on
     # aligned words.
     all_names = _q().caption_names(ref_rich, gloss.get("names") or [])
+    same = _q().same_names(ref_rich, gloss.get("names") or [])
     for stage, hyp_rich in (("B", B_rich), ("C", C_rich), ("D", D_rich)):
         if hyp_rich is None or res[stage] is None:
             continue
-        res.setdefault("Q", {})[stage] = _q().quality_counts(Lev, hyp_rich, ref_rich, all_names)
+        res.setdefault("Q", {})[stage] = _q().quality_counts(Lev, _q().respell(hyp_rich, same), ref_rich, all_names)
     if d_ev is not None and res["D"] is not None:
         res["presentation"] = _q().presentation_counts(d_ev)
     for stage, hyp in (("B", B), ("C", C), ("D", D)):

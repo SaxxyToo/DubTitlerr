@@ -214,12 +214,12 @@ def test_untitled_dub_pictures_are_found_by_their_words(video, monkeypatch):
 @pytest.mark.parametrize("stream", [_stream(6, forced=1), _stream(6, "Signs & Songs")])
 def test_the_signs_merge_reads_a_picture_signs_track(video, stream):
     video.streams[:] = [_stream(5), stream]
-    assert common._signs_plan(video.path, {"eng"}) == ([6], True, True)
+    assert common._signs_plan(video.path, {"eng"}) == ([6], True)
 
 
 def test_a_text_signs_track_comes_first(video):
     video.streams[:] = [_stream(2, "Signs", codec="ass"), _stream(6, forced=1)]
-    assert common._signs_plan(video.path, {"eng"}) == ([2], True, False)
+    assert common._signs_plan(video.path, {"eng"}) == ([2], True)
 
 
 def test_the_last_caption_is_kept_when_the_file_never_takes_it_down():

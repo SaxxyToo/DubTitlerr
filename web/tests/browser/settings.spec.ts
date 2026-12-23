@@ -497,7 +497,7 @@ test('General lists the bootstrap values, the retired variables still set, and t
   await openSignedIn(page, '#/settings/general');
   await expect(page.getByRole('region', { name: 'Bootstrap' })).toContainText('Config folder');
   await expect(page.locator('[data-key="CONFIG_DIR"] input')).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Retired environment variables' })).toContainText(
+  await expect(page.getByRole('region', { name: 'Settings that were removed' })).toContainText(
     'REPAIR_PROFILES',
   );
   await expect(page.getByRole('region', { name: 'Security' })).toBeVisible();

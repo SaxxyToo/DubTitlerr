@@ -628,3 +628,10 @@ def test_correct_fixes_an_exact_mishear_inside_a_hyphenated_token():
     g = glossary.load_dict({"names": ["Divya"], "hard_fixes": {"divied": "Divya"}})
     assert glossary.correct("Divied-san, wait.", g) == ("Divya-san, wait.", 1)
     assert glossary.correct("Divyo-san, wait.", g)[0] == "Divyo-san, wait."
+
+
+def test_a_short_sound_code_needs_some_of_the_spelling_too():
+    """#605: every name whose code is the same two letters used to match, however it is written."""
+    gloss = glossary.load_dict({"names": ["Tanio", "Kira"]})
+    assert glossary.correct("Dono, come here.", gloss) == ("Dono, come here.", 0)
+    assert glossary.correct("Kiera, come here.", gloss) == ("Kira, come here.", 1)

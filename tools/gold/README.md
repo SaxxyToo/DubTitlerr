@@ -79,7 +79,9 @@ per show (`tools/gold/quality.py`):
 1. **Words:** word error, as above (case and punctuation ignored).
 2. **Names:** caption name words our text spells right. Names come from the captions themselves
    (capitalised mid-sentence, not in `WORDLIST_PATH`) plus the show's glossary, so a name the
-   glossary lacks is still scored.
+   glossary lacks is still scored. One name written two ways counts as right when our spelling is the
+   glossary's and the two differ only by an apostrophe, a long vowel or "tch" for "cch" (`same_names`).
+   Word error still counts it.
 3. **Punctuation and capitals:** on words that align exactly, sentence ends (`.` `?` `!`),
    question marks and commas as F1, and capital letters as share agreeing. Captions written in
    capitals are left out of the capitals figure. A missing word is a word error and is not
