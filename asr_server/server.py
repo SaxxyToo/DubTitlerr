@@ -18,11 +18,17 @@ import email.parser
 import email.policy
 import json
 import math
+import os
 import subprocess
 import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+# pyannote (voice detection) reports each start and the length of each file to its maker unless told not to, and the
+# model hub library counts downloads. Set before either is imported. Someone who wants them can still set them.
+os.environ.setdefault("PYANNOTE_METRICS_ENABLED", "false")
+os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 
 RATE = 16000
 MAX_BODY = 512 * 1024 * 1024
