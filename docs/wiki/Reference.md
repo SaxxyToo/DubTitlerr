@@ -1128,6 +1128,9 @@ sweep reads every video's subtitles once, so it takes longer.
    show, and its address is the whole title or the wiki is named after the show.
 4. If Fandom does not answer or asks to slow down, nothing is decided and the next sweep tries again. A show
    without a wiki is looked up again after a week.
+5. With no wiki at all, names are checked against the show's cast and episode titles on
+   [AniList](https://anilist.co). Its spelling need not be the dub's, so check
+   its proposals with extra care. If two anime share the title, set `anilist_id` in the glossary.
 
 A saved wiki is never replaced. If it has none of the show's main characters, the Glossary page suggests another.
 
