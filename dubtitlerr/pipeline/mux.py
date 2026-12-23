@@ -57,7 +57,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 
 from dubtitlerr.core import artifact_store, media_select, names, unresolved
 from dubtitlerr.core.common import (
@@ -934,6 +934,10 @@ def _finalize(tmp, dst):
         os.replace(tmp, dst)
     except OSError as e:
         if getattr(e, "errno", None) == errno.EXDEV:
+            # A copy writes into the existing file, and with it into every hardlink of the video, such
+            # as a torrent's (#619). Removing this name first leaves the other links as they are.
+            with suppress(FileNotFoundError):
+                os.unlink(dst)
             try:
                 shutil.move(tmp, dst)
             except OSError as ce:

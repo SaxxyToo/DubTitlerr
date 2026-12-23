@@ -216,6 +216,8 @@ docker exec dubtitlerr python3 -m dubtitlerr.core.reset_state --show "Show (2020
 
 An episode the final check held has an unfinished subtitle (`.work`) beside its video. A reset moves it into `DIR/unfinished`, so the next pass rebuilds the episode instead of publishing the old attempt.
 
+A reset changes nothing while an episode in scope has an interrupted delivery, and names it. Let a merge pass finish it, or [resolve its recovery marker](#resolve-a-mux-recovery-marker) first.
+
 The published subtitles beside the videos are not touched. A rebuilt episode replaces its subtitle only when it passes the final check.
 
 To undo, stop the pipeline and put the snapshot's `artifacts.db` and the glossary files back.
@@ -342,8 +344,8 @@ fresh file. Deleting the file has the same effect as the first boot: paused.
 **Problem:** the merge pass reports `recovery pending` for an episode and will not touch it.
 
 For an `.mkv` source, the muxed file replaces the original. When the rename crosses
-filesystems, mux falls back to a copy that overwrites the episode in place. If that copy fails
-partway, the episode file may be damaged and the temp file may be the only complete copy. Mux
+filesystems, mux removes the episode file and copies the new one there; other hardlinks of the
+old file, such as a torrent's, keep it. If that copy fails partway, the episode file may be damaged and the temp file may be the only complete copy. Mux
 then keeps the temp file as `<episode>.muxtmp.mkv.recovered`, writes a `mux-recovery` row in the
 artifact store (formerly `<episode>.dubtitles.mux-recovery`), and skips that episode on every
 pass until you resolve it. Each pass reports `MERGE PASS INCOMPLETE` while the row exists, and
