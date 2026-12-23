@@ -592,3 +592,59 @@ def test_a_saved_wiki_without_the_shows_cast_is_reported_not_switched(show, monk
     assert report["better_wiki"] == "https://y/api.php" and report["wiki"] == "https://x/api.php"
     monkeypatch.setattr(wiki_build.wiki_discover, "has_cast", lambda api, cast: True)
     assert "better_wiki" not in wiki_build.run(gloss, media)
+
+
+# --- a show without a wiki (#645) ----------------------------------------------------------------
+
+
+@pytest.fixture
+def no_wiki(show, monkeypatch):
+    """The show above with no wiki anywhere; AniList knows two of its characters."""
+    monkeypatch.setattr(wiki_build.glossary_verify, "resolve_wiki", lambda *a: None)
+    monkeypatch.setattr(wiki_build.wiki_discover, "unsettled", lambda title: False)
+    cast = [{"name": "Korrin Vale", "also": ["Rook", "Light"]}, {"name": "Nobody Here", "also": []}]
+    monkeypatch.setattr(wiki_build.wiki_discover, "people", lambda title, anilist_id: cast)
+    return show
+
+
+def test_the_cast_and_the_subtitles_make_a_glossary_without_a_wiki(no_wiki):
+    gloss, media, _read, _season = no_wiki
+    report = wiki_build.run(gloss, media)
+    draft = json.load(open(wiki_build.draft_path(gloss)))
+    assert report["wiki"] is None and draft["wiki"] is None and draft["episodes"]
+    korrin = next(e for e in draft["entries"] if e["name"] == "Korrin Vale")
+    assert korrin["kind"] == "character" and "wiki_page" not in korrin
+    assert "Nobody Here" not in [e["name"] for e in draft["entries"]], "nobody says it"
+
+
+def test_a_show_nobody_knows_still_gets_its_words_to_decide(no_wiki, monkeypatch):
+    gloss, media, _read, _season = no_wiki
+    monkeypatch.setattr(wiki_build.wiki_discover, "people", lambda title, anilist_id: [])
+    wiki_build.run(gloss, media)
+    kinds = {e["name"]: e["kind"] for e in json.load(open(wiki_build.draft_path(gloss)))["entries"]}
+    assert kinds["Korrin"] == "undecided"
+
+
+def test_a_wiki_that_is_only_busy_changes_nothing(no_wiki, monkeypatch):
+    gloss, media, _read, _season = no_wiki
+    monkeypatch.setattr(wiki_build.wiki_discover, "unsettled", lambda title: True)
+    assert "did not end" in wiki_build.run(gloss, media)["note"]
+    assert not os.path.exists(wiki_build.draft_path(gloss))
+
+
+def test_a_glossary_from_the_wiki_is_not_replaced_when_the_wiki_is_gone(show, monkeypatch):
+    gloss, media, _read, _season = show
+    wiki_build.run(gloss, media)
+    before = open(wiki_build.draft_path(gloss)).read()
+    monkeypatch.setattr(wiki_build.glossary_verify, "resolve_wiki", lambda *a: None)
+    monkeypatch.setattr(wiki_build.wiki_discover, "unsettled", lambda title: False)
+    assert wiki_build.run(gloss, media)["note"].startswith("kept: made from the show's wiki")
+    assert open(wiki_build.draft_path(gloss)).read() == before
+
+
+def test_the_cast_is_spelled_as_the_subtitles_spell_it():
+    """AniList writes every long vowel; taken as it stands, right names were changed to "Tanjirou"."""
+    cast = [{"name": "Kyoujirou Vale", "also": ["Jirou"]}, {"name": "Nobody Heere", "also": []}]
+    cues = [(0, 1, "Kyojiro Vale!"), (1, 2, "Wait, Kyojiro."), (2, 3, "Jiro?")]
+    pages = wiki_build.cast_pages(cast, [wiki_build.Episode(cues)])
+    assert pages["Kyojiro Vale"] == {"kind": "character", "also": ["Jiro"]} and "Nobody Heere" in pages

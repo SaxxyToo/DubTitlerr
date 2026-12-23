@@ -301,3 +301,12 @@ def test_a_saved_wiki_is_never_replaced(cast):
 def test_without_the_cast_one_word_of_the_title_is_not_enough(net):
     net.wikis["harbor"] = _site("harbor", "Harbor Wiki", 900)
     assert gv.resolve_wiki("Stars Harbor") is None
+
+
+def test_a_busy_host_leaves_the_search_open_and_a_real_none_ends_it(cast):
+    cast.wikis["starsharbor"] = _http(429)
+    gv.resolve_wiki("Stars Harbor")
+    assert wd.unsettled("Stars Harbor")
+    del cast.wikis["starsharbor"]
+    gv.resolve_wiki("Stars Harbor")
+    assert not wd.unsettled("Stars Harbor")

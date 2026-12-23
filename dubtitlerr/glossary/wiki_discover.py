@@ -210,16 +210,28 @@ def wikidata(title: str, known=()) -> tuple[list[str], list[str]]:
 _KNOWN: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {}
 
 
-def _known(title: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """(main characters, titles) of the show on AniList; both empty when it cannot be told which show this is."""
-    if title in _KNOWN:
-        return _KNOWN[title]
+def _show(title: str) -> dict | None:
+    """The show on AniList, or None when it cannot be told which one this is or AniList does not answer."""
     year = re.search(r"\((\d{4})\)", title)
     name, aired = anilist_titles.search_name(title), int(year.group(1)) if year else None
     media, how = anilist_titles.resolve(name, aired)
     if how == "no-match":  # a folder name loses punctuation ("Hells Paradise"); the title list has it
         aliases = anidb_titles(glossary_verify._clean_title(title))
         media = anilist_titles.resolve(name, aired, aliases=aliases)[0] if aliases else None
+    return media
+
+
+def people(title: str, anilist_id: int | None = None) -> list[dict]:
+    """[{name, also}] of the show's characters, the most important first, or []."""
+    media_id = anilist_id or (_show(title) or {}).get("id")
+    return (anilist_titles.fetch_cast(media_id)[0].get("people") or []) if media_id else []
+
+
+def _known(title: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """(main characters, titles) of the show on AniList; both empty when it cannot be told which show this is."""
+    if title in _KNOWN:
+        return _KNOWN[title]
+    media = _show(title)
     if not media:
         return (), ()  # not kept: AniList may just not have answered
     names = anilist_titles.fetch_cast(media["id"])[0].get("characters") or []
@@ -350,6 +362,11 @@ def _nones() -> dict:
         return {t: at for t, at in kept.items() if time.time() - at < NONE_TTL}
     except (OSError, ValueError, AttributeError, TypeError):
         return {}
+
+
+def unsettled(title: str) -> bool:
+    """True when the search for the show's wiki did not end: the host was busy, so there may be one."""
+    return bool(main_cast(title)) and title not in _nones()
 
 
 def by_cast(title: str) -> str | None:
