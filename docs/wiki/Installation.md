@@ -24,7 +24,7 @@ Speech-to-text is built in. The two images differ only in where it runs:
 `latest` is a 0.75 GB download and takes 2.4 GB of disk. `latest-gpu` is 4.7 GB and takes 9 GB, because of NVIDIA's and
 PyTorch's graphics card libraries.
 
-The memory is only in use while a show is transcribed. The first transcription downloads about 2 GB of speech
+The memory is only in use while a show is transcribed. The first transcription downloads about 2.5 GB of speech
 models to appdata, where updates leave them alone.
 
 **Is your graphics card in another computer?** Use `latest`, run the [WhisperX server](../../asr_server/README.md)
@@ -253,7 +253,7 @@ glossaries, settings or keys from anyone else.
 | `settings.json`, `secrets.json`, `users.json`, `apikey` | Your settings, provider keys, accounts and API key | **Yes**, and keep the copy private |
 | `anime_order.txt`, `schedule.json`, `requests/`, `processing.json` | Show order, schedule, queue, and whether it is paused | Useful |
 | `wiki_cache/`, `heartbeat.json`, `effective.env` | Rebuilt when needed | No |
-| `speech-models/` | The built-in speech-to-text's models, about 2 GB. Downloaded again when missing | No |
+| `speech-models/` | The built-in speech-to-text's models, about 2.5 GB. Downloaded again when missing | No |
 | `backups/` | Daily snapshots, see below | Copy this folder to another disk |
 | `*.lock`, `migrations.json`, `apikey.retired`, `review_token` | Internal. Leave them alone | With the rest |
 

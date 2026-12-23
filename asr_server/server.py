@@ -11,6 +11,8 @@ Two things plain WhisperX does not return, and the pipeline needs:
     already does for whisper.cpp's token pieces.
   * the words of a piece the aligner cannot time. WhisperX returns that piece with no words; here
     they are kept and spread over the piece.
+
+/v1/audio/speakers takes a whole episode and returns who speaks when, as numbered voices (#630).
 """
 
 import argparse
@@ -117,6 +119,9 @@ def fill_times(words, start, end):
 
 # How a stuck piece is decoded again, in this order: (with the names, longest part in seconds). Each way alone brought
 # back about as much on ten stuck stretches of the test episodes; the first is the quickest and was slightly ahead (#628).
+# Who speaks when. transformers, which WhisperX brings, runs it. The revision is pinned: it is the one measured.
+SPEAKERS = ("nvidia/Nemotron-3-Diarization", "52a432672732425e4c19765b9fec9b5810e6f4ba")
+
 RETRIES = ((False, 30), (True, 10), (False, 10))
 
 
@@ -143,6 +148,7 @@ class Engine:
         )
         self.align, self.meta = whisperx.load_align_model("en", device, model_dir=cache)
         self.scored = []
+        self.voices = None  # loaded by the first request for speakers
         self._hook(self.asr.model)
 
     def _hook(self, m):
@@ -256,6 +262,30 @@ class Engine:
             "segments": out,
         }
 
+    def speakers(self, path):
+        """[{start, end, voice}] of the whole audio. ``voice`` is a number, good only for telling neighbours apart."""
+        import torch
+        from transformers import AutoModelForAudioFrameClassification, AutoProcessor
+
+        if self.voices is None:
+            name, revision = SPEAKERS
+            model = AutoModelForAudioFrameClassification.from_pretrained(
+                name, revision=revision, token=False, dtype=torch.float32
+            )
+            self.voices = AutoProcessor.from_pretrained(name, revision=revision, token=False), model.to(self.device).eval()
+        processor, model = self.voices
+        given = processor(self.wx.load_audio(path), sampling_rate=RATE).to(self.device, dtype=torch.float32)
+        with torch.inference_mode():
+            logits = model(**given).logits
+        found = processor.extract_speaker_dict(logits, given.get("attention_mask"))[0]
+        turns = [
+            {"start": round(float(t["Start"]), 2), "end": round(float(t["End"]), 2), "voice": int(t["Speaker"])} for t in found
+        ]
+        if self.device == "cuda":
+            torch.cuda.empty_cache()  # the next transcription needs the room
+        print(f"speakers: {len(turns)} turns", flush=True)
+        return {"speakers": sorted(turns, key=lambda t: t["start"])}
+
 
 def handler(engine):
     lock = threading.Lock()
@@ -270,10 +300,13 @@ def handler(engine):
             self.wfile.write(raw)
 
         def do_GET(self):
-            self._send(200, {"status": "ok"}) if self.path in ("/", "/health") else self._send(404, {"error": "not found"})
+            self._send(200, {"status": "ok", "speakers": True}) if self.path in ("/", "/health") else self._send(
+                404, {"error": "not found"}
+            )
 
         def do_POST(self):
-            if self.path.rstrip("/") != "/v1/audio/transcriptions":
+            path = self.path.rstrip("/")
+            if path not in ("/v1/audio/transcriptions", "/v1/audio/speakers"):
                 return self._send(404, {"error": "not found"})
             try:
                 size = int(self.headers.get("Content-Length") or 0)
@@ -288,11 +321,14 @@ def handler(engine):
                 with tempfile.NamedTemporaryFile(suffix=".audio") as t, lock:
                     t.write(f["file"])
                     t.flush()
-                    doc = engine.transcribe(t.name, f.get("prompt", b"").decode("utf-8", "replace").strip())
+                    if path == "/v1/audio/speakers":
+                        doc = engine.speakers(t.name)
+                    else:
+                        doc = engine.transcribe(t.name, f.get("prompt", b"").decode("utf-8", "replace").strip())
             except subprocess.CalledProcessError:
                 return self._send(400, {"error": "unreadable audio"})
             except Exception as e:  # noqa: BLE001 - the client retries a 500; the server stays up
-                print(f"transcription failed: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr, flush=True)
+                print(f"{path} failed: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr, flush=True)
                 return self._send(500, {"error": type(e).__name__})
             self._send(200, doc)
 

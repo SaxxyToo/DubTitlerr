@@ -1,6 +1,7 @@
 """asr_server/server.py: the parts that need no GPU and no whisperx."""
 
 import http.client
+import http.server
 import importlib.util
 import json
 import pathlib
@@ -42,6 +43,10 @@ def test_untimed_words_fit_between_their_neighbours_and_time_never_runs_back():
 class _Engine:
     def __init__(self):
         self.seen = None
+
+    def speakers(self, path):
+        self.seen = pathlib.Path(path).read_bytes()
+        return {"speakers": [{"start": 0.5, "end": 2.0, "voice": 0}, {"start": 2.1, "end": 3.0, "voice": 3}]}
 
     def transcribe(self, path, prompt):
         self.seen = (pathlib.Path(path).read_bytes(), prompt)
@@ -86,6 +91,48 @@ def test_the_reply_maps_onto_the_pipelines_words_with_their_own_confidence(serve
     assert status == 200 and engine.seen == (b"\x00\xffbinary\r\naudio", "Vessa? Korrin!")
     _segs, words = generate._map_endpoint_doc(doc["segments"], [])
     assert [(w["text"].strip(), w["prob"]) for w in words] == [("Hello", 0.3)]
+
+
+def test_the_pipeline_gets_who_speaks_when_from_our_server(server, tmp_path, monkeypatch):
+    engine, port = server
+    wav = tmp_path / "a.wav"
+    wav.write_bytes(b"whole episode")
+    monkeypatch.setattr(generate.gc, "ASR_URL", f"http://127.0.0.1:{port}/v1/audio/transcriptions")
+    assert [(v["start"], v["end"], v["voice"]) for v in generate.heard_voices(str(wav))] == [(0.5, 2.0, 0), (2.1, 3.0, 3)]
+    assert engine.seen == b"whole episode"
+
+
+@pytest.mark.parametrize("health", [{"status": "ok"}, {"speakers": "yes"}, None, ["speakers"]])
+def test_a_server_that_does_not_offer_it_is_sent_no_audio(health, tmp_path, monkeypatch):
+    """A hosted service must never receive a whole episode it cannot use."""
+    posts = []
+
+    class Other(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200 if health is not None else 404)
+            self.end_headers()
+            self.wfile.write(json.dumps(health).encode())
+
+        def do_POST(self):
+            posts.append(self.path)
+
+        def log_message(self, *a):
+            pass
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Other)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    monkeypatch.setattr(generate.gc, "ASR_URL", f"http://127.0.0.1:{httpd.server_address[1]}/v1/audio/transcriptions")
+    try:
+        assert generate.heard_voices(str(tmp_path / "never-read.wav")) == []
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert posts == []
+
+
+def test_a_server_that_cannot_be_reached_costs_only_the_dashes(tmp_path, monkeypatch):
+    monkeypatch.setattr(generate.gc, "ASR_URL", "http://127.0.0.1:9/v1/audio/transcriptions")
+    assert generate.heard_voices(str(tmp_path / "a.wav")) == []
 
 
 def test_a_failed_transcription_answers_500_so_the_pipeline_retries(server):

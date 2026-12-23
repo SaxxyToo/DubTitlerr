@@ -1,4 +1,4 @@
-"""Where the speaker changes, read from the episode's own subtitles (#630).
+"""Where the speaker changes, from the episode's own subtitles and, where they don't tell, from the voices (#630).
 
 Any English subtitle track in the file may say who speaks, dub captions included:
 
@@ -12,7 +12,11 @@ keeps the two apart, or puts them in one card with a dash each (``reflow.turn_me
 Dub captions say the dub's own words, so their changes are found word by word. A translation is worded differently, so
 there each of our sentences takes the speaker of the lines shown while it is spoken, and two neighbouring sentences with
 different speakers are a change. Measured against captions that mark changes, on 23 episodes of three shows whose
-translation names its speakers: 87% of such marks were right and 84% of the changes were found. Voices alone found 36%.
+translation names its speakers: 87% of such marks were right and 84% of the changes were found.
+
+Many files say nothing about speakers. There our speech server's voices decide (``generate.heard_voices``): two
+neighbouring sentences are two people when each is mostly one voice and the voices differ. The limit was chosen on 34
+episodes and checked on 40 others of 10 shows: 91% of the marks were right, 56% of the changes were found.
 """
 
 from __future__ import annotations
@@ -31,7 +35,10 @@ MAX_GAP = 3.0  # seconds between two sentences; further apart they never share a
 EDGE_WORDS = 3  # how far from the change a word may be that both sides have in common
 SLACK = 1.0  # seconds a word may have moved between two stages
 
+VOICE_SHARE = 0.7  # of a sentence's time; less, and more than one person may be talking
+
 KIND = "speaker-turns"
+VOICES = "voices"
 
 _DASH = re.compile(r"^\s*[-‐-―]\s*(?=\S)")
 _LABEL = re.compile(r"^\s*(?:[-‐-―]\s*)?(?:\[([^\]]{2,30})\]|([A-Z][A-Z0-9 .'&-]{1,28}):)(?=\s|$)")
@@ -148,8 +155,11 @@ def _sentences(words: list[dict]) -> list[tuple[int, int]]:
     return out
 
 
-def turns_by_time(words: list[dict], lines: list[Part]) -> set[int]:
-    """The same for a translation: a sentence belongs to whoever has the most of its time."""
+def turns_by_time(words: list[dict], lines: list[Part], least: float = 0.0) -> tuple[set[int], set[int]]:
+    """``(turns, same)`` where only the times can be compared: a translation, or the voices.
+
+    A sentence belongs to whoever has the most of its time, if that is more than ``least`` of it. ``same``: the first
+    words of sentences that go on with the speaker before."""
 
     def who(a: int, b: int):
         start, end, share = words[a]["start"], words[b - 1]["end"], Counter()
@@ -158,21 +168,25 @@ def turns_by_time(words: list[dict], lines: list[Part]) -> set[int]:
                 break
             if p.end > start:
                 share[p.speaker] += min(end, p.end) - max(start, p.start)
-        return share.most_common(1)[0][0] if share else None
+        if not share:
+            return None
+        speaker, time = share.most_common(1)[0]
+        return speaker if time > least * (end - start) else None
 
     said = [(a, b, who(a, b)) for a, b in _sentences(words)]
-    return {
-        c
-        for (_a, b, left), (c, _d, right) in zip(said, said[1:], strict=False)
-        if _differ(left, right) and words[c]["start"] - words[b - 1]["end"] < MAX_GAP
-    }
+    out, same = set(), set()
+    for (_a, b, left), (c, _d, right) in zip(said, said[1:], strict=False):
+        if left is None or right is None or words[c]["start"] - words[b - 1]["end"] >= MAX_GAP:
+            continue
+        (out if left != right else same).add(c)
+    return out, same
 
 
-def find(words: list[dict], tracks) -> set[int]:
+def find(words: list[dict], tracks, voices=()) -> set[int]:
     """Indexes of the words where somebody else starts to speak.
 
     The dub captions decide where they tell: at the changes they mark, and inside a line they give to one person. For the
-    rest the translation that names the most of its lines decides."""
+    rest the translation that names the most of its lines decides, and where that is silent too, the voices."""
     if not words or any(w.get("start") is None or w.get("end") is None for w in words):
         return set()
     told = []
@@ -183,8 +197,9 @@ def find(words: list[dict], tracks) -> set[int]:
             told.append((known, bool(t.dub_like), lines))
     told.sort(key=lambda x: x[0], reverse=True)
     turns, same = next((turns_by_words(words, lines) for _n, dub, lines in told if dub), (set(), set()))
-    translated = next((turns_by_time(words, lines) for _n, dub, lines in told if not dub), set())
-    return turns | (translated - same)
+    named, goes_on = next((turns_by_time(words, lines) for _n, dub, lines in told if not dub), (set(), set()))
+    heard, _ = turns_by_time(words, [Part(v["start"], v["end"], "", v["voice"]) for v in voices], VOICE_SHARE)
+    return turns | (named - same) | (heard - same - goes_on)
 
 
 def cues(words: list[dict], indexes) -> list[dict]:
@@ -210,9 +225,9 @@ def mark(words: list[dict], found) -> list[dict]:
     return out
 
 
-def for_episode(video: str | None, words: list[dict]) -> list[dict]:
-    """The speaker changes the video's own subtitles show, as :func:`cues`. Empty when none tells, or on any failure:
-    a missing dash is a small loss, a failed episode is not."""
+def for_episode(video: str | None, words: list[dict], voices=()) -> list[dict]:
+    """The speaker changes the video's own subtitles and the voices show, as :func:`cues`. Empty when none
+    tells, or on any failure: a missing dash is a small loss, a failed episode is not."""
     if not video or not words:
         return []
     said = [
@@ -222,13 +237,13 @@ def for_episode(video: str | None, words: list[dict]) -> list[dict]:
     ]
     # reference_tracks also moves a track that runs early or late onto the audio's time
     tracks = repair_reference.reference_tracks(video, said, include_captions=True)
-    return cues(words, find(words, tracks))
+    return cues(words, find(words, tracks, voices))
 
 
-def stored(stem: str) -> list[dict]:
-    """The changes generate stored for this episode; none when it stored none or they can't be read."""
+def stored(stem: str, kind: str = KIND) -> list[dict]:
+    """The changes (or the ``VOICES``) generate stored for this episode; none when there are none or they can't be read."""
     try:
-        found = artifact_store.get_json(stem, KIND)
+        found = artifact_store.get_json(stem, kind)
     except Exception:  # noqa: BLE001 - without marks the cards only miss their dashes
         return []
     return found if isinstance(found, list) else []

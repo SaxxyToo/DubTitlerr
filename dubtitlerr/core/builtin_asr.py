@@ -24,7 +24,7 @@ URL = f"http://127.0.0.1:{PORT}/v1/audio/transcriptions"
 MODEL = "whisperx-large-v3-turbo"
 MODELS = (MODEL, "whisperx-large-v3", "whisperx-medium.en", "whisperx-small.en")
 FOLDER = "speech-models"  # in the config folder, so an update does not download them again
-START_LIMIT = 3600  # the first start downloads about 2 GB
+START_LIMIT = 3600  # the first episode downloads about 2.5 GB in all
 
 _server = None
 

@@ -53,7 +53,12 @@ from dubtitlerr.core import artifact_store, common, names
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write_bytes
 from dubtitlerr.glossary import glossary_lock
 
-AUDIO_KINDS = ("words", "silence", "cuts")  # made from the audio; kept unless --transcripts ("cuts" is no longer written, #650)
+AUDIO_KINDS = (
+    "words",
+    "voices",
+    "silence",
+    "cuts",
+)  # made from the audio; kept unless --transcripts ("cuts" is no longer written, #650)
 STAMP_KIND = "done"
 # Files beside a glossary that are not one; older versions wrote more of them.
 SIDECAR = re.compile(r"\.(acquire-cache|lastrun|journal|cleanup)\.json$|\.review-pending|\.bak-")

@@ -161,3 +161,26 @@ def test_a_card_of_one_person_keeps_its_own_long_dash():
     line = "—but I never said that."
     out, _ = presentation.restructure([{"start": 0.0, "end": 1.6, "text": line}], words((0.0, line)))
     assert [c["text"] for c in out] == [line]
+
+
+def voice(*turns):
+    return [{"start": a, "end": b, "voice": v} for a, b, v in turns]
+
+
+SPOKEN = words((0.0, "Who is it?"), (1.05, "It's me."), (2.0, "Get in."))
+
+
+def test_voices_tell_where_no_subtitle_does():
+    heard = voice((0.0, 0.9, 1), (1.0, 1.7, 4), (1.9, 2.6, 4))
+    assert said(SPOKEN, speaker_cues.find(SPOKEN, [], heard)) == ["It's"]
+
+
+def test_a_sentence_with_two_voices_in_it_tells_nothing():
+    heard = voice((0.0, 0.5, 1), (0.5, 0.9, 2), (1.0, 1.7, 4))
+    assert speaker_cues.find(SPOKEN[:5], [], heard) == set()
+
+
+def test_a_subtitle_that_names_one_speaker_overrules_the_voices():
+    evs = [Event(0, 1.9, "Who? Me.", "Mira"), Event(9, 10, "a", "Tobin"), Event(11, 12, "b", "Oskar")]
+    heard = voice((0.0, 0.9, 1), (1.0, 1.7, 2), (1.9, 2.6, 3))
+    assert said(SPOKEN, speaker_cues.find(SPOKEN, [track(*evs)], heard)) == ["Get"]

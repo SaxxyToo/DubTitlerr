@@ -717,9 +717,9 @@ def _text_stages(stem, words, segments, audio_duration, rec):
     # a text-tier replay re-derives exactly these cards without the GPU.
     regions = silence_regions(stem)
     words = silence.snap_onsets(words, regions)
-    speakers = speaker_cues.for_episode(_video_for(stem), words)
+    speakers = speaker_cues.for_episode(_video_for(stem), words, speaker_cues.stored(stem, speaker_cues.VOICES))
     if speakers:
-        log(f"  {len(speakers)} speaker change(s) read from the file's subtitles")
+        log(f"  {len(speakers)} speaker change(s) found")
     rec.count("speaker_turns", len(speakers))
     artifact_store.put_json(stem, speaker_cues.KIND, speakers)  # presentation puts the dashes
     words = speaker_cues.mark(words, speakers)
@@ -1170,6 +1170,36 @@ def _post_with_retries(fields, filename, payload, headers):
             log(f"  asr retry {attempt + 1}/{gc.ENDPOINT_RETRIES} after {type(e).__name__} (waiting {wait:.0f}s)")
         _retry_sleep(wait)
     raise AssertionError("unreachable")  # the loop returns or raises
+
+
+def heard_voices(wav):
+    """Who speaks when in this audio, as ``[{start, end, voice}]``, from our own speech server (#630). [] from any other.
+
+    The server is asked first whether it can tell: a hosted service must never get a whole episode for nothing. A
+    failure costs the episode a few dashes, never its transcript."""
+    import urllib.request
+
+    from dubtitlerr.core import safe_http
+
+    base = re.sub(r"/v1/audio/transcriptions/?$", "", gc.ASR_URL)
+    if base == gc.ASR_URL:
+        return []
+    try:
+        with safe_http.open_same_host(urllib.request.Request(base + "/health"), 10) as r:
+            if json.loads(r.read(1000)).get("speakers") is not True:
+                return []
+        with open(wav, "rb") as f:
+            _status, raw = _post_multipart(
+                base + "/v1/audio/speakers", [], "audio.wav", f.read(), "audio/wav", {}, gc.ASR_TIMEOUT
+            )
+        voices = [
+            {"start": float(t["start"]), "end": float(t["end"]), "voice": int(t["voice"])} for t in json.loads(raw)["speakers"]
+        ]
+    except Exception as e:  # noqa: BLE001 - optional evidence, see above
+        log(f"  speakers not told apart by voice ({type(e).__name__})")
+        return []
+    log(f"  {len({t['voice'] for t in voices})} voice(s) heard, {len(voices)} turns")
+    return voices
 
 
 def _wav_seconds(path):
@@ -1683,7 +1713,8 @@ def process(video):
                     words.append(
                         {"text": s.text, "start": s.start, "end": s.end, "prob": min(1.0, math.exp(s.avg_logprob)), "seg": si}
                     )
-        audio_duration = _apply_audio_start_offset(words, segments, audio_duration, audio_start_time(video, idx))
+        voices = heard_voices(wav) if gc.ASR_BACKEND == "endpoint" else []
+        audio_duration = _apply_audio_start_offset(words, segments + voices, audio_duration, audio_start_time(video, idx))
     try:
         artifact_store.delete(stem, gc.FAIL_KIND)  # transcription finished -> clear in-flight mark
     except Exception:  # noqa: BLE001, S110
@@ -1697,6 +1728,10 @@ def process(video):
     # punctuation.restore's docstring.
     rec = qc.Recorder()
     punctuation.restore(words, segments, rec, stem=stem)
+    try:
+        artifact_store.put_json(stem, speaker_cues.VOICES, voices)
+    except Exception as e:  # noqa: BLE001 - only dashes depend on it
+        log(f"  WARNING: could not store who speaks when ({type(e).__name__})")
     # S-2: persist the word list HERE -- after restore() has mutated word["text"] in
     # place, before reflow splits anything -- so a text-tier re-run replays these exact
     # inputs with no GPU and no punctuation LLM call. Never fatal: the transcription

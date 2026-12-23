@@ -25,7 +25,8 @@ The aim is subtitles as good as official dub captions. Current scores and target
   makes fewer mistakes. It still leaves out about 3 words in 100. The next test listens again only where
   it wrote nothing but the translated subtitles have a line.
 - **Show who is speaking** ([#630](https://github.com/SaxxyToo/DubTitlerr/issues/630)). When two people talk in one
-  subtitle, each gets a line with a dash. The dashes must come from the voices, not from a guess.
+  subtitle, each gets a line with a dash. The speakers come from the file's subtitles or from the voices. Still open:
+  about one change in five is not shown.
 - **Fix what the code reviews found** ([#557](https://github.com/SaxxyToo/DubTitlerr/issues/557),
   [#577](https://github.com/SaxxyToo/DubTitlerr/issues/577),
   [#619](https://github.com/SaxxyToo/DubTitlerr/issues/619)).
