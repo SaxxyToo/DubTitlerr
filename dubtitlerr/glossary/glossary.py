@@ -38,6 +38,8 @@ MIN_PHONETIC_CODE_LEN = 3
 # ...except for a token the ASR capitalised like a name, where a 2-symbol code is allowed
 # (lowercase 'soba' keeps the stricter 3). Measured against dub captions, see #279.
 MIN_PHONETIC_CODE_LEN_NAMELIKE = 2
+# How much of the spelling must agree as well when the sound code is that short (#605).
+MIN_SHORT_CODE_RATIO = 0.5
 # A one-letter insert/delete away from a name ('arlong'/'along' aside: those are English words
 # and stopped by the English-word gate first) is corrected rather than left to the LLM. With the
 # gate in front it is a mishear far more often than not, see #279.
@@ -359,7 +361,10 @@ def _phonetic_match(token: str, names: list[str], min_code: int | None = None) -
     if len(code) < (MIN_PHONETIC_CODE_LEN if min_code is None else min_code):
         return None
     for nm in names:
-        if jellyfish.metaphone(nm) == code:
+        if jellyfish.metaphone(nm) != code:
+            continue
+        # Many names share a two-letter code. Alone it put a character's name in place of a word that was right.
+        if len(code) >= MIN_PHONETIC_CODE_LEN or difflib.SequenceMatcher(None, token, nm.lower()).ratio() >= MIN_SHORT_CODE_RATIO:
             return nm
     return None
 
