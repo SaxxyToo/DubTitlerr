@@ -14,7 +14,8 @@ Items marked **[owner]** wait on an owner decision. No agent starts them on its 
 **Who we build for.** Every user is assumed to have only two things: the English dub audio, and
 English subtitles translated from the Japanese audio. Some releases also carry English dub
 captions, but the pipeline assumes nobody does, so every user and host gets the same behaviour
-(#479). **Dub captions are the hidden answer key for scoring, never product input.**
+(#479). **Dub captions are the hidden answer key for scoring. The words we show never come from them;** the spelling of
+names and who is speaking may, from any subtitle in the file (#630).
 
 **The goal.** Subtitles for the dub audio that rival the official Netflix and Crunchyroll dub
 captions, built from the audio and the translation track alone: accurate words, correct names,
@@ -22,9 +23,11 @@ correct punctuation, grammar and capitalisation, and professional presentation.
 
 **Dub captions in the pipeline** (#479 interview, 2026-12-21):
 
-- A track is skipped if anything marks it as dub captions: a `Dub`, `Dubbed`, `Dubtitle`, `SDH` or
+- For the wording, a track is skipped if anything marks it as dub captions: a `Dub`, `Dubbed`, `Dubtitle`, `SDH` or
   `CC` title, or at least 84% of its words said in the same order in our transcript. A real
   translation with such a title is skipped too.
+- Names and changes of speaker are read from every English subtitle track, dub captions included (#630). Scores are
+  taken on copies without the captions, or those two would be checked against their own source.
 - `.dub.en.*` files beside a video are never read and never touched.
 - With no translation track, an episode still goes through whisper and repair, unanchored, and is
   published.
@@ -56,9 +59,10 @@ Measure 4 is from v0.9.1 (#450). That run, on copies that still held the caption
 on-screen text and accepts one name in two spellings (#609, #621). With today's scorer, v0.9.1 lowers word error from
 6.08% to 5.02% against the whisper.cpp setup before it, and lifts names from 86.3% to 91.3% (#450).
 
-**Measure 5** is new (2026-12-23, #630), from the v0.9.1 run: 122 of the 193 such changes are shown apart. In another 121
+**Measure 5** is new (2026-12-23, #630), from the v0.9.1 run: 137 of the 217 such changes are shown apart. In others
 we do not have the words of both sides, which measure 1 already counts. About a third of the dashes that v0.9.1
-adds itself split one speaker in two (70 of 202), because it guesses them from pauses, so a dash needs better proof. No
+adds itself split one speaker in two (69 of 202), because it guesses them from pauses. Those guesses are gone (#641);
+dashes now come from the speakers the file's subtitles name or mark. No
 character names: a wrong name is worse than none.
 
 The milestones for sentence ends, capitals and presentation are reached. New ones are an **[owner]** decision.
@@ -85,8 +89,8 @@ scoreboard post a week shows whether we are getting closer.
    numbers. "Repaired N lines" or "admitted N" is not a result.
 3. **No show clearly worse.** A change must not make any show clearly worse on the headline score,
    and the non-gold signals must not drift. This replaces the old final holdout.
-4. **Dub captions are scoring-only.** No product code uses them as text, timing or evidence
-   (#479). They are recognised only to be skipped, and English originals are the one exception.
+4. **The words never come from dub captions.** No product code uses them as text, timing or evidence for the wording
+   (#479); English originals are the one exception. Names and changes of speaker may come from any subtitle (#630).
 5. **Fix the default path.** If an idea helps only some episodes, say so, and branch only under
    rule 1.
 6. **Upkeep is allowed.** Maintenance, safety, reliability and clean-up work needs no scoreboard
@@ -254,6 +258,7 @@ come from the owner's plan interview on 2026-12-20 (#388) unless dated otherwise
 | 2026-12-21 | **Pipeline order reviewed and kept (#512).** Rebuilding cards before repair looked better on transcripts without the punctuation pass, but made no difference on the full chain (22 episodes). Fixing names on whole sentences instead of lines gains 0.007 points: fold it in if the card builder is ever rewritten, not before. |
 | 2026-12-21 | **Bazarr panel** lists every subtitle, with dub captions marked "not used". |
 | 2026-12-22 | **Skip rule, measured by word order.** A track without a dub title is dub captions when at least 84% of its words are in our transcript in the same order. This replaces the word-pair overlap of 0.55, which skipped the real translation on 8 of 61 pilot episodes. |
+| 2026-12-23 | **Names and speakers may come from any subtitle, dub captions included (#630).** This narrows #479: the words still come from the audio alone, and scores are still taken without the captions. |
 | 2026-12-23 | **New milestones:** words 4.5%, names 94%, and speaker cues as a fifth measure (80% of marked speaker changes shown apart). |
 | 2026-12-22 | **The full typeset merge is removed; song lyrics stay (#614).** It was off by default. Dropping lyrics too would not have turned any of 66 test episodes back into an `.srt`. |
 | 2026-12-20 | *(The full merge was removed by #614.)* **Signs and songs are not a requirement.** The full merge is optional and off by default (#425). With it off, lyrics and translated on-screen text show at the top as plain text (#497, #501). |

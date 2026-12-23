@@ -54,9 +54,11 @@ def test_a_lowercase_name_gets_its_capital():
     assert cards[0]["text"] == "Kira was here."
 
 
-def test_only_translation_tracks_are_read():
-    cards = _cards((10.0, 12.0, "Amani's here."))
-    assert tn.apply(cards, [_track((11.0, 13.0, "I met Amane."), role=reftracks.ROLE_DUB)], [], ORDINARY) == 0
+def test_any_dialogue_track_is_read_but_signs_are_not():
+    """The owner's rule (2026-12-23): names may come from any subtitle, dub captions included."""
+    for role, changed in ((reftracks.ROLE_DUB, 1), (reftracks.ROLE_SIGNS, 0)):
+        cards = _cards((10.0, 12.0, "Amani's here."))
+        assert tn.apply(cards, [_track((11.0, 13.0, "I met Amane."), role=role)], [], ORDINARY) == changed
 
 
 def test_between_two_equally_close_names_the_nearest_line_wins():

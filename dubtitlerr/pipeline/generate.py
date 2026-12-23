@@ -82,6 +82,7 @@ from dubtitlerr.pipeline import (
     qc,
     reflow,
     silence,
+    speaker_cues,
     word_span,
 )
 from dubtitlerr.pipeline import generate_config as gc
@@ -821,6 +822,12 @@ def _text_stages(stem, words, segments, audio_duration, rec):
         # replay re-derives exactly these cards without the GPU.
         regions = silence_regions(stem)
         words, segments = silence.normalize(words, segments, regions)
+        speakers = speaker_cues.for_episode(_video_for(stem), words)
+        if speakers:
+            log(f"  {len(speakers)} speaker change(s) read from the file's subtitles")
+        rec.count("speaker_turns", len(speakers))
+        artifact_store.put_json(stem, speaker_cues.KIND, speakers)  # presentation puts the dashes
+        words = speaker_cues.mark(words, speakers)
         cards = reflow.reflow(
             words,
             segments,

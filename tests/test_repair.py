@@ -1364,6 +1364,18 @@ def _r2_episode(tmp_path, monkeypatch, stem, tracks, out="repaired line"):
     return conf_path, prompts
 
 
+def test_dub_captions_of_a_dub_never_reach_the_prompt(tmp_path, monkeypatch):
+    """Repair now reads every track for names; the wording must still not come from the dub captions (#479)."""
+    stem = str(tmp_path / "ep_dub_hidden")
+    dub = repair_ref_stub.track([(0.0, 2.0, "dub caption wording")], role="dub", title="English Dub", index=1)
+    trans = repair_ref_stub.track([(0.0, 2.0, "translation wording")], role="translation", title="Full Subtitles [GJM]", index=2)
+    conf_path, prompts = _r2_episode(tmp_path, monkeypatch, stem, [trans, dub])
+    monkeypatch.setattr(repair, "captions_allowed", lambda video: False)
+
+    assert repair.process(conf_path) == "repaired"
+    assert "translation wording" in prompts[0] and "dub caption wording" not in prompts[0]
+
+
 def test_process_feeds_the_prompt_only_the_winning_track_and_records_its_role(tmp_path, monkeypatch):
     """The bug: the prompt saw dub+translation joined. Now it sees the dub track alone, and
     the queue entry + summary say which role/track/provenance the reference came from."""
@@ -1371,6 +1383,7 @@ def test_process_feeds_the_prompt_only_the_winning_track_and_records_its_role(tm
     dub = repair_ref_stub.track([(0.0, 2.0, "dub caption wording")], role="dub", title="English Dub", index=1)
     trans = repair_ref_stub.track([(0.0, 2.0, "translation wording")], role="translation", title="Full Subtitles [GJM]", index=2)
     conf_path, prompts = _r2_episode(tmp_path, monkeypatch, stem, [trans, dub])
+    monkeypatch.setattr(repair, "captions_allowed", lambda video: True)  # an English original: its captions may be read
 
     assert repair.process(conf_path) == "repaired"
     assert len(prompts) == 1

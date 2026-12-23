@@ -61,10 +61,10 @@ def _romaji_key(word: str) -> str:
 
 
 def translation_names(tracks, ordinary) -> list[tuple[float, float, str]]:
-    """``(start, end, name)`` for each name word in the episode's translation-role tracks."""
+    """``(start, end, name)`` for each name word in the episode's subtitle tracks, dub captions included."""
     out = []
     for track in tracks or ():
-        if getattr(track, "role", None) != reftracks.ROLE_TRANSLATION:
+        if getattr(track, "role", None) == reftracks.ROLE_SIGNS:
             continue
         for ev in track.events:
             prev_end = True

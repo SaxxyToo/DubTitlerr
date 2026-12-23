@@ -95,7 +95,8 @@ Proposals that would change something already decided. Nobody works on them unti
 
 ## Deliberately not doing
 
-- **Using dub captions as subtitle text or repair evidence.** They are for scoring only (#479).
+- **Using dub captions as subtitle text or repair evidence.** The words come from the audio (#479). Only the spelling of
+  names and changes of speaker are read from any subtitle, dub captions included (#630).
 - **Paid audio models** as the transcriber or as a second opinion (#397).
 - **Copying a release's original sign and karaoke styling.** It caused more trouble than it was worth. Signs and lyrics
   show as plain text at the top ([#614](https://github.com/SaxxyToo/DubTitlerr/issues/614)).

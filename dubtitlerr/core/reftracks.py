@@ -177,11 +177,12 @@ STOPWORDS = frozenset(
 
 @dataclass(frozen=True)
 class Event:
-    """One plain dialogue cue: seconds from the start of the video plus its text."""
+    """One plain dialogue cue: seconds from the start of the video plus its text, and who the file says speaks it."""
 
     start: float
     end: float
     text: str
+    speaker: str = ""
 
 
 @dataclass(frozen=True)
@@ -301,7 +302,8 @@ def _dialogue_events(subs: pysubs2.SSAFile) -> tuple[Event, ...]:
     for ev in subs.events:
         txt = ev.plaintext.strip()
         if _is_dialogue_event(ev, txt):
-            out.append(Event(ev.start / 1000.0, ev.end / 1000.0, txt))
+            name = (ev.name or "").strip()  # some releases copy the style's name there: that is no speaker
+            out.append(Event(ev.start / 1000.0, ev.end / 1000.0, txt, "" if name == ev.style else name))
     return tuple(out)
 
 
@@ -519,17 +521,18 @@ def shift_track(track: Track, offset: float) -> Track:
     """The same track with every event moved by ``offset`` seconds."""
     if not offset:
         return track
-    moved = tuple(Event(ev.start + offset, ev.end + offset, ev.text) for ev in track.events)
+    moved = tuple(replace(ev, start=ev.start + offset, end=ev.end + offset) for ev in track.events)
     return replace(track, events=moved)
 
 
 def references(video: str, sample_text: str | None = None, sub_langs=None, include_captions=False) -> list[Track]:
     """The tracks usable as repair references.
 
-    Dub captions are the scoring answer key, never product input (#479): every user is assumed
+    The wording never comes from dub captions, the scoring answer key (#479): every user is assumed
     to have only the dub audio and the English subtitles for the Japanese audio, so a dub-like
-    track (:attr:`Track.dub_like`) is skipped. ``include_captions`` is the one exception: an
-    English-original show, whose English captions transcribe its original audio.
+    track (:attr:`Track.dub_like`) is skipped. ``include_captions`` is for an
+    English-original show, whose English captions transcribe its original audio, and for reading names and
+    speakers, which may come from any subtitle (#630).
     """
     tracks = classify(video, sample_text=sample_text, sub_langs=sub_langs)
     return [t for t in tracks if t.is_reference and (include_captions or not t.dub_like)]
