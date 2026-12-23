@@ -13,14 +13,13 @@ decoder.
 """
 
 import json
-import os
 
 import repair_ref_stub
 
 from dubtitlerr.core import artifact_store, common, decisions, unresolved
 from dubtitlerr.glossary import glossary as _glossary
 from dubtitlerr.glossary import glossary_acquire
-from dubtitlerr.pipeline import generate, mux, recreate_srt, reflow, repair
+from dubtitlerr.pipeline import mux, recreate_srt, reflow, repair
 from dubtitlerr.review import review_apply
 
 # A conf document with one clear card, two low-confidence ones and one out-of-speech row --
@@ -67,23 +66,6 @@ def test_every_kind_serves_the_document_its_file_held(tmp_path):
     artifact_store.put_text(stem, "qc", qc_bytes)
     assert artifact_store.get_json(stem, "qc") == json.loads(qc_bytes)
     assert mux._stages_ran(stem, stem + ".eng.dubtitles.ass.work")["punctuation"] is True
-
-
-def test_the_cuts_cache_is_served_from_the_store_without_decoding(tmp_path, monkeypatch):
-    """The cache exists to keep an ~80 s decode out of every text-tier run; a seeded row
-    must answer instead of the decoder."""
-    video = tmp_path / "ep.mkv"
-    video.write_bytes(b"x")
-    stem = os.path.splitext(str(video))[0]
-    artifact_store.put_text(
-        stem, "cuts", json.dumps({"version": generate.CUTS_VERSION, "threshold": generate.SCENE_THRESHOLD, "cuts": [1.5, 9.25]})
-    )
-
-    def boom(*a, **k):
-        raise AssertionError("a cached cuts row must not run scene detection")
-
-    monkeypatch.setattr(generate.subprocess, "run", boom)
-    assert generate.scene_cuts(str(video)) == [1.5, 9.25]
 
 
 def test_repair_sends_the_same_targets_the_old_bytes_mark(tmp_path, monkeypatch):

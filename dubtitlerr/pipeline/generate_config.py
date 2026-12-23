@@ -164,12 +164,6 @@ CHUNK_SLACK = 90.0  # how far from a target a silence may sit and still be prefe
 CHUNK_MIN = 30.0  # never emit a piece shorter than this
 
 
-SCENE_THRESHOLD = 0.30
-
-
-CUTS_VERSION = 1
-
-
 ENDPOINT_RETRIES = 2  # extra tries after a 429, a 5xx or a dropped connection (the glossary stages' policy)
 
 

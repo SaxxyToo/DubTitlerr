@@ -127,7 +127,6 @@ _CONFIG_NAMES = frozenset(
         "COMPUTE",
         "CONF_SUFFIX",
         "CRASH_KIND",
-        "CUTS_VERSION",
         "ENDPOINT_MAX_ATTEMPTS",
         "ENDPOINT_RETRIES",
         "FAIL_KIND",
@@ -143,7 +142,6 @@ _CONFIG_NAMES = frozenset(
         "MODEL_DIR",
         "NO_SPEECH_KIND",
         "QC_SUFFIX",
-        "SCENE_THRESHOLD",
         "SKIP_FILE_RE",
         "STALE_SUFFIX",
         "STORE_SIDECAR_KINDS",
@@ -812,7 +810,6 @@ def _text_stages(stem, words, segments, audio_duration, rec):
         words, stuck = hallucination.collapse_phrase_loops(words, rec=rec)
         for r in stuck:
             log(f"  phrase loop cut at {float(r['start'] or 0.0):.3f}s: {r['repeats']}x {r['phrase']!r} -> kept once")
-        cut_list = scene_cuts(_video_for(stem))
         # Silence-anchored decomposition (spec A-D): measured dub-audio silence is the
         # authority on where pauses are. One hook, two inputs: the regions go to
         # reflow's gap policy (C) and through the pre-reflow normalization ((B)
@@ -834,7 +831,6 @@ def _text_stages(stem, words, segments, audio_duration, rec):
             merge_log=merge_log,
             audio_duration=audio_duration,
             cascade_log=cascade_log,
-            cuts=cut_list,
             silences=regions,
         )
     except reflow.CascadeInfeasible as e:
@@ -1118,55 +1114,9 @@ def _video_for(stem):
     return None
 
 
-def scene_cuts(video):
-    """Shot-change timestamps for a video, cached in the store.
-
-    Decoding 1080p for scene detection costs ~80 s an episode whatever the scale
-    (measured: 80.0 s full, 83.7 s at 320px -- the decode dominates), so the answer is
-    cached as the ``cuts`` artifact kind and reused by every later text-tier run.
-    """
-    if not video:
-        return []
-    stem = os.path.splitext(video)[0]
-    doc = artifact_store.get_json(stem, "cuts")
-    if isinstance(doc, dict) and doc.get("version") == gc.CUTS_VERSION and float(doc.get("threshold", -1)) == gc.SCENE_THRESHOLD:
-        return [float(x) for x in doc.get("cuts") or []]
-    try:
-        r = subprocess.run(
-            [
-                "ffmpeg",
-                "-nostdin",
-                "-v",
-                "info",
-                "-i",
-                video,
-                "-filter:v",
-                f"select='gt(scene,{gc.SCENE_THRESHOLD})',showinfo",
-                "-f",
-                "null",
-                "-",
-            ],
-            # Bounded like any other full decode: ~80 s for an episode, ~10 min for a three-hour film.
-            # On a timeout the episode is simply not snapped, and nothing is cached.
-            capture_output=True,
-            text=True,
-            timeout=gc.FFMPEG_TIMEOUT,
-            stdin=subprocess.DEVNULL,
-        )
-        cuts = sorted({round(float(m), 3) for m in re.findall(r"pts_time:([0-9.]+)", getattr(r, "stderr", "") or "")})
-    except (subprocess.SubprocessError, OSError) as exc:
-        log(f"warning: scene detection failed for {os.path.basename(video)}: {exc}")
-        return []
-    try:
-        artifact_store.put_json(stem, "cuts", {"version": gc.CUTS_VERSION, "threshold": gc.SCENE_THRESHOLD, "cuts": cuts})
-    except Exception:  # noqa: BLE001, S110 - the cache is an optimisation only: the cuts are already in hand, so a failed write does not change this run
-        pass
-    return cuts
-
-
 def silence_regions(stem):
     """Measured silence regions for this episode's dub stream, on the words' timeline
-    (silence-anchored decomposition). Mirrors scene_cuts(): measured once per source
+    (silence-anchored decomposition). Measured once per source
     file and cached in the store (``silence`` artifact, fingerprint-keyed); any probe,
     decode or missing-file failure degrades to [] -- no measured silence is exactly
     the pre-feature gap behavior, never a failed episode.

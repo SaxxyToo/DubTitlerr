@@ -274,7 +274,7 @@ def load_regions(stem: str, video: str, idx: int, timeout: float, shift: float =
     exactly, and anything else -- missing row, older schema, replaced file -- is a
     miss and re-measures. A failed measurement returns [] and caches NOTHING (a
     transient decode failure must not pin "no silence" for the episode); a failed
-    cache write is logged and dropped for the same reason scene_cuts() drops it --
+    cache write is logged and dropped:
     the regions are already in hand."""
     fp = fingerprint(video)
     if fp is None:

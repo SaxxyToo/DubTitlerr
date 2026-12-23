@@ -54,7 +54,7 @@ from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write_bytes
 from dubtitlerr.glossary import glossary_lock
 from dubtitlerr.glossary.review_policy import SIDECAR
 
-AUDIO_KINDS = ("words", "silence", "cuts")  # made from the audio; kept unless --transcripts
+AUDIO_KINDS = ("words", "silence", "cuts")  # made from the audio; kept unless --transcripts ("cuts" is no longer written, #650)
 STAMP_KIND = "done"
 GLOSSARY_KEEP = ("show", "wiki", "anilist_id", "verified")  # verified = names the wiki confirmed
 HUMAN_MARKS = ("review", "human", "operator")  # record_decision signs entries "review" and rulings "operator"
