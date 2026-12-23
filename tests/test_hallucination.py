@@ -489,3 +489,34 @@ def test_a_held_scream_of_different_letters_is_shortened_and_real_long_words_are
     assert all(len(c["text"]) <= 14 for c in cards) and len(reductions) == 2
     real = "antidisestablishmentarianistically"
     assert h.reduce_token_runs([card(real), card("Nooooooooo!")])[1] == []
+
+
+# --- pieces of only very unsure names (#634) ----------------------------------------------
+
+
+def _piece(seg, *pairs):
+    return [
+        {"text": f" {t}", "start": seg + i / 10, "end": seg + i / 10 + 0.1, "prob": p, "seg": seg}
+        for i, (t, p) in enumerate(pairs)
+    ]
+
+
+NAMES = {"yagami", "frieren"}
+
+
+def test_a_piece_of_only_very_unsure_names_is_left_out():
+    speech = _piece(1, ("Where", 0.9), ("is", 0.9), ("Yagami?", 0.04))
+    words = _piece(0, ("Yagami.", 0.04)) + speech + _piece(2, ("Frieren...", 0.02), ("Frieren's", 0.1))
+    assert h.drop_unsure_names(words, NAMES) == (speech, 2)
+
+
+def test_a_name_the_model_was_sure_of_or_a_word_that_is_no_name_keeps_its_piece():
+    for piece in (
+        _piece(0, ("Yagami!", 0.15)),  # at the limit
+        _piece(0, ("Yagami!", 0.04), ("Yagami!", 0.6)),
+        _piece(0, ("Hey,", 0.04), ("Yagami!", 0.04)),
+        _piece(0, ("...", 0.01)),
+        [{"text": " Yagami", "start": 0, "end": 1, "seg": 0}],  # no confidence stored
+        [{"text": " Yagami", "start": 0, "end": 1, "prob": 0.01}],  # no piece stored
+    ):
+        assert h.drop_unsure_names(piece, NAMES) == (piece, 0)

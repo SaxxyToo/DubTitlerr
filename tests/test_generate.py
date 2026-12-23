@@ -3712,3 +3712,22 @@ def test_unfinished_publication_blocks_forced_regeneration(tmp_path, monkeypatch
     monkeypatch.setattr(generate, "force_park_sidecars", lambda *a, **kw: pytest.fail("pending publication parked"))
     monkeypatch.setattr(sys, "argv", ["generate.py", str(v)])
     generate.main()
+
+
+def test_a_name_written_over_silence_never_reaches_the_subtitles(monkeypatch, tmp_path):
+    """#634, through process(): the show's names go to the transcriber, which writes one where nobody speaks."""
+    v = tmp_path / "ep.mkv"
+    v.write_bytes(b"x" * 1000)
+    monkeypatch.setattr(generate, "eng_audio_index", lambda video: 1)
+    monkeypatch.setattr(generate, "extract_wav", lambda video, idx, wav: True)
+    monkeypatch.setenv("SKIP_IF_SRT", "0")
+    monkeypatch.setattr(generate, "load_glossary", lambda *a, **k: None)
+    monkeypatch.setattr(generate.gc, "GLOSS", generate.glossary.load_dict({"names": ["Yagami"]}))
+    segs = [
+        _FakeSegment(1.0, 2.0, 0.05, [_FakeWord(" Yagami.", 1.0, 2.0, 0.04)]),
+        _FakeSegment(10.0, 11.0, 0.05, [_FakeWord(" Hello,", 10.0, 10.5, 0.9), _FakeWord(" Yagami.", 10.5, 11.0, 0.05)]),
+    ]
+    monkeypatch.setattr(generate, "WMODEL", _FakeModel(segs))
+    assert generate.process(str(v)) == "ok"
+    srt = (tmp_path / ("ep" + generate.SUFFIX)).read_text()
+    assert srt.count("Yagami") == 1 and "Hello, Yagami." in srt

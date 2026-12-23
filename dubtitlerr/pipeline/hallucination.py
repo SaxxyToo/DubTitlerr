@@ -48,6 +48,8 @@ TOKEN_RUN_KEEP_REPEATS = 6  # reduce to this many repeats + an ellipsis
 SCREAM_MAX_LETTERS = 4  # different letters in a held scream
 SCREAM_KEEP = 12  # letters kept of one
 TOKEN_RUN_MIN_LEN = 30  # below this length a repeated unit is a scream or a stutter, not a loop
+# A piece of nothing but show names, each heard with less than this certainty, is not speech (#634)
+UNSURE_NAME_PROB = 0.15
 
 # Known whisper hallucination phrases (music, credits, video-site boilerplate): data/hallucination_blocklist.txt.
 BLOCKLIST = re.compile("|".join(data_lists.read_list("hallucination_blocklist.txt")), re.I)
@@ -230,6 +232,28 @@ def repeat_loops(cards: list[dict], known=()) -> tuple[set[int], dict[int, str]]
                     trims[i - 1] = _restore_end(text, cut)
         i = j
     return drops, trims
+
+
+def drop_unsure_names(words: list[dict], names: set[str]) -> tuple[list[dict], int]:
+    """Leave out pieces that hold only show names the model was very unsure of (#634).
+
+    A transcriber that is given the show's names writes them over music, grunts and silence
+    ("Yagami." at 4%). ``names`` holds the lower-case words of the show's names, ordinary words
+    left out. A piece goes only when every word of it is one and every one is below
+    UNSURE_NAME_PROB, so no sentence ever loses a word. Measured on 60 dubbed episodes of 11 shows:
+    125 of the words this removes are in no caption within 3 seconds, 2 are.
+
+    Returns (the words to keep, pieces left out)."""
+    pieces: dict = {}
+    for w in words:
+        pieces.setdefault(w.get("seg"), []).append(w)
+
+    def unsure(w):
+        toks = re.findall(r"[^\W_]+", re.sub(r"['\u2019]s?\b", "", w.get("text", "").lower()))
+        return bool(toks) and w.get("prob", 1.0) < UNSURE_NAME_PROB and all(t in names for t in toks)
+
+    gone = {seg for seg, ws in pieces.items() if seg is not None and all(unsure(w) for w in ws)}
+    return ([w for w in words if w.get("seg") not in gone], len(gone)) if gone else (words, 0)
 
 
 def _restore_end(text: str, cut: str) -> str:

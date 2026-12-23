@@ -779,6 +779,12 @@ def text_stages(stem, words, segments, audio_duration, rec):
     return _text_stages(stem, words, segments, audio_duration, rec)
 
 
+def _name_words(gloss):
+    """The lower-case words of the show's names and terms, without ordinary words ("Light" stays speech)."""
+    toks = {t for n in [*gloss["names"], *gloss.get("phrases", [])] for t in re.findall(r"[^\W_]+", str(n).lower())}
+    return {t for t in toks if len(t) > 2 and not glossary.is_ordinary_word(t)}
+
+
 def _text_stages(stem, words, segments, audio_duration, rec):
     """Everything downstream of the word list: reflow, glossary correction, the
     hallucination gate, layout re-validation, and the srt/conf write.
@@ -798,6 +804,9 @@ def _text_stages(stem, words, segments, audio_duration, rec):
         # it. Runs here, on the STORED list, so a text-tier replay re-derives sidecars
         # from cached transcripts with no ASR. Later layers consume THIS cleaned list.
         words = word_span.sanitise(words, rec=rec)
+        words, unsure = hallucination.drop_unsure_names(words, _name_words(gc.GLOSS))
+        if unsure:
+            log(f"  {unsure} piece(s) of only very unsure names left out")
         cut_list = scene_cuts(_video_for(stem))
         # Silence-anchored decomposition (spec A-D): measured dub-audio silence is the
         # authority on where pauses are. One hook, two inputs: the regions go to

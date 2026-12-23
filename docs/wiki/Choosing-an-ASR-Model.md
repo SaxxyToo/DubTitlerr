@@ -344,6 +344,11 @@ What did not help: whisper.cpp's own voice detection (it cuts real lines), remov
 overlapping chunks, and the quiet-speech audio filter DubTitlerr used to apply. A 32 kbps mp3 upload cost
 WhisperX 1.7 points, so audio is now sent as FLAC.
 
+**It also makes names appear where nobody speaks.** WhisperX writes a name from the prompt over music
+or a grunt, and is very unsure of it. A piece that holds only show names, each under 15% sure, is left
+out before cards are made (#634): on 60 dubbed episodes that removed 125 name words the captions do not have
+and 2 they do.
+
 ### Does the engine matter?
 
 Hardly. Four programs can run the same turbo model. Each was scored on its own way of handling a long file, and
