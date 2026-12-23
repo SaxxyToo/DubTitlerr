@@ -19,6 +19,11 @@ NAS processor will be slower. Only turbo has been measured in finished subtitles
 **Short on card memory?** Start the server with `--batch 1`. Turbo then peaks at 2.5 GB instead of 2.9 GB, at nearly
 the same speed and with the same result.
 
+**Have 5 GB or more free on the card?** `large-v3` makes fewer mistakes than turbo, before repair: start the server with
+`--model large-v3 --batch 2`. It needs 4.6 GB and about 30 seconds an episode. At the default batch of 4 it ran out of
+memory on an 8 GB card that a desktop was also using. Finished subtitles have not been compared yet, so turbo stays the
+default.
+
 **An older NVIDIA card** may not support the default number format. Add `--compute-type int8`. On the test card it
 gave the same accuracy and memory use; it was not tried on an older one.
 
@@ -30,14 +35,18 @@ All ran in WhisperX with each show's names in the prompt. Lower word error is be
 
 | Model | Word error | Missing words | Names right | Peak card memory |
 | --- | --- | --- | --- | --- |
-| **`large-v3-turbo`** | 6.34% | 3.20% | 76.0% | **2.9 GB** |
+| `large-v3` | **5.77%** | 3.20% | **80.0%** | 4.6 GB (batch 2) |
+| `large-v3-turbo` | 6.34% | 3.20% | 76.0% | **2.9 GB** |
 | `medium.en` | 6.30% | 3.54% | 76.3% | 3.9 GB |
 | whisper.cpp with turbo, no names given | 7.18% | 3.73% | 64.5% | |
+
+`large-v3` against turbo: -0.57 points of word error, 95% interval -0.88 to -0.30, better in 51 of 65 episodes. It
+misses as many words as turbo, but gets more of the others right.
 
 `medium.en` is level with turbo: the difference is -0.05 points, with a 95% interval of -0.40 to +0.32. It needs
 about 1 GB more, so there is no reason to pick it.
 
-**Six episodes, six shows**, for the models that were not run on all 65:
+**Six episodes, six shows**, with speed and memory at batch 4, and the models that were not run on all 65:
 
 | Model | Word error | Names right | Episode on the card | Peak card memory | Episode without a card | Peak RAM |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -49,9 +58,6 @@ about 1 GB more, so there is no reason to pick it.
 Six episodes hold only 195 names, so do not rank models by names here. `medium.en` led turbo on these six and did not
 on 65. The distil score is from the run without a card.
 
-- **`large-v3` may be better, but is not proven.** On the 13 episodes it finished it made fewer word errors than turbo
-  in 12: 8.67% against 9.47%. On the 14th it ran out of memory, on an 8 GB card with 5.9 GB free. Treat it as a
-  model for cards with more than 8 GB until a smaller batch has been tested.
 - **Do not use `distil-large-v3.5`.** It misses fewer words but gets most names wrong.
 - **WhisperX runs only Whisper models.** Parakeet, Canary and Qwen are compared [further down](#the-result).
 
