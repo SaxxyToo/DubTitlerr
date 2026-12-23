@@ -344,12 +344,28 @@ What did not help: whisper.cpp's own voice detection (it cuts real lines), remov
 overlapping chunks, and the quiet-speech audio filter DubTitlerr used to apply. A 32 kbps mp3 upload cost
 WhisperX 1.7 points, so audio is now sent as FLAC.
 
+### Does the engine matter?
+
+Hardly. Four programs can run the same turbo model. Each was scored on its own way of handling a long file, and
+again with WhisperX's method: chunks cut at pauses, the show's names in front of each, and WhisperX's word
+timing. Raw transcripts of 12 episodes, one per show ([#527](https://github.com/SaxxyToo/DubTitlerr/issues/527)):
+
+| Engine | Word error, its own way | Word error, WhisperX's method | Names right, own way to WhisperX's | Seconds an episode | Peak card memory |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **faster-whisper** (what WhisperX uses) | 7.20% | 6.93% | 63% to 77% | **9** | **1.6 GB** |
+| whisper.cpp | 8.81% | 6.76% | 60% to 73% | 20 | 2.1 GB |
+| openai/whisper | 6.78% | 7.07% | 63% to 78% | 26 | 5.4 GB |
+| transformers | 12.06% | 9.21% | 61% to 78% | 21 | 3.7 GB |
+
+- **The first three are level** with WhisperX's method. With 12 episodes, gaps under about 0.7 points mean nothing.
+- **The names add 9 to 14 points** of names right on every engine, compared with the same chunks without them.
+- **Cutting at pauses** raises sentence ends by 3 to 4 points on every engine.
+- **transformers** got stuck repeating itself in the settings used here.
+
+The seconds and memory leave out the word timing step.
+
 The model matters less than how it is fed. On the whisper.cpp server, about 40% of
 the remaining word errors are words the transcription never wrote, which no later step can recover.
-
-Since [#392](https://github.com/SaxxyToo/DubTitlerr/pull/392) the built-in transcription default
-is a local `whisper-large-v3-turbo` endpoint (the one the compose file sets up), not the hosted
-`whisper-1` that retires on 2027-02-26.
 
 ---
 
@@ -365,8 +381,7 @@ is a local `whisper-large-v3-turbo` endpoint (the one the compose file sets up),
   asymmetry entirely and let VRAM numbers be compared as directly as the WER numbers
   already are.
 
-Until one of those changes, `WHISPER_MODEL=large-v3-turbo` and `COMPUTE_TYPE=int8` are not
-a placeholder default. They are the measured answer.
+Until one of those changes, turbo is not a placeholder default. It is the measured answer.
 
 ---
 

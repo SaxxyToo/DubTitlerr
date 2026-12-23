@@ -9,9 +9,8 @@ and publishes the result as a subtitle your player picks up.
 
 It runs as one container, per episode, incrementally.
 
-> **This is a beta.** It is validated end to end on One Pace, Sword Art Online and Digimon. Other shows
-> work and are also where the bugs are found. Version stamps may be invalidated without
-> notice: pin your image tag.
+> **This is a beta.** Changes are scored on test episodes from more than ten shows; yours may still turn up
+> something new. An update can make episodes run again without notice: pin your image tag.
 > If you have pulled a newer image but are not ready to re-transcribe, stop the container until you are.
 
 ---
@@ -29,6 +28,8 @@ It runs as one container, per episode, incrementally.
 | Pick the model that repairs the lines       | **[Choosing a repair model](Choosing-a-repair-model.md)**                                 |
 | See the numbers behind the model choice     | **[ASR bakeoff data](ASR-bakeoff-data.md)**                                                |
 | Read a design decision before reversing it  | **[Design decisions](Design-decisions.md)**                                                |
+| See what is planned now, next and later     | **[Roadmap](Roadmap.md)**                                                                  |
+| Read older research notes and benchmarks    | **[Research archive](../research/2026-12/README.md)**                                      |
 | Point an AI agent at the project            | **[Agent notes](https://github.com/SaxxyToo/DubTitlerr/blob/main/AGENTS.md)**              |
 
 ---
@@ -92,3 +93,7 @@ these docs. The pipeline reads whatever is mounted at `GLOSSARY_DIR` and never t
 source tree. Shared glossaries to install live in
 [XenaRathon/DubTitlerr-glossaries](https://github.com/XenaRathon/DubTitlerr-glossaries): `git clone`
 it into your `GLOSSARY_DIR`, and `git pull` to update.
+
+**The original project** is [XenaRathon/DubTitlerr](https://github.com/XenaRathon/DubTitlerr). GitHub shows this one
+as its fork, but the two no longer share any commits, so changes move between them as separate pull requests
+and not as merges. See [#199](https://github.com/SaxxyToo/DubTitlerr/issues/199).

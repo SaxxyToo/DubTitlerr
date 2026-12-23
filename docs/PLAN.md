@@ -48,8 +48,8 @@ captions. Every number is reported show by show.
 
 "Now" for measures 1–3 is the headline run of 2026-12-21 (#479): `main` on 44 episodes from 11
 shows, after repair. Repair lowers word error there from 7.57% to 6.91% (95% interval −0.84 to −0.48
-points) and lifts names from 61.9% to 76.8%. The run uses stored transcripts made before the current punctuation model, so it
-understates sentence ends. The milestones were set against the 2026-12-20 baseline (#391): 7.2% word
+points) and lifts names from 61.9% to 76.8%. It used stored whisper.cpp transcripts, from before WhisperX
+became the built-in transcriber (v0.9.0), so it understates all three. A headline run on v0.9.0 is still to do. The milestones were set against the 2026-12-20 baseline (#391): 7.2% word
 error and 70% of names.
 
 ### Other rows
@@ -94,10 +94,11 @@ scoreboard post a week shows whether we are getting closer.
 - **Disagreement with the captions** sits where whisper is unsure: its confidence on disputed
   words is 29–51%, against 78–90% overall, and a second whisper model sides with the captions on
   17–42% of disputed caption words. This is the case for a second opinion.
-- **Names** are the weakest measure: 77% after repair, 62% before. The translation track now supplies
-  spellings (#398, #436), and stub wikis are skipped (#349). WhisperX, told the
-  show's names, takes them from 80.9% to 86.1% and word error from 6.67% to 5.58% after repair (#527,
-  55 episodes). It replaces the names pass (#488), which transcribed every episode a second time.
+- **Names** are the weakest measure: 77% in the headline run. The translation track supplies spellings
+  (#398, #436), and stub wikis are skipped (#349).
+- **WhisperX is the built-in transcriber since v0.9.0** (#527, #587, #613). Told the show's names, it takes
+  names from 80.9% to 86.1% and word error from 6.67% to 5.58% after repair, on 55 episodes measured with an
+  earlier build. It replaces the names pass (#488), which transcribed every episode a second time.
 - **Punctuation:** on raw transcripts, the restore pass lifts sentence ends from 88.2% to 92.2% F1
   (22 episodes, #351). Loudness, speaker changes, prompt changes and translation-track line ends
   were all tried and did not help.
@@ -105,8 +106,8 @@ scoreboard post a week shows whether we are getting closer.
   no longer refuses a repair (#418).
 - **Signs and songs:** the full typeset merge is off by default (#425). Instead, lyrics and
   translated on-screen text show at the top as plain text (#497, #501).
-- **Glossary:** it can require a person's approval before anything changes (#464, #471). Off by
-  default; the clean re-run uses it.
+- **Glossary:** a show is not transcribed until a person approves its glossary, and no automatic step
+  changes an approved one (#464, #471, #524).
 - **Library files** were built by several text versions; they are legacy until the clean re-run
   (#450).
 - **The library sweep is off** until the clean pilot passes (#450).
@@ -128,15 +129,18 @@ headline score under rule 3.
       are held.
 3. **ASR model comparison. Done** (#397). Local whisper-large-v3-turbo stays. Large-v3 tied with it
    on words and was worse on punctuation; the paid audio models were worse on words.
-4. **WhisperX** (measures 1–2, #527). Passed its adoption rule. The server is in `asr_server/`. When to
-   switch the library to it is an **[owner]** decision, after the #450 pilot. Not scored yet: voting word by word between two passes, and showing a second pass to repair on
-   low-confidence lines. Paid audio models are ruled out as a second opinion.
+4. **WhisperX. Done** (measures 1–2, #527): adopted, and built into both images in v0.9.0. After repair,
+   `large-v3` is not measurably better than turbo (−0.13 points, interval −0.32 to +0.04), so turbo stays.
+   Swapping the engine under it gains nothing either: whisper.cpp, faster-whisper and openai/whisper are
+   within 0.3 points when given the same chunks and names (12 episodes). When to re-transcribe the library is
+   an **[owner]** decision, after the #450 pilot. Not scored yet: voting word by word between two passes, and
+   showing a second pass to repair on low-confidence lines. Paid audio models are ruled out as a second opinion.
 5. **Repair inputs** (measures 1–3). Done: translation-track names (#398, #436), and reading speed is
    no longer a gate (#418). Tried without a gain: neighbouring lines and doubtful words in the
    prompt (#498). Open: batching lines that have no reference, for speed and cost only.
 6. **Names** (measure 2). Done: names from the translation track, stub wikis (#349), episodes with no
-   subtitles (#407). Tried and not shipped: a names prompt on the main transcription, which raised
-   word errors by about 1.5 points (#450). Open (#339): names whisper heard as another word or dropped,
+   subtitles (#407), and the show's names in the transcription prompt, which works with WhisperX (#527) but
+   raised word errors by about 1.5 points on whisper.cpp (#450). Open (#339): names whisper heard as another word or dropped,
    and names no glossary lists. The owner reviews each show's names through glossary approval.
 7. **Punctuation** (measure 3; #351). Done: the translation's text as context for the restore pass
    gave no gain (sentence ends 92.7% against 92.6%), so nothing changed. Both punctuation calls
@@ -243,4 +247,6 @@ come from the owner's plan interview on 2026-12-20 (#388) unless dated otherwise
 | 2026-12-20 | **Local whisper stays the speech model.** No paid audio model, as transcriber or as a second opinion (#397). |
 | 2026-12-21 | **Clean re-run (#450):** wipe derived outputs and glossary history, and re-transcribe the pilot seasons. The glossary is the source of truth, spelled as the wiki does, and the owner approves each show's once. Only held episodes and name decisions reach the owner. A failed final check keeps the previous subtitle. |
 | 2026-12-21 | **Local models:** in this project's own tests and deployment, the GPU runs whisper, and music removal ahead of it, but no language model. Every language-model stage uses a hosted endpoint. Other installs may still use local models. |
+| 2026-12-22 | **Speech-to-text is built in (#580, #613).** Two images: one for a processor, one for an NVIDIA card, both with WhisperX and turbo. A server elsewhere still works by address. Replaces the endpoint-only image. |
+| 2026-12-22 | **WhisperX comes after the #450 pilot** for this project's own library: the pilot runs on the earlier transcription. |
 | 2026-12-20 | **Carried forward:** the dub captions hold up as the answer key (#288); songs and signs stay as the release draws them and scorers read only our dialogue style (#299); fixtures are synthetic (#336); Jellyfin is the only player in the deployment; the owner merges. |
