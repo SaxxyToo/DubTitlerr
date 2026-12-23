@@ -1,5 +1,7 @@
 # Roadmap
 
+> **Historical record · 23 December 2026.** Development of 0.9.x is frozen. The [transition notice](../../README.md#project-status) supersedes every work order, priority and rollout instruction below.
+
 What is being worked on, what comes next, and what is only an idea. There are no dates, and the
 order can change. The [plan](../PLAN.md) is the source of truth for current work and has the
 measurements and decisions behind it.
