@@ -31,7 +31,7 @@ SIGNS = "signs"
 
 WHY_REFERENCE = "repair reference"
 WHY_ENGLISH_ORIGINAL = "repair reference (English-original show: its English captions are allowed)"
-WHY_DUB = "dub captions: scoring only, never used (#479)"
+WHY_DUB = "dub captions: read for names and speakers only, never for the words (#479, #630)"
 WHY_OURS = "our own dubtitle track"
 WHY_SIGNS = "signs and songs: the signs merge may carry it"
 WHY_UNREAD = "pictures, not text: read when the episode is next repaired"

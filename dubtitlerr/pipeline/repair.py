@@ -533,12 +533,15 @@ def _process_episode(target):
     # merged pool under REPAIR_REF_CLASSIC=1. Classification reads every text subtitle
     # track once per episode; a video with none yields [] and every card skips exactly as
     # it did before this change.
-    # Dub captions are never evidence (#479); an English original's own captions are the exception.
+    # Dub captions are never evidence for the wording (#479); an English original's own captions are the exception.
     captions = captions_allowed(video)
     if _ref_classic():
         ivals, ref_tracks = legacy_pool(video, conf, captions), None
+        name_tracks = None
     else:
-        ivals, ref_tracks = [], reference_tracks(video, conf, include_captions=captions)
+        # names may come from any subtitle; the wording only from what captions_allowed lets through
+        name_tracks = reference_tracks(video, conf, include_captions=True)
+        ivals, ref_tracks = [], [t for t in name_tracks if captions or not t.dub_like]
     gloss = with_no_track_unanchored(gloss, ref_tracks)
     roles_used = set()
     audit, fixed, skipped_no_ref, rejected = [], 0, 0, 0
@@ -1041,7 +1044,7 @@ def _process_episode(target):
         )
         write_stage(stem, "repair", "refused", "prior-repairs")
         return "refused"
-    _respell_from_translation(conf, ref_tracks, gloss, rec)
+    _respell_from_translation(conf, name_tracks, gloss, rec)
     # rewrite srt from (possibly repaired) conf rows. conf.json stores text FLATTENED
     # (generate.py replaces '\n' with ' '), so re-wrap here or every episode that
     # passes through repair ships as unwrapped single lines -- which is exactly what

@@ -643,7 +643,8 @@ link is a real destination only once the SPA grows episode deep links.
 
 ## 10. Dub captions are for scoring only, and there is one pipeline
 
-**Accepted 2026-12-21 (#479, #505).** Narrows decision 6 to English-original shows.
+**Accepted 2026-12-21 (#479, #505).** Narrows decision 6 to English-original shows. **Changed 2026-12-23 (#630):** names
+and changes of speaker may come from any subtitle.
 
 ### The problem
 
@@ -654,9 +655,11 @@ no dub captions.
 
 ### The decision
 
-- **Dub captions are the hidden answer key.** No product code uses them as text, timing or evidence. A track is
-  skipped when its title says it is one (`Dub`, `Dubbed`, `Dubtitle`, `SDH`, `CC`), or when at least 84% of its
+- **Dub captions are the hidden answer key.** No product code uses them as text, timing or evidence for the wording. A track is
+  skipped for that when its title says it is one (`Dub`, `Dubbed`, `Dubtitle`, `SDH`, `CC`), or when at least 84% of its
   words are in our transcript in the same order. Files ending in `.dub.en.*` are never read or touched.
+- **Names and speakers come from any subtitle.** How a name is spelled and where somebody else starts to speak are
+  facts about the show, not the wording of a line, so every English track in the file may tell them.
 - **One exception:** an English-original show. Its English captions write down the original audio and may guide
   repair. Those shows are scored separately.
 - **No settings that trade one kind of quality for another.** An idea is measured, then built in or dropped. The

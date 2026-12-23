@@ -24,7 +24,7 @@ const PAYLOAD = {
       overlap: 0.8,
       lines: 402,
       status: 'not used',
-      why: 'dub captions: scoring only, never used (#479)',
+      why: 'dub captions: read for names and speakers only, never for the words (#479, #630)',
     },
   ],
   embedded_error: null,

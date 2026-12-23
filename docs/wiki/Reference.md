@@ -352,6 +352,7 @@ Kinds that used to sit beside the video now live only here:
 | `quality`    | store-only             | `episode_quality.record_episode_quality` (`mux.py`)          | `review_api_v1` (`/api/v1/quality`), `episode_quality` | Per-episode quality report: deterministic metrics, findings and provenance, keyed by artifact revision and policy digest. See [Episode quality report](#episode-quality-report) |
 | `quality.evidence` | store-only       | `episode_quality.record_episode_quality` (`mux.py`)          | `episode_quality.recompute_quality`                  | Normalised cue + evidence snapshot so a policy-only change re-evaluates without the sidecar or ASR                     |
 | `picture-text` | store-only          | `core/picture_subs.py`                                        | `reftracks.py`, `dub_signs_merge.py`                 | Text read from picture-based (PGS) subtitles, kept until the video file changes                                        |
+| `speaker-turns` | store-only         | `generate.py` (`speaker_cues.py`)                             | `presentation.py`                                    | Where the file's subtitles show that somebody else starts to speak: a time and a word each. Rewritten by every text build |
 
 `quality` and `quality.evidence` are **store-only** kinds (`artifact_store.STORE_ONLY_KINDS`):
 derived, regenerable reports with no beside-media filename, so import/export/sweep skip them.

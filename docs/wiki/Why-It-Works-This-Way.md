@@ -28,16 +28,18 @@ Everything downstream follows from that single constraint. The transcript comes 
 dub audio and nothing else. The existing subtitle track, where one exists, is used only as
 a _reference_ — never as a source.
 
-### Dub captions are not used, even when they exist
+### Dub captions never supply the words, even when they exist
 
 Some releases also ship a track that captions **the dub itself**: streaming CC, "Dubtitle", "Dub
 (SDH)". It is close to the audio, and for one day the pipeline used its words (#360, #381). That was
 removed (#479). Most releases have no such track, so using it gave some episodes a different product
 from the rest, and it hid how good the transcript path really was.
 
-Now every episode goes through the same steps. Dub captions are recognised only so they can be
-skipped, and the project uses them as the hidden answer key when it scores accuracy. The one
-exception is a show made in English, whose captions repair may consult; see
+Now every episode goes through the same steps, and the project uses dub captions as the hidden answer key when it
+scores accuracy. Two things may come from any subtitle in the file, dub captions included: how a name is spelled, and
+where somebody else starts to speak (#630). A subtitle tells the second by naming the speaker of a line, by a label, or
+by a dash. The pipeline then shows the two people in separate cards or gives each a dash. It never shows the names. The one
+exception for the words is a show made in English, whose captions repair may consult; see
 [three kinds of anchor](#three-kinds-of-anchor-not-two).
 
 ---
@@ -97,7 +99,7 @@ library holds three answers, and they are not equally useful.
 - **Native dub captions.** A track that transcribes the English dub itself — titles such as
   `Dub`, `Dubtitle`, `English (SDH Dubtitle)`, sometimes SubRip rather than `.ass`. This is the
   closest available record of what the audio says, which is exactly why the pipeline **never
-  uses it** (#479): most users don't have one, so the app assumes nobody does and behaves the
+  takes a line's words from it** (#479): most users don't have one, so the app assumes nobody does and behaves the
   same on every release. These tracks are the hidden answer key for scoring. The one exception
   is an English-original show, whose English captions transcribe its own audio and may be a
   repair reference. Comparing its words, in order, with the
@@ -120,7 +122,7 @@ are never a reference.
 
 Repair skips every track that looks like dub captions: a `Dub`, `Dubbed`, `Dubtitle`, `SDH` or
 `CC` title, or wording that follows the transcript at the dub threshold. A real translation with such a title is
-skipped too; that is the price of never letting dub captions in. Signs-track selection skips
+skipped too; that is the price of never letting the captions' words in. Names are still read from it. Signs-track selection skips
 dub-titled tracks the same way. On an English-original show the captions are allowed and rank
 first, for the reasons in Design decisions §6.
 

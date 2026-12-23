@@ -91,7 +91,7 @@ import time
 
 from dubtitlerr.core import names, song_spans
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write
-from dubtitlerr.pipeline import dialogue_style, mechanics, reflow
+from dubtitlerr.pipeline import dialogue_style, mechanics, reflow, speaker_cues
 
 # --- the display profile ------------------------------------------------------------
 # The reflow profile is the TARGET; publish_gate's looser numbers (88 chars, 46-char
@@ -876,7 +876,7 @@ def apply_continuation_policy(cards: list[dict], report: dict) -> None:
     """
     changed = 0
     for i, card in enumerate(cards):
-        if card.get("verbatim") or card.get("sourced_turn"):
+        if card.get("verbatim") or card.get("sourced_turn") or turn_marked(card["text"]):
             continue
         old = flatten(card["text"])
         text = _normalise_marks(old)
@@ -888,7 +888,7 @@ def apply_continuation_policy(cards: list[dict], report: dict) -> None:
     # Trailing first, now that every leading mark has been settled: whether a card
     # continues depends on how the NEXT card starts after its own leading mark is gone.
     for i, card in enumerate(cards[:-1]):
-        if card.get("verbatim") or card.get("sourced_turn"):
+        if card.get("verbatim") or card.get("sourced_turn") or turn_marked(card["text"]):
             continue
         text = flatten(card["text"])
         nxt = flatten(cards[i + 1]["text"]).lstrip()
@@ -1132,10 +1132,6 @@ def restructure(
                 laid[i]["end"] = ceiling
                 report["churn_clamps"] += 1
 
-    # Speaker turns last: they only add marks to the finished cards.
-    _apply_turns(laid, report)
-    records.extend(report.pop("turn_records", []))
-
     after_tokens = [t for c in laid for t in content_tokens(c["text"])]
     report["cards_after"] = len(laid)
     if before_tokens != after_tokens:
@@ -1149,6 +1145,9 @@ def restructure(
     # word change by the raw-token comparison above.
     apply_continuation_policy(laid, report)
     apply_mechanics(laid, report)
+    # Speaker turns after those: they rewrite a card as one line, which would put the second dash in mid-line.
+    _apply_turns(laid, report)
+    records.extend(report.pop("turn_records", []))
     apply_song_style(laid, report)
     out = [
         {
@@ -1291,7 +1290,8 @@ def _load_words(stem: str) -> dict | None:
         return None
     if not doc or not doc.get("words"):
         return None
-    return {**doc, "words": clean_word_times(doc["words"], _load_silences(stem))}
+    words = clean_word_times(doc["words"], _load_silences(stem))
+    return {**doc, "words": speaker_cues.mark(words, speaker_cues.stored(stem))}
 
 
 def clean_word_times(words: list[dict], regions: list[dict] | None) -> list[dict]:
