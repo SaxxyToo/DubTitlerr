@@ -1211,7 +1211,7 @@ so send the key and a JSON body and nothing else. Secret-bearing values are neve
 **Problem:** you want to ship a numbered release, and "which build is this?" answerable six months
 later without reading a commit log.
 
-A release is six steps. The version is written in exactly one place — `dubtitlerr/__init__.py`'s
+A release is seven steps. The version is written in exactly one place — `dubtitlerr/__init__.py`'s
 `__version__` — and every other copy of it is either derived from that file or checked against it
 by `tests/test_version.py`, which fails on drift.
 
@@ -1241,6 +1241,11 @@ user can observe:
    release with `--generate-notes`. Edit that page to add what an operator must do (a
    `TRANSCRIBE_VERSION` bump, a glossary or config change) and any known regression. Do not
    delete or move the tag to fix notes; the tag is the release's identity.
+
+7. **Publish the wiki** from the tag: `python3 tools/sync_wiki.py --ref vX.Y.Z`. It renders
+   `docs/wiki` into the GitHub wiki, rewrites the links for wiki URLs, pushes, then fetches every page
+   and checks every cross-page link and anchor. `--dry-run` first when a release changed the
+   documentation a lot. A release that does not touch `docs/wiki` is a no-op.
 
 **The tag publishes the image; hosts pull.** Pushing `vX.Y.Z` runs the release workflow
 (`.github/workflows/release.yml`): the full CI gate re-runs first, then both images build and
