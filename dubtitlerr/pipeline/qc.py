@@ -13,7 +13,10 @@ import json
 import os
 import tempfile
 
-SCHEMA_VERSION = 8  # v8: dropped_ghost_span / clamped_ghost_span added (the word-span
+SCHEMA_VERSION = 9  # v9: phrase_loops_collapsed / phrase_loop_words_dropped added (a phrase
+# the transcriber got stuck on, cut from the words before reflow; zero in a v8 sidecar means
+# "not counted", not "none seen").
+# v8: dropped_ghost_span / clamped_ghost_span added (the word-span
 # sanity guard, word_span.sanitise -- suspect >2.5s word spans clamped or dropped before
 # any card timing is derived; zero in a v7 sidecar means "not counted", not "none seen").
 # v7: dropped_boilerplate / boilerplate_midfile added (arm #5, the
@@ -71,6 +74,9 @@ COUNTERS = (
     # every other stretched word keeps its text with a clamped start
     "dropped_ghost_span",
     "clamped_ghost_span",
+    # a phrase of several words repeated many times in a row, kept once (#628)
+    "phrase_loops_collapsed",
+    "phrase_loop_words_dropped",
     "flagged",
     "low_conf",
     # punctuation restoration (runs on the words, before reflow -- see punctuation.py)

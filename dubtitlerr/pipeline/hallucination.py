@@ -37,6 +37,11 @@ RUN_COLLAPSE = 4  # collapse a run of >= this many near-identical consecutive ca
 # a run of >= LOOP_MIN_CARDS consecutive cards that are each only one token, >= LOOP_MIN_TOKENS tokens in all
 LOOP_MIN_CARDS = 5
 LOOP_MIN_TOKENS = 6
+# A phrase of 2 to 6 words said >= PHRASE_LOOP_REPEATS times in a row, on the raw word list
+# (#628). On 60 pilot episodes real speech repeats such a phrase at most 7 times (a shouted name);
+# loops over speech ran 13 to 32 times.
+PHRASE_LOOP_MAX_WORDS = 6
+PHRASE_LOOP_REPEATS = 10
 # Arm #4: ONE token that repeats a short pattern inside itself, so no card/count-based rule
 # can see it. Measured on Chainsaw Man S01E07: a 1.32 s cackle Whisper wrote as a single
 # 446-character token, which the publish gate refuses on line length and no other arm can
@@ -216,6 +221,54 @@ def collapse_runs(cards: list[dict]) -> list[dict]:
             out.extend(run)
         i = j
     return out
+
+
+_SENTENCE_END = re.compile(r"[.!?\u2026][\"'\u201d\u2019)]*\s*$")
+
+
+def collapse_phrase_loops(words: list[dict], rec=None) -> tuple[list[dict], list[dict]]:
+    """Keep the first of a phrase the transcriber got stuck on ('open the gate' x32).
+
+    Spread over many cards, such a loop is invisible to every rule that reads one card, and
+    repeat_loops only knows loops of a single word. It runs on the WORDS, before the cards are
+    built, so the kept phrase gets its own timing and the rest leaves no card behind.
+
+    The first repeat stays because it is often what was really said. A repeated single word is
+    left to repeat_loops, which protects the glossary's names. Returns (words, loops); each loop
+    is {start, end, phrase, repeats}. The input is not mutated; dropped words are only counted.
+    """
+    keys = [_norm(w.get("text", "")) for w in words]
+    out: list[dict] = []
+    loops: list[dict] = []
+    i = 0
+    while i < len(words):
+        for period in range(2, PHRASE_LOOP_MAX_WORDS + 1):
+            j = i + period
+            while j < len(words) and keys[j] == keys[j - period]:
+                j += 1
+            phrase = keys[i : i + period]
+            if j - i >= period * PHRASE_LOOP_REPEATS and all(phrase) and len(set(phrase)) > 1:
+                loops.append(
+                    {
+                        "start": words[i].get("start"),
+                        "end": words[j - 1].get("end"),
+                        "phrase": " ".join(phrase),
+                        "repeats": (j - i) // period,
+                    }
+                )
+                # the run can start mid-phrase ("Help me. Save me. Save me." starts at the first
+                # "me"): keep on to the end of a sentence, at most one more phrase
+                ends = (n for n in range(period, 2 * period) if _SENTENCE_END.search(words[i + n - 1]["text"]))
+                out.extend(words[i : i + next(ends, period)])
+                i = j
+                break
+        else:
+            out.append(words[i])
+            i += 1
+    if rec is not None:
+        rec.count("phrase_loops_collapsed", len(loops))
+        rec.count("phrase_loop_words_dropped", len(words) - len(out))
+    return out, loops
 
 
 def repeat_loops(cards: list[dict], known=(), clear=()) -> tuple[set[int], dict[int, str]]:
