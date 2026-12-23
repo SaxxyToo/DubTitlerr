@@ -58,6 +58,7 @@ from dubtitlerr.core.common import (
     find_video,
     log,
     out_for,
+    signs_plan_without,
     signs_sub_streams,
     signs_track_dedicated,
     signs_track_is_text,
@@ -1017,6 +1018,30 @@ def _add_signs(shown, extra):
     return sorted(out)
 
 
+def _signs_source(video, skip=frozenset()):
+    """``(stream indices, dedicated, text)``: the tracks to read signs from, leaving out those in ``skip``."""
+    if skip:
+        return signs_plan_without(video, SUB_LANGS, skip)
+    dedicated = signs_track_dedicated(video, SUB_LANGS)
+    return signs_sub_streams(video, SUB_LANGS), dedicated, dedicated and signs_track_is_text(video, SUB_LANGS)
+
+
+def _is_captions(events, cards):
+    """True when a track that calls itself signs holds what the dub says (#611).
+
+    One Demon Slayer release ships the full dub captions as "English Signs/Songs". Measured on 57 such
+    tracks of the 65 pilot episodes: that one shares 75% of its word pairs with the dub over 559 lines;
+    no other with 100 or more word pairs passes 7%. Same cut-off as every other dub-caption check."""
+    from dubtitlerr.core import reftracks
+
+    lines = [ev for ev in events if not ev.is_comment and ev.plaintext.strip()]
+    if len(lines) < reftracks.MIN_DIALOGUE_LINES:
+        return False
+    heard = " ".join(c.plaintext for c in cards)
+    share = reftracks.overlap_score([reftracks.Event(ev.start / 1000, ev.end / 1000, ev.plaintext) for ev in lines], heard)
+    return share is not None and share >= reftracks.OVERLAP_MIN
+
+
 def _release_tracks(video, cards):
     """The kept events of each track the signs merge would read (dub-titled ones are skipped)."""
     tracks, spoken = [], _spoken_words(cards)
@@ -1122,7 +1147,7 @@ def _write_top_ass(video, cards, lyrics, signs, out_ass):
     _own(out_ass)
 
 
-def build(video, dub_srt, out_ass):
+def build(video, dub_srt, out_ass, skip=frozenset()):
     loaded_tracks = []
     resolutions = []
     failed_streams = 0
@@ -1130,14 +1155,13 @@ def build(video, dub_srt, out_ass):
     attachments = None  # the video's attachment names, read once when a font needs embedding
     # Decided once per episode, not per track: when no track names itself as the signs track,
     # every track read here is a dialogue track carrying signs (see keep_event).
-    named_signs_track = signs_track_dedicated(video, SUB_LANGS)
+    streams, named_signs_track, text_track = _signs_source(video, skip)
     mixed_track = not named_signs_track
     # One space for the whole episode (D5): every track is resampled into the video's own
     # resolution as it is loaded, so signs from tracks that disagree land where their typesetter
     # put them instead of 1.5x off, and the merged header can declare a real space.
     target = video_size(video)
-    text_track = named_signs_track and signs_track_is_text(video, SUB_LANGS)
-    for idx in signs_sub_streams(video, SUB_LANGS):
+    for idx in streams:
         with tempfile.TemporaryDirectory() as td:
             ex = os.path.join(td, "s.ass")
             if not extract(video, idx, ex):
@@ -1149,6 +1173,9 @@ def build(video, dub_srt, out_ass):
                 log("  load fail", idx, e)
                 failed_streams += 1
                 continue
+        if named_signs_track and _is_captions(subs.events, pysubs2.load(dub_srt)):
+            log(f"  subtitle track {idx} is called signs but holds the dub's captions: not used (#611)")
+            return build(video, dub_srt, out_ass, skip | {idx})
         declared = (subs.info.get("PlayResX"), subs.info.get("PlayResY"))
         resolutions.append(declared)
         if target:
