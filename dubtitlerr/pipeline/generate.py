@@ -1475,8 +1475,7 @@ def keyless_warning() -> str:
 def endpoint_transcribe(wav, *, episode_id=None, prompt=None):
     """Transcribe via an OpenAI-compatible endpoint; return the local decoder's shapes.
 
-    ``prompt(words)`` gives the prompt for each piece from the words heard before it (see
-    _names_prompt); without it every piece gets the glossary's own prompt.
+    ``prompt`` goes with every piece (see _names_prompt); without it, the glossary's own prompt does.
 
     (segments: [{start,end,no_speech_prob}], words: [{text,start,end,prob,seg}])
 
@@ -1509,9 +1508,12 @@ def endpoint_transcribe(wav, *, episode_id=None, prompt=None):
         ("timestamp_granularities[]", "segment"),
     ]
 
-    def request(piece, heard):
-        text = gc.INITIAL_PROMPT if prompt is None else prompt(heard)
-        return _endpoint_request(piece, [*fields, ("prompt", text)] if text else fields, headers, episode_id=episode_id)
+    text = gc.INITIAL_PROMPT if prompt is None else prompt
+    if text:
+        fields.append(("prompt", text))
+
+    def request(piece):
+        return _endpoint_request(piece, fields, headers, episode_id=episode_id)
 
     headers = {"Authorization": "Bearer " + key} if key else {}
     if key and "openrouter.ai" in gc.ASR_URL:
@@ -1525,7 +1527,7 @@ def endpoint_transcribe(wav, *, episode_id=None, prompt=None):
         pieces = [(0.0, duration)]
     if len(pieces) == 1:
         try:
-            return request(wav, [])
+            return request(wav)
         except EndpointNoSpeech as e:
             raise EndpointAsrError(f"endpoint returned no segments: {e}") from e
 
@@ -1536,7 +1538,7 @@ def endpoint_transcribe(wav, *, episode_id=None, prompt=None):
         if not _cut_chunk(wav, start, end, chunk):
             raise EndpointAsrError(f"could not cut piece {i} ({start:.0f}-{end:.0f}s) for the endpoint")
         try:
-            segs, ws = request(chunk, words)
+            segs, ws = request(chunk)
         except EndpointNoSpeech:
             # A ~10-minute piece with nothing said in it (silence, an instrumental stretch) is
             # an empty piece, not a failed episode. Failing here retried the whole episode and
@@ -1673,32 +1675,22 @@ def _map_endpoint_doc(segs, top_words):
     return segments, common.join_broken_words(words)
 
 
-def _names_prompt(video, stem):
+def _names_prompt(video):
     """What to tell the transcription server: the show's title, then the names, places and terms of this episode,
-    the most said last (#527, #636).
+    the most said last (#527, #636). Known before the first piece is sent.
 
-    Returns ``prompt(words)``, called before each piece with the words heard so far. The episode's translation
-    subtitles say which ones those are, and telling them from the dub's own captions (never used) takes a transcript:
-    the stored one, else the words of the pieces before this one. Until there is one, glossary order stands.
-    An episode without such subtitles gets all the names, ranked by the show's wiki.
+    Any English subtitle track of the episode says which ones those are. The dub's own captions are not told apart
+    here, the one place they are read (#479): they only pick from the glossary, never spell or add a word, and the
+    pick is the same without them (1,072 of 1,077 entries on 59 episodes). Without subtitles: all the names,
+    ranked by the show's wiki.
     """
     names = [n for n in (gc.GLOSS.get("names") or []) if n]
     if not names:
-        return lambda words: ""
+        return ""
     # The title only: a "[tvdbid-123]" tag in front of every piece raised word error from 6.75% to 7.69% (#527).
     show = anilist_titles.search_name(os.environ.get("SHOW_NAME", "") or gc.GLOSS.get("show", ""))
-    stored = (artifact_store.get_json(stem, "words") or {}).get("words") or []
-    ranked = []
-
-    def prompt(words):
-        heard = stored or words
-        if heard and not ranked:
-            texts = _translation_texts(video, heard)
-            ranked.extend(names_prompt.episode_terms(names, gc.GLOSS.get("phrases") or [], texts) if texts else [])
-            ranked.extend([] if ranked else _wiki_order(names, video))
-        return names_prompt.build_prompt(show, ranked or names)
-
-    return prompt
+    said = names_prompt.episode_terms(names, gc.GLOSS.get("phrases") or [], _subtitle_texts(video))
+    return names_prompt.build_prompt(show, said or _wiki_order(names, video))
 
 
 def _wiki_order(names, video):
@@ -1708,12 +1700,11 @@ def _wiki_order(names, video):
     return wiki_rank.rank(names, show, gc.GLOSS.get("wiki"), video)
 
 
-def _translation_texts(video, words):
+def _subtitle_texts(video):
     try:
-        tracks = reftracks.references(video, sample_text=" ".join(w.get("text", "") for w in words))
-        return [ev.text for t in tracks if t.role == reftracks.ROLE_TRANSLATION for ev in t.events]
-    except Exception as e:  # noqa: BLE001 -- ranking is a refinement; glossary order stands in
-        log("names prompt: translation subtitles unreadable, using glossary order:", e)
+        return [ev.text for t in reftracks.references(video, include_captions=True) for ev in t.events]
+    except Exception as e:  # noqa: BLE001 -- picking is a refinement; the wiki's order stands in
+        log("names prompt: subtitles unreadable:", e)
         return []
 
 
@@ -1791,7 +1782,7 @@ def process(video):
         except Exception as exc:  # noqa: BLE001
             log(f"  WARNING: could not write the in-flight marker ({type(exc).__name__}); a crash here will not be remembered")
         if gc.ASR_BACKEND == "endpoint":
-            segments, words = endpoint_transcribe(wav, episode_id=stem, prompt=_names_prompt(video, stem))
+            segments, words = endpoint_transcribe(wav, episode_id=stem, prompt=_names_prompt(video))
         else:
             if WMODEL is None:
                 raise LocalBackendError(

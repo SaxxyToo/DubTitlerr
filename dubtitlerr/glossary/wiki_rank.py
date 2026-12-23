@@ -1,6 +1,6 @@
-"""Which of a show's names an episode is likely to say, for an episode without translation subtitles (#636).
+"""Which of a show's names an episode is likely to say, for an episode without subtitles (#636).
 
-An episode's own Japanese-audio subtitles are the best source and never come through here. Without them, the
+An episode's own subtitles are the best source and never come through here. Without them, the
 wiki's page about the episode says who is in it, and the number of pages that link to a name says who matters
 in the show. Neither depends on what else is in the user's library. Measured on 60 dubbed episodes, share of the
 spoken names among the first 40: subtitles 97%, this 81%, use in the user's own library 78%, glossary order 65%.

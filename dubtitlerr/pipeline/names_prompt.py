@@ -19,7 +19,7 @@ NAMES_MAX = 40  # about 200 tokens with a title; the decoder keeps 223
 
 
 def episode_terms(names: list[str], phrases: list[str], texts: list[str]) -> list[str]:
-    """The names, places and terms the episode's translation subtitles say, most said first; nothing they do not (#636).
+    """The names, places and terms the episode's subtitles say, most said first; nothing they do not (#636).
 
     ``phrases`` are the glossary's multi-word names and its terms ("transfloration"). One is left out when it is an
     ordinary word ("Light" alone), or when each of its words is said and listed anyway. A lower-case term counts
