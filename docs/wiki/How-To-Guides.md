@@ -397,6 +397,97 @@ it runs that stage again, and a failed episode is retried on every pass.
 
 ---
 
+## Check subtitles before they are delivered
+
+**Problem:** you want to know whether a subtitle will be published, or why one was held back.
+
+Nothing to turn on. The publish gate runs on every assembled sidecar before delivery, refuses the
+ones that are not fit to publish, and has no warn-only mode and no variable that disables it. The
+checks, the numbers and the one repair attempt are in
+[the publish gate](Reference.md#the-publish-gate).
+
+A refusal leaves three traces: `skip mux: publish gate failed` in the merge pass log (with
+`after gate_fix: <finding>` when the repair attempt ran and still failed), a `mux` stage record of
+`refused` with detail `publish-gate` in `<stem>.dubtitles.stages.json`, and — if a notification
+provider subscribes to it — an `episode.refused` message naming the finding.
+
+**Read the finding.** Each line names one check and the number it saw, for example
+`52% of cards end with punctuation (sentence-final cards only)` or `first cue at 402s (cold open
+missing?)`. To see it again, run the gate by hand on the working file:
+
+```sh
+python3 -m dubtitlerr.pipeline.publish_gate "Show - S01E05"
+```
+
+Add `--json` for the machine-readable form, or `--max-line` to try a different line budget before
+you decide anything.
+
+| Finding | Usually means | What to do |
+| --- | --- | --- |
+| Coverage below 90% | transcription stopped early, or the video runs far past the dialogue | redo the episode; check the log for an ASR timeout |
+| Fewer than 6 cards a minute | almost no speech was found: the selected audio track, or a music-only episode | check which track `ffprobe` shows as the default |
+| Punctuation under 50% | the transcription came back unpunctuated | check the punctuation restore stage before redoing the episode |
+| A line over 46, a card over 88 characters or over 7.5 s | layout, not content — `gate_fix` normally resolves it | if it stayed refused, redo the episode so cards are laid out again |
+| First card after 290 s | the dub has no dialogue early, or the audio starts late | nothing, if the show really opens in silence |
+| More than 15% lowercase orphans | the transcription began mid-sentence and the start was lost | redo the episode |
+| A glossary mishear | the show's glossary calls the word wrong and the wrong form survived | fix the glossary, then redo the episode |
+
+An episode that passes is untouched. A fixed one is delivered without being re-transcribed.
+
+---
+
+## Fix a held episode's layout without redoing it
+
+**Problem:** the gate refused an episode for layout — a line over 46 characters, a card over 88, a
+card on screen longer than 7.5 seconds — and you would rather fix those cards than transcribe again.
+
+Open the episode in the review page and press **Fix layout defects**. The panel runs the same
+deterministic fixer the merge pass uses (`dubtitlerr.pipeline.gate_fix`) and shows, before anything is
+written:
+
+- the gate findings that are holding the file,
+- every card it would change, before and after,
+- whether the result would pass at all.
+
+**Apply** writes the batch, keeps one copy and re-opens the episode for mux, so the next merge pass
+delivers it without transcribing or repairing again. **Undo** reopens the panel on the same episode,
+restores that copy byte for byte and reports whether the hash matched.
+
+When the panel says the fixer cannot make the episode pass, nothing is written — a partial fix would
+hide the finding that still holds the file. Re-run the episode instead
+([redo an episode from scratch](How-To-Guides.md#redo-an-episode-from-scratch)).
+
+From a script the same three steps are `POST /api/safe-fix` with `{"stem": …}` to preview,
+`{"stem": …, "apply": true}` to write, and `POST /api/safe-fix/undo` to revert.
+
+---
+
+## Switch between sidecar and mux
+
+**Problem:** you want the subtitle embedded in the video, or beside it.
+
+Sidecar is the default: the subtitle is written as `<stem><SIDECAR_SUFFIX>.<ass|srt>` next to the
+video and the video is never opened for writing. Mux embeds it as a `Dubtitles` track and rewrites
+the video.
+
+Change it in **Settings > Output > Output mode**, or with `OUTPUT_MODE=mux` in the container
+environment. A saved change takes effect at the next merge pass, not immediately.
+
+What the choice costs:
+
+- **Muxing rewrites the video.** On a seeded or hardlinked library stay on sidecar: a remux breaks
+  the share, and a copy of the video costs its own space.
+- **Switching does not mean re-transcribing.** A sidecar delivery is not counted as delivered for
+  mux, so after you switch, the next pass embeds episodes that are already finished. The same holds
+  in reverse.
+- **In mux mode `KEEP_LANGS` decides** which audio and subtitle tracks survive; `MUX_KEEP_ALL_SUBS=1`
+  keeps every subtitle track instead of applying that whitelist.
+- **Rename the sidecar** with **Sidecar filename suffix** (`SIDECAR_SUFFIX`, default
+  `.eng.dubtitles`). A suffix ending in `.dub.en` is refused, because that name belongs to sourced
+  dubtitles.
+
+---
+
 ## Hold a show until you have reviewed it
 
 **Problem:** you do not want unreviewed output written into videos for a show you care about.
@@ -619,6 +710,41 @@ stays on the local model when verify uses the decision model. `ACQUIRE_BACKEND=d
 
 ---
 
+## See what the builder is doing
+
+**Problem:** you want to know whether the loop is working, waiting, or stuck.
+
+The **Dashboard** has a Builder heartbeat section: how long ago the builder last reported, when the
+last sweep ended, how old the library index cache is, and which show it is on right now. A heartbeat
+that stops moving while a sweep is expected to run is the fastest sign of trouble.
+
+The same numbers are machine-readable:
+
+```sh
+curl -s http://localhost:8842/healthz
+curl -s -H "X-API-Key: $KEY" http://localhost:8842/api/v1/queue
+```
+
+`/healthz` is public — it is what the image's own `HEALTHCHECK` reads — and answers `200 {"ok":true}`
+or `503` with a list of reasons: `no heartbeat yet`, `stale: no progress for Ns`, `stale: last sweep
+end …`, `roots_readable is false`, or `order_file_present is false`. An idle, paused or stopped app
+reports healthy: a loop that is not supposed to be running is not a fault.
+
+Two thresholds decide "stale": no progress for 3 hours, and a last sweep end older than
+3 × `RESCAN_INTERVAL` — 18 hours at the default six-hour interval. Both live in
+`dubtitlerr/core/heartbeat.py` and are the same numbers `loop.state` uses in
+`/api/v1/system/status`, so the two surfaces cannot disagree.
+
+The document itself is `$HEARTBEAT_PATH`, `/config/heartbeat.json` by default. `gen_loop.sh` writes
+the sweep fields, `merge_pass.sh` writes the merge fields, and each write merges into the file rather
+than replacing it.
+
+For what is queued: `/api/v1/queue` lists pending and running requests with counts, and
+[Run requests on disk](Reference.md#run-requests-on-disk) says where the files live when a request
+looks stuck.
+
+---
+
 ## Triage the review queue
 
 **Problem:** the review queue is long, and most of it is not worth your time.
@@ -660,6 +786,12 @@ decide how hard a row is worth reading: a translation-anchored proposal that rea
 still be the fansub's line rather than the dub's, while an unanchored row is the only one where
 invention has no upper bound. Legacy entries with no role are `Unclassified`, never `Unanchored` —
 they do have a reference, which is a different question from having none.
+
+**The reading-speed chip.** Every card carries one: its characters per second, computed from that
+card's own text and timing. It turns a warning colour when the card breaks a limit the gate enforces —
+too many characters on a line, too many lines, too many characters for the card — and hovering it says
+which. A card with no timing shows a muted `— CPS` instead of a number, because a guessed reading
+speed would be worse than none.
 
 **What to expect.** On the Wano run, about four in five rejections were right, so the queue is
 mostly confirming a guard. The ones worth finding are casing, punctuation and single-name
@@ -758,6 +890,37 @@ nvidia-smi --query-gpu=memory.used,memory.total --format=csv
 If another process holds the card, Whisper can CUDA-OOM. The pipeline exits cleanly and the
 loop restarts with a fresh context, so it self-heals once VRAM frees — but do not run two
 transcriptions on one small card at once.
+
+---
+
+## Compare speech models (developer tools)
+
+**Problem:** you want numbers for a speech model on your own library instead of trusting a
+leaderboard.
+
+Two tools, both in `tools/`, both run from a source checkout:
+
+- **`tools/asr_bakeoff.py`** A/Bs whole models on the same episodes, through the pipeline's own audio
+  path and judge, so the comparison is the thing the pipeline actually does. It drives Whisper
+  through CTranslate2 (`large-v3-turbo`, `large-v3`, any CT2 name, with `--compute-type`), NVIDIA
+  NeMo (`nvidia/parakeet-tdt-0.6b-v3`, `nvidia/canary-1b-v2`, `nvidia/canary-180m-flash`,
+  `nvidia/canary-qwen-2.5b`) and `Qwen/Qwen3-ASR-1.7B`. The NeMo and Qwen arms run fp16 only — there
+  is no quantised path for them — and they import libraries the image does not ship, so run those
+  arms where the packages exist.
+- **`tools/model_bakeoff.py`** compares two faster-whisper models strictly one after the other and
+  reports the `no_speech_prob` and `avg_logprob` distributions, blocklist hits, wall clock per
+  episode and peak card memory.
+
+```sh
+python3 tools/asr_bakeoff.py --help
+python3 tools/model_bakeoff.py --help
+```
+
+The numbers that decided the current defaults — and the published reports behind
+[Choosing an ASR model](Choosing-an-ASR-Model.md) — are in
+[ASR bakeoff data](ASR-bakeoff-data.md) and `docs/asr-bakeoff/`. Read
+[how this was measured](Choosing-an-ASR-Model.md#how-this-was-measured) before comparing your
+result with those: episode choice moves the word error rate more than the model does.
 
 ---
 
@@ -1048,7 +1211,7 @@ so send the key and a JSON body and nothing else. Secret-bearing values are neve
 **Problem:** you want to ship a numbered release, and "which build is this?" answerable six months
 later without reading a commit log.
 
-A release is six steps. The version is written in exactly one place — `dubtitlerr/__init__.py`'s
+A release is seven steps. The version is written in exactly one place — `dubtitlerr/__init__.py`'s
 `__version__` — and every other copy of it is either derived from that file or checked against it
 by `tests/test_version.py`, which fails on drift.
 
@@ -1078,6 +1241,18 @@ user can observe:
    release with `--generate-notes`. Edit that page to add what an operator must do (a
    `TRANSCRIBE_VERSION` bump, a glossary or config change) and any known regression. Do not
    delete or move the tag to fix notes; the tag is the release's identity.
+
+7. **Publish the wiki** from the tag: `python3 tools/sync_wiki.py --ref vX.Y.Z`. It renders
+   `docs/wiki` into the GitHub wiki, rewrites the links for wiki URLs, pushes, then fetches every page
+   and checks every cross-page link and anchor. `--dry-run` first when a release changed the
+   documentation a lot. A release that does not touch `docs/wiki` is a no-op. `--check` asks the same
+   question without publishing (exit 1 when the wiki is behind), and the `wiki-drift` CI job reports
+   the answer after every merge to `main`, so a docs change that was never published is visible
+   without waiting for the next release.
+
+   The direction is one way: `docs/wiki` is the source and the wiki is the copy. An edit made in the
+   wiki's own editor is overwritten by the next publish, which is what keeps the two from drifting
+   apart one page at a time.
 
 **The tag publishes the image; hosts pull.** Pushing `vX.Y.Z` runs the release workflow
 (`.github/workflows/release.yml`): the full CI gate re-runs first, then both images build and
@@ -1110,7 +1285,7 @@ images it failed to produce are the thing that is missing, not the tag.
 
 ---
 
-## Report a problem
+## Report a problem, or ask for a feature
 
 Include:
 
@@ -1124,3 +1299,8 @@ Include:
    first recipe on this page.
 
 Do not include the video.
+
+For a feature request, describe what you are trying to do rather than what to build: there is often a
+shorter route through settings that already exist, and the maintainer will know it. Search the
+[open issues](https://github.com/SaxxyToo/DubTitlerr/issues) first — that is where status lives, not
+in these pages.

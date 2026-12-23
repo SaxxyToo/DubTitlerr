@@ -42,6 +42,31 @@ exception is a show made in English, whose captions repair may consult; see
 
 ---
 
+## Why a sidecar is the default, and mux is a choice
+
+Delivering the subtitle beside the video is the default because the alternative — rewriting the video
+to embed a track — is the only step in the pipeline that can damage something you cannot rebuild from
+your own inputs.
+
+A remux reads and rewrites every byte of an episode. On a library seeded from a private tracker it
+breaks the share, and on a hardlinked library it costs a second copy of the file. It also puts the
+subtitle behind a track whitelist: `KEEP_LANGS` decides which audio and subtitle tracks survive, and a
+mistagged English track can be dropped on the way through. A sidecar touches none of that. The video is
+opened read-only, a bad subtitle can be replaced without a multi-gigabyte remux, and nothing the file
+already carried can be lost.
+
+The name is part of the contract: `<stem>.eng.dubtitles.<ass|srt>` matches the house (and upstream)
+naming and the pipeline's own artifact names, so the builder recognises a delivered sidecar and does
+not rebuild it every pass. `.dub.en` is deliberately refused as a delivery target: those files are
+sourced dubtitles — someone else's work — and our output must never be able to pass for one.
+
+Mux stays available for the cases where one file matters more than reversibility: a player that
+ignores sidecars, or a library that is copied to devices as-is. It is a setting
+([switch between sidecar and mux](How-To-Guides.md#switch-between-sidecar-and-mux)), not a hidden
+mode, and switching does not re-transcribe anything.
+
+---
+
 ## Why signs and lyrics go into the same track, as plain text
 
 Most players show only one subtitle track at a time, so without this you would get the dub's dialogue or the translated signs, never both. The release's English lyrics and its translated signs, titles and info cards show at the top of the screen, in a small `.ass`. Repeated layers join into one line, and at most two signs show at once. An episode with nothing to add keeps its plain `.srt`.
@@ -161,6 +186,20 @@ than quietly overwriting it.
 The question the setting answers is one you can answer about your own library without
 knowing any of the above: **does your copy of this show have English subtitles for the
 Japanese audio?** If no, unanchored repair is what you want.
+
+---
+
+## Why repair asks about a word that sounds right
+
+Not every line repair reads is one the confidence rule flagged. A line is also sent when it holds a
+word that sounds like a word the translation track has, or when the translation names someone the line
+omits. Both are cheap evidence that the transcript is close and wrong in exactly the place a reader
+notices: a name spelled the way it sounds (`Rukia` for `Lucia`), or a name missing from the line
+entirely.
+
+Only the ten-line prompt asks about these; the one-line prompt does not. The repair summary counts
+them as `asked_sent`, so a summary reading `targets: 144` with `asked_sent: 9` means nine of those
+lines were sent for a sound-alike or a missing name rather than for low confidence.
 
 ---
 
