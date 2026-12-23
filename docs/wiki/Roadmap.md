@@ -4,7 +4,7 @@ What is being worked on, what comes next, and what is only an idea. There are no
 order can change. The [plan](../PLAN.md) is the source of truth for current work and has the
 measurements and decisions behind it.
 
-Last checked on 2026-12-22, for v0.8.0.
+Last checked on 2026-12-22, for v0.9.0.
 
 ---
 
@@ -20,8 +20,8 @@ The aim is subtitles as good as official dub captions. Current scores and target
   [#517](https://github.com/SaxxyToo/DubTitlerr/issues/517),
   [#466](https://github.com/SaxxyToo/DubTitlerr/issues/466)). Names are the weakest score. Work covers
   names missing from a show's list and names the speech model mishears.
-- **Miss fewer words** ([#527](https://github.com/SaxxyToo/DubTitlerr/issues/527)). Test how the audio is
-  prepared before transcription.
+- **Miss fewer words** ([#527](https://github.com/SaxxyToo/DubTitlerr/issues/527)). Speech-to-text is now built in and
+  makes fewer mistakes. It still leaves out about 3 words in 100.
 - **Stop signs covering dialogue** ([#454](https://github.com/SaxxyToo/DubTitlerr/issues/454)) when the
   original typeset signs are merged.
 
@@ -61,7 +61,7 @@ Ideas without a commitment.
 ## Things to watch
 
 - **Hosted transcription.** `openai/whisper-1` shuts down on 2027-02-26, and it is the only hosted
-  model here that returns word timestamps. The default is a local whisper endpoint, so only installs
+  model here that returns word timestamps. The default is built in, so only installs
   that chose the hosted one are affected.
 - **Shared glossaries.** Pulling many at once adds names nobody here has checked. Each one waits for
   approval on the Glossary page like any other; run the names audit first.
