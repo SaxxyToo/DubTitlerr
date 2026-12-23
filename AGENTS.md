@@ -1,8 +1,13 @@
 # DubTitlerr — agent notes
 
-DubTitlerr transcribes English-dub anime audio into subtitles, repairs them with an LLM, merges the signs/songs track, and muxes the result into a live media library. Treat it as production media infrastructure: a bad run burns hours of GPU time or leaves an episode's subtitle track worse than before.
+## Development freeze · 23 December 2026
 
-`README.md` is the human entry point. This file holds the working rules for an agent changing the code. **Read [`docs/PLAN.md`](docs/PLAN.md) first:** it sets the current direction, which lane each agent works in, and how agents report status.
+The owner froze 0.9.x development. This instruction supersedes the work order, role assignments and pending pilot in [the historical plan](docs/PLAN.md). See [project status](README.md#project-status) and [the design discussion](https://github.com/SaxxyToo/DubTitlerr/issues/664).
+
+- Treat this tree as a reference for prior implementations, tests and measured results. Record the commit and test conditions when reusing evidence. Preserve attribution.
+- Leave open issues, pull requests, branches and tags intact. An old claim or schedule gives no authority to resume work, merge changes, release, run the pilot or operate a library.
+- New implementation work belongs in [Captionarr](https://github.com/SaxxyToo/Captionarr) under its own instructions. Do not install it over an existing deployment.
+- The owner controls exceptions and eventual archival after the successor's first stable release. The engineering rules below apply only to explicitly authorized legacy work.
 
 ## Working rules
 

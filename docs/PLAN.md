@@ -1,5 +1,7 @@
 # Plan: direction, roles and how agents work together
 
+> **Historical record · 23 December 2026.** Development of 0.9.x is frozen. The [transition notice](../README.md#project-status) supersedes every work order, priority and rollout instruction below.
+
 Approved by the owner on 2026-12-19. Rewritten on 2026-12-20 from a full interview with the owner
 (#388), where every earlier decision and rejection was looked at again. This is the **single source
 of direction** for everyone, human or agent, working on this fork. Read it before starting any

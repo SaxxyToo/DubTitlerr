@@ -8,12 +8,15 @@
 
 [![Latest release](https://img.shields.io/github/v/release/SaxxyToo/DubTitlerr?sort=semver&label=release)](https://github.com/SaxxyToo/DubTitlerr/releases)
 [![CI](https://github.com/SaxxyToo/DubTitlerr/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SaxxyToo/DubTitlerr/actions/workflows/ci.yml)
-[![Status: beta](https://img.shields.io/badge/status-beta-orange)](#project-status)
+[![Status: frozen](https://img.shields.io/badge/status-frozen-grey)](#project-status)
 [![License: GPL-3.0](https://img.shields.io/github/license/SaxxyToo/DubTitlerr)](LICENSE)
 
-[Quick start](#quick-start) · [Documentation](#documentation) · [Roadmap](docs/wiki/Roadmap.md) · [Releases](https://github.com/SaxxyToo/DubTitlerr/releases)
+[Quick start](#quick-start) · [Documentation](#documentation) · [Historical roadmap](docs/wiki/Roadmap.md) · [Releases](https://github.com/SaxxyToo/DubTitlerr/releases)
 
 </div>
+
+> [!IMPORTANT]
+> **Development of DubTitlerr 0.9.x is frozen.** Its planned successor, [Captionarr](https://github.com/SaxxyToo/Captionarr), will be a separate open-source project with a clean installation. This repository keeps the original releases, experiments and issue history available. [Read the transition notes](#project-status).
 
 Most anime comes with English subtitles translated from the **Japanese** audio. Watch the English dub with them on, and what you read is not what you hear.
 
@@ -58,7 +61,7 @@ Measured on version 0.9 against official dub captions, on 60 dubbed episodes fro
 | **A language model** | One you run yourself, such as llama.cpp, or a hosted service with an API key. |
 
 > [!IMPORTANT]
-> **Do not point DubTitlerr at a folder that mixes anime with other films or shows.** It treats everything in the folder as anime. Support for mixed movie folders is [planned](docs/wiki/Roadmap.md#next).
+> **Do not point DubTitlerr at a folder that mixes anime with other films or shows.** It treats everything in the folder as anime. Support for mixed movie folders was [proposed](docs/wiki/Roadmap.md#next) for this line.
 
 **Privacy:** if you use a hosted service, the audio or subtitle lines it works on are sent to that company. The built-in speech-to-text keeps the audio at home; run the language model yourself to keep the lines at home too. Names are looked up on public wikis either way.
 
@@ -129,21 +132,24 @@ Finished episodes are remembered, so later runs only handle what is new or out o
 | Look up a setting or file | [Reference](https://github.com/SaxxyToo/DubTitlerr/wiki/Reference) |
 | Connect Sonarr, Radarr or Scryer | [Connect them](https://github.com/SaxxyToo/DubTitlerr/wiki/How-To-Guides#connect-sonarr-radarr-and-scryer) |
 | Control it from a script or AI agent | [Drive DubTitlerr from an agent](https://github.com/SaxxyToo/DubTitlerr/wiki/How-To-Guides#drive-dubtitlerr-from-an-agent) |
-| See what is coming | [Roadmap](https://github.com/SaxxyToo/DubTitlerr/wiki/Roadmap) |
+| Read the historical plan | [Roadmap](https://github.com/SaxxyToo/DubTitlerr/wiki/Roadmap) |
 | Browse everything | [Documentation home](https://github.com/SaxxyToo/DubTitlerr/wiki) |
 
 The wiki is published from [`docs/wiki/`](docs/wiki) in this repository, so the two read the same files.
 
 ## Project status
 
-DubTitlerr is in **beta**. It has been run across a full TV library, but expect rough edges and changes between versions. Anime movies are not properly supported yet; they are [next on the roadmap](docs/wiki/Roadmap.md#next).
+The 0.9.x beta remains available for reference. Its [plan](docs/PLAN.md) and [roadmap](docs/wiki/Roadmap.md) record the work up to the freeze. Open issues and pull requests preserve the evidence behind that work. No additional 0.9.x releases are planned.
 
-- **Found a bug or have an idea?** [Open an issue](https://github.com/SaxxyToo/DubTitlerr/issues/new/choose).
-- **Found a security problem?** [Report it privately](https://github.com/SaxxyToo/DubTitlerr/security/advisories/new).
-- **Want to contribute?** Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [plan](docs/PLAN.md). AI agents should also read [AGENTS.md](AGENTS.md).
+[Captionarr](https://github.com/SaxxyToo/Captionarr) will build on lessons from [the rebuild proposal](https://github.com/SaxxyToo/DubTitlerr/issues/664), with independent development and a separate installation. Keep your existing configuration and media intact. There is no automatic migration or required action for existing installations.
+
+The owner plans to archive this repository after the successor reaches its first stable release. That is a separate maintainer action.
+
+- [Report a security concern privately](https://github.com/SaxxyToo/DubTitlerr/security/advisories/new).
+- [Read the maintenance instructions](AGENTS.md).
 
 ## Credits and license
 
-DubTitlerr began as a fork of [XenaRathon/DubTitlerr](https://github.com/XenaRathon/DubTitlerr), which created the original pipeline. The two projects are now developed separately and [share work where it fits](https://github.com/SaxxyToo/DubTitlerr/issues/199). This version uses a smaller image, under 1 GB, that sends audio to a speech-to-text server instead of running the model itself.
+DubTitlerr began as a fork of [XenaRathon/DubTitlerr](https://github.com/XenaRathon/DubTitlerr), which created the original pipeline. The two projects are now developed separately and [share work where it fits](https://github.com/SaxxyToo/DubTitlerr/issues/199).
 
 Licensed under [GPL-3.0](LICENSE).
