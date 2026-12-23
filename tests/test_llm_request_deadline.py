@@ -2,7 +2,7 @@
 
 A server that accepts the connection and trickles one byte every few seconds never trips the
 read timeout, so the ollama/llamacpp branches of ``common.llm_chat`` (punctuation restoration,
-restoration._ask, the glossary stages) could hang a whole sweep on one sick local server.
+the glossary stages) could hang a whole sweep on one sick local server.
 repair_http has a wall-clock watchdog for exactly this; the transport in common did not.
 """
 

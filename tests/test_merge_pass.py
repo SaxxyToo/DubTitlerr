@@ -852,9 +852,7 @@ def test_presentation_repass_stamps_a_delivered_episode_once(tmp_path, monkeypat
         json.load(open(os.path.join(art, "toradora_s01e24_presentation.words.json"))),
     )
     artifact_store.put_json(stem, "done", {})
-    # Restoration is stubbed: this is the presentation stamp's test. With no reachable model a
-    # restoration pass is partial and unstamped, and its next pass may settle one more card.
-    # Before #429 the stem loop also restored this file (it read as work), which hid that.
+    # Restoration is stubbed: this is the presentation stamp's test.
     app = _stub_app(tmp_path)
     stage_stub.pass_through(app, "restoration")
     env = {"APP_DIR": str(app), "CALLLOG": str(tmp_path / "calls.log")}
@@ -887,12 +885,11 @@ def _restoration_stem(tmp_path, monkeypatch):
 
 def test_restoration_repass_runs_on_a_delivered_episode(tmp_path, monkeypatch):
     # [P31] The sweep is the in-app re-pass: no operator step, driven by the episode's
-    # own delivered bytes. A bogus backend proves the wiring without spending a model
-    # call; the stage must still run and must leave the episode unstamped for a retry.
+    # own delivered bytes. It needs no model (#650), so a bogus backend does not stop it.
     root, stem = _restoration_stem(tmp_path, monkeypatch)
     res = _run(tmp_path, root, extra_env={"RESTORE_BACKEND": "bogus"})
     assert "restoration: scanned=1" in res.stdout, res.stdout + res.stderr
-    assert not artifact_store.exists(stem, "restoration"), res.stdout
+    assert artifact_store.exists(stem, "restoration"), res.stdout
 
 
 def test_an_english_original_episode_goes_on_to_repair(tmp_path):

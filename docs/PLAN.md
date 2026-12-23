@@ -159,8 +159,9 @@ headline score under rule 3.
    raised word errors by about 1.5 points on whisper.cpp (#450). Open (#339): names whisper heard as another word or dropped,
    and names no glossary lists. The owner reviews each show's names through glossary approval.
 7. **Punctuation** (measure 3; #351). Done: the translation's text as context for the restore pass
-   gave no gain (sentence ends 92.7% against 92.6%), so nothing changed. Both punctuation calls
-   stay: the second, on finished cards, still removes about 1 sentence-end error per 100 (#512).
+   gave no gain (sentence ends 92.7% against 92.6%), so nothing changed. The second
+   model call, on finished cards, is gone (#650): it helped on whisper.cpp transcripts (#512), but not on
+   WhisperX ones.
 8. **Presentation and delivery** (measure 4). Done: lyrics and on-screen text at the top (#497,
    #501). Open: translation-track cue timing as a check on our card timing.
 9. **English originals. Published** through the same pipeline (#417) and scored as their own row.
@@ -271,4 +272,5 @@ come from the owner's plan interview on 2026-12-20 (#388) unless dated otherwise
 | 2026-12-22 | **Hold for reading:** a card over 20 characters a second stays up until it can be read, at most 0.8 s after its last word and never into the next card. *(Its sooner start was replaced by #650.)* Existing files get it when their text is next rebuilt; no re-pass of the library for it. |
 | 2026-12-23 | **Line breaks and start times follow the official dub captions (#650).** A card goes on two lines from 33 characters where it breaks well. Every line appears up to 0.1 s sooner, into free time only; this replaces the sooner start for very fast lines. On 60 episodes, starts within 0.25 s of the captions' went from 69.5% to 74.4%, and two-line cards from 31% to 46% (captions: 48%). Existing files get it when their text is next rebuilt. |
 | 2026-12-23 | **Subtitles are timed once, after repair (#650).** The first step (`reflow`) only decides which words share a card; `presentation` sets every start, end and line break. On 65 episodes 162 of 22,660 cards changed and no word did. An episode is no longer parked because its first draft could not be timed. |
+| 2026-12-23 | **Punctuation is restored by a model once, before the cards exist (#650).** The second model pass, over finished cards, is gone; its fixed rules (spacing, house style, a missing period or capital) stay. On 60 episodes, where the second pass left a different mark it matched the captions 30 times and the text without it 92 times. #512 had kept it, measured on whisper.cpp transcripts; WhisperX punctuates better. |
 | 2026-12-20 | **Carried forward:** the dub captions hold up as the answer key (#288); songs and signs stay as the release draws them and scorers read only our dialogue style (#299); fixtures are synthetic (#336); Jellyfin is the only player in the deployment; the owner merges. |
