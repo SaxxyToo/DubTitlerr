@@ -1185,8 +1185,8 @@ NON_DIALOGUE_STYLE = re.compile(
 )
 
 
-def _signs_plan(video, sub_langs):
-    """``(stream_indices, dedicated, text)`` for the signs/songs merge.
+def _signs_plan(video, sub_langs, skip=frozenset()):
+    """``(stream_indices, dedicated, text)`` for the signs/songs merge. Tracks in ``skip`` do not exist for it.
 
     Releases routinely ship the SAME signs typeset into several English tracks — a full
     dialogue track, a signs/songs track, sometimes a CC track (39 of this library's 79
@@ -1217,7 +1217,7 @@ def _signs_plan(video, sub_langs):
     Last, a picture-based (PGS) track that names itself as signs, read by picture_subs (#454).
     """
     langs = set(sub_langs) | {"zxx"}
-    tracks = _probe_sub_tracks(video, langs)
+    tracks = [t for t in _probe_sub_tracks(video, langs) if t[0] not in skip]
     in_scope = [(idx, title) for idx, title, lang in tracks if lang in sub_langs]
     named = [idx for idx, title in in_scope if SIGNS_TITLE.search(title or "")]
     if named:
@@ -1227,7 +1227,9 @@ def _signs_plan(video, sub_langs):
         return [zxx_named[0]], True, False
     if not tracks:
         text_named = [
-            idx for idx, title, _lang in _probe_sub_tracks(video, langs, TEXT_SUB_CODECS) if SIGNS_TITLE.search(title or "")
+            idx
+            for idx, title, _lang in _probe_sub_tracks(video, langs, TEXT_SUB_CODECS)
+            if idx not in skip and SIGNS_TITLE.search(title or "")
         ]
         if text_named:
             return [text_named[0]], True, True
@@ -1258,6 +1260,11 @@ def signs_track_dedicated(video, sub_langs) -> bool:
     (see dub_signs_merge.keep_event). A failed probe reads as False -- the stricter side.
     """
     return _signs_plan(video, sub_langs)[1]
+
+
+def signs_plan_without(video, sub_langs, skip):
+    """The whole plan with the tracks in ``skip`` left out: a track called "Signs" that turned out to be captions (#611)."""
+    return _signs_plan(video, sub_langs, skip)
 
 
 def signs_track_is_text(video, sub_langs) -> bool:

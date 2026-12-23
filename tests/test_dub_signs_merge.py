@@ -2326,3 +2326,52 @@ def test_song_lines_are_judged_without_untitled_dub_captions(monkeypatch):
     monkeypatch.setattr(reftracks, "references", lambda video, sample_text=None, **k: asked.append(sample_text) or [])
     dsm._reference_dialogue_ms("v.mkv", [pysubs2.SSAEvent(text="{\\i1}We went"), pysubs2.SSAEvent(text="home.")])
     assert asked == ["We went home."], "the dub's words are what tells its captions from a translation (#479)"
+
+
+# --- a track called "Signs" that holds the dub's captions (#611) --------------------------
+
+_WORDS = [
+    f"{a}{b}"
+    for a in ("ba", "ke", "li", "mo", "ru", "ta", "vi", "zo")
+    for b in ("dan", "fel", "gor", "hin", "jup", "lom", "nar", "pes")
+]
+
+
+def _lines(n, step):
+    return [" ".join(_WORDS[(i * step + k * 5) % len(_WORDS)] for k in range(6)) for i in range(n)]
+
+
+def _named_signs_build(tmp_path, monkeypatch, named_lines, dub_lines):
+    """Stream 5 calls itself signs; stream 3 is the release's dialogue track with one placed sign."""
+    srt = tmp_path / "ep.eng.dubtitles.srt.work"
+    dub = pysubs2.SSAFile()
+    dub.events = [pysubs2.SSAEvent(start=i * 3000, end=i * 3000 + 2000, text=t) for i, t in enumerate(dub_lines)]
+    dub.save(str(srt), format_="srt")
+    named, dialogue = pysubs2.SSAFile(), pysubs2.SSAFile()
+    named.events = [pysubs2.SSAEvent(start=i * 3000, end=i * 3000 + 2000, text=t) for i, t in enumerate(named_lines)]
+    dialogue.append(pysubs2.SSAEvent(start=1000, end=2000, text="Plain fansub dialogue."))
+    dialogue.append(pysubs2.SSAEvent(start=5000, end=6000, text=r"{\pos(100,100)}a sign"))
+    monkeypatch.setattr(
+        common, "_probe_sub_tracks", lambda video, langs, codecs=None: [(3, "English", "eng"), (5, "English Signs/Songs", "eng")]
+    )
+    monkeypatch.setattr(dsm, "extract", lambda video, idx, out: (named if idx == 5 else dialogue).save(out) or True)
+    out = str(tmp_path / "out.ass")
+    status, signs, _dub = dsm.build("fake.mkv", str(srt), out)
+    assert status == "ok"
+    return signs, [e.plaintext for e in pysubs2.load(out, format_="ass").events if e.style != "Dubtitles"]
+
+
+def test_a_signs_track_that_says_what_the_dub_says_is_not_shown(tmp_path, monkeypatch):
+    dub = _lines(60, 7)
+    assert _named_signs_build(tmp_path, monkeypatch, dub, dub) == (1, ["a sign"])
+
+
+def test_a_long_signs_track_with_its_own_text_is_kept_whole(tmp_path, monkeypatch):
+    signs, _texts = _named_signs_build(tmp_path, monkeypatch, [f"notice {i} on wall {i * 7}" for i in range(60)], _lines(60, 7))
+    assert signs == 60
+
+
+def test_a_short_signs_track_is_never_judged_by_its_words(tmp_path, monkeypatch):
+    dub = _lines(60, 7)
+    signs, _texts = _named_signs_build(tmp_path, monkeypatch, dub[:20], dub)
+    assert signs == 20
