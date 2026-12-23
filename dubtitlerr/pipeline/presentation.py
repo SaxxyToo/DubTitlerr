@@ -124,6 +124,15 @@ MIN_VISIBLE = 0.05
 # minimum the scoreboard measures) plus room for delivered times being rounded to 0.01 s.
 # reflow.MIN_DUR (0.83) is just under 20 frames, so it cannot be reused here.
 MIN_CARD = 0.85
+# A card that asks for more than this many characters a second stays up longer, into free time only
+# (see _time_cards). 20 is the Netflix limit for adult programmes. Aiming for MAX_CPS (17) instead held
+# 4,490 cards, not 947, on the 65 pilot episodes, moved more ends away from the captions, and left as
+# many cards over 20.
+READ_CPS = 20.0
+READ_HOLD = 0.8  # ...and at most this long after the last word, so it does not hang
+# If that is not enough it also appears this much sooner, into free time only. More would show a
+# line noticeably before it is said.
+READ_LEAD = 0.10
 MERGE_PAUSE = reflow.GAP_MAX  # 0.5 s -- never join cards across a real pause
 MAX_UNIT_SPAN = 21.0  # a "sentence" longer than this is several utterances
 ORPHAN_WORDS = 2  # a 1-2 word card that does not end a sentence is a fragment
@@ -690,6 +699,12 @@ def _time_cards(cards: list[dict], audio_duration: float | None) -> tuple[list[d
     so it takes what ``MAX_START_DELAY`` allows, and the full ``MIN_CARD`` only when even that
     does not fit (``zero_shown``).
 
+    Then a card over ``READ_CPS`` is held until it can be read, up to ``READ_HOLD`` after its
+    last word and ``MIN_GAP`` before the next start (``fast_held``). If it is still too fast it also starts
+    up to ``READ_LEAD`` sooner, never into the card before it (``fast_led``): the one place a
+    start moves earlier. A card with speech right before and behind it stays fast, because
+    the words come that fast.
+
     Last, every gap under ``reflow.CHAIN_GAP`` (12 frames) is closed to ``MIN_GAP`` by
     holding the earlier card, the Netflix rule the scoreboard measures (#283). A
     measured pause is closed too: the official dub captions close or span most of them,
@@ -705,6 +720,8 @@ def _time_cards(cards: list[dict], audio_duration: float | None) -> tuple[list[d
         "short_unfixable": 0,
         "zero_shown": 0,
         "gaps_chained": 0,
+        "fast_held": 0,
+        "fast_led": 0,
     }
     n = len(cards)
     for c in cards:
@@ -774,6 +791,25 @@ def _time_cards(cards: list[dict], audio_duration: float | None) -> tuple[list[d
             break
     for c, a, b in zip(cards, st, en):
         c["start"], c["end"] = a, b
+    for i, c in enumerate(cards):
+        # The extra 0.01 s covers the rounding of delivered times, so the file is under the limit too.
+        want = c["start"] + len(flatten(c["text"])) / READ_CPS + 0.01
+        if want <= c["end"] + reflow.EPS:
+            continue
+        end = min(want, c["speech_end"] + READ_HOLD, c["start"] + MAX_DISPLAY)
+        if audio_duration is not None:
+            end = min(end, audio_duration)
+        if i + 1 < n:
+            end = min(end, cards[i + 1]["start"] - MIN_GAP)
+        if end > c["end"] + reflow.EPS:
+            c["end"] = end
+            stats["fast_held"] += 1
+        if want > c["end"] + reflow.EPS:
+            floor = cards[i - 1]["end"] + MIN_GAP if i else 0.0
+            start = max(c["start"] - min(want - c["end"], READ_LEAD), floor)
+            if start < c["start"] - reflow.EPS:
+                c["start"] = start
+                stats["fast_led"] += 1
     for i in range(n - 1):
         c, nxt = cards[i], cards[i + 1]
         gap = nxt["start"] - c["end"]
@@ -1017,6 +1053,8 @@ def restructure(
         "short_unfixable": 0,
         "zero_shown": 0,
         "gaps_chained": 0,
+        "fast_held": 0,
+        "fast_led": 0,
         "unmapped_cards": 0,
         "refused_units": 0,
         "stretched_segments": 0,
