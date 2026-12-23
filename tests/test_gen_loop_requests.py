@@ -40,7 +40,7 @@ def _setup_app(tmp_path):
     # design, and copying it here is what keeps that promise honest (a module-scope import of
     # pysubs2/common would break every one of these harnesses).
     shutil.copy(REPO / "dubtitlerr" / "core" / "notify.py", app / "dubtitlerr" / "core" / "notify.py")
-    (app / "dubtitlerr" / "glossary" / "mine_glossary.py").write_text("")
+    (app / "dubtitlerr" / "glossary" / "wiki_build.py").write_text("")
     return app
 
 

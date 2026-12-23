@@ -865,12 +865,16 @@ def run(gloss_path: str, show_dir: str) -> dict:
     except (OSError, ValueError) as e:
         return {"note": f"load-failed: {type(e).__name__}"}
     show = cfg.get("show") or os.path.basename(gloss_path)[:-5]
-    api = glossary_verify.resolve_wiki(show, cfg.get("wiki"))
+    from dubtitlerr.glossary import draft  # it imports this module
+
+    before = (draft.load(gloss_path) or (b"", {}))[1]
+    # a wiki found earlier is not looked for again; the one saved on the page comes first
+    api = glossary_verify.resolve_wiki(show, cfg.get("wiki") or before.get("wiki"))
     pages = cached_pages(api, show) if api else {}
     if api and not pages:
         return {"show": show, "wiki": api, "note": "no wiki lists"}
-    if not api and wiki_discover.unsettled(show):
-        return {"show": show, "wiki": None, "note": "the search for its wiki did not end"}
+    if not api and before.get("entries") and wiki_discover.unsettled(show):
+        return {"show": show, "wiki": None, "note": "the search for its wiki did not end"}  # keep what is there
     if api:
         pages = earlier_pages(api, pages, cfg)
     transcripts: list = []
@@ -894,15 +898,13 @@ def run(gloss_path: str, show_dir: str) -> dict:
     doubt = wiki_doubt(entries, show, api) if api else {}
     if doubt:
         log(f"wiki build: {show}: most names in the subtitles are not on {api}; better: {doubt['better_wiki'] or 'none found'}")
-    from dubtitlerr.glossary import draft  # it imports this module
-
     with glossary_lock.locked(gloss_path, "wiki-build") as got:  # a person may be deciding on the page right now
         if not got:
             return {"show": show, "wiki": api, "note": "glossary busy"}
         made = {"version": DRAFT_VERSION, "show": show, "wiki": api, "episodes": len(eps), **doubt}
         made |= {"heard_only": True} if heard_only else {}
         made["entries"] = entries
-        draft.save(gloss_path, {**made, **draft.carried(gloss_path)})
+        draft.save(gloss_path, draft.rebuilt(gloss_path, made))
     counts = collections.Counter(e["kind"] for e in entries)
     heard = sum(len(e.get("misheard_as", [])) for e in entries)
     return {"show": show, "wiki": api, "pages": len(pages), "episodes": len(eps), **counts, "misheard": heard, **doubt}

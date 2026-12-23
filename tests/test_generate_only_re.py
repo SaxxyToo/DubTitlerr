@@ -159,19 +159,16 @@ def test_generate_only_re_digimon_names_with_brackets_and_spaces(tmp_path, monke
     assert "GENERATE_ONLY_RE: kept 1 of 3 files" in out
 
 
-def test_an_unapproved_glossary_holds_every_episode(tmp_path, monkeypatch, capsys):
-    """#450: generate touches nothing until the show's glossary is approved."""
-    from dubtitlerr.glossary import approval
-
+def test_nothing_waits_for_a_glossary_to_be_approved(tmp_path, monkeypatch, capsys):
+    """#645: an episode is made with what the glossary knows now; a show is never held for a person."""
     _create_episodes(tmp_path, 3)
     monkeypatch.setattr(sys, "argv", ["generate.py", "--root", str(tmp_path)])
     monkeypatch.setattr(generate, "load_glossary", lambda: None)
     monkeypatch.setattr(generate, "build_lastrun", lambda *a, **k: {})
     monkeypatch.setattr(generate, "stamp_valid", lambda stamp, v: False)  # every episode needs work
-    monkeypatch.setattr(approval, "held", lambda path: "the glossary awaits approval on the review page")
+    monkeypatch.setattr(generate.common, "stop_requested", lambda: True)  # far enough: the work was found
 
     generate.main()
 
     out = capsys.readouterr().out
-    assert "held: 3 episode(s) wait because the glossary awaits approval" in out
-    assert "nothing to transcribe" in out
+    assert "todo=3" in out and "held" not in out and "nothing to transcribe" not in out

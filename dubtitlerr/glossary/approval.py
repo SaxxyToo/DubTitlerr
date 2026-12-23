@@ -4,7 +4,7 @@ Nothing learned automatically changes a glossary: acquire, verify and the miner 
 ``awaiting-approval`` flags (``proposals``). The review page lists them with every entry's source; **Approve** accepts the
 proposals still pending, through glossary_acquire.record_decision (the same function as a single
 accept), and records ``approval: {state, at, by}`` in the file. Until a show is approved its
-episodes are held: generate transcribes nothing for it (``held``).
+page says so. Nothing is held for it since #645.
 
 Approval is per show and survives later proposals: a name learned after approval waits in the
 queue as before, and the approved glossary keeps working meanwhile. Approving covers every entry
@@ -12,29 +12,20 @@ the file holds: no automatic step removes or replaces one of its fixes afterward
 
 CLI, for gen_loop.sh (stdlib + the glossary package only):
 
-    python3 -m dubtitlerr.glossary.approval count <glossary.json>
-        prints the number of pending proposals (0 when the file is missing)
     python3 -m dubtitlerr.glossary.approval ensure <glossary.json>
-        writes an empty glossary when the show has none, so there is something to approve
-    python3 -m dubtitlerr.glossary.approval notify <glossary.json> <count before>
-        sends ``review.pending`` when the prep steps added proposals
-    python3 -m dubtitlerr.glossary.approval waiting <glossary dir>
-        sends one ``review.pending`` naming the shows that wait for a first approval; each show once
+        writes an empty glossary when the show has none: it holds the show's settings and what a person accepts
 """
 
 from __future__ import annotations
 
 import argparse
-import datetime
-import json
 import os
 import sys
 
-from dubtitlerr.glossary import draft, glossary
+from dubtitlerr.glossary import glossary
 
 APPROVED = "approved"
 WITHDRAWN = "withdrawn"
-AWAITING = "awaiting"  # the owner has been told once that this show waits
 
 # Where an entry came from, as the page labels it. Checked in this order.
 SOURCE_PERSON = "person"
@@ -127,37 +118,6 @@ def withdraw(cfg: dict, by: str, at: str) -> dict:
     return new
 
 
-def held(path: str) -> str:
-    """Why generate must not process this show now, or "" when it may.
-
-    A missing or unreadable glossary is held too: there is nothing a person has approved, so the
-    episodes would be transcribed against nothing checked. gen_loop gives such a show an empty
-    glossary first (``ensure``), so it can be approved."""
-    if not path or not os.path.exists(path):
-        return "no glossary file yet, so nothing has been approved"
-    if draft.load(path):
-        return ""  # it works without approval (#645): only the risky parts wait for a person
-    try:
-        with open(path, encoding="utf-8") as f:
-            cfg = json.load(f)
-    except (OSError, ValueError):
-        return "the glossary could not be read"
-    if not isinstance(cfg, dict) or not is_approved(cfg):
-        return "the glossary awaits approval on the review page"
-    return ""
-
-
-def _count(path: str) -> int:
-    if not path or not os.path.exists(path):
-        return 0
-    try:
-        with open(path, encoding="utf-8") as f:
-            cfg = json.load(f)
-    except (OSError, ValueError):
-        return 0
-    return len(proposals(cfg)) if isinstance(cfg, dict) else 0
-
-
 def is_starter(cfg: dict) -> bool:
     """An empty glossary nobody has approved: what ``ensure`` writes, before anything was found or decided."""
     return not is_approved(cfg) and not any(cfg.get(k) for k in ("names", "phrases", "hard_fixes", "flagged", "known"))
@@ -177,77 +137,13 @@ def ensure(path: str) -> bool:
     return True
 
 
-def announce_waiting(directory: str) -> list:
-    """The shows newly waiting for a first approval; tells the owner about all of them in one notice.
-    Each file then carries ``approval: {state: awaiting}``, so a show is announced once."""
-    from dubtitlerr.core import notify
-    from dubtitlerr.glossary import glossary_acquire, glossary_lock
-    from dubtitlerr.glossary.review_policy import SIDECAR
-
-    told = []
-    try:
-        names = sorted(os.listdir(directory))
-    except OSError:
-        return told
-    for name in names:
-        path = os.path.join(directory, name)
-        if not name.endswith(".json") or SIDECAR.search(name) or not os.path.isfile(path):
-            continue
-        with glossary_lock.locked(path, "approval") as ok:
-            if not ok:
-                continue  # busy: the next sweep announces it
-            try:
-                with open(path, encoding="utf-8") as f:
-                    cfg = json.load(f)
-                if not isinstance(cfg, dict) or isinstance(cfg.get("approval"), dict) or draft.load(path):
-                    continue
-                at = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
-                glossary_acquire._write_json(path, {**cfg, "approval": {"state": AWAITING, "at": at, "by": "system"}})
-            except (OSError, ValueError):
-                continue
-        told.append(name[:-5])
-    if told:
-        more = f" and {len(told) - 5} more" if len(told) > 5 else ""
-        notify.emit(
-            "review.pending",
-            f"{len(told)} show(s) wait for glossary approval; nothing new is transcribed for them until then: "
-            + ", ".join(told[:5])
-            + more,
-            counts={"shows_awaiting_approval": len(told)},
-            loop="generate",
-            detail={"shows": told, "kind": "glossary-approval"},
-        )
-    return told
-
-
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Glossary approval helpers for the loops.")
-    ap.add_argument("action", choices=("count", "ensure", "notify", "waiting"))
-    ap.add_argument("glossary", help="<glossary.json>, or the glossary directory for `waiting`")
-    ap.add_argument("before", nargs="?", type=int, default=0)
+    ap = argparse.ArgumentParser(description="Give a show an empty glossary file when it has none.")
+    ap.add_argument("action", choices=("ensure",))
+    ap.add_argument("glossary", help="<glossary.json>")
     a = ap.parse_args(argv)
-    if a.action == "ensure":
-        if ensure(a.glossary):
-            print(f"approval: {os.path.basename(a.glossary)[:-5]} had no glossary; an empty one now waits for approval")
-        return 0
-    if a.action == "waiting":
-        announce_waiting(a.glossary)
-        return 0
-    n = _count(a.glossary)
-    if a.action == "count":
-        print(n)
-        return 0
-    if n > a.before:
-        from dubtitlerr.core import notify
-
-        show = os.path.splitext(os.path.basename(a.glossary))[0]
-        notify.emit(
-            "review.pending",
-            f"{show}: {n - a.before} new glossary name(s) to approve ({n} waiting)",
-            counts={"glossary_proposals": n, "new": n - a.before},
-            loop="generate",
-            detail={"show": show, "kind": "glossary-approval"},
-        )
+    if ensure(a.glossary):
+        print(f"glossary: {os.path.basename(a.glossary)[:-5]} had no file; it has an empty one now")
     return 0
 
 

@@ -58,7 +58,21 @@ def save(gloss_path: str, data: dict) -> bytes:
 def carried(gloss_path: str) -> dict:
     """What a rebuild must keep from the draft on disk."""
     found = load(gloss_path)
-    return {k: found[1][k] for k in ("decisions",) if found[1].get(k)} if found else {}
+    return {k: found[1][k] for k in ("decisions", "added") if found[1].get(k)} if found else {}
+
+
+def rebuilt(gloss_path: str, made: dict) -> dict:
+    """The newly made draft with what a person did to the one on disk: every answer, and every name they added."""
+    kept = carried(gloss_path)
+    have = {name_key(e["name"]): e["kind"] for e in made["entries"]}
+    data = {**made, **kept}
+    for e in kept.get("added", []):
+        key = name_key(e["name"])
+        if key not in have:
+            data["entries"] = [*data["entries"], e]
+        elif have[key] == UNDECIDED and key not in data.get("decisions", {}):
+            data = decide(data, [key], True)  # the subtitles use it by now, and a person said it is a name
+    return data
 
 
 def known_keys(data: dict) -> set:
@@ -79,6 +93,15 @@ def decide(data: dict, keys: list[str], keep: bool | None) -> dict:
         else:
             decisions[key] = KEEP if keep else DROP
     return {**data, "decisions": decisions}
+
+
+def add(data: dict, name: str, kind: str) -> dict:
+    """The draft with a name a person typed in. A name it has already is only kept, not listed twice."""
+    key = name_key(name)
+    if key not in {name_key(e["name"]) for e in data["entries"]}:
+        data = {**data, "added": [*data.get("added", []), {"name": name, "kind": kind, "used": 0, "episodes": 0}]}
+        return {**data, "entries": [*data["entries"], data["added"][-1]]}
+    return decide(data, [key], True)
 
 
 def view(data: dict, person: dict | None = None) -> dict:

@@ -18,5 +18,6 @@ test('mishearings lists the most frequent first, and usage reads as words', () =
   const entries = [{ name: 'A', misheard_as: [row('B', 1), row('A', 1)] }, { name: 'C' }, { name: 'D', misheard_as: [row('Z', 5)] }];
   assert.deepEqual(mishearings(entries).map((m) => m.heard), ['Z', 'A', 'B']);
   assert.equal(usage({ used: 1, episodes: 1 }), 'once in 1 episode');
+  assert.equal(usage({ used: 0, episodes: 0 }), 'not said so far');
   assert.equal(usage({ used: 1204, episodes: 26 }), '1,204 times in 26 episodes');
 });

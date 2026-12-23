@@ -43,6 +43,8 @@
   let saving = $state(false);
   let errorMsg = $state('');
   let query = $state('');
+  let newName = $state('');
+  let newKind = $state('character');
 
   const matches = (...texts: (string | undefined)[]) =>
     !query.trim() || texts.some((t) => t && fold(t).includes(fold(query.trim())));
@@ -97,6 +99,13 @@
   }
 
   const decide = (keys: string[], keep: boolean | null) => void send({ decide: keys, keep });
+  async function addName(event: SubmitEvent) {
+    event.preventDefault();
+    const name = newName.trim();
+    if (!name) return;
+    await send({ add: name, kind: newKind });
+    if (!errorMsg) newName = '';
+  }
   const open_ = (keys: string[]) => keys.filter((k) => !draft?.decisions[k]);
 
   onMount(() => void load());
@@ -161,6 +170,17 @@
         Go back and use Find wikis to change it. The next sweep then builds this again.
       </p>
     {/if}
+
+    <form class="add" onsubmit={addName}>
+      <input bind:value={newName} aria-label="Name to add" placeholder="Add a name…" autocomplete="off" />
+      <select bind:value={newKind} aria-label="What it is">
+        <option value="character">Character</option>
+        <option value="place">Place</option>
+        <option value="group">Group</option>
+        <option value="term">Term</option>
+      </select>
+      <button class="secondary" type="submit" disabled={saving || !newName.trim()}>Add</button>
+    </form>
 
     <label class="search-field"
       ><input bind:value={query} placeholder="Filter…" aria-label="Filter the new glossary" /></label
@@ -248,6 +268,16 @@
 {/if}
 
 <style>
+  .add {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0 0 1rem;
+  }
+  .add input {
+    flex: 1 1 14rem;
+    min-width: 0;
+  }
   .draft {
     max-width: 56rem;
   }

@@ -287,16 +287,6 @@ def test_cli_exits_2_on_an_unreadable_glossary(tmp_path, monkeypatch):
     assert run_cli(monkeypatch, [str(tmp_path / "missing.json")]) == 2
 
 
-def test_the_nightly_sweep_runs_the_audit():
-    """Part B is wired into the sweep, not just available: prep_show audits each show right after VERIFY."""
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    text = open(os.path.join(root, "gen_loop.sh"), encoding="utf-8").read()
-    assert "#### GLOSSARY AUDIT" in text
-    assert "dubtitlerr.glossary.glossary_audit" in text
-    assert 'glossary_audit "$_ps_gloss" </dev/null' in text, "the sweep reports; only a person removes an entry (#450)"
-    assert text.index("#### VERIFY") < text.index("#### GLOSSARY AUDIT")
-
-
 # ---- acting mode (P24): the sweep removes what the audit reported -------------
 
 

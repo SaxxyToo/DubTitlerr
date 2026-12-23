@@ -169,15 +169,13 @@ episode instead.
 
 In the log you will see, in order:
 
-1. **Mining** — proper nouns pulled out of the episode's existing subtitle track, building
-   `~/dubtitlerr/glossaries/Show Name (Year).json`.
-2. **Verification** — those names checked against the show's Fandom wiki.
-   The show's new glossary is then built from the wiki's own lists. It is used at once; the **Glossary**
-   page asks you only about words nobody could identify and suspected mishearings.
-3. **Transcription** — Whisper on the English dub audio. This is the slow part.
-4. **Repair** — the low-confidence and name-suspect lines sent to your model, each anchored on
+1. **Glossary** — the names of characters, places and terms, from the show's wiki and the episode's own
+   subtitles. It is used at once; the **Glossary** page asks you only about words nobody could identify and
+   suspected mishearings.
+2. **Transcription** — Whisper on the English dub audio. This is the slow part.
+3. **Repair** — the low-confidence and name-suspect lines sent to your model, each anchored on
    one native subtitle track where the episode has one.
-5. **Signs, check and mux** — song lyrics and translated on-screen text go at the top as plain
+4. **Signs, check and mux** — song lyrics and translated on-screen text go at the top as plain
    text. The subtitle is then checked and
    written into the MKV as a default track named _Dubtitles_.
 

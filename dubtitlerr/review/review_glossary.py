@@ -29,6 +29,7 @@ import unicodedata
 from dubtitlerr.core import decisions, unanchored
 from dubtitlerr.core.common import MODE_KEEP, atomic_write_bytes, log
 from dubtitlerr.glossary import approval, draft, glossary_acquire, glossary_lock, glossary_verify, wiki_discover
+from dubtitlerr.glossary.wiki_build import KINDS
 
 EDITABLE = ("names", "phrases", "hard_fixes")
 OPS = ("add", "update", "delete")
@@ -284,22 +285,30 @@ def read_draft(show):
 
 
 def _draft_change(body):
-    """(keys, keep) of a valid request; raise _Refused otherwise."""
+    """(change, what to log) of a valid request, where ``change(data)`` is the draft after it; raise _Refused otherwise."""
     if len(json.dumps(body, ensure_ascii=False).encode("utf-8", "surrogatepass")) > MAX_BODY:
         raise _Refused(413, "body too large")
+    if ("decide" in body) == ("add" in body):
+        raise _Refused(400, "send either decide or add")
+    if "add" in body:
+        name, kind = _text(body["add"], "phrases" if " " in str(body["add"]).strip() else "names", "add"), body.get("kind")
+        if kind not in KINDS:
+            raise _Refused(400, "kind must be " + ", ".join(KINDS))
+        return lambda data: draft.add(data, name, kind), f"add={json.dumps(name, ensure_ascii=False)} kind={kind}"
     keys, keep = body.get("decide"), body.get("keep", "missing")
     if not isinstance(keys, list) or not keys or not all(isinstance(k, str) for k in keys):
         raise _Refused(400, "decide must be a list of names")
     if not (keep is None or isinstance(keep, bool)):
         raise _Refused(400, "keep must be true, false or null")
-    return keys, keep
+    what = f"keep={json.dumps(keep)} count={len(keys)} names={json.dumps(keys[:20], ensure_ascii=False)}"
+    return lambda data: draft.decide(data, keys, keep), what
 
 
 def write_draft(body, operator):
     """(status, payload) for POST /api/glossary/draft: ``decide`` (a list of keys) with ``keep`` true, false or
-    null. The pipeline uses the answer from the next run on."""
+    null, or ``add`` (a name) with its ``kind``. The pipeline uses it from the next run on."""
     try:
-        keys, keep = _draft_change(body)
+        change, what = _draft_change(body)
         show = _check_show(body.get("show"))
         path = _path(show)
         with glossary_lock.locked(path, "webui") as got:
@@ -312,7 +321,7 @@ def write_draft(body, operator):
             if draft.version(raw) != body.get("expected_version"):
                 return 409, {"error": "version conflict", "version": draft.version(raw)}
             try:
-                data = draft.decide(data, keys, keep)
+                data = change(data)
             except KeyError:
                 raise _Refused(409, "this entry is no longer in the draft") from None
             try:
@@ -322,7 +331,6 @@ def write_draft(body, operator):
     except _Refused as r:
         return r.reply
     at = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
-    what = f"keep={json.dumps(keep)} count={len(keys)} names={json.dumps(keys[:20], ensure_ascii=False)}"
     log(f"glossary draft: at={at} operator={operator} show={json.dumps(show)} {what}")
     return 200, {"ok": True, **_draft_payload(show, raw, data)}
 

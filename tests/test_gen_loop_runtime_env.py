@@ -52,7 +52,7 @@ def _setup_app(tmp_path, include_exporter=True):
             ("core", "notify.py"),  # the notification kinds/events, stdlib-only by design
         ):
             shutil.copy(REPO / "dubtitlerr" / pkg / module, app / "dubtitlerr" / pkg / module)
-    (app / "dubtitlerr" / "glossary" / "mine_glossary.py").write_text("")
+    (app / "dubtitlerr" / "glossary" / "wiki_build.py").write_text("")
     return app
 
 
@@ -61,7 +61,7 @@ def _setup_app(tmp_path, include_exporter=True):
 
 def _prep_env(tmp_path, order_text, stubs):
     """An app dir with logging stubs for every stage, a glossary for Frieren, and an env ready for gen_loop.sh.
-    `stubs` maps a stage ("mine", "acquire", "verify", "generate") to extra python run after the stage logs itself."""
+    `stubs` maps a stage ("glossary", "generate") to extra python run after the stage logs itself."""
     app = _setup_app(tmp_path)
     log_file = tmp_path / "stages.log"
     header = f"import os, sys, pathlib\nLOG = r'{log_file}'\n"
@@ -69,18 +69,8 @@ def _prep_env(tmp_path, order_text, stubs):
     def stub(stage, show_expr, extra=""):
         return header + f"open(LOG, 'a').write('{stage} ' + {show_expr} + '\\n')\n" + extra
 
-    (app / "dubtitlerr" / "glossary" / "mine_glossary.py").write_text(
-        stub("mine", "os.path.basename(sys.argv[1])", stubs.get("mine", ""))
-    )
-    (app / "dubtitlerr" / "glossary" / "glossary_acquire.py").write_text(
-        stub(
-            "acquire",
-            "os.path.basename(sys.argv[1])[:-5] + (' apply' if '--apply' in sys.argv else ' dry')",
-            stubs.get("acquire", ""),
-        )
-    )
-    (app / "dubtitlerr" / "glossary" / "glossary_verify.py").write_text(
-        stub("verify", "os.path.basename(sys.argv[1])[:-5]", stubs.get("verify", ""))
+    (app / "dubtitlerr" / "glossary" / "wiki_build.py").write_text(
+        stub("glossary", "os.path.basename(sys.argv[1])[:-5]", stubs.get("glossary", ""))
     )
     (app / "dubtitlerr" / "pipeline" / "generate.py").write_text(
         REPORT_OK + stub("generate", "os.environ['SHOW_NAME']", stubs.get("generate", ""))
@@ -123,24 +113,24 @@ def _run_gen_loop(env):
     return proc
 
 
-def test_a_run_request_runs_mine_acquire_verify_then_generate(tmp_path):
+def test_a_run_request_builds_the_glossary_then_generates(tmp_path):
     touch_stop = "pathlib.Path(os.environ['STOP_FLAG']).touch()\n"
     stop_on_show1 = f"if os.environ['SHOW_NAME'] == 'Show1':\n    {touch_stop}"
     env, log_file, requests_dir = _prep_env(tmp_path, "Show1\n", {"generate": stop_on_show1})
     req = _write_request(requests_dir)
     _run_gen_loop(env)
     stages = log_file.read_text().splitlines()
-    # The request's own pass comes first and is the full sweep recipe (acquire applies by default); then the sweep runs Show1.
-    assert stages[:4] == ["mine Frieren", "acquire Frieren apply", "verify Frieren", "generate Frieren"]
+    # The request's own pass comes first and is the full sweep recipe; then the sweep runs Show1.
+    assert stages[:2] == ["glossary Frieren", "generate Frieren"]
     assert json.loads((req.parent / "done" / req.name).read_text())["status"] == "done"
 
 
 def test_a_soft_stop_during_a_requests_prep_requeues_it_without_generating(tmp_path):
-    touch_stop = "if os.path.basename(sys.argv[1]) == 'Frieren':\n    pathlib.Path(os.environ['STOP_FLAG']).touch()\n"
-    env, log_file, requests_dir = _prep_env(tmp_path, "Show1\n", {"mine": touch_stop})
+    touch_stop = "if os.path.basename(sys.argv[1]) == 'Frieren.json':\n    pathlib.Path(os.environ['STOP_FLAG']).touch()\n"
+    env, log_file, requests_dir = _prep_env(tmp_path, "Show1\n", {"glossary": touch_stop})
     req = _write_request(requests_dir)
     _run_gen_loop(env)
-    assert log_file.read_text().splitlines() == ["mine Frieren"]
+    assert log_file.read_text().splitlines() == ["glossary Frieren"]
     assert json.loads(req.read_text())["status"] == "pending", "a stop mid-prep hands the request back, never leaves it running"
 
 
@@ -162,11 +152,8 @@ elif show == 'Show2':
     _run_gen_loop(env)
     stages = log_file.read_text().splitlines()
     assert stages[stages.index("generate Show1") + 1 :] == [
-        "mine Frieren",
-        "acquire Frieren apply",
-        "verify Frieren",
+        "glossary Frieren",
         "generate Frieren",
-        "mine Show2",
         "generate Show2",
     ]
 
@@ -428,13 +415,7 @@ def test_a_removed_setting_still_stored_on_an_install_is_ignored(tmp_path):
     env, log_file, _ = _prep_env(tmp_path, "Frieren\n", {"generate": "pathlib.Path(os.environ['STOP_FLAG']).touch()"})
     _store(Path(env["CONFIG_DIR"]), {"ACQUIRE_APPLY": False})
     _run_gen_loop(env)
-    assert "acquire Frieren apply" in log_file.read_text()  # #505: acquire always applies
-
-
-def test_a_saved_acquire_apply_true_applies_and_an_empty_store_means_apply(tmp_path):
-    env, log_file, _ = _prep_env(tmp_path, "Frieren\n", {"generate": "pathlib.Path(os.environ['STOP_FLAG']).touch()"})
-    _run_gen_loop(env)
-    assert "acquire Frieren apply" in log_file.read_text()
+    assert "generate Frieren" in log_file.read_text()
 
 
 def test_the_sweep_exits_zero_on_a_soft_stop_with_stored_settings(tmp_path):
@@ -541,17 +522,3 @@ def test_a_verify_connection_and_its_key_reach_the_next_show_but_the_repair_endp
     )
     assert seen["REPAIR_MODEL"] == "m", "the repair model alone reaches it, as REPAIR_MODEL always did"
     assert "sk-gen-key" not in (config / "effective.env").read_text()
-
-
-def test_mine_gets_the_requests_scope_and_the_sweep_gets_none(tmp_path):
-    # A one-season request mined 38 episodes to serve 28 (2026-11-18): MINE never saw the
-    # request's episode filter. The sweep has no filter and must stay unscoped.
-    touch_stop = "pathlib.Path(os.environ['STOP_FLAG']).touch()\n"
-    record_scope = "open(LOG, 'a').write('scope ' + os.environ.get('GENERATE_ONLY_RE', '') + '\\n')\n"
-    stop_on_show1 = f"if os.environ['SHOW_NAME'] == 'Show1':\n    {touch_stop}"
-    env, log_file, requests_dir = _prep_env(tmp_path, "Show1\n", {"mine": record_scope, "generate": stop_on_show1})
-    _write_request(requests_dir)
-    _run_gen_loop(env)
-    lines = log_file.read_text().splitlines()
-    scopes = [ln for ln in lines if ln.startswith("scope")]
-    assert scopes == ["scope E01", "scope "], lines  # the request's filter, then the sweep's none

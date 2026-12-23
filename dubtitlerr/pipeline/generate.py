@@ -71,7 +71,7 @@ from dubtitlerr.core.common import (
     stamp_valid,
     ts_srt,
 )
-from dubtitlerr.glossary import anilist_titles, approval, glossary
+from dubtitlerr.glossary import anilist_titles, glossary
 from dubtitlerr.pipeline import (
     boilerplate,
     budget,
@@ -1875,12 +1875,6 @@ def main():
         f"transcribe={len(transcribe_todo)} text={len(text_todo)} "
         f"transcribe_stale={census['transcribe_stale']} text_stale={census['text_stale']}"
     )
-    hold = approval.held(os.environ.get("GLOSSARY_FILE", ""))
-    if todo and hold:
-        # #450: a show is transcribed only once a person approved its
-        # glossary. Nothing is touched; the episodes stay stale and are picked up after approval.
-        log(f"held: {len(todo)} episode(s) wait because {hold}")
-        todo, transcribe_todo, text_todo = [], [], []
     if not todo:
         log("nothing to transcribe (all done) — skipping model load")
         empty_report = scope_report(files, since, statuses)

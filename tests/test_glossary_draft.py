@@ -6,7 +6,7 @@ import os
 import pytest
 
 from dubtitlerr.core import decisions
-from dubtitlerr.glossary import approval, draft, glossary_lock, wiki_build
+from dubtitlerr.glossary import draft, glossary_lock, wiki_build
 from dubtitlerr.review import review_auth, review_glossary
 from dubtitlerr.review import review_server as rs
 
@@ -84,6 +84,11 @@ def test_a_rebuild_keeps_every_answer(gloss, monkeypatch):
         ({"decide": ["korrin"]}, 400),
         ({"decide": ["korrin"], "keep": "yes"}, 400),
         ({"approve": True}, 400),
+        ({"add": "Vessa", "kind": "hero"}, 400),
+        ({"add": "Vessa"}, 400),
+        ({"add": "  ", "kind": "place"}, 400),
+        ({"add": 7, "kind": "place"}, 400),
+        ({"add": "Vessa", "kind": "place", "decide": ["korrin"], "keep": True}, 400),
         ({"decide": ["nobody"], "keep": True}, 409),
         ({"decide": ["korrin"], "keep": True, "expected_version": "old"}, 409),
         ({"decide": ["korrin"], "keep": True, "show": "../x"}, 400),
@@ -144,12 +149,6 @@ def test_without_a_new_glossary_the_old_file_is_read(gloss):
     assert in_use(gloss)["names"] == ["Old"]
 
 
-def test_a_show_with_a_new_glossary_is_not_held_and_one_with_neither_is(gloss):
-    assert approval.held(gloss) == ""
-    os.remove(wiki_build.draft_path(gloss))
-    assert "awaits approval" in approval.held(gloss)
-
-
 def test_the_prompt_stays_so_no_episode_is_transcribed_again(gloss):
     from dubtitlerr.glossary import glossary
 
@@ -193,16 +192,42 @@ def test_a_protected_word_is_left_alone_and_attracts_nothing():
     assert glossary.correct("Elrichh", glossary.load_dict({"names": [], "protected": ["Elrich"]})) == ("Elrichh", 0)
 
 
-def test_the_gate_the_fixer_and_the_hold_read_the_new_glossary(gloss, monkeypatch):
+def test_the_gate_and_the_fixer_read_the_new_glossary(gloss, monkeypatch):
     from dubtitlerr.pipeline import gate_fix, publish_gate
 
     open(gloss, "w").write(json.dumps({"show": SHOW, "hard_fixes": {"wrongly": "Guess"}}))
     monkeypatch.setattr(publish_gate, "glossary_for", lambda *_a: gloss)
     before = gate_fix._glossary_fingerprint("x")
-    assert publish_gate.glossary_mishears(gloss) == [] and approval.held(gloss) == ""  # the old file's guess is not read
+    assert publish_gate.glossary_mishears(gloss) == []  # the old file's guess is not read
     post(decide=["koren > korrin"], keep=True)
-    assert {m.lower() for m in publish_gate.glossary_mishears(gloss)} == {"koren"} and approval.held(gloss) == ""
+    assert {m.lower() for m in publish_gate.glossary_mishears(gloss)} == {"koren"}
     assert gate_fix._glossary_fingerprint("x") != before
     assert review_glossary.approval_states([SHOW]) == {SHOW: "approved"}
     fixed, _ = gate_fix.correct_cues([(0.0, 1.0, "Koren, Übbel?")], in_use(gloss))
     assert fixed == [(0.0, 1.0, "Korrin, Übbel?")]
+
+
+def test_a_name_added_by_hand_is_used_and_survives_a_rebuild(gloss):
+    out = post(role="user", add=" Vessa Tarn ", kind="character")[1]
+    assert out["entries"][-1] == {"name": "Vessa Tarn", "kind": "character", "used": 0, "episodes": 0}
+    post(add="Tolly", kind="place")
+    assert in_use(gloss)["names"] == ["Korrin", "Tolly"] and in_use(gloss)["phrases"] == ["Vessa Tarn"]
+    made = {"show": SHOW, "wiki": "https://x/api.php", "episodes": 3, "entries": [ENTRIES[0], {**ENTRIES[1], "name": "Tolly"}]}
+    draft.save(gloss, draft.rebuilt(gloss, made))
+    assert in_use(gloss)["names"] == ["Korrin", "Tolly"], "the subtitles use it now, and a person said it is a name"
+    assert in_use(gloss)["phrases"] == ["Vessa Tarn"]
+    post(decide=["vessa tarn"], keep=False)
+    assert in_use(gloss)["phrases"] == []
+
+
+def test_adding_a_name_it_asks_about_answers_the_question(gloss):
+    out = post(add="Übbel", kind="character")[1]
+    assert len(out["entries"]) == len(ENTRIES) and out["decisions"] == {"ubbel": "keep"}
+
+
+def test_the_wiki_found_for_the_show_is_known_to_every_step(gloss):
+    from dubtitlerr.glossary import glossary
+
+    assert glossary.load(gloss)["wiki"] == "https://x/api.php"
+    open(gloss, "w").write(json.dumps({"show": SHOW, "wiki": "https://mine/api.php"}))
+    assert glossary.load(gloss)["wiki"] == "https://mine/api.php", "the one saved on the page comes first"

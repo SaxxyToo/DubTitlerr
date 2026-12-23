@@ -21,12 +21,6 @@ from dubtitlerr.pipeline import budget, generate
 from dubtitlerr.pipeline import generate_config as gc
 
 
-@pytest.fixture(autouse=True)
-def approved_glossary(monkeypatch):
-    """These runs have no glossary file; the approval hold (#450) has its own tests."""
-    monkeypatch.setattr(generate.approval, "held", lambda path: "")
-
-
 def _wav(path, seconds=60):
     with open(path, "wb") as fh:
         with wave.open(fh, "wb") as w:
