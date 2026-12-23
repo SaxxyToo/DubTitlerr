@@ -451,10 +451,10 @@
       </section>
     {/if}
     {#if category === 'general' && retired.length}
-      <section class="settings-section" aria-label="Retired environment variables">
-        <h2>Retired environment variables</h2>
+      <section class="settings-section" aria-label="Settings that were removed">
+        <h2>Settings that were removed</h2>
         <p class="page-sub">
-          These are still set on the container but nothing reads them any more: {retired.join(', ')}.
+          You still have these set, but nothing reads them any more: {retired.join(', ')}.
         </p>
       </section>
     {/if}

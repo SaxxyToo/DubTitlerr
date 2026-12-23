@@ -1201,7 +1201,6 @@ Every wiki fetch is https-only. A redirect to another scheme is refused before t
 | `DUR_TOL`                 | `2`                      | Seconds of duration mismatch tolerated                                                            |
 | `DUB_SUFFIX`              | (retired)                | Retired by #429: the signs merge reads the working `.eng.dubtitles.srt.work`                     |
 | `MUX_KEEP_ALL_SUBS` | `0` | Keep every embedded subtitle track when muxing. Off applies `KEEP_LANGS`, which can drop a mislabeled English track |
-| `SIGNS_MERGE` | `0` | `1` merges the release's signs and songs exactly as typeset (a track called signs that holds the dub captions is left out), in the fansub's font and without signs two tracks both carry. Off, its English lyrics and translated on-screen text show at the top as plain text |
 | `REVIEW_GATE_SHOWS`       | _(empty)_                | Shows whose episodes wait for review before muxing                                                |
 | `REVIEW_GATE_STALE_DAYS`  | `7`                      | A hold older than this is reported loudly and **stays held**. It buys a log line, never a release |
 | `MEDIA_UID` / `MEDIA_GID` | `99` / `100` (Unraid)    | Ownership set on written files. Editable in Settings > General; requires a restart |

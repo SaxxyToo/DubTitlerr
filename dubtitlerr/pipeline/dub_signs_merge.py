@@ -1,46 +1,26 @@
 #!/usr/bin/env python3
-"""ASSEMBLE stage of the gold dubtitle builder.
+"""ASSEMBLE stage: add the release's lyrics and on-screen text to the dub dialogue, as plain text.
 
-Take the Whisper dub-dialogue sidecar (``<stem>.eng.dubtitles.srt.work``, produced by
-generate.py) and merge it with the **signs, songs and credits** from the video's
-own embedded English subtitle tracks into ONE ``.ass`` — so a single subtitle
-track shows English-dub dialogue at the bottom *and* the positioned signs / song
-karaoke / staff credits, all at once.
+Takes the working dialogue ``<stem>.eng.dubtitles.srt.work`` (from generate.py, repaired since) and reads
+the video's own English subtitle tracks. The release's English song lyrics and translated signs, titles and
+info cards go at the top of the screen; whisper's own lines inside a song are dropped. No fonts, positions or
+effects are taken over. The full typeset merge that did that was off by default from #425 and removed in #614.
 
-The classification is per-EVENT (by ASS style + positioning), not per-stream title:
-many releases (e.g. One Pace) ship one *full* track mixing dialogue+signs+songs
-plus a credits track, with no stream literally titled "Signs and Songs".
+Which event of a track is a sign or a lyric is decided per event (its style and its tags), because many
+releases ship one track that mixes dialogue, signs and songs: see keep_event() and _dialogue_track_sign().
 
-  KEEP  : events with \\k (song karaoke) or \\pos/\\move (positioned sign), and
-          styles matching sign/song/caption/title/credit/translation/lyric/romaji
-          (including a song's Kanji/Japanese/English siblings under an
-          "Opening-"/"ED<N>-" style prefix, whatever language each one is in)
-  DROP  : dialogue styles (main/flashback/thought/secondary/monologue/narration),
-          player-support "warning" notices, and — inside a detected song span only
-          — the whisper-transcribed dub cards, in favour of the fansub's own
-          lyrics/translation kept above (see _song_spans; a dub re-sung in English
-          would previously have replaced them, but nothing does on a Japanese OP)
+An episode with anything at the top becomes ``<stem>.eng.dubtitles.ass.work`` and its working ``.srt`` goes;
+any other keeps its ``.srt``. Publish swaps the result into place (#429).
 
-For every ``…eng.dubtitles.srt.work`` it:
-  1. finds the matching video,
-  2. extracts each English ASS subtitle stream, keeps only sign/song/credit events,
-  3. appends the dub dialogue under a clean bottom "Dubtitles" style,
-  4. writes ``…eng.dubtitles.ass.work`` and removes the redundant working ``.srt`` (publish swaps it into place, #429).
-
-Idempotent. Env: MERGE_ROOTS (colon list), MEDIA_UID/GID, SUB_LANGS
-(comma list of accepted subtitle languages, default eng,und).
-Requires ffmpeg/ffprobe + pysubs2.  Built with help of Claude (Anthropic).
+Idempotent. Env: MERGE_ROOTS (colon list), MEDIA_UID/GID, SUB_LANGS (accepted subtitle languages).
+Requires ffmpeg/ffprobe + pysubs2. Built with help of Claude (Anthropic).
 """
 
-import bisect
-import difflib
-import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
-from collections import Counter
 
 import pysubs2
 
@@ -58,282 +38,18 @@ from dubtitlerr.core.common import (
     find_video,
     log,
     out_for,
-    signs_plan_without,
     signs_sub_streams,
     signs_track_dedicated,
-    signs_track_is_text,
     write_stage,
 )
 from dubtitlerr.core.common import extract_sub as extract
-from dubtitlerr.pipeline import ass_resample, dialogue_style
-
-SAFE_FONTS = {
-    "Arial",
-    "Arial Black",
-    "Verdana",
-    "Tahoma",
-    "Trebuchet MS",
-    "Georgia",
-    "Times New Roman",
-    "Calibri",
-    "Segoe UI",
-    "Open Sans",
-    "Roboto",
-}
-SAFE_FONTS_LOWER = {f.lower() for f in SAFE_FONTS}
-
-
-def safe_style_font(style_name, styles):
-    """True when a sign's style names a font the client has without the release's own fonts (#422).
-
-    The sidecar .ass carries no fonts. A sign typeset in the release's own face renders in a
-    fallback face, and a per-syllable OP/ED karaoke (one positioned event per syllable -- 11,900 events in
-    one file) comes out overlapping. Only safe-font styles are kept (or, with embed_style_font,
-    a style whose font the video carries as an attachment); a style with no definition or no
-    font name falls back to the player's default and is kept.
-    """
-    sty = styles.get(style_name) if styles else None
-    if sty is None:
-        return True
-    font = (getattr(sty, "fontname", "") or "").strip().lstrip("@")
-    return not font or font.lower() in SAFE_FONTS_LOWER
-
-
-_UU_ALPHABET = "".join(chr(33 + i) for i in range(64))
-
-
-def uuencode_font(data, width=80):
-    """One ``[Fonts]`` payload: three bytes per four characters, each ``chr(33 + value)`` --
-    the encoding libass decodes (``(c - 33) & 63``), wrapped at ``width`` (#422)."""
-    out = []
-    for i in range(0, len(data), 3):
-        chunk = data[i : i + 3]
-        value = int.from_bytes(chunk + b"\0" * (3 - len(chunk)), "big")
-        chars = (
-            _UU_ALPHABET[(value >> 18) & 63],
-            _UU_ALPHABET[(value >> 12) & 63],
-            _UU_ALPHABET[(value >> 6) & 63],
-            _UU_ALPHABET[value & 63],
-        )
-        out.append("".join(chars[: len(chunk) + 1]))
-    text = "".join(out)
-    return [text[i : i + width] for i in range(0, len(text), width)]
-
-
-def attachment_filenames(video):
-    """The video's attachment file names in stream order (ffmpeg's ``-dump_attachment:t:N``
-    index) -- the order ``resolve_dialogue_font`` does not need but the dump does."""
-    try:
-        r = subprocess.run(
-            [
-                "ffprobe",
-                "-v",
-                "error",
-                "-select_streams",
-                "t",
-                "-show_entries",
-                "stream=index:stream_tags=filename",
-                "-of",
-                "json",
-                video,
-            ],
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-            timeout=30,
-        )
-        if r.returncode == 0:
-            return [((s.get("tags") or {}).get("filename") or "") for s in json.loads(r.stdout).get("streams", [])]
-    except (OSError, ValueError, subprocess.SubprocessError):
-        pass
-    return []
-
-
-def extract_attachment(video, ordinal):
-    """The bytes of the ordinal-th attachment of the video, or None (#422)."""
-    with tempfile.TemporaryDirectory() as td:
-        out = os.path.join(td, "attachment.bin")
-        try:
-            subprocess.run(
-                [
-                    "ffmpeg",
-                    "-v",
-                    "error",
-                    "-y",
-                    f"-dump_attachment:t:{ordinal}",
-                    out,
-                    "-i",
-                    video,
-                    "-t",
-                    "0",
-                    "-f",
-                    "null",
-                    "-",
-                ],
-                capture_output=True,
-                stdin=subprocess.DEVNULL,
-                timeout=60,
-            )
-            with open(out, "rb") as f:
-                return f.read() or None
-        except (OSError, subprocess.SubprocessError):
-            return None
-
-
-def embed_style_font(style_name, styles, video, attachments, cache):
-    """True when a non-safe sign font can be carried in the sidecar's ``[Fonts]`` section (#422).
-
-    The release's own font is looked up among the video's attachments (normalised name, as the
-    dialogue font is), its bytes are uuencoded into ``cache``; False when the video does not
-    carry it (the event is then dropped, as in #430).
-    """
-    sty = styles.get(style_name) if styles else None
-    font = ((getattr(sty, "fontname", "") or "").strip().lstrip("@")) if sty is not None else ""
-    key = font.lower()
-    if key in cache:
-        return cache[key] is not None
-    norm = _normalize_font_token(font)
-    data = None
-    name = None
-    if norm:
-        for i, att in enumerate(attachments):
-            if norm in _normalize_font_token(att):
-                data = extract_attachment(video, i)
-                name = att
-                if data:
-                    break
-    cache[key] = (name, uuencode_font(data)) if data else None
-    return cache[key] is not None
-
+from dubtitlerr.pipeline import dialogue_style
 
 # Arial is the client-safe default: fontconfig aliases it to the metric-compatible
 # Liberation Sans on Linux, and Windows/macOS/Android all carry a compatible grotesque.
 # Trebuchet MS has no metric-compatible substitute outside Windows, so a client without
 # it reflows the line at a different width.
 DEFAULT_DUB_FONT = dialogue_style.DEFAULT_FONT
-
-_STYLE_WORDS = {
-    "regular",
-    "bold",
-    "italic",
-    "oblique",
-    "medium",
-    "light",
-    "semibold",
-    "demibold",
-    "black",
-    "heavy",
-    "thin",
-}
-
-
-def _normalize_font_token(s):
-    if not s:
-        return ""
-    s = s.lstrip("@")
-    s = re.sub(r"\.(?:ttf|otf|ttc|woff2?|eot)$", "", s, flags=re.I)
-    s = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", s)
-    s = s.lower()
-    s = re.sub(r"[^\w]+|_", " ", s)
-    words = [w for w in s.split() if w not in _STYLE_WORDS]
-    return "".join(words)
-
-
-def list_attachment_filenames(video):
-    """List attachment filenames carried by the video file via mkvmerge or ffprobe."""
-    try:
-        r = subprocess.run(
-            ["mkvmerge", "-J", video],
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-            timeout=30,
-        )
-        if r.returncode == 0:
-            data = json.loads(r.stdout)
-            atts = [att.get("file_name", "") for att in data.get("attachments", []) if att.get("file_name")]
-            if atts:
-                return atts
-    except Exception:  # noqa: BLE001, S110
-        # No usable attachment list from mkvmerge: fall through to the ffprobe probe below.
-        pass
-    try:
-        r = subprocess.run(
-            [
-                "ffprobe",
-                "-v",
-                "error",
-                "-show_entries",
-                "stream=index:stream_tags=filename",
-                "-select_streams",
-                "t",
-                "-of",
-                "json",
-                video,
-            ],
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-            timeout=30,
-        )
-        if r.returncode == 0:
-            streams = json.loads(r.stdout).get("streams", [])
-            return [(st.get("tags") or {}).get("filename", "") for st in streams if (st.get("tags") or {}).get("filename")]
-    except Exception:  # noqa: BLE001, S110
-        # Probe failed or carried no filenames: the caller treats that as 'no attachments'.
-        pass
-    return []
-
-
-def _track_dialogue_font(track):
-    dialogue_events = [
-        ev
-        for ev in track["src_events"]
-        if not keep_event(ev) and not ev.is_comment and ev.plaintext.strip() and not STRONG_DROP_STYLE.search(ev.style or "")
-    ]
-    if not dialogue_events:
-        return None
-    counts = Counter(ev.style for ev in dialogue_events if ev.style and ev.style in track["subs"].styles)
-    if not counts:
-        return None
-    top_style = counts.most_common(1)[0][0]
-    raw_font = track["subs"].styles[top_style].fontname or ""
-    clean_font = raw_font.lstrip("@").strip()
-    return clean_font if clean_font else None
-
-
-def resolve_dialogue_font(video, loaded_tracks, primary_track):
-    candidate_font = None
-    if primary_track:
-        candidate_font = _track_dialogue_font(primary_track)
-    if not candidate_font:
-        for t in loaded_tracks:
-            if t is not primary_track:
-                candidate_font = _track_dialogue_font(t)
-                if candidate_font:
-                    break
-
-    if not candidate_font:
-        return DEFAULT_DUB_FONT
-
-    attachments = list_attachment_filenames(video)
-    norm_font = _normalize_font_token(candidate_font)
-    font_attached = False
-    if norm_font:
-        for att in attachments:
-            norm_att = _normalize_font_token(att)
-            if norm_att and (norm_font in norm_att):
-                font_attached = True
-                break
-
-    if font_attached:
-        return candidate_font
-
-    if candidate_font.lower() in SAFE_FONTS_LOWER:
-        return candidate_font
-
-    log(f"  font '{candidate_font}' not attached and not in safe set — falling back to {DEFAULT_DUB_FONT}")
-    return DEFAULT_DUB_FONT
 
 
 ROOTS = os.environ.get("MERGE_ROOTS", "/data/media/anime-tv").split(":")
@@ -345,8 +61,6 @@ SUB_LANGS = set(os.environ.get("SUB_LANGS", "eng,en,und,").split(","))
 DRAWING_TAG = re.compile(r"\\p[1-9]")
 CLIP_TAG = re.compile(r"\\i?clip\(")
 ANIMATED = re.compile(r"\\t\(|\\fade?\(|\\move\(")
-# Any explicit placement in a line from a plain-text signs track (#414); a line without one is lifted to the top.
-PLACED = re.compile(r"\\(?:pos|move)\(|\\an?\d")
 # KARAOKE and POSITIONED are common's: is_dialogue_event() applies the same two tests when it
 # picks repair references, and two copies of one regex had already drifted into carrying the
 # same typo.
@@ -500,40 +214,6 @@ def _reference_dialogue_ms(video, cards):
         return []
 
 
-def signs_merge_enabled():
-    """SIGNS_MERGE (default off, #425): merge the release's signs and songs into the dub .ass.
-
-    Off, every episode ships as the dialogue-only .srt, the path a signs-free episode already
-    takes. The 0.7.2 pilot measured more harm than help: karaoke tracks of 8-14k events
-    (6-14 MB sidecars) and plain-style lines stacked under the dub line."""
-    val = os.environ.get("SIGNS_MERGE", "0").strip().lower()
-    return val not in {"0", "no", "false", "off", ""}
-
-
-def _song_family(style):
-    """ "op" or "ed" for a song-family style (SONG_FAMILY_STYLE), else None. Used by the
-    cross-track dedup so an opening's line never deduplicates against an ending's."""
-    m = SONG_FAMILY_STYLE.search(style or "")
-    if not m:
-        return None
-    return "op" if m.group(1).lower() in ("op", "opening") else "ed"
-
-
-def _is_cjk_or_hangul(text):
-    for ch in text:
-        cp = ord(ch)
-        if (
-            0x3040 <= cp <= 0x309F
-            or 0x30A0 <= cp <= 0x30FF
-            or 0x4E00 <= cp <= 0x9FFF
-            or 0x3400 <= cp <= 0x4DBF
-            or 0xAC00 <= cp <= 0xD7AF
-            or 0x1100 <= cp <= 0x11FF
-        ):
-            return True
-    return False
-
-
 def _is_latin(text):
     for ch in text:
         if "a" <= ch.lower() <= "z":
@@ -563,23 +243,6 @@ def _normalize_sign_plaintext(text):
 def _plain_words(text):
     t = re.sub(r"\{[^}]*\}", "", text or "")
     return re.findall(r"[^\W_]+", re.sub(r"\\[Nnh]", " ", t).lower())
-
-
-def _drawing_path(text):
-    """The m/l/b path of a \\p drawing, whitespace-normalised, for comparing drawings that carry no \\pos."""
-    return " ".join(re.sub(r"\{[^}]*\}", "", text or "").split())
-
-
-LONG_EVENT_MS = 10_000
-
-
-def _parse_playres(value, default):
-    """An ASS PlayRes header as a positive int; ``default`` for anything else. Real files write "1920.0" or pad it."""
-    try:
-        n = int(float(str(value).strip()))
-    except (TypeError, ValueError, OverflowError):
-        return default
-    return n if n > 0 else default
 
 
 def video_size(video):
@@ -621,116 +284,6 @@ def _get_pos(text):
     if m:
         return float(m.group(1)), float(m.group(2))
     return None
-
-
-# debt: cross-track dedup matches by time overlap and normalized text/type without comparing
-# spatial coordinates (\pos(x, y) / clip rects). If two distinct identical signs appear at the
-# same time in different positions (e.g. two simultaneous character nametags reading "Staff"),
-# or two concurrent independent vector drawings share a time window, the secondary track's
-# event will be dropped as a duplicate of the primary's. Distinguishing co-occurring identical
-# signs/drawings requires coordinate-space bounding-box comparison (deferred to V3 coordinate
-# transform work).
-def _events_match(p, s, play_res=None):
-    dur_p = max(0, p.end - p.start)
-    dur_s = max(0, s.end - s.start)
-    min_dur = min(dur_p, dur_s)
-    if min_dur <= 0:
-        if p.start != s.start:
-            return False
-    else:
-        overlap = max(0, min(p.end, s.end) - max(p.start, s.start))
-        if overlap < 0.5 * min_dur:
-            return False
-
-    fam_p = _song_family(p.style)
-    fam_s = _song_family(s.style)
-    is_song_p = bool(KARAOKE.search(p.text)) or (fam_p is not None)
-    is_song_s = bool(KARAOKE.search(s.text)) or (fam_s is not None)
-    if is_song_p or is_song_s:
-        if not (is_song_p and is_song_s):
-            return False
-        if fam_p and fam_s and fam_p != fam_s:
-            return False
-        hint_p = _song_lang_hint(p.style)
-        hint_s = _song_lang_hint(s.style)
-        if hint_p and hint_s and hint_p != hint_s:
-            return False
-        norm_p = _normalize_sign_plaintext(p.text)
-        norm_s = _normalize_sign_plaintext(s.text)
-        if not norm_p and not norm_s:
-            return True
-        if not norm_p or not norm_s:
-            return False
-        cjk_p = _is_cjk_or_hangul(norm_p)
-        cjk_s = _is_cjk_or_hangul(norm_s)
-        lat_p = _is_latin(norm_p)
-        lat_s = _is_latin(norm_s)
-        if (cjk_p and lat_s) or (lat_p and cjk_s):
-            return False
-        if difflib.SequenceMatcher(None, norm_p, norm_s).ratio() < 0.85:
-            return False
-        # One whole word swapped in a repeated chorus line scores ~0.93 as a string: same word count, a
-        # word that is not merely a misspelling of its counterpart means a different line.
-        words_p, words_s = _plain_words(p.text), _plain_words(s.text)
-        if len(words_p) == len(words_s) >= 2:
-            return all(difflib.SequenceMatcher(None, a, b).ratio() >= 0.5 for a, b in zip(words_p, words_s))
-        return True
-
-    draw_p = bool(DRAWING_TAG.search(p.text or ""))
-    draw_s = bool(DRAWING_TAG.search(s.text or ""))
-    if draw_p or draw_s:
-        if not (draw_p and draw_s):
-            return False
-        pos_p = _get_pos(p.text)
-        pos_s = _get_pos(s.text)
-        if pos_p and pos_s:
-            pw, ph = play_res if play_res else (1280, 720)
-            dx = abs(pos_p[0] - pos_s[0])
-            dy = abs(pos_p[1] - pos_s[1])
-            return (dx <= 0.10 * pw) and (dy <= 0.10 * ph)
-        if not pos_p and not pos_s:
-            return _drawing_path(p.text) == _drawing_path(s.text)
-        return True
-
-    norm_p = _normalize_sign_plaintext(p.text)
-    norm_s = _normalize_sign_plaintext(s.text)
-    return norm_p == norm_s
-
-
-MERGE_MAX_CHARS = 84  # two 42-character lines: the biggest a merged card may be
-MERGE_GAP_S = 0.9  # beyond this the two source lines are separate utterances; source
-# tracks routinely leave 0.6-0.9 s between lines of ONE sentence ("I" / "did.",
-# "Thank" / "you for" / "saving me!"), so 0.5 s left the sentence fragmented
-_SENT_END = (".", "!", "?", "\u2026")
-
-
-def _merge_short_source_lines(cards):
-    """Join a source track's own line breaks back into balanced cards.
-
-    A source subtitle breaks a sentence across lines ('Some' / 'kind of object that
-    amplifies alchemical reactions tenfold'). Shipped line-by-line that reads as
-    fragmentation -- FMAB 456 one-word cards, Monster 341, Apothecary 463 after the
-    v0.5.0 text re-derive. A line merges into the previous one when it continues the
-    sentence (the previous does not end a sentence and neither line carries a turn
-    marker), the gap between them is a within-sentence gap, and the joined text fits
-    two 42-character lines. Where the merged card wraps is the line-break rules' call.
-    """
-    out = []
-    for ev in cards:
-        text = (ev.text or "").strip()
-        if out and text:
-            prev = out[-1]
-            ptext = (prev.text or "").rstrip()
-            gap = (ev.start - prev.end) / 1000.0
-            continues = not ptext.endswith(_SENT_END) and not ptext.endswith(("-", "\u2013", "\u2014"))
-            same_speaker = not text.startswith("- ")
-            joined = ptext + " " + text
-            if continues and same_speaker and 0 <= gap <= MERGE_GAP_S and len(joined.replace("\\N", " ")) <= MERGE_MAX_CHARS:
-                prev.text = joined
-                prev.end = max(prev.end, ev.end)
-                continue
-        out.append(ev)
-    return out
 
 
 def _song_card_keep(cards, song_spans, spoken):
@@ -1018,30 +571,6 @@ def _add_signs(shown, extra):
     return sorted(out)
 
 
-def _signs_source(video, skip=frozenset()):
-    """``(stream indices, dedicated, text)``: the tracks to read signs from, leaving out those in ``skip``."""
-    if skip:
-        return signs_plan_without(video, SUB_LANGS, skip)
-    dedicated = signs_track_dedicated(video, SUB_LANGS)
-    return signs_sub_streams(video, SUB_LANGS), dedicated, dedicated and signs_track_is_text(video, SUB_LANGS)
-
-
-def _is_captions(events, cards):
-    """True when a track that calls itself signs holds what the dub says (#611).
-
-    One Demon Slayer release ships the full dub captions as "English Signs/Songs". Measured on 57 such
-    tracks of the 65 pilot episodes: that one shares 75% of its word pairs with the dub over 559 lines;
-    no other with 100 or more word pairs passes 7%. Same cut-off as every other dub-caption check."""
-    from dubtitlerr.core import reftracks
-
-    lines = [ev for ev in events if not ev.is_comment and ev.plaintext.strip()]
-    if len(lines) < reftracks.MIN_DIALOGUE_LINES:
-        return False
-    heard = " ".join(c.plaintext for c in cards)
-    share = reftracks.overlap_score([reftracks.Event(ev.start / 1000, ev.end / 1000, ev.plaintext) for ev in lines], heard)
-    return share is not None and share >= reftracks.OVERLAP_MIN
-
-
 def _release_tracks(video, cards):
     """The kept events of each track the signs merge would read (dub-titled ones are skipped)."""
     tracks, spoken = [], _spoken_words(cards)
@@ -1071,10 +600,10 @@ def _fullest(options):
 
 
 def apply_songs_and_signs(video, srt, out_ass):
-    """Songs and on-screen text with SIGNS_MERGE off (#479). ``(dropped cards, lyrics, signs)``.
+    """Songs and on-screen text (#479). ``(dropped cards, lyrics, signs)``.
 
     Whisper's lines inside a song go. The release's plain English lyrics and its translated
-    on-screen text show at the top, without the typesetting that made the full merge a problem
+    on-screen text show at the top, without the typesetting, which was more trouble than help
     (#425: 8,000-14,000 events an episode). Cards are only dropped when the release has reference
     dialogue: without it, nothing tells a spoken line from a lyric.
 
@@ -1147,201 +676,6 @@ def _write_top_ass(video, cards, lyrics, signs, out_ass):
     _own(out_ass)
 
 
-def build(video, dub_srt, out_ass, skip=frozenset()):
-    loaded_tracks = []
-    resolutions = []
-    failed_streams = 0
-    embedded_fonts = {}  # lower font name -> (attachment name, [Fonts] lines) or None
-    attachments = None  # the video's attachment names, read once when a font needs embedding
-    # Decided once per episode, not per track: when no track names itself as the signs track,
-    # every track read here is a dialogue track carrying signs (see keep_event).
-    streams, named_signs_track, text_track = _signs_source(video, skip)
-    mixed_track = not named_signs_track
-    # One space for the whole episode (D5): every track is resampled into the video's own
-    # resolution as it is loaded, so signs from tracks that disagree land where their typesetter
-    # put them instead of 1.5x off, and the merged header can declare a real space.
-    target = video_size(video)
-    for idx in streams:
-        with tempfile.TemporaryDirectory() as td:
-            ex = os.path.join(td, "s.ass")
-            if not extract(video, idx, ex):
-                failed_streams += 1
-                continue
-            try:
-                subs = pysubs2.load(ex)
-            except Exception as e:  # noqa: BLE001
-                log("  load fail", idx, e)
-                failed_streams += 1
-                continue
-        if named_signs_track and _is_captions(subs.events, pysubs2.load(dub_srt)):
-            log(f"  subtitle track {idx} is called signs but holds the dub's captions: not used (#611)")
-            return build(video, dub_srt, out_ass, skip | {idx})
-        declared = (subs.info.get("PlayResX"), subs.info.get("PlayResY"))
-        resolutions.append(declared)
-        if target:
-            ass_resample.resample_subs(subs, target)
-        src_events = list(subs.events)
-        seen_intra = set()
-        kept_events = []
-        for ev in src_events:
-            if not keep_event(ev, mixed_track, named_signs_track):
-                continue
-            if not safe_style_font(ev.style, subs.styles):
-                if attachments is None:
-                    attachments = attachment_filenames(video)
-                if not embed_style_font(ev.style, subs.styles, video, attachments, embedded_fonts):
-                    continue  # #422: not a safe font, not attached -- the client cannot render the sign
-            key = (int(ev.start), int(ev.end), ev.style, ev.layer, ev.text)
-            if key in seen_intra:
-                continue
-            seen_intra.add(key)
-            if text_track and not PLACED.search(ev.text):
-                ev.text = "{\\an8}" + ev.text  # a plain-text sign has no position: keep it off the dialogue (#414)
-            kept_events.append(ev)
-        loaded_tracks.append(
-            {
-                "idx": idx,
-                "subs": subs,
-                "src_events": src_events,
-                "kept_events": kept_events,
-                "ws": subs.info.get("WrapStyle"),
-            }
-        )
-
-    if not loaded_tracks:
-        return ("extract-failed" if failed_streams else "no-signs"), 0, 0
-
-    if len(set(resolutions)) > 1:
-        if target:
-            log(f"  tracks declared different resolutions {sorted(set(resolutions))} — each resampled into {target}")
-        else:
-            log(
-                "WARNING: resolution mismatch between subtitle tracks, and the video's own size is "
-                "unknown — signs may be mispositioned"
-            )
-
-    primary_track = max(loaded_tracks, key=lambda t: len(t["kept_events"]))
-    base = primary_track["subs"]
-    base.events = []
-    base.info["ScaledBorderAndShadow"] = "yes"
-    base_ws = primary_track["ws"]
-    base.events.extend(primary_track["kept_events"])
-    kept = list(primary_track["kept_events"])
-
-    # Events longer than LONG_EVENT_MS are scanned for every secondary event; the rest are bisected
-    # with their OWN max duration, so one episode-long logo cannot widen every other event's window.
-    sorted_primary = sorted(primary_track["kept_events"], key=lambda e: e.start)
-    long_primary = [e for e in sorted_primary if e.end - e.start > LONG_EVENT_MS]
-    sorted_rest = [e for e in sorted_primary if e.end - e.start <= LONG_EVENT_MS]
-    primary_starts = [e.start for e in sorted_rest]
-    max_primary_dur = max((e.end - e.start for e in sorted_rest), default=0)
-    max_primary_dur = max(0, max_primary_dur)
-    play_w = _parse_playres(base.info.get("PlayResX"), 1280)
-    play_h = _parse_playres(base.info.get("PlayResY"), 720)
-    play_res = (play_w, play_h)
-
-    for track in loaded_tracks:
-        if track is primary_track:
-            continue
-        if track["ws"] != base_ws:
-            log(f"WrapStyle differs: base={base_ws} track={track['ws']} — using base")
-        dropped_count = 0
-        surviving_events = []
-        for ev in track["kept_events"]:
-            left_idx = bisect.bisect_left(primary_starts, ev.start - max_primary_dur)
-            right_idx = bisect.bisect_right(primary_starts, ev.end)
-            candidates = long_primary + sorted_rest[left_idx:right_idx]
-            if any(_events_match(p_ev, ev, play_res) for p_ev in candidates):
-                dropped_count += 1
-            else:
-                surviving_events.append(ev)
-        log(f"  cross-track dedup: dropped {dropped_count} duplicate event(s) from stream {track['idx']}")
-        base.events.extend(surviving_events)
-        kept.extend(surviving_events)
-        surviving_styles = {ev.style for ev in surviving_events if ev.style}
-        for sname in surviving_styles:
-            if sname in track["subs"].styles:
-                sty = track["subs"].styles[sname]
-                if sname in base.styles:
-                    existing = base.styles[sname]
-                    if existing.fontname != sty.fontname or existing.fontsize != sty.fontsize:
-                        log(f"  style conflict: '{sname}' — font/size differ, using first definition")
-                else:
-                    base.styles[sname] = sty
-    if not kept:
-        # A track loaded but held no sign: the ordinary signs-free episode, where a mixed JA+EN
-        # dialogue track carries only spoken lines and keep_event() rejects every one of them.
-        # Carrying on wrote an .ass holding nothing but the Dubtitles -- in sidecar mode an
-        # external .ass with nothing positioned in it, which forces a burn-in transcode on
-        # clients that would direct-play the .srt for free. Report no-signs so process_one
-        # drops the .part and keeps the dialogue-only .srt, as it does when no stream loads.
-        log("  no sign events kept — leaving the dialogue-only .srt")
-        return "no-signs", 0, 0
-    # bottom dub dialogue style
-    #
-    # PlayResY is NOT a font scalar: it is the coordinate space every value in the script is
-    # expressed in, including the \pos() of the signs kept above. The merged script inherits
-    # that space from `base` (pysubs2 carries `info` through untouched), so a source signs
-    # track that declares no PlayRes produced an output declaring none either, and renderers
-    # fall back to VSFilter's historical 384x288.
-    #
-    # The bug was not the fallback, it was sizing the dialogue against an invented 720 the
-    # file never declared: libass scaled the whole script by PlayResY/288 = 3.75x on a 1080p
-    # source. Measured on I Parry Everything S01E01, where a two-line card filled a third of
-    # the screen -- while One Pace, whose signs track DOES declare 1440x1080, rendered
-    # correctly from this same code. Declaring 384x288 explicitly makes the assumption and
-    # the output agree; it is the space the inherited events are already in, so no sign moves.
-    #
-    # D5 landed (2026-12-21, TEXT_VERSION 23): the transform is ass_resample, applied to every
-    # track as it loads, so the inherited coordinates are ALREADY in the video's space and the
-    # header says so. This fallback now covers only the case where ffprobe could not report a
-    # size: then nothing was resampled and the tracks are in whatever space they declared.
-    play_y = _parse_playres(base.info.get("PlayResY"), 0)
-    if not play_y:
-        base.info["PlayResX"], base.info["PlayResY"] = "384", "288"
-        play_y = 288
-    # The dialogue metrics live in dialogue_style so the merge and the in-place style
-    # pass share one definition (51 px at 1080p, MarginV 60 px: a 42-character Arial
-    # line fits BBC's 68% width budget). PlayRes units, so they scale with the canvas.
-    base.styles["Dubtitles"] = _dubtitles_style(play_y, resolve_dialogue_font(video, loaded_tracks, primary_track))
-    dub = pysubs2.load(dub_srt)
-    song_spans = _song_spans(kept)
-    added = dropped_song = spared_song = 0
-    cards = [ev for ev in dub if not ev.is_comment]
-    if any(_overlaps_any(ev.start, ev.end, song_spans) for ev in cards):
-        keep, in_song = _song_card_keep(cards, song_spans, _reference_dialogue_ms(video, cards))
-        spared_song = sum(1 for i, s_ in enumerate(in_song) if s_ and keep[i])
-        dropped_song = sum(1 for i, s_ in enumerate(in_song) if s_ and not keep[i])
-        cards = [ev for ev, k in zip(cards, keep) if k]
-    # Merge the source track's own line breaks AFTER the song filtering: the
-    # stretched-song-start rule above reads the original per-line cards (a spare
-    # 'Denken,' chained to 'the Imperial' must stay visible to it).
-    for ev in _merge_short_source_lines(cards):
-        ev.style = "Dubtitles"
-        base.events.append(ev)
-        added += 1
-    if dropped_song:
-        log(f"  song-span dropped {dropped_song} whisper dub card(s) (fansub translation kept instead)")
-    if spared_song:
-        log(f"  song-span kept {spared_song} dub card(s) the reference shows as dialogue over the song")
-    # Dubtitles dialogue on the floor (layer 0); every sign/song event bumped one
-    # layer up so it renders on top. Shift (not zero) keeps the relative z-order
-    # among multi-layer sign compositions.
-    for ev in base.events:
-        if ev.style == "Dubtitles":
-            ev.layer = 0
-        else:
-            ev.layer = ev.layer + 1
-    for value in embedded_fonts.values():
-        if value:
-            att_name, lines = value
-            base.fonts_opaque[att_name] = lines
-    base.sort()
-    base.save(out_ass, format_="ass")  # out_ass may be a ".part" path: no extension to infer from
-    ok = os.path.exists(out_ass) and os.path.getsize(out_ass) > 0
-    return ("ok" if ok else "save-fail"), len(kept), added
-
-
 def process_one(srt):
     stem = srt[: -len(SUFFIX)]
     out_ass = out_for(stem + names.WORK_ASS)
@@ -1349,76 +683,23 @@ def process_one(srt):
     if not video:
         write_stage(stem, "signs", "no-video")
         return "no-video"
-    # Build beside the target and install only on success: an .ass left behind by a failed
-    # build would be trusted by merge_pass.sh's "an .ass exists" check and preferred by mux,
-    # and a failed re-build must not destroy a good .ass from an earlier run either.
-    if not signs_merge_enabled():
-        # The freshly repaired .srt is this episode's product. An .ass from an earlier run
-        # with signs on would be preferred by mux and ship the older text, so it goes.
-        if os.path.exists(out_ass) and os.path.exists(srt):
-            try:
-                os.remove(out_ass)
-            except OSError as e:
-                log(f"could not remove the earlier {out_ass}: {e}")
-                write_stage(stem, "signs", "build-error", "stale-ass")
-                return "build-error"
+    # The freshly repaired .srt is this episode's product. An .ass from an earlier run would be
+    # preferred by mux and ship the older text, so it goes.
+    if os.path.exists(out_ass) and os.path.exists(srt):
         try:
-            dropped, lyrics, signs = apply_songs_and_signs(video, srt, out_ass)
-            if dropped or lyrics or signs:
-                log(f"  dropped {dropped} whisper card(s) inside songs; at the top: {lyrics} lyric line(s), {signs} sign(s)")
-        except Exception as e:  # noqa: BLE001 - an unreadable track must not hold back the dialogue
-            log(f"WARNING: songs and signs not checked ({type(e).__name__})")
-        write_stage(stem, "signs", "ok", "disabled")
-        return "disabled"
-    part = out_ass + ".part"
-
-    def _drop_part():
-        try:
-            os.remove(part)
-        except OSError:
-            # Best effort: `.part` is rewritten by the next build and swept with the other leftovers.
-            pass
-
+            os.remove(out_ass)
+        except OSError as e:
+            log(f"could not remove the earlier {out_ass}: {e}")
+            write_stage(stem, "signs", "build-error", "stale-ass")
+            return "build-error"
     try:
-        res, signs, dub = build(video, srt, part)
-    except Exception as e:  # noqa: BLE001
-        log("build error:", srt, e)
-        _drop_part()
-        write_stage(stem, "signs", "build-error", str(e))
-        return "build-error"
-    if res == "no-signs":
-        _drop_part()
-        # genuinely signs-free episode -- not a failure, mux proceeds on the
-        # dialogue-only .srt normally
-        write_stage(stem, "signs", "ok", "no-signs")
-        return "no-signs"
-    if res != "ok" or dub == 0:
-        # build() reported a non-"ok"/non-"no-signs" result, or landed zero dub
-        # lines -- both are suspicious enough to fail closed rather than silently
-        # promote a demoted/empty output to "this episode is done"
-        _drop_part()
-        detail = res if res != "ok" else "empty-dub-track"
-        write_stage(stem, "signs", "build-error", detail)
-        return res if res != "ok" else "empty"
-    try:
-        os.replace(part, out_ass)
-    except OSError as e:
-        log(f"could not install {out_ass}: {e}")
-        _drop_part()
-        write_stage(stem, "signs", "build-error", "install-failed")
-        return "build-error"
-    try:
-        os.chown(out_ass, MEDIA_UID, MEDIA_GID)
-    except OSError as e:
-        log(f"chown failed for {out_ass}: {e}")
-    try:
-        os.remove(srt)
-    except OSError:
-        # Best effort: the srt is superseded by the .ass just installed, and a failed delete is swept next pass.
-        pass
-    log(f"  signs/songs/credits kept={signs}  dub lines={dub}")
+        dropped, lyrics, signs = apply_songs_and_signs(video, srt, out_ass)
+        if dropped or lyrics or signs:
+            log(f"  dropped {dropped} whisper card(s) inside songs; at the top: {lyrics} lyric line(s), {signs} sign(s)")
+    except Exception as e:  # noqa: BLE001 - an unreadable track must not hold back the dialogue
+        log(f"WARNING: songs and signs not checked ({type(e).__name__})")
     write_stage(stem, "signs", "ok")
-    return "merged"
+    return "ok"
 
 
 def main():

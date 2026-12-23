@@ -110,6 +110,17 @@ def test_retired_env_vars_that_are_still_set_are_listed(env):
     assert values(env)["retired_env"] == ["REPAIR_PROFILES", "RUNTIME_DECISION_MODELS"]
 
 
+def test_a_removed_setting_is_listed_only_where_somebody_had_it_on(env, tmp_path):
+    """#614: the full typeset merge is gone. Whoever switched it on, in either place, is told."""
+    env["SIGNS_MERGE"] = "0"
+    assert values(env)["retired_env"] == []
+    env["SIGNS_MERGE"] = "1"
+    assert values(env)["retired_env"] == ["SIGNS_MERGE"]
+    del env["SIGNS_MERGE"]
+    (tmp_path / "settings.json").write_text(json.dumps({"version": 1, "rev": 1, "values": {"SIGNS_MERGE": True}}))
+    assert values(env)["retired_env"] == ["SIGNS_MERGE"]
+
+
 def test_every_settings_route_is_in_the_role_table_entries():
     assert api.ROLE_ENTRIES[("GET", "/api/settings")] == "user"
     assert api.ROLE_ENTRIES[("GET", "/api/settings/schema")] == "user"

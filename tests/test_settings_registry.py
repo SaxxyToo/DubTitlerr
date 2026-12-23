@@ -41,7 +41,6 @@ FIRST_WAVE = {
         "REPAIR_EPISODE_DEADLINE",
     ],
     "output": [
-        "SIGNS_MERGE",
         "REVIEW_GATE_SHOWS",
         "REVIEW_GATE_STALE_DAYS",
         "OUTPUT_MODE",
@@ -375,7 +374,6 @@ ALLOWED_SWITCHES = {
     "REQUIRE_ENG",
     "REQUIRE_TOKEN",
     "REVIEW_COOKIE_SECURE",
-    "SIGNS_MERGE",
     "SKIP_IF_SRT",
     "UND_AUDIO_AS_DUB",
     "WIKI_ALLOW_HTTP",

@@ -321,8 +321,8 @@ STYLE_NAME = "Dubtitles"
 # other episode builds exactly as before (no transcript word carries the new turn flag).
 # Text tier only: re-derives from the stored words, no ASR.
 # v23 (2026-12-21): every source track is resampled into the video's PROBED resolution before
-# anything is classified or compared (dub_signs_merge.video_size + pipeline.ass_resample, a port
-# of Subtitle Edit's ASS resampler). Before this, a signs track declaring 1920x1080 merged into a
+# anything is classified or compared (a port of Subtitle Edit's ASS resampler, removed again with the
+# full typeset merge in #614). Before this, a signs track declaring 1920x1080 merged into a
 # 720p base kept its own coordinates: \pos(960,930) is off the bottom of a 720-high canvas, and
 # the merge only logged "resolution mismatch" and carried on. The merged header now declares the
 # space the coordinates are actually in, so the dialogue style is sized for the video too. Text
@@ -1185,8 +1185,8 @@ NON_DIALOGUE_STYLE = re.compile(
 )
 
 
-def _signs_plan(video, sub_langs, skip=frozenset()):
-    """``(stream_indices, dedicated, text)`` for the signs/songs merge. Tracks in ``skip`` do not exist for it.
+def _signs_plan(video, sub_langs):
+    """``(stream_indices, dedicated)``: the tracks to read signs and songs from.
 
     Releases routinely ship the SAME signs typeset into several English tracks — a full
     dialogue track, a signs/songs track, sometimes a CC track (39 of this library's 79
@@ -1210,29 +1210,26 @@ def _signs_plan(video, sub_langs, skip=frozenset()):
 
     A release with NO ASS track at all (streaming rips ship SubRip/WebVTT) used to yield
     nothing, so its signs never reached the dubtitle track (#414). There, a text track that
-    names itself as the signs/forced track is the curated list, read whole (``text`` is True
-    so the merge can lift its unplaced lines clear of the dialogue). A text DIALOGUE track is
+    names itself as the signs/forced track is the curated list, read whole. A text DIALOGUE track is
     never read: plain text carries no style to tell its signs from its dialogue.
 
     Last, a picture-based (PGS) track that names itself as signs, read by picture_subs (#454).
     """
     langs = set(sub_langs) | {"zxx"}
-    tracks = [t for t in _probe_sub_tracks(video, langs) if t[0] not in skip]
+    tracks = _probe_sub_tracks(video, langs)
     in_scope = [(idx, title) for idx, title, lang in tracks if lang in sub_langs]
     named = [idx for idx, title in in_scope if SIGNS_TITLE.search(title or "")]
     if named:
-        return [named[0]], True, False
+        return [named[0]], True
     zxx_named = [idx for idx, title, lang in tracks if lang == "zxx" and SIGNS_TITLE.search(title or "")]
     if zxx_named:
-        return [zxx_named[0]], True, False
+        return [zxx_named[0]], True
     if not tracks:
         text_named = [
-            idx
-            for idx, title, _lang in _probe_sub_tracks(video, langs, TEXT_SUB_CODECS)
-            if idx not in skip and SIGNS_TITLE.search(title or "")
+            idx for idx, title, _lang in _probe_sub_tracks(video, langs, TEXT_SUB_CODECS) if SIGNS_TITLE.search(title or "")
         ]
         if text_named:
-            return [text_named[0]], True, True
+            return [text_named[0]], True
     from dubtitlerr.core import reftracks  # reftracks imports this module
 
     mixed = [idx for idx, title in in_scope if not reftracks.dub_like_title(title)]
@@ -1241,8 +1238,8 @@ def _signs_plan(video, sub_langs, skip=frozenset()):
 
         pictures = picture_subs.signs_track(video)
         if pictures is not None:
-            return [pictures], True, True
-    return mixed, False, False
+            return [pictures], True
+    return mixed, False
 
 
 def signs_sub_streams(video, sub_langs):
@@ -1260,17 +1257,6 @@ def signs_track_dedicated(video, sub_langs) -> bool:
     (see dub_signs_merge.keep_event). A failed probe reads as False -- the stricter side.
     """
     return _signs_plan(video, sub_langs)[1]
-
-
-def signs_plan_without(video, sub_langs, skip):
-    """The whole plan with the tracks in ``skip`` left out: a track called "Signs" that turned out to be captions (#611)."""
-    return _signs_plan(video, sub_langs, skip)
-
-
-def signs_track_is_text(video, sub_langs) -> bool:
-    """True when the signs source is a plain-text signs/forced track (#414): its lines carry no
-    style, so the merge places any line without a position at the top, clear of the dialogue."""
-    return _signs_plan(video, sub_langs)[2]
 
 
 def extract_sub(video, idx, out):
