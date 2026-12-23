@@ -65,6 +65,8 @@ NON_SETTINGS = {
     "REQUEST_SINCE": "gen_loop.sh -> generate.py plumbing: when the request being served started",
     "RUN_REPORT": "gen_loop.sh -> generate.py plumbing: where to write the request's scope report",
     "GOLD_RUN_ID": "tools/gold/e2e.py harness run id for lineage stamps; local evaluation only, not a pipeline setting",
+    "PYANNOTE_METRICS_ENABLED": "asr_server/server.py switches a library's usage reporting off; not a pipeline setting",
+    "HF_HUB_DISABLE_TELEMETRY": "asr_server/server.py, the same for the model download library",
     "MEDIA_ROOTS": "tools/mechanics_gold.py library folders; local evaluation only, not a pipeline setting",
     "TMPDIR": "the standard temp-directory variable, read by gen_loop.sh",
     "ROOT_ABS": "merge_pass.sh local: the absolute library root every stage path starts from",

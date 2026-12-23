@@ -58,6 +58,11 @@ Add these after the image name.
 
 An episode takes about 20 seconds on a graphics card. One request runs at a time; others wait.
 
+## Privacy
+
+Audio stays on this machine. The server goes online only to download its models, at the first start or after you change
+the model. Usage reporting in the libraries it is built on is switched off.
+
 ## What it adds to WhisperX
 
 - **How sure it is of each word.** DubTitlerr picks the lines to repair from that.

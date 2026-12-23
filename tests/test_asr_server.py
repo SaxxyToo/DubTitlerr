@@ -94,3 +94,15 @@ def test_a_failed_transcription_answers_500_so_the_pipeline_retries(server):
 
 def test_a_request_without_audio_is_refused(server):
     assert _post(server[1], "x", b"")[0] == 400
+
+
+def test_the_server_reports_nothing_and_fetches_nothing_at_the_first_request():
+    """pyannote reports each start and every file's length to its maker by default. NLTK's file used to be downloaded by
+    the first request, which then took three minutes."""
+    folder = pathlib.Path(__file__).parents[1] / "asr_server"
+    code = (folder / "server.py").read_text(encoding="utf-8")
+    assert code.index('setdefault("PYANNOTE_METRICS_ENABLED", "false")') < code.index("import whisperx")
+    docker = (folder / "Dockerfile").read_text(encoding="utf-8")
+    data = next(ln.split("=", 1)[1] for ln in docker.splitlines() if ln.startswith("ENV NLTK_DATA="))
+    assert f"nltk.download('punkt_tab', download_dir='{data}')" in docker
+    assert not data.startswith("/models"), "a volume mounted there would hide the file"
