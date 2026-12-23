@@ -71,3 +71,25 @@ def test_between_two_equally_close_names_the_nearest_line_wins():
 def test_the_choice_follows_the_order_given():
     assert tn.snap_text("Amani left.", ["Amano", "Amane"], ORDINARY, set())[0] == "Amano left."
     assert tn.snap_text("Amani left.", ["Amane", "Amano"], ORDINARY, set())[0] == "Amane left."
+
+
+def test_a_contraction_is_never_taken_for_a_name():
+    """Shipped in 0.8.0 and 0.9.0: "I'm" is in no word list, so it took the spelling of a nearby "I'd"."""
+    tr = _track((10.0, 12.0, "Well, I'd say so."), (13.0, 14.0, "And I'll be there, but we've time."))
+    cards = _cards((10.0, 12.0, "Damn, I'm popular."), (12.0, 13.0, "We'll see. It’ll do."), (13.0, 14.0, "I'd love to."))
+    before = [c["text"] for c in cards]
+    assert tn.apply(cards, [tr], [], ORDINARY) == 0
+    assert [c["text"] for c in cards] == before
+
+
+def test_a_name_with_an_apostrophe_inside_is_still_a_name():
+    cards = _cards((10.0, 12.0, "Zen'im was here."))
+    assert tn.apply(cards, [_track((10.0, 12.0, "And Zen'in was with him."))], [], ORDINARY) == 1
+    assert cards[0]["text"] == "Zen'in was here."
+
+
+def test_a_cut_off_name_and_a_plural_change_nothing():
+    cards = _cards((10.0, 12.0, "Edward was here."), (20.0, 22.0, "Changs and Harris."))
+    tr = _track((10.0, 12.0, "Wait, Edwa--"), (20.0, 22.0, "The Chang and Harri--"))
+    assert tn.apply(cards, [tr], [], ORDINARY) == 0
+    assert cards[0]["text"] == "Edward was here."
