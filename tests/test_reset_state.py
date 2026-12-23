@@ -154,6 +154,16 @@ def test_a_curated_glossary_is_left_alone(tmp_path):
     assert json.loads((gdir / f"{SHOW}.json").read_text()) == doc
 
 
+def test_a_glossary_built_from_the_wiki_is_left_alone(tmp_path):
+    gdir = tmp_path / "gloss"
+    gdir.mkdir()
+    doc = {"show": "Show", "decisions": {"mira": "keep"}, "entries": [{"name": "Mira", "kind": "undecided"}]}
+    (gdir / f"{SHOW}.json").write_text(json.dumps(doc))
+    rep = reset_state.run(_args(tmp_path, glossary=True, apply=True))
+    assert rep["glossary"] == {"file": "built from the wiki, left alone"}
+    assert json.loads((gdir / f"{SHOW}.json").read_text()) == doc
+
+
 def test_glossary_reset_needs_the_whole_show(tmp_path):
     with pytest.raises(SystemExit):
         reset_state.run(_args(tmp_path, glossary=True, season=1))

@@ -78,7 +78,7 @@ def test_queues_count_the_questions_the_glossaries_still_have(env):
     gloss, _media = env
     path = _questions(gloss)
     assert review_audit.queues()["glossary"]["queued"] == 2
-    draft.save(path, draft.decide(draft.load(path)[1], ["vessa"], True))
+    draft.save(path, draft.decide(draft.load(path), ["vessa"], True))
     assert review_audit.queues()["glossary"]["queued"] == 1
 
 

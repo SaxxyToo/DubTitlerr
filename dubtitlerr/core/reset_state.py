@@ -22,7 +22,8 @@ What a reset does, inside the scope:
   again. Everything learned automatically goes: mined names, fixes,
   acquired and flagged entries, automatic rulings, the machine prompt.
   The files beside it (acquire cache and journal, audits, run summaries, old ``.bak`` copies) move
-  into the backup. A glossary marked ``_curated`` is hand-written and is left alone.
+  into the backup. A glossary marked ``_curated`` is hand-written and is left alone, and so is one built from
+  the wiki: it holds nothing but the build, which every sweep renews, and what a person decided.
 
 * **Always: unfinished subtitles.** An episode the final check held keeps its working subtitle
   (``*.eng.dubtitles.<ext>.work``) beside the video. It was built from the history being cleared,
@@ -218,6 +219,8 @@ def run(args, path: str | None = None) -> dict:
             doc = json.load(open(main))  # noqa: SIM115
             if doc.get("_curated"):
                 gloss = {"file": "curated, left alone"}
+            elif "entries" in doc:
+                gloss = {"file": "built from the wiki, left alone"}
             else:
                 new, dropped = clean_glossary(doc)
                 gloss = {"dropped": dropped, "kept_sections": sorted(new), "files_moved": len(beside)}

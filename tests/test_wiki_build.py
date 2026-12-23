@@ -223,17 +223,26 @@ def show(tmp_path, monkeypatch):
     return str(gloss), str(media.parent), read, str(media)
 
 
-def test_the_draft_is_written_beside_the_glossary_which_stays_as_it_was(show):
+def test_the_glossary_is_built_into_the_shows_own_file(show):
     gloss, media, _read, season = show
-    before = open(gloss, "rb").read()
     heard = [{"text": " Koren", "start": 1.0, "end": 1.5}, {"text": " Koren", "start": 11.0, "end": 11.5}]
     artifact_store.put_json(os.path.join(season, "E01"), "words", {"words": heard})
     rep = wiki_build.run(gloss, media)
     assert rep["character"] == 1 and rep["misheard"] == 1 and rep["episodes"] == 1
-    draft = json.load(open(wiki_build.draft_path(gloss)))
-    assert draft["entries"][0]["name"] == "Korrin" and draft["wiki"] == "https://x/api.php"
-    assert open(gloss, "rb").read() == before
-    assert os.listdir(os.path.dirname(gloss)).count("Lantern Bay.json") == 1
+    draft = json.load(open(gloss))
+    assert draft["entries"][0]["name"] == "Korrin" and draft["built_from"] == "https://x/api.php"
+    assert sorted(os.listdir(os.path.dirname(gloss))) == ["Lantern Bay.json", "Lantern Bay.json.lock", "replaced"]
+
+
+def test_a_sweep_joins_the_two_files_even_when_nothing_is_built(show):
+    gloss, media, _read, _season = show
+    second = os.path.join(os.path.dirname(gloss), "drafts", "Lantern Bay.json")
+    os.makedirs(os.path.dirname(second))
+    with open(second, "w", encoding="utf-8") as f:
+        json.dump({"version": 1, "wiki": "https://x/api.php", "episodes": 50, "entries": [{"name": "Zed", "kind": "term"}]}, f)
+    assert wiki_build.run(gloss, media)["note"].startswith("kept")
+    now = json.load(open(gloss))
+    assert now["built_from"] == "https://x/api.php" and now["entries"][0]["name"] == "Zed" and not os.path.exists(second)
 
 
 def test_a_video_is_read_once_and_again_when_its_transcript_arrives(show):
@@ -255,7 +264,7 @@ def test_nothing_is_drafted_without_a_wiki_or_subtitles(show, monkeypatch):
     assert wiki_build.run(gloss, media)["note"] == "no translation subtitles and no transcript"
     monkeypatch.setattr(wiki_build, "cached_pages", lambda *a: {})
     assert wiki_build.run(gloss, media)["note"] == "no wiki lists"
-    assert not os.path.exists(wiki_build.draft_path(gloss))
+    assert "entries" not in json.load(open(gloss))
 
 
 def test_a_wiki_that_does_not_know_the_show_is_reported_with_a_better_one(show, monkeypatch):
@@ -267,9 +276,10 @@ def test_a_wiki_that_does_not_know_the_show_is_reported_with_a_better_one(show, 
     monkeypatch.setattr(wiki_build.wiki_discover, "discover", lambda show: found)
     assert "better_wiki" not in wiki_build.run(gloss, media)  # the wiki has Korrin: nothing to doubt
     monkeypatch.setattr(wiki_build, "cached_pages", lambda *a: {"Someone Else": page("character")})
+    open(gloss, "w").write(json.dumps({"show": "Lantern Bay"}))
     assert wiki_build.run(gloss, media)["better_wiki"] == "https://y/api.php"
-    draft = json.load(open(wiki_build.draft_path(gloss)))
-    assert draft["better_wiki"] == "https://y/api.php" and draft["wiki"] == "https://x/api.php"
+    draft = json.load(open(gloss))
+    assert draft["better_wiki"] == "https://y/api.php" and draft["built_from"] == "https://x/api.php"
     monkeypatch.setattr(wiki_build.wiki_discover, "discover", lambda show: found[:2])
     assert wiki_build.run(gloss, media)["better_wiki"] is None
 
@@ -460,7 +470,7 @@ def test_a_show_without_subtitles_is_drafted_from_its_transcript(show, monkeypat
     monkeypatch.setattr(wiki_build, "transcript_words", lambda doc: heard("I saw Yagara today."))
     monkeypatch.setattr(wiki_build, "build_heard", lambda pages, eps: seen.append(len(eps)) or [])
     wiki_build.run(gloss, media)
-    with open(wiki_build.draft_path(gloss), encoding="utf-8") as f:
+    with open(gloss, encoding="utf-8") as f:
         assert json.load(f)["heard_only"] is True
     assert seen and seen[0] >= 1
 
@@ -537,6 +547,18 @@ def test_a_failed_lookup_leaves_the_lists(monkeypatch):
     assert wiki_build.earlier_pages("https://x", pages, {"names": ["Zorblat"]}) == pages
 
 
+def test_a_rebuild_knows_the_pages_outside_the_lists_without_asking_again():
+    pages = {"Kira": {"kind": "character", "also": []}}
+    entries = [
+        {"name": "Yagara", "kind": "term", "wiki_page": "Yagara Bull", "also_called": ["Bull"]},
+        {"name": "Kira", "kind": "character", "wiki_page": "Kira"},
+        {"name": "Zorblat", "kind": "undecided"},
+    ]
+    before = {"built_from": "https://x", "entries": entries}
+    assert wiki_build.earlier_pages("https://x", pages, before) == {**pages, "Yagara Bull": {"kind": "term", "also": ["Bull"]}}
+    assert wiki_build.earlier_pages("https://y", pages, before) == pages, "another wiki has other pages"
+
+
 # --- a rebuild never loses what a fuller library gave ---
 
 
@@ -545,15 +567,18 @@ def test_a_failed_lookup_leaves_the_lists(monkeypatch):
     [
         ({"episodes": 50}, True),
         ({"episodes": 1}, False),
-        ({"episodes": 50, "wiki": "https://other/api.php"}, False),  # a person chose another wiki
+        ({"episodes": 50, "built_from": "https://other/api.php"}, False),  # a person chose another wiki
         ({"episodes": 50, "entries": []}, False),
     ],
 )
 def test_a_draft_made_from_more_episodes_stays(show, old, kept):
     gloss, media = show[:2]
-    path = wiki_build.draft_path(gloss)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    before = {"wiki": "https://x/api.php", "entries": [{"name": "Zed", "kind": "character", "used": 9, "episodes": 9}], **old}
+    path = gloss
+    before = {
+        "built_from": "https://x/api.php",
+        "entries": [{"name": "Zed", "kind": "character", "used": 9, "episodes": 9}],
+        **old,
+    }
     with open(path, "w", encoding="utf-8") as f:
         json.dump(before, f)
     report = wiki_build.run(gloss, media)
@@ -610,8 +635,8 @@ def no_wiki(show, monkeypatch):
 def test_the_cast_and_the_subtitles_make_a_glossary_without_a_wiki(no_wiki):
     gloss, media, _read, _season = no_wiki
     report = wiki_build.run(gloss, media)
-    draft = json.load(open(wiki_build.draft_path(gloss)))
-    assert report["wiki"] is None and draft["wiki"] is None and draft["episodes"]
+    draft = json.load(open(gloss))
+    assert report["wiki"] is None and draft["built_from"] is None and draft["episodes"]
     korrin = next(e for e in draft["entries"] if e["name"] == "Korrin Vale")
     assert korrin["kind"] == "character" and "wiki_page" not in korrin
     assert "Nobody Here" not in [e["name"] for e in draft["entries"]], "nobody says it"
@@ -621,7 +646,7 @@ def test_a_show_nobody_knows_still_gets_its_words_to_decide(no_wiki, monkeypatch
     gloss, media, _read, _season = no_wiki
     monkeypatch.setattr(wiki_build.wiki_discover, "people", lambda title, anilist_id: [])
     wiki_build.run(gloss, media)
-    kinds = {e["name"]: e["kind"] for e in json.load(open(wiki_build.draft_path(gloss)))["entries"]}
+    kinds = {e["name"]: e["kind"] for e in json.load(open(gloss))["entries"]}
     assert kinds["Korrin"] == "undecided"
 
 
@@ -629,9 +654,9 @@ def test_while_the_wiki_is_only_busy_a_new_show_starts_with_its_cast_and_an_old_
     gloss, media, _read, _season = no_wiki
     monkeypatch.setattr(wiki_build.wiki_discover, "unsettled", lambda title: True)
     assert wiki_build.run(gloss, media)["character"] == 1, "a show never waits for its wiki"
-    before = open(wiki_build.draft_path(gloss)).read()
+    before = open(gloss).read()
     assert "did not end" in wiki_build.run(gloss, media)["note"]
-    assert open(wiki_build.draft_path(gloss)).read() == before
+    assert open(gloss).read() == before
 
 
 def test_the_wiki_found_once_is_not_looked_for_again(show, monkeypatch):
@@ -646,11 +671,11 @@ def test_the_wiki_found_once_is_not_looked_for_again(show, monkeypatch):
 def test_a_glossary_from_the_wiki_is_not_replaced_when_the_wiki_is_gone(show, monkeypatch):
     gloss, media, _read, _season = show
     wiki_build.run(gloss, media)
-    before = open(wiki_build.draft_path(gloss)).read()
+    before = open(gloss).read()
     monkeypatch.setattr(wiki_build.wiki_api, "resolve_wiki", lambda *a: None)
     monkeypatch.setattr(wiki_build.wiki_discover, "unsettled", lambda title: False)
     assert wiki_build.run(gloss, media)["note"].startswith("kept: made from the show's wiki")
-    assert open(wiki_build.draft_path(gloss)).read() == before
+    assert open(gloss).read() == before
 
 
 def test_the_cast_is_spelled_as_the_subtitles_spell_it():

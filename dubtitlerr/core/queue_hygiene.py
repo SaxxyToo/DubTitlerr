@@ -46,7 +46,7 @@ def sweep_glossaries(directory: str) -> dict:
         found = draft.load(os.path.join(directory, name)) if name.endswith(".json") else None
         if found:
             out["files"] += 1
-            out["queued"] += sum(draft.left(found[1]).values())
+            out["queued"] += sum(draft.left(found).values())
     return out
 
 

@@ -146,33 +146,17 @@ def load_dict(cfg: dict) -> dict:
     }
 
 
-# What a new glossary (#537) replaces. The rest of the show's file still applies: above all
-# initial_prompt, because another prompt would mean transcribing every episode again (stale_tier).
-_SHOW_KEYS = ("show", "wiki", "initial_prompt", "unanchored_repair", "arc_tags", "episode_tags")
-
-
-def new_view(path: str, cfg: dict | None = None) -> dict | None:
-    """What the show's new glossary stands for now, or None when it has none: the wiki's names as they are, and of
-    the words nobody knows and the suggested mishearings only those a person kept (#645)."""
-    from dubtitlerr.core import reset_state
-    from dubtitlerr.glossary import draft  # both import this module
-
-    found = draft.load(path)
-    if not found:
-        return None
-    if cfg is None:
-        with open(path, encoding="utf-8") as f:
-            cfg = json.load(f)
-    view = draft.view(found[1], reset_state.clean_glossary(cfg)[0])
-    return {**view, "wiki": found[1]["wiki"]} if found[1].get("wiki") and not cfg.get("wiki") else view
-
-
 def read(path: str) -> dict:
-    """The raw glossary in use for a show: its new one when there is one, else its glossary file."""
-    with open(path, encoding="utf-8") as f:
-        cfg = json.load(f)
-    view = new_view(path, cfg)
-    return cfg if view is None else {**{k: cfg[k] for k in _SHOW_KEYS if k in cfg}, **view}
+    """What the pipeline uses of a show's glossary: its settings, the wiki's names as they are, and of the words nobody
+    knows and the suggested mishearings only those a person kept (#645). An old list of names is read as it is."""
+    from dubtitlerr.glossary import draft  # it imports this module
+
+    data = draft.load(path)
+    if data is None:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    own = {k: data[k] for k in draft.SETTINGS if k in data}  # the prompt too: another one means transcribing again
+    return {**own, "wiki": data.get("wiki") or data.get("built_from"), **draft.view(data)}
 
 
 def load(path: str) -> dict:

@@ -1,13 +1,14 @@
 """The Glossary page's backend.
 
-``/api/glossary`` reads and writes a show's own file: which wiki it uses and whether repair may run without subtitles.
-``/api/glossary/draft`` is its glossary (glossary/draft.py): the entries, and what a person decided, added or corrected.
+A show has one file (glossary/draft.py). ``/api/glossary`` reads and writes its settings: which wiki it uses and whether
+repair may run without subtitles. ``/api/glossary/draft`` is the rest: the entries, and what a person decided, added or
+corrected. Each part has its own version, so saving a wiki does not refuse the next answer.
 ``show`` is resolved only against the server-side list of ``*.json`` in decisions.GLOSSARY_DIR, never used as a path, and
 no media tree is ever walked.
 
-A write holds glossary_lock.locked(path, "webui") and refuses a stale ``expected_version`` (sha256 of the raw file bytes).
-A show's own file is copied to ``<file>.bak-<UTC timestamp>`` first (newest 20 kept) and swapped in atomically. A busy
-glossary is a 503 the reviewer retries."""
+A write holds glossary_lock.locked(path, "webui") and refuses a stale ``expected_version``.
+Before a setting changes the file is copied to ``<file>.bak-<UTC timestamp>`` first (newest 20 kept) and
+swapped in atomically. A busy glossary is a 503 the reviewer retries."""
 
 import contextlib
 import datetime
@@ -95,18 +96,18 @@ def _load(show):
     return raw, cfg
 
 
-def _version(raw):
-    return hashlib.sha256(raw).hexdigest()
+def _version(cfg):
+    return hashlib.sha256(json.dumps([cfg.get("wiki") or "", bool(cfg.get("unanchored_repair"))]).encode()).hexdigest()
 
 
 def read_show(show):
     try:
-        raw, cfg = _load(_check_show(show))
+        _raw, cfg = _load(_check_show(show))
     except _Refused as r:
         return r.reply
     return 200, {
         "show": show,
-        "version": _version(raw),
+        "version": _version(cfg),
         "wiki": cfg["wiki"] if isinstance(cfg.get("wiki"), str) else "",
         # The one-click reply to "every target was skipped for want of a reference":
         # repair.record_unanchored() appends the affected episodes, and this is the read
@@ -176,7 +177,7 @@ def wiki_find(body):
     title = cfg.get("show") if isinstance(cfg.get("show"), str) and cfg["show"] else show
     saved = wiki_api.normalize_api(cfg["wiki"]) if isinstance(cfg.get("wiki"), str) and cfg["wiki"] else None
     found = wiki_discover.discover(title)
-    chosen = (draft.load(_path(show)) or (b"", {}))[1].get("wiki")
+    chosen = (draft.load(_path(show)) or {}).get("built_from")
     api = saved or chosen or next((c["api"] for c in found if wiki_discover.big_enough(c)), None)
     current = wiki_discover.probe(api) if api else None
     if current:
@@ -193,26 +194,27 @@ def wiki_find(body):
     }
 
 
-def _draft_payload(show, raw, data):
-    keep = ("wiki", "better_wiki", "heard_only", "episodes", "entries")
+def _draft_payload(show, data):
+    keep = ("better_wiki", "heard_only", "episodes", "entries")
     return {
         "draft": True,
         "show": show,
-        "version": draft.version(raw),
+        "version": draft.version(data),
+        "wiki": data.get("built_from"),
         "decisions": data.get("decisions") or {},
-        "corrections": draft.corrections(data, reset_state.clean_glossary(_load(show)[1])[0]),
+        "corrections": data.get("fixes") or {},
         "left": draft.left(data),
         **{k: data[k] for k in keep if k in data},
     }
 
 
 def read_draft(show):
-    """(status, payload) for GET /api/glossary/draft: the glossary drafted from the wiki, or ``draft: false``."""
+    """(status, payload) for GET /api/glossary/draft: the show's entries and answers, or ``draft: false``."""
     try:
         found = draft.load(_path(_check_show(show)))
     except _Refused as r:
         return r.reply
-    return (200, _draft_payload(show, *found)) if found else (200, {"show": show, "draft": False})
+    return (200, _draft_payload(show, found)) if found else (200, {"show": show, "draft": False})
 
 
 def _draft_change(body, show):
@@ -234,7 +236,7 @@ def _draft_change(body, show):
         if means is not None and _fold(heard) == _fold(means):
             raise _Refused(400, "a correction must change the text")
         what = f"heard={json.dumps(heard, ensure_ascii=False)} means={json.dumps(means, ensure_ascii=False)}"
-        return lambda data: _corrected(show, data, heard, means), what
+        return lambda data: draft.correct(data, heard, means), what
     keys, keep = body.get("decide"), body.get("keep", "missing")
     if not isinstance(keys, list) or not keys or not all(isinstance(k, str) for k in keys):
         raise _Refused(400, "decide must be a list of names")
@@ -242,16 +244,6 @@ def _draft_change(body, show):
         raise _Refused(400, "keep must be true, false or null")
     what = f"keep={json.dumps(keep)} count={len(keys)} names={json.dumps(keys[:20], ensure_ascii=False)}"
     return lambda data: draft.decide(data, keys, keep), what
-
-
-def _corrected(show, data, heard, means):
-    """One correction set or taken back. One accepted earlier lives in the show's own file, so it is dropped by an answer."""
-    data = draft.correct(data, heard, means)
-    old = draft.corrections(data, reset_state.clean_glossary(_load(show)[1])[0]) if means is None else {}
-    for k, v in old.items():
-        if _fold(k) == _fold(heard):
-            data = {**data, "decisions": {**(data.get("decisions") or {}), draft.heard_key(k, v): draft.DROP}}
-    return data
 
 
 def write_draft(body, operator):
@@ -265,25 +257,24 @@ def write_draft(body, operator):
         with glossary_lock.locked(path, "webui") as got:
             if not got:
                 return 503, {"error": "glossary busy"}
-            found = draft.load(path)
-            if not found:
-                raise _Refused(404, "no draft for this show")
-            raw, data = found
-            if draft.version(raw) != body.get("expected_version"):
-                return 409, {"error": "version conflict", "version": draft.version(raw)}
+            data = draft.load(path)
+            if not data:
+                raise _Refused(404, "nothing is built for this show yet")
+            if draft.version(data) != body.get("expected_version"):
+                return 409, {"error": "version conflict", "version": draft.version(data)}
             try:
                 data = change(data)
             except KeyError:
-                raise _Refused(409, "this entry is no longer in the draft") from None
+                raise _Refused(409, "this entry is no longer in the glossary") from None
             try:
-                raw = draft.save(path, data)
+                draft.save(path, data)
             except OSError:
-                return 500, {"error": "draft write failed"}
+                return 500, {"error": "glossary write failed"}
     except _Refused as r:
         return r.reply
     at = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
-    log(f"glossary draft: at={at} operator={operator} show={json.dumps(show)} {what}")
-    return 200, {"ok": True, **_draft_payload(show, raw, data)}
+    log(f"glossary answer: at={at} operator={operator} show={json.dumps(show)} {what}")
+    return 200, {"ok": True, **_draft_payload(show, data)}
 
 
 def _fold(value):
@@ -349,8 +340,8 @@ def write_show(body, operator, role="user"):
             if not got:
                 return 503, {"error": "glossary busy"}
             raw, cfg = _load(show)  # re-read under the lock: the version check and the write see one file
-            if _version(raw) != body.get("expected_version"):
-                return 409, {"error": "version conflict", "version": _version(raw)}
+            if _version(cfg) != body.get("expected_version"):
+                return 409, {"error": "version conflict", "version": _version(cfg)}
             new = {k: v for k, v in cfg.items() if k != key} | ({key: value} if value != "" else {})
             new_bytes = _dump(raw, new)
             try:
@@ -364,7 +355,7 @@ def write_show(body, operator, role="user"):
         f"glossary edit: at={at} operator={operator} show={json.dumps(show)} key={key} "
         f"value={json.dumps(value, ensure_ascii=False)} backup={backup}"
     )
-    return 200, {"ok": True, "show": show, "version": _version(new_bytes), "backup": backup}
+    return 200, {"ok": True, "show": show, "version": _version(new), "backup": backup}
 
 
 def handle(method, path, body, operator="anonymous", role="user"):

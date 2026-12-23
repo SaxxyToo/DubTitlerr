@@ -211,7 +211,7 @@ docker exec dubtitlerr python3 -m dubtitlerr.core.reset_state --show "Show (2020
 |---|---|
 | *(none)* | Deletes every stored output built after transcription, including the review queue. Keeps the transcript and audio analyses, and marks the episode's stamp text-stale, so the rebuild runs on the CPU. |
 | `--transcripts` | Also deletes the transcript, the audio analyses and the stamp: the episode is transcribed again on the GPU. |
-| `--glossary` | Whole show only. Cleans the glossary file an earlier version made: it keeps `show`, `wiki`, the wiki-confirmed names and entries a person made. The glossary built from the wiki, with your answers, is not touched. The files beside it (journals, audits, old backups) move into the backup. A glossary marked `_curated` is left alone. |
+| `--glossary` | Whole show only. Cleans the glossary file an earlier version made: it keeps `show`, `wiki`, the wiki-confirmed names and entries a person made. A glossary built from the wiki, with your answers, is left alone. The files beside it (journals, audits, old backups) move into the backup. A glossary marked `_curated` is left alone. |
 | `--apply --backup DIR` | Makes the changes, after writing a consistent snapshot of the whole store and a copy of the show's glossary files to `DIR`. A `DIR` that already holds a snapshot is refused. |
 
 An episode the final check held has an unfinished subtitle (`.work`) beside its video. A reset moves it into `DIR/unfinished`, so the next pass rebuilds the episode instead of publishing the old attempt.

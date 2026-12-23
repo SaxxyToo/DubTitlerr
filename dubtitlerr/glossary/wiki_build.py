@@ -19,7 +19,7 @@ Dub captions are never read (#479): ``reftracks.references`` skips them.
 
     python3 -m dubtitlerr.glossary.wiki_build <glossary.json> <show dir>
 
-writes ``drafts/<show>.json`` beside the glossary.
+writes them to the show's glossary file and leaves what a person decided in it alone (``draft``).
 """
 
 from __future__ import annotations
@@ -217,8 +217,13 @@ def transcript_words(doc) -> list:
 
 
 def earlier_pages(api: str, pages: dict, cfg: dict) -> dict:
-    """``pages`` plus the names of the show's earlier glossary that have a wiki page outside its lists. They
-    still need to be said to become entries."""
+    """``pages`` plus those outside the wiki's lists that ``cfg``, the show's glossary so far, knows: the pages of its
+    entries, and, when it is an old list of names, those that have a page. They still need to be said to become entries."""
+    if cfg.get("built_from") == api:
+        known = {
+            e["wiki_page"]: {"kind": e["kind"], "also": e.get("also_called", [])} for e in cfg["entries"] if e.get("wiki_page")
+        }
+        return {**known, **pages} if known.keys() - pages.keys() else pages
     listed = {fold(_untitled(t)) for page, meta in pages.items() for t in [page, *meta.get("also", [])]}
     ask = [n for n in dict.fromkeys([*(cfg.get("names") or []), *(cfg.get("phrases") or [])]) if fold(n) not in listed]
     ask = [n for n in ask if len(n) > 3 and n[0].isupper() and "|" not in n and not glossary.is_ordinary_word(n)]
@@ -816,11 +821,6 @@ def build(pages: dict, eps: list[Episode], said: list[Episode] | None = None) ->
 # --- Draft ----------------------------------------------------------------------------------------
 
 
-def draft_path(gloss_path: str) -> str:
-    folder, name = os.path.split(gloss_path)
-    return os.path.join(folder, "drafts", name)
-
-
 def wiki_doubt(entries: list[dict], show: str, api: str) -> dict:
     """{} when the wiki knows the show, else {"better_wiki": api or None}: it has none of the show's main
     characters, or, when those are not known, most of the names the subtitles use are not on it. It is likely
@@ -840,16 +840,12 @@ def wiki_doubt(entries: list[dict], show: str, api: str) -> dict:
 KEEP_SHARE = 0.8  # a draft made from more episodes than this allows for is better than what could be made now
 
 
-def _better_draft(gloss_path: str, api: str, episodes: int, heard_only: bool) -> str:
-    """Why the draft on disk should stay, or "". A folder with fewer episodes than it was made from (some removed,
+def _better_draft(old: dict, api: str, episodes: int, heard_only: bool) -> str:
+    """Why the glossary on disk should stay, or "". A folder with fewer episodes than it was made from (some removed,
     a share half mounted, a test copy) would drop the names only the others have."""
-    from dubtitlerr.glossary import draft  # it imports this module
-
-    found = draft.load(gloss_path)
-    old = found[1] if found else {}
-    if old.get("entries") and old.get("wiki") and not api:
+    if old.get("entries") and old.get("built_from") and not api:
         return "kept: made from the show's wiki, which is not found now"
-    if not old.get("entries") or old.get("wiki") != api:
+    if not old.get("entries") or old.get("built_from") != api:
         return ""  # nothing to lose, or a person chose another wiki
     if heard_only and not old.get("heard_only"):
         return "kept: made with subtitles, and none can be read now"
@@ -859,8 +855,10 @@ def _better_draft(gloss_path: str, api: str, episodes: int, heard_only: bool) ->
 
 
 def run(gloss_path: str, show_dir: str) -> dict:
-    """Write the show's draft; returns a report of counts."""
-    if not os.path.exists(gloss_path):  # a show's own file: its settings and what a person accepts
+    """Build the show's glossary; returns a report of counts."""
+    from dubtitlerr.glossary import draft  # it imports this module
+
+    if not os.path.exists(gloss_path):  # there from the start, so a person can choose the show's wiki
         os.makedirs(os.path.dirname(gloss_path) or ".", exist_ok=True)
         empty = json.dumps({"show": os.path.basename(gloss_path)[:-5]}, ensure_ascii=False) + "\n"
         atomic_write_bytes(gloss_path, empty.encode())
@@ -869,12 +867,14 @@ def run(gloss_path: str, show_dir: str) -> dict:
             cfg = json.load(f)
     except (OSError, ValueError) as e:
         return {"note": f"load-failed: {type(e).__name__}"}
+    with glossary_lock.locked(gloss_path, "wiki-build") as got:
+        if got and draft.make_one_file(gloss_path):
+            log(f"wiki build: {os.path.basename(gloss_path)[:-5]}: its two files are one now")
+    before = draft.load(gloss_path) or {}
+    cfg = before or cfg
     show = cfg.get("show") or os.path.basename(gloss_path)[:-5]
-    from dubtitlerr.glossary import draft  # it imports this module
-
-    before = (draft.load(gloss_path) or (b"", {}))[1]
     # a wiki found earlier is not looked for again; the one saved on the page comes first
-    api = wiki_api.resolve_wiki(show, cfg.get("wiki") or before.get("wiki"))
+    api = wiki_api.resolve_wiki(show, cfg.get("wiki") or before.get("built_from"))
     pages = cached_pages(api, show) if api else {}
     if api and not pages:
         return {"show": show, "wiki": api, "note": "no wiki lists"}
@@ -891,7 +891,7 @@ def run(gloss_path: str, show_dir: str) -> dict:
         eps = spoken(transcripts)
     if not eps:
         return {"show": show, "wiki": api, "pages": len(pages), "note": "no translation subtitles and no transcript"}
-    if kept := _better_draft(gloss_path, api, len(eps), heard_only):
+    if kept := _better_draft(before, api, len(eps), heard_only):
         log(f"wiki build: {show}: {kept}")
         return {"show": show, "wiki": api, "episodes": len(eps), "note": kept}
     if not api:
@@ -906,7 +906,7 @@ def run(gloss_path: str, show_dir: str) -> dict:
     with glossary_lock.locked(gloss_path, "wiki-build") as got:  # a person may be deciding on the page right now
         if not got:
             return {"show": show, "wiki": api, "note": "glossary busy"}
-        made = {"version": DRAFT_VERSION, "show": show, "wiki": api, "episodes": len(eps), **doubt}
+        made = {"version": DRAFT_VERSION, "built_from": api, "episodes": len(eps), **doubt}
         made |= {"heard_only": True} if heard_only else {}
         made["entries"] = entries
         draft.save(gloss_path, draft.rebuilt(gloss_path, made))
