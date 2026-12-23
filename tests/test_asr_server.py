@@ -106,3 +106,61 @@ def test_the_server_reports_nothing_and_fetches_nothing_at_the_first_request():
     data = next(ln.split("=", 1)[1] for ln in docker.splitlines() if ln.startswith("ENV NLTK_DATA="))
     assert f"nltk.download('punkt_tab', download_dir='{data}')" in docker
     assert not data.startswith("/models"), "a volume mounted there would hide the file"
+
+
+def test_a_phrase_repeated_eight_times_is_a_loop_and_seven_is_not():
+    assert srv.looped("Wait. " + "Come on, now! " * 8 + "Fine.") == 24
+    assert srv.looped("Come on, now! " * 7) == 0
+    assert srv.looped("no " * 9) == 9
+    assert srv.looped("I said that I said it, and I said it twice.") == 0
+
+
+class _Decoder:
+    """Stands in for WhisperX: ``replies`` by (prompt, seconds); remembers what was asked."""
+
+    def __init__(self, replies):
+        self.replies, self.asked = replies, []
+        self.options = type("O", (), {"initial_prompt": None})()
+
+    def attach(self, engine):
+        self.engine, engine.asr, engine.batch = engine, self, 4
+        return engine
+
+    def transcribe(self, audio, batch_size, chunk_size):
+        key = (self.options.initial_prompt, chunk_size)
+        self.asked.append((*key, len(audio) / srv.RATE))
+        rows = self.replies[key]
+        self.engine.scored.extend([(w, 0.5) for w in text.split()] for _a, _b, text in rows)
+        return {"segments": [{"start": a, "end": b, "text": text, "avg_logprob": -0.1} for a, b, text in rows]}
+
+
+def _again(replies, stuck="ha ha ha ha ha ha ha ha ha"):
+    dec = _Decoder(replies)
+    engine = dec.attach(srv.Engine.__new__(srv.Engine))
+    piece = {"start": 20.0, "end": 45.0, "text": stuck, "avg_logprob": -0.1}
+    got = engine._again([0.0] * (60 * srv.RATE), "Vessa!", piece, [])
+    return [(p["start"], p["end"], p["text"]) for p, _s in got], dec.asked
+
+
+def test_a_stuck_piece_is_decoded_again_without_the_names_and_put_back_in_place():
+    got, asked = _again({(None, 30): [(0.5, 8.0, "Where is she?"), (9.0, 17.0, "Vessa went home.")]})
+    assert got == [(20.5, 28.0, "Where is she?"), (29.0, 37.0, "Vessa went home.")]
+    assert asked == [(None, 30, 25.0)], "only that piece, and only once"
+
+
+def test_shorter_parts_are_tried_when_it_is_still_stuck():
+    got, asked = _again({(None, 30): [(0.0, 25.0, "la " * 20)], ("Vessa!", 10): [(0.0, 9.0, "Where is she?")]})
+    assert [t for _a, _b, t in got] == ["Where is she?"] and [a[:2] for a in asked] == [(None, 30), ("Vessa!", 10)]
+
+
+def test_the_least_stuck_result_wins_when_every_try_repeats():
+    got, asked = _again(
+        {("Vessa!", 10): [(0.0, 25.0, "la " * 30)], (None, 30): [(0.0, 25.0, "la " * 8)], (None, 10): [(0.0, 25.0, "la " * 12)]},
+        stuck="la " * 40,
+    )
+    assert got[0][2] == "la " * 8 and len(asked) == 3
+
+
+def test_no_text_at_all_never_replaces_a_stuck_piece():
+    got, _asked = _again({("Vessa!", 10): [], (None, 30): [], (None, 10): []})
+    assert got == [(20.0, 45.0, "ha ha ha ha ha ha ha ha ha")]

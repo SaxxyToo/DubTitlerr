@@ -19,6 +19,7 @@ import email.policy
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -65,6 +66,27 @@ def token_words(pieces, probs):
     return [(w, p) for w, p in out if w]
 
 
+LOOP_PHRASE = 6  # words in the longest phrase that counts as one repeating
+LOOP_TIMES = 8  # this many times in a row is the decoder stuck, not somebody repeating themselves
+
+
+def looped(text):
+    """How many words of ``text`` are one short phrase repeated over and over."""
+    w = re.findall(r"[a-z0-9']+", text.lower())
+    total = i = 0
+    while i < len(w):
+        best = 0
+        for n in range(1, LOOP_PHRASE + 1):
+            j = i + n
+            while j + n <= len(w) and w[j : j + n] == w[i : i + n]:
+                j += n
+            if (j - i) // n >= LOOP_TIMES:
+                best = max(best, j - i)
+        total += best
+        i += best or 1
+    return total
+
+
 def attach(words, scored, fallback):
     """A probability for each aligned word; the piece's own confidence where the words disagree."""
     same = len(words) == len(scored)
@@ -91,6 +113,18 @@ def fill_times(words, start, end):
         w["end"] = max(w["start"], float(w["end"]))
         last = w["end"]
     return words
+
+
+# How a stuck piece is decoded again, in this order: (with the names, longest part in seconds). Each way alone brought
+# back about as much on ten stuck stretches of the test episodes; the first is the quickest and was slightly ahead (#628).
+RETRIES = ((False, 30), (True, 10), (False, 10))
+
+
+def _stuck(decoded):
+    """Sorts results: fewest repeated words first, then most words. No text at all comes after any other."""
+    texts = [p["text"] for p, _ in decoded]
+    words = sum(len(t.split()) for t in texts)
+    return (sum(map(looped, texts)) if words else math.inf, -words)
 
 
 class Engine:
@@ -141,15 +175,42 @@ class Engine:
 
         m.encode, m.generate_segment_batched = keep, scored
 
-    def transcribe(self, path, prompt):
-        audio = self.wx.load_audio(path)
+    def _decode(self, audio, prompt, seconds=30):
+        """[(piece, its scored words)] of ``audio``, in pieces of at most ``seconds``."""
         self.asr.options.initial_prompt = prompt or None
         self.scored = []
-        pieces = self.asr.transcribe(audio, batch_size=self.batch)["segments"]
+        pieces = self.asr.transcribe(audio, batch_size=self.batch, chunk_size=seconds)["segments"]
         if len(pieces) != len(self.scored):
             raise RuntimeError(f"{len(pieces)} pieces but {len(self.scored)} scored")
-        segs, stats = [], {"pieces": len(pieces), "unaligned": 0, "unscored": 0}
-        for piece, scored in zip(pieces, self.scored, strict=True):
+        return list(zip(pieces, self.scored, strict=True))
+
+    def _again(self, audio, prompt, piece, scored):
+        """A piece where the decoder got stuck repeating, decoded other ways: the first that is not stuck, else the
+        least stuck. The repeats stand where speech was, and WhisperX itself never tries again (#628)."""
+        a, b = float(piece["start"]), float(piece["end"])
+        part = audio[int(a * RATE) : int(b * RATE)]
+        best = [(piece, scored)]
+        for words, seconds in RETRIES:
+            new = self._decode(part, prompt if words else "", seconds)
+            new = [({**p, "start": float(p["start"]) + a, "end": float(p["end"]) + a}, s) for p, s in new]
+            if _stuck(new) < _stuck(best):
+                best = new
+            if not _stuck(best)[0]:
+                break
+        return best
+
+    def transcribe(self, path, prompt):
+        audio = self.wx.load_audio(path)
+        decoded = self._decode(audio, prompt)
+        segs, stats = [], {"pieces": len(decoded), "unaligned": 0, "unscored": 0, "looped": 0}
+        unstuck = []
+        for piece, scored in decoded:
+            if looped(piece["text"]):
+                stats["looped"] += 1
+                unstuck += self._again(audio, prompt, piece, scored)
+            else:
+                unstuck.append((piece, scored))
+        for piece, scored in unstuck:
             text = piece["text"].strip()
             if not text:
                 continue
@@ -186,7 +247,7 @@ class Engine:
             }
             for i, (t, ws, lp) in enumerate(segs)
         ]
-        print("pieces {pieces} unaligned {unaligned} unscored {unscored}".format(**stats), flush=True)
+        print("pieces {pieces} unaligned {unaligned} unscored {unscored} looped {looped}".format(**stats), flush=True)
         return {
             "task": "transcribe",
             "language": "en",

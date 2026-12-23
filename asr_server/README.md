@@ -71,5 +71,7 @@ the model. Usage reporting in the libraries it is built on is switched off.
 - **How sure it is of each word.** DubTitlerr picks the lines to repair from that.
 - **Words it cannot time.** WhisperX drops the words of a chunk its timing model fails on. This server keeps
   them and spreads them over the chunk.
+- **A second try when it gets stuck.** The model sometimes repeats one phrase over and over, and the speech under it is
+  lost. This server then listens to that chunk again without the names, and in shorter parts if that does not help.
 
 The three `requirements` files hold the exact versions, with checksums. DubTitlerr's own images install the same ones.
