@@ -122,8 +122,8 @@ scoreboard post a week shows whether we are getting closer.
   over 20 characters a second went from 10.8% to 7.5% on 60 pilot episodes (upstream v0.4.6: 8.1%).
 - **Signs and songs:** lyrics and translated on-screen text show at the top as plain text (#497,
   #501). The full typeset merge is gone (#614).
-- **Glossary:** a show is not transcribed until a person approves its glossary, and no automatic step
-  changes an approved one (#464, #471, #524).
+- **Glossary:** names from the show's own wiki are used without approval; suspected mishearings and words
+  nobody could identify wait for a person (#645, replaces #464, #471, #524).
 - **Library files** were built by several text versions; they are legacy until the clean re-run
   (#450).
 - **The library sweep is off** until the clean pilot passes (#450).

@@ -526,7 +526,7 @@
 
     {#if show}
       {#key show}
-        <DraftReview {api} {show} {role} bind:open={draftOpen} />
+        <DraftReview {api} {show} bind:open={draftOpen} />
       {/key}
     {/if}
 

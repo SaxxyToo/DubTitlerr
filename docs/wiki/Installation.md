@@ -226,7 +226,8 @@ DubTitlerr starts **paused**, so nothing is processed until you say so. This tri
    punctuation stages.
 4. **Queue one season** on the **Runs** page.
 5. **Press Start** in **Settings > General**.
-6. **Approve the names.** The show waits until you approve its list on the **Glossary** page.
+6. **Answer what the glossary asks,** if you like. The **Glossary** page lists words nobody could identify and
+   suspected mishearings. Names from the show's wiki are used without asking.
 
 When it finishes, each episode has a new file beside it ending in `.eng.dubtitles.ass` or
 `.eng.dubtitles.srt`. Rescan your library if your player does not show it. When you are happy with the
@@ -331,6 +332,6 @@ The new `compose.yaml` maps only your anime folder. In `.env`:
 
 `MEDIA_ROOT` is no longer used by `compose.yaml`. If you use several library folders, keep your own volumes.
 
-**After the update, approve each show on the Glossary page.** Until you do, none of its episodes are transcribed
-or rebuilt. Subtitles you already have stay. After the first sweep, the page can also offer a new glossary built
-from the show's wiki. Look at that one first: approving it is enough.
+**After the update, each show gets a new glossary built from its wiki** on the first sweep, and uses it without
+approval. Names and fixes you accepted yourself are kept; guesses the earlier glossary made are not. Subtitles you
+already have stay.

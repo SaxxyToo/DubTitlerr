@@ -165,30 +165,31 @@ def load_dict(cfg: dict) -> dict:
     }
 
 
-# What an approved wiki-built glossary (#537) replaces. The rest of the show's file still applies: above all
+# What a new glossary (#537) replaces. The rest of the show's file still applies: above all
 # initial_prompt, because another prompt would mean transcribing every episode again (stale_tier).
 _SHOW_KEYS = ("show", "wiki", "initial_prompt", "unanchored_repair", "arc_tags", "episode_tags")
 
 
-def approved_view(path: str) -> dict | None:
-    """The names, phrases, fixes and protected words a person approved from the show's wiki-built glossary, or None.
+def new_view(path: str, cfg: dict | None = None) -> dict | None:
+    """What the show's new glossary stands for now, or None when it has none: the wiki's names as they are, and of
+    the words nobody knows and the suggested mishearings only those a person kept (#645)."""
+    from dubtitlerr.core import reset_state
+    from dubtitlerr.glossary import draft  # both import this module
 
-    It is the copy stored at approval, not the draft as it is now: a rebuild adds what new episodes bring,
-    and nothing a person has not seen may change a subtitle (#450)."""
-    folder, name = os.path.split(path)
-    try:
-        with open(os.path.join(folder, "drafts", name), encoding="utf-8") as f:
-            view = json.load(f)["approved"]["glossary"]
-    except (OSError, ValueError, KeyError, TypeError):
+    found = draft.load(path)
+    if not found:
         return None
-    return view if isinstance(view, dict) else None
+    if cfg is None:
+        with open(path, encoding="utf-8") as f:
+            cfg = json.load(f)
+    return draft.view(found[1], reset_state.clean_glossary(cfg)[0])
 
 
 def read(path: str) -> dict:
-    """The raw glossary in use for a show: its approved wiki-built one, else its glossary file."""
+    """The raw glossary in use for a show: its new one when there is one, else its glossary file."""
     with open(path, encoding="utf-8") as f:
         cfg = json.load(f)
-    view = approved_view(path)
+    view = new_view(path, cfg)
     return cfg if view is None else {**{k: cfg[k] for k in _SHOW_KEYS if k in cfg}, **view}
 
 

@@ -26,7 +26,7 @@ import re
 import shutil
 import unicodedata
 
-from dubtitlerr.core import decisions, reset_state, unanchored
+from dubtitlerr.core import decisions, unanchored
 from dubtitlerr.core.common import MODE_KEEP, atomic_write_bytes, log
 from dubtitlerr.glossary import approval, draft, glossary_acquire, glossary_lock, glossary_verify, wiki_discover
 
@@ -85,7 +85,7 @@ def approval_states(shows):
             _raw, cfg = _load(show)
         except _Refused:
             continue
-        done = approval.is_approved(cfg) or approval.glossary.approved_view(_path(show)) is not None
+        done = approval.is_approved(cfg) or draft.load(_path(show)) is not None
         out[show] = "approved" if done else "awaiting"
     return out
 
@@ -262,21 +262,9 @@ def wiki_find(body):
     }
 
 
-def _draft_view(show, data):
-    """The glossary the draft stands for now, with what a person decided in the show's earlier one."""
-    return draft.view(data, reset_state.clean_glossary(_load(show)[1])[0])
-
-
 def _draft_payload(show, raw, data):
-    """``approved`` says who and when; ``in_use`` that the pipeline reads it; ``changed`` that approving again
-    would change what it reads."""
     keep = ("wiki", "better_wiki", "heard_only", "episodes", "entries")
-    approved = data.get("approved") or {}
-    used = approved.get("glossary")
     return {
-        **({"approved": {k: approved.get(k) for k in ("at", "by")}} if approved else {}),
-        "in_use": used is not None,
-        "changed": used is not None and used != _draft_view(show, data),
         "draft": True,
         "show": show,
         "version": draft.version(raw),
@@ -295,31 +283,23 @@ def read_draft(show):
     return (200, _draft_payload(show, *found)) if found else (200, {"show": show, "draft": False})
 
 
-def _draft_change(body, role):
-    """(keys, keep, approve) of a valid request; raise _Refused otherwise."""
+def _draft_change(body):
+    """(keys, keep) of a valid request; raise _Refused otherwise."""
     if len(json.dumps(body, ensure_ascii=False).encode("utf-8", "surrogatepass")) > MAX_BODY:
         raise _Refused(413, "body too large")
-    if ("decide" in body) == ("approve" in body):
-        raise _Refused(400, "send either decide or approve")
-    if "approve" in body:
-        if role != "admin":
-            raise _Refused(403, "admin only")
-        if not isinstance(body["approve"], bool):
-            raise _Refused(400, "approve must be true or false")
-        return None, None, body["approve"]
-    keys, keep = body["decide"], body.get("keep", "missing")
+    keys, keep = body.get("decide"), body.get("keep", "missing")
     if not isinstance(keys, list) or not keys or not all(isinstance(k, str) for k in keys):
         raise _Refused(400, "decide must be a list of names")
     if not (keep is None or isinstance(keep, bool)):
         raise _Refused(400, "keep must be true, false or null")
-    return keys, keep, None
+    return keys, keep
 
 
-def write_draft(body, operator, role="user"):
+def write_draft(body, operator):
     """(status, payload) for POST /api/glossary/draft: ``decide`` (a list of keys) with ``keep`` true, false or
-    null, or ``approve`` true or false. The pipeline uses what was approved from the next run on."""
+    null. The pipeline uses the answer from the next run on."""
     try:
-        keys, keep, approve = _draft_change(body, role)
+        keys, keep = _draft_change(body)
         show = _check_show(body.get("show"))
         path = _path(show)
         with glossary_lock.locked(path, "webui") as got:
@@ -331,26 +311,18 @@ def write_draft(body, operator, role="user"):
             raw, data = found
             if draft.version(raw) != body.get("expected_version"):
                 return 409, {"error": "version conflict", "version": draft.version(raw)}
-            at = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
-            if approve is None:
-                try:
-                    data = draft.decide(data, keys, keep)
-                except KeyError:
-                    raise _Refused(409, "this entry is no longer in the draft") from None
-            else:
-                data = {k: v for k, v in data.items() if k != "approved"}
-                if approve:
-                    data["approved"] = {"at": at, "by": operator, "glossary": _draft_view(show, data)}
+            try:
+                data = draft.decide(data, keys, keep)
+            except KeyError:
+                raise _Refused(409, "this entry is no longer in the draft") from None
             try:
                 raw = draft.save(path, data)
             except OSError:
                 return 500, {"error": "draft write failed"}
     except _Refused as r:
         return r.reply
-    if approve is None:
-        what = f"keep={json.dumps(keep)} count={len(keys)} names={json.dumps(keys[:20], ensure_ascii=False)}"
-    else:
-        what = f"approve={json.dumps(approve)}"
+    at = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
+    what = f"keep={json.dumps(keep)} count={len(keys)} names={json.dumps(keys[:20], ensure_ascii=False)}"
     log(f"glossary draft: at={at} operator={operator} show={json.dumps(show)} {what}")
     return 200, {"ok": True, **_draft_payload(show, raw, data)}
 
@@ -587,7 +559,7 @@ def handle(method, path, body, operator="anonymous", role="user"):
     if path == "/api/glossary/draft" and method == "GET":
         return read_draft(body.get("show") if isinstance(body, dict) else None)
     if path == "/api/glossary/draft" and method == "POST":
-        return write_draft(body, operator, role) if isinstance(body, dict) else (400, {"error": "a JSON object is required"})
+        return write_draft(body, operator) if isinstance(body, dict) else (400, {"error": "a JSON object is required"})
     if path != "/api/glossary":
         return 404, {"error": "no such route"}
     if method == "GET":
