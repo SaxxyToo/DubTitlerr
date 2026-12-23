@@ -41,10 +41,11 @@ captions. Every number is reported show by show.
 
 | # | Measure | How it is scored against the hidden dub captions | Now | Next milestone | Target |
 |---|---|---|---|---|---|
-| 1 | **Words** | Word error rate (case- and punctuation-blind) | 5.3% | **5%** | ≤ 3% |
-| 2 | **Names** | Character and world names in the captions that our text spells exactly right | 91% | **80%**, reached | ≥ 98% |
+| 1 | **Words** | Word error rate (case- and punctuation-blind) | 5.3% | **4.5%** | ≤ 3% |
+| 2 | **Names** | Character and world names in the captions that our text spells exactly right | 91% | **94%** | ≥ 98% |
 | 3 | **Punctuation, grammar, capitalisation** | On aligned words: sentence ends (`.` `?` `!`), commas, capital letters | ends F1 94%, commas F1 81%, capitals 98% | ends 92% and capitals 97%, reached; commas 82% | ends ≥ 95%, commas ≥ 90%, capitals ≥ 98% |
 | 4 | **Presentation** | Netflix timed-text rules: ≤ 42 characters a line, ≤ 2 lines, 20 frames to 7 s, 2-frame gaps | 99.4% of cards | **99%**, reached | 100% |
+| 5 | **Speaker cues** | Where the captions mark a change of speaker inside one card, and we have both sides' words: the share we show apart, as two cards or with a dash for each speaker | 63% | **80%**, with at most 1 in 10 of our dashes wrong | ≥ 95% |
 
 "Now" for measures 1–3 is the headline run of 2026-12-22 ([#610](https://github.com/SaxxyToo/DubTitlerr/issues/610#issuecomment-7979143152)): v0.9.0 on 60 dubbed
 episodes from 11 shows, after repair, with approved glossaries and the dub captions removed from the files. 5.3%
@@ -55,7 +56,12 @@ Measure 4 is from v0.9.1 (#450). That run, on copies that still held the caption
 on-screen text and accepts one name in two spellings (#609, #621). With today's scorer, v0.9.1 lowers word error from
 6.08% to 5.02% against the whisper.cpp setup before it, and lifts names from 86.3% to 91.3% (#450).
 
-The names, sentence-end and capitals milestones are reached. New ones are an **[owner]** decision.
+**Measure 5** is new (2026-12-23, #630), from the v0.9.1 run: 122 of the 193 such changes are shown apart. In another 121
+we do not have the words of both sides, which measure 1 already counts. About a third of the dashes that v0.9.1
+adds itself split one speaker in two (70 of 202), because it guesses them from pauses, so a dash needs better proof. No
+character names: a wrong name is worse than none.
+
+The milestones for sentence ends, capitals and presentation are reached. New ones are an **[owner]** decision.
 
 ### Other rows
 
@@ -248,6 +254,7 @@ come from the owner's plan interview on 2026-12-20 (#388) unless dated otherwise
 | 2026-12-21 | **Pipeline order reviewed and kept (#512).** Rebuilding cards before repair looked better on transcripts without the punctuation pass, but made no difference on the full chain (22 episodes). Fixing names on whole sentences instead of lines gains 0.007 points: fold it in if the card builder is ever rewritten, not before. |
 | 2026-12-21 | **Bazarr panel** lists every subtitle, with dub captions marked "not used". |
 | 2026-12-22 | **Skip rule, measured by word order.** A track without a dub title is dub captions when at least 84% of its words are in our transcript in the same order. This replaces the word-pair overlap of 0.55, which skipped the real translation on 8 of 61 pilot episodes. |
+| 2026-12-23 | **New milestones:** words 4.5%, names 94%, and speaker cues as a fifth measure (80% of marked speaker changes shown apart). |
 | 2026-12-22 | **The full typeset merge is removed; song lyrics stay (#614).** It was off by default. Dropping lyrics too would not have turned any of 66 test episodes back into an `.srt`. |
 | 2026-12-20 | *(The full merge was removed by #614.)* **Signs and songs are not a requirement.** The full merge is optional and off by default (#425). With it off, lyrics and translated on-screen text show at the top as plain text (#497, #501). |
 | 2026-12-20 | **Local whisper stays the speech model.** No paid audio model, as transcriber or as a second opinion (#397). |
