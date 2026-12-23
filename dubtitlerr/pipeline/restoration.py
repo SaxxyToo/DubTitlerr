@@ -16,12 +16,10 @@ THE OWNER'S RULE, ENFORCED MECHANICALLY
 Punctuation, capitalisation and spacing may be **added or fixed**.
 **Word sequences never change, are never added to, and never lose a word.**
 
-That is not a prompt instruction the model is trusted to follow. :func:`word_tokens`
-reduces a line to its ordered alphanumeric tokens -- ASS override blocks, line
+:func:`word_tokens` reduces a line to its ordered alphanumeric tokens -- ASS override blocks, line
 escapes, P30's ``- `` turn marker, every punctuation character, case and whitespace
-run removed -- and :func:`invariant_ok` compares the two sequences exactly. A
-restoration that would alter one token is rejected and the original card is kept,
-per card, before anything is written. :func:`restore_cards` then re-checks the whole
+run removed -- and :func:`invariant_ok` compares the two sequences exactly. A change
+that would alter one token is not made. :func:`restore_cards` then re-checks the whole
 card list and refuses the entire pass if even one card drifted; :func:`apply_file`
 re-checks the file's dialogue before replacing bytes. Any word-level diff is a hard
 failure, never a warning.
@@ -31,8 +29,7 @@ HOUSE STYLE
 Proposed here, and fixture-tested against the live artifact:
 
   * ellipsis      one character ``…``, no spaces: ``Wait...`` -> ``Wait…``
-  * quotes        curly ``“ ”`` (straight quotes only where the model wrote them;
-                  apostrophes inside words stay apostrophes)
+  * quotes        curly ``“ ”`` (apostrophes inside words stay apostrophes)
   * sound         parenthesised, not asterisks: ``*Screaming*`` -> ``(Screaming)``
   * spacing       no space before ``, . ; : ! ? …``, one space after sentence
                   punctuation, single spaces between words
@@ -44,47 +41,24 @@ survive wrapping, the publish gate's character counts and the review UI. A
 parenthesised description is plain text everywhere, which is also how the sampled
 86 E01 line already reads once the asterisks are gone.
 
-WHAT IS SENT, AND WHAT IS NOT
------------------------------
-Only **deficient** cards are sent. "Deficient" is a measured property of the card
-and its neighbours, not a model judgement:
+WHAT IS CHANGED, AND WHAT IS NOT
+--------------------------------
+Fixed rules only; no model is asked (#650). ``punctuation`` already punctuates the word
+list before the cards exist. A second model pass here, over finished cards, was measured
+against the official dub captions on 60 episodes: where it left a different mark, it
+matched the captions 30 times and the text without it 92 times.
 
-  * ``terminal``  a SENTENCE-FINAL card (no next card, or the next starts a new
-    sentence) that ends with no mark at all. A card ending in ``,`` is a deliberate
+  * spacing and house style, above
+  * a SENTENCE-FINAL card (no next card, or the next starts a new sentence) with no mark
+    at all gets a period, before any closing quote. A card ending in ``,`` is a deliberate
     continuation and is not touched.
-  * ``caps``      a SENTENCE-INITIAL card whose first letter is lowercase.
-  * ``spacing``   whitespace before punctuation, doubled spaces, a space after an
-    opening quote.
-  * ``style``     ``*...*`` or a literal ``...``.
-  * ``runon``     seven or more words with no internal sentence or clause mark at
-    all -- the "no punctuation anywhere" ASR run this pass exists to repair.
+  * a SENTENCE-INITIAL card's first letter is uppercased, and so is the pronoun "I".
 
-A well-formed card is validated (its words are compared before and after) and
-never rewritten. A card carrying ASS override tags is a sign/overlay and is left
-verbatim: its bytes are presentation, not prose. Cards without an alphanumeric
-character (music notes) are skipped for the same reason.
-
-Spacing and style defects are fixed deterministically first -- they need no model
-and are identical every run. The model is asked only for what is left. Two axes are
-then finished deterministically whatever the model did, because the acceptance bar
-must not depend on a 4B model answering: a sentence-final card with no mark at all
-gets a period (before any closing quote), and a sentence-initial card's first letter
-is uppercased. Both are punctuation/case-only, re-checked by the same invariant.
-
-FAIL-CLOSED
------------
-An unreachable model, an empty answer, an unparseable numbered line or a rejected
-guard leaves the card exactly as it was. ``apply_file`` writes through
-``presentation._render`` (only the Dubtitles events change), then re-runs the
-publish gate on the bytes it wrote and restores the previous file on a refusal.
-An episode whose model did not produce usable text is NOT stamped, so the next pass
-retries it; the sweep stops after two consecutive unusable episodes rather than
-timing out against every episode in the library, and names why (empty answer,
-unparsable reply, refused edit) instead of calling all three a transport failure.
-
-The one place the number is not trusted is a single-card batch: the model renumbers
-it (``[1]`` for card 18) and the reply's only answer is taken, then guarded like any
-other. :func:`sole_candidate` states the limit -- two numbered lines stay ambiguous.
+A card carrying ASS override tags is a sign/overlay and is left verbatim: its bytes are
+presentation, not prose. Cards without an alphanumeric character (music notes) are skipped
+for the same reason. ``apply_file`` writes through ``presentation._render`` (only the
+Dubtitles events change), and ``apply_episode`` then re-runs the publish gate on the bytes
+it wrote and restores the previous file on a refusal.
 
 IN-APP RE-PASS
 --------------
@@ -115,16 +89,10 @@ import time
 
 from dubtitlerr.core import names
 from dubtitlerr.core.atomic_file import MODE_KEEP, atomic_write
-from dubtitlerr.core.common import llm_last_outcome
-from dubtitlerr.glossary import glossary
-from dubtitlerr.pipeline import presentation, punctuation, reflow
+from dubtitlerr.pipeline import presentation, reflow
 
-RESTORATION_EPOCH = 3  # 3 = one-card renumbered answers. The zero-ten number rule is
-# prompt-only for NEW text: bumping this to 4 re-restores all 883 delivered episodes
-# through the LLM (measured ~40 min/episode => weeks), for a cosmetic rule.
+RESTORATION_EPOCH = 3  # not raised when the model pass went (#650): finished episodes keep their text
 STAMP_KIND = "restoration"
-MAX_BATCH = 12  # cards per model call
-MAX_REJECT_EVENTS = 20
 ELLIPSIS = "\u2026"
 
 _TERM = ".!?\u2026"
@@ -134,17 +102,6 @@ _ASS_TAG = re.compile(r"\{[^}]*\}")
 _LINE_BREAK = re.compile(r"(?:\\N|\\n|\n)")
 _TURN = re.compile(r"^\s*-\s+")
 _ALNUM = re.compile(r"[^0-9A-Za-z\u00C0-\u024F]+")
-_REPLY_LINE = re.compile(r"^\s*(?:\[(\d+)\]|(\d+)[.)])\s*(.+?)\s*$")
-# Why an episode finished ``llm-unavailable``. The sweep used to print "model unreachable"
-# for all of them, which sent two debugging sessions down the network path when the real
-# cause was a renumbered or guard-refused line (live, 2026-11-24: 86 S01E09 had ONE
-# deficient card at index 18 and the model answered "[1] ...").
-_STALL_CAUSES = (
-    ("llm_empty", "the model returned nothing (transport failure or empty answer)"),
-    ("llm_missing", "no usable answer from the model (unparsable reply)"),
-    ("rejected_guard", "the content guard refused the model's edit"),
-    ("layout_rejected", "the model's edit did not fit the card's layout"),
-)
 
 
 # --- the invariant ------------------------------------------------------------------
@@ -403,7 +360,7 @@ def relayout(original: str, restored: str) -> str | None:
     shape (a word count moved) or the publish ceilings -- caller refuses the restore.
     """
     groups = _line_groups(original)
-    toks = restored.split()
+    toks = " ".join(markerless(line) for line in split_lines(restored)).split()  # the markers go back on below
     if sum(len(word_tokens(t)) for t in toks) != sum(n for _marked, n in groups):
         return None
     out, at = [], 0
@@ -477,7 +434,7 @@ def capitalize_pronouns(text: str) -> str:
 def finish_sentence(text: str) -> str:
     """Put a full stop on a sentence-final card that has no mark at all.
 
-    The conservative default when neither the model nor the source supplied a mark:
+    The conservative default when the transcript supplied no mark:
     a declarative period, placed before any closing quote/bracket. Punctuation only;
     the word sequence is unchanged, which the caller re-checks.
     """
@@ -489,80 +446,6 @@ def finish_sentence(text: str) -> str:
         at -= 1
     lines[-1] = ("- " if line_marked(last) else "") + body[:at] + "." + body[at:]
     return "\n".join(lines)
-
-
-# --- the model ----------------------------------------------------------------------
-
-
-def _ask(prompt: str, n_words: int) -> str:
-    """One restoration call through the repair lane's own transport.
-
-    Uses the punctuation pass's resolved backend/model (RESTORE_* -> REPAIR_*) so the
-    same one-model policy serves both: this is the same text task, one stage later.
-    """
-    if punctuation.RESTORE_PROBLEM:
-        return ""
-    return punctuation._ask(prompt, n_words)
-
-
-def build_prompt(cards: list[dict], batch: list[int]) -> str:
-    def line(i: int) -> str:
-        return flatten(cards[i]["text"])
-
-    body = []
-    if batch and batch[0] > 0:
-        body.append(f"context before: {line(batch[0] - 1)}")
-    for i in batch:
-        body.append(f"[{i}] {line(i)}")
-    if batch and batch[-1] + 1 < len(cards):
-        body.append(f"context after: {line(batch[-1] + 1)}")
-    return (
-        "Restore the presentation of these English subtitle cards. Change ONLY punctuation, "
-        "capitalisation, spacing and the house style.\n"
-        "Rules:\n"
-        "- Return the SAME WORDS in the SAME ORDER. Never add, remove, replace, reorder, expand "
-        "or translate a word. An apostrophe inside a word is punctuation and is allowed.\n"
-        "- Capitalise the first word of every sentence that starts a card.\n"
-        "- End a sentence with . ! or ?. If a card continues the sentence into the next card, "
-        "end it with a comma or no mark -- do not force a full stop.\n"
-        "- Add conservative internal punctuation where a run of words needs it.\n"
-        "- Spell out numbers zero through ten in dialogue. Keep numerals for times, dates, "
-        "ages, measurements, scores, episode/season/volume numbers and proper names.\n"
-        "- House style: ellipsis is the single character … ; quotation marks are curly “ ” ; "
-        "a sound description is parenthesised like (Screaming) ; no space before , . ; : ! ?\n"
-        "- context lines are for reference only; never return them.\n"
-        "- Answer every numbered card exactly once, as [N] corrected text, one per line. "
-        "No commentary.\n\n" + "\n".join(body)
-    )
-
-
-def parse_reply(reply: str, wanted: set[int]) -> dict[int, str]:
-    out = {}
-    for raw in (reply or "").splitlines():
-        m = _REPLY_LINE.match(raw)
-        if not m:
-            continue
-        idx = int(m.group(1) or m.group(2))
-        if idx in wanted:
-            out[idx] = m.group(3)
-    return out
-
-
-def sole_candidate(reply: str) -> str | None:
-    """The text of the one numbered line in ``reply``, whatever number it carries.
-
-    A one-card batch is the only case where the number cannot disambiguate: the model
-    renumbers the batch it was given (measured live 2026-11-24: wanted ``{18}``, answered
-    ``'[1] You know I would have fought with you,'`` -- the same words, correct
-    punctuation) and a strict index match throws the answer away. Two or more numbered
-    lines are ambiguous, and an unnumbered reply is not an answer, so both return None.
-    """
-    hits = []
-    for raw in (reply or "").splitlines():
-        m = _REPLY_LINE.match(raw)
-        if m:
-            hits.append(m.group(3))
-    return hits[0] if len(hits) == 1 else None
 
 
 def _count_punct(text: str) -> int:
@@ -582,33 +465,8 @@ def _tally(report: dict, before: str, after: str) -> None:
 # --- restoration --------------------------------------------------------------------
 
 
-_END_MARK = re.compile(r"[.!?\u2026]+(?=[\"\u201d\u2019')\]]*$)")
-
-
-def keep_flow(cards: list[dict], new: list[dict], i: int, candidate: str) -> str:
-    """``candidate`` for card ``i`` without an end mark, or a capital, that breaks a sentence running across cards.
-
-    The model sees a card as a sentence. Where the next card starts in lowercase the sentence goes on, so an end
-    mark added here is wrong, and it then makes the next card's capital look right. Measured on 52 episodes: of the
-    marks added at the end of a card, 389 were wrong and 137 right; inside a card, 599 right and 118 wrong."""
-    before = cards[i]["text"]
-    goes_on = i + 1 < len(cards) and first_alpha(cards[i + 1]["text"]).islower()
-    if goes_on and not ends_terminal(before) and ends_terminal(candidate):
-        candidate = _END_MARK.sub("", candidate.rstrip())
-    if first_alpha(before).islower() and first_alpha(candidate).isupper() and not is_sentence_start(new, i):
-        word = re.search(r"[^\W\d_][\w'\u2019]*", candidate)
-        if word and glossary.is_ordinary_word(word[0]) and word[0].split("'")[0].split("\u2019")[0] != "I":
-            candidate = candidate[: word.start()] + word[0][0].lower() + candidate[word.start() + 1 :]
-    return candidate
-
-
-def restore_cards(cards: list[dict], ask=None, stem: str | None = None) -> tuple[list[dict], dict]:
-    """Restore the deficient cards in place (copy) and return the report.
-
-    Timings and the card count never change. ``ask(prompt, n_words)`` is injectable so
-    tests drive a deterministic model; the default is the repair lane.
-    """
-    ask = _ask if ask is None else ask
+def restore_cards(cards: list[dict]) -> tuple[list[dict], dict]:
+    """Tidy the cards (copy) and return the report. Timings and the card count never change."""
     new = [dict(c) for c in cards]
     report = {
         "cards_checked": len(cards),
@@ -616,7 +474,6 @@ def restore_cards(cards: list[dict], ask=None, stem: str | None = None) -> tuple
         "cards_deficient": 0,
         "cards_restored": 0,
         "cards_restored_style": 0,
-        "cards_restored_lm": 0,
         "cards_finished_caps": 0,
         "cards_finished_terminal": 0,
         "cards_finished_pronouns": 0,
@@ -624,20 +481,11 @@ def restore_cards(cards: list[dict], ask=None, stem: str | None = None) -> tuple
         "caps_fixed": 0,
         "spacing_fixed": 0,
         "style_fixed": 0,
-        "rejected_guard": 0,
-        "layout_rejected": 0,
-        "llm_empty": 0,
-        "llm_missing": 0,
-        "llm_renumbered": 0,
         "invariant_violations": 0,
         "words_preserved": True,
     }
-    pending: list[int] = []
-    rejected_events = 0
-
     for i, card in enumerate(cards):
-        reasons = deficiency(cards, i)
-        if not reasons:
+        if not deficiency(cards, i):
             continue
         report["cards_deficient"] += 1
         styled = house_style(card["text"])
@@ -648,74 +496,8 @@ def restore_cards(cards: list[dict], ask=None, stem: str | None = None) -> tuple
                 report["cards_restored"] += 1
                 report["cards_restored_style"] += 1
                 _tally(report, card["text"], laid)
-        if deficiency(new, i):
-            pending.append(i)
 
-    for start in range(0, len(pending), MAX_BATCH):
-        batch = pending[start : start + MAX_BATCH]
-        n_words = sum(len(word_tokens(new[i]["text"])) for i in batch)
-        reply = ask(build_prompt(new, batch), n_words)
-        if not reply:
-            report["llm_empty"] += 1
-            if stem:
-                from dubtitlerr.core import unresolved
-
-                unresolved.record(
-                    stem,
-                    "restoration",
-                    "llm_empty",
-                    original_text=flatten(new[batch[0]]["text"])[:300],
-                    cards=[batch[0], batch[-1] + 1],
-                    words=n_words,
-                    llm_outcome=(llm_last_outcome() or None) if ask is _ask else None,
-                )
-            continue
-        parsed = parse_reply(reply, set(batch))
-        if len(batch) == 1 and not parsed:
-            # A one-card batch is where the model renumbers: the card was index 18 in the
-            # episode, so it answers "[1] ...". The reply holds exactly one answer, so it
-            # is taken by shape and put through the same house-style, invariant and layout
-            # guards as a correctly numbered one -- they still protect the words.
-            only = sole_candidate(reply)
-            if only is not None:
-                parsed = {batch[0]: only}
-                report["llm_renumbered"] += 1
-        for i in batch:
-            candidate = parsed.get(i)
-            if candidate is None:
-                report["llm_missing"] += 1
-                continue
-            candidate = keep_flow(cards, new, i, house_style(candidate))
-            if not invariant_ok(new[i]["text"], candidate):
-                report["rejected_guard"] += 1
-                if stem:
-                    from dubtitlerr.core import unresolved
-
-                    unresolved.record(
-                        stem,
-                        "restoration",
-                        "rejected_guard",
-                        original_text=flatten(new[i]["text"])[:300],
-                        proposed_text=flatten(candidate)[:300],
-                        cards=[i, i + 1],
-                        words=len(word_tokens(new[i]["text"])),
-                        **unresolved.dismissal(new[i]["text"], candidate),
-                    )
-                continue
-            laid = relayout(new[i]["text"], candidate)
-            if laid is None:
-                report["layout_rejected"] += 1
-                continue
-            if laid != new[i]["text"]:
-                _tally(report, new[i]["text"], laid)
-                new[i]["text"] = laid
-                report["cards_restored"] += 1
-                report["cards_restored_lm"] += 1
-                if rejected_events < MAX_REJECT_EVENTS:
-                    rejected_events += 1  # bounded event budget, shared with the reject path
-
-    # Mechanical finalisation: the two presentation axes the acceptance measures must
-    # not depend on the model answering. Punctuation is added only where the sentence
+    # Punctuation is added only where the sentence
     # ends and the card has no mark at all; the first letter of a sentence start is
     # uppercased. Both are word-preserving by construction and re-checked below.
     for i in range(len(new)):
@@ -779,13 +561,13 @@ def restorable_path(stem: str) -> str | None:
     return presentation.episode_path(stem)
 
 
-def apply_file(path: str, stem: str | None = None, dry_run: bool = False, ask=None) -> tuple[dict, bool]:
+def apply_file(path: str, dry_run: bool = False) -> tuple[dict, bool]:
     """Restore one subtitle file; writes only when the result differs and is safe."""
     lines, events, fields = presentation.read_ass(path) if names.is_ass(path) else presentation.read_srt(path)
     if not events:
         return {"skipped": "no dialogue events"}, False
     cards = [{"start": e["start"], "end": e["end"], "text": e["text"]} for e in events]
-    new_cards, report = restore_cards(cards, ask=ask, stem=stem)
+    new_cards, report = restore_cards(cards)
     report["cards_before"] = len(cards)
     report["cards_after"] = len(new_cards)
     if not report.get("words_preserved", True):
@@ -794,21 +576,15 @@ def apply_file(path: str, stem: str | None = None, dry_run: bool = False, ask=No
         return report, False
     changed = sum(1 for a, b in zip(new_cards, cards) if a["text"] != b["text"])
     report["changed_cards"] = changed
-    remaining = report.get("deficient_remaining", 0)
     if not changed:
-        report["outcome"] = "clean" if not remaining else "llm-unavailable"
+        report["outcome"] = "clean"
         return report, False
     if dry_run:
         report["outcome"] = "would-restore"
         return report, False
     text = presentation._render(path, lines, events, fields, new_cards)
     atomic_write(path, lambda f: f.write(text), mode=MODE_KEEP)
-    # Deterministic spacing/style fixes are safe to keep; model work still outstanding
-    # means the caller must not stamp this as done.
-    # Any outstanding model work — an empty reply, an unparsable reply, an edit the guard
-    # or the layout refused — means the caller must not stamp this as done and retried.
-    outstanding = any(report.get(k) for k in ("llm_empty", "llm_missing", "rejected_guard", "layout_rejected", "llm_renumbered"))
-    report["outcome"] = "partial" if (remaining and outstanding) else "restored"
+    report["outcome"] = "restored"
     return report, True
 
 
@@ -852,7 +628,7 @@ def _write_stamp(stem: str, path: str, report: dict, outcome: str) -> None:
     artifact_store.put_text(stem, STAMP_KIND, json.dumps(doc, indent=1))
 
 
-def apply_episode(stem: str, dry_run: bool = False, force: bool = False, ask=None) -> dict:
+def apply_episode(stem: str, dry_run: bool = False, force: bool = False) -> dict:
     """One in-app re-pass for a delivered episode: structure, restore, re-gate, stamp."""
     if not dry_run and presentation.is_stale(stem):
         # The sentence units are this stage's input: make sure the file has its P29
@@ -881,13 +657,11 @@ def apply_episode(stem: str, dry_run: bool = False, force: bool = False, ask=Non
     # when this pass makes the gate WORSE; a refusal the input already carried belongs to
     # the stage downstream that repairs it, not to a rollback that discards the text work.
     fails_before = publish_gate.evaluate(publish_gate.load_cues(stem)[1], duration) if backup is not None else []
-    report, changed = apply_file(path, stem=stem, dry_run=dry_run, ask=ask)
+    report, changed = apply_file(path, dry_run=dry_run)
     report["path"] = os.path.basename(path)
     if not changed:
         report.setdefault("outcome", "clean")
-        # Do not stamp an episode whose model was unreachable or whose deficiency is
-        # still outstanding: retrying it next pass is the point.
-        if not dry_run and report["outcome"] not in ("llm-unavailable", "partial"):
+        if not dry_run:
             _write_stamp(stem, path, report, report["outcome"])
         return report
 
@@ -904,28 +678,13 @@ def apply_episode(stem: str, dry_run: bool = False, force: bool = False, ask=Non
         return report
     if fails:
         report["pre_existing_fails"] = fails
-    if report.get("outcome") == "partial":
-        return report  # written, not stamped: the next pass retries the model work
     report["outcome"] = "restored"
     if not dry_run:
         _write_stamp(stem, path, report, "restored")
     return report
 
 
-def stall_cause(report: dict) -> str:
-    """Why an episode ended ``llm-unavailable``, in words the operator can act on.
-
-    The sweep reported every one of these as "model unreachable", so a renumbered answer
-    or a guard refusal read as a network fault. Only ``llm_empty`` can be a transport
-    failure; the others are answers that arrived and were unusable.
-    """
-    for key, label in _STALL_CAUSES:
-        if report.get(key):
-            return label
-    return "cards stayed deficient (the model proposed no change)"
-
-
-def sweep(roots: list[str], dry_run: bool = False, limit: int | None = None, ask=None) -> dict:
+def sweep(roots: list[str], dry_run: bool = False, limit: int | None = None) -> dict:
     """Restore every delivered episode under ``roots`` whose stamp is stale."""
     from dubtitlerr.core import artifact_store, common, merge_scope
 
@@ -945,15 +704,13 @@ def sweep(roots: list[str], dry_run: bool = False, limit: int | None = None, ask
     if limit:
         ordered = ordered[:limit]
     out = {"scanned": len(ordered), "stale": 0, "restored": 0, "noop": 0, "skipped": 0, "failed": 0, "results": []}
-    unreachable = 0
-    causes: list[str] = []
     stale = (stem for stem in ordered if is_stale(stem))
     for stem in common.claimed_sweep(stale, out, dry_run):
         if not is_stale(stem):
             continue
         out["stale"] += 1
         try:
-            rep = apply_episode(stem, dry_run=dry_run, ask=ask)
+            rep = apply_episode(stem, dry_run=dry_run)
         except Exception as e:  # noqa: BLE001 - one bad episode must not stop the sweep
             out["failed"] += 1
             out["results"].append({"stem": os.path.basename(stem), "outcome": f"error: {e}"})
@@ -965,27 +722,7 @@ def sweep(roots: list[str], dry_run: bool = False, limit: int | None = None, ask
             out["noop"] += 1
         else:
             out["skipped"] += 1
-        entry = {"stem": os.path.basename(stem), "outcome": oc, "counters": rep}
-        if oc == "llm-unavailable" or (oc == "partial" and rep.get("llm_empty")):
-            # "partial" with an empty model reply is the same stall: some cards were
-            # restored, the model then returned nothing (quota, transport). Counting only
-            # llm-unavailable let a 429-exhausted sweep walk every stale episode instead of
-            # stopping. A partial for any other reason (guard/layout refusal, garbled
-            # reply) is not a transport stall and must not abort the sweep.
-            cause = stall_cause(rep)
-            entry["stall"] = cause
-            unreachable += 1
-            causes.append(cause)
-            if unreachable >= 2:
-                out["results"].append(entry)
-                # Name what actually happened. "model unreachable" was printed for parse
-                # misses and guard refusals too, and cost two sessions chasing the network.
-                out["aborted"] = f"{'; '.join(dict.fromkeys(causes))}: retried next pass"
-                break
-        else:
-            unreachable = 0
-            causes.clear()
-        out["results"].append(entry)
+        out["results"].append({"stem": os.path.basename(stem), "outcome": oc, "counters": rep})
     return out
 
 
@@ -1009,11 +746,10 @@ def main(argv=None) -> int:
         if args.json:
             print(json.dumps(result, indent=1))
         else:
-            extra = f" aborted={result['aborted']}" if result.get("aborted") else ""
             print(
                 f"restoration: scanned={result['scanned']} stale={result['stale']} "
                 f"restored={result['restored']} noop={result['noop']} skipped={result['skipped']} "
-                f"failed={result['failed']}{extra}"
+                f"failed={result['failed']}"
             )
         return 0
     if not args.stem:
@@ -1032,8 +768,7 @@ def main(argv=None) -> int:
             f"restoration: {report.get('outcome')} cards={report.get('cards_before')} "
             f"deficient={report.get('cards_deficient')} restored={report.get('cards_restored')} "
             f"caps={report.get('caps_fixed')} punct={report.get('punct_added')} "
-            f"spacing={report.get('spacing_fixed')} style={report.get('style_fixed')} "
-            f"rejected={report.get('rejected_guard')}"
+            f"spacing={report.get('spacing_fixed')} style={report.get('style_fixed')}"
         )
     return 0 if report.get("outcome") not in ("invariant-violated", "regressed") else 1
 

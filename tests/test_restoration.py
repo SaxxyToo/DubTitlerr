@@ -12,7 +12,6 @@ run of this stage against the repair model.
 
 import json
 import os
-import re
 import shutil
 
 import pytest
@@ -65,11 +64,6 @@ def test_number_words_and_digits_are_the_same_value_to_the_guard():
     assert restoration.invariant_ok("I have 3 cats", "I have three cats")
     assert restoration.invariant_ok("I have three cats", "I have 3 cats")
     assert not restoration.invariant_ok("I have 2 cats", "I have three cats")
-
-
-def test_the_prompt_asks_for_zero_through_ten_spelled_out():
-    prompt = restoration.build_prompt([{"text": "I have 3 cats."}], [0])
-    assert "Spell out numbers zero through ten" in prompt
 
 
 # --- house style --------------------------------------------------------------------
@@ -130,114 +124,40 @@ def test_styled_cards_and_non_words_are_never_rewritten():
 # --- restoration --------------------------------------------------------------------
 
 
-def test_a_corrected_line_is_applied_and_counted():
+def test_cards_are_tidied_and_counted_without_moving_them():
     cards = _cards("Stop !", "we have to go")
-    asked = []
-
-    def ask(prompt, n_words):
-        asked.append(prompt)
-        return "[0] Stop!\n[1] We have to go."
-
-    new, report = restoration.restore_cards(cards, ask=ask)
+    new, report = restoration.restore_cards(cards)
     assert [c["text"] for c in new] == ["Stop!", "We have to go."]
-    assert [c["start"] for c in new] == [c["start"] for c in cards]
-    assert [c["end"] for c in new] == [c["end"] for c in cards]
+    assert [(c["start"], c["end"]) for c in new] == [(c["start"], c["end"]) for c in cards]
     assert report["words_preserved"] is True
     assert report["spacing_fixed"] == 1
     assert report["caps_fixed"] == 1
     assert report["punct_added"] >= 1
-    assert report["cards_restored"] == 2
-    assert asked and "[1] we have to go" in asked[0]
-    assert "context before: Stop!" in asked[0]  # the spacing fix needed no model call
 
 
-def test_a_word_change_is_a_hard_rejection_and_the_card_keeps_its_bytes():
-    cards = _cards("we have to go")
-    new, report = restoration.restore_cards(cards, ask=lambda p, n: "[0] We gotta go.")
-    assert "gotta" not in new[0]["text"]  # the model's invented word never lands
-    assert restoration.word_tokens(new[0]["text"]) == ("we", "have", "to", "go")
-    assert report["rejected_guard"] == 1
-    assert report["words_preserved"] is True
+def test_a_sentence_that_goes_on_in_the_next_card_gets_no_end_mark_or_capital():
+    """#570: the tidy-up never ends, or restarts, a sentence that runs on across cards."""
+    texts = ["We waited by the old bridge all night", "for hours."]
+    new, _report = restoration.restore_cards(_cards(*texts))
+    assert [c["text"] for c in new] == texts
 
 
-def test_a_missing_or_empty_answer_never_costs_a_card():
-    cards = _cards("we have to go")
-    new, report = restoration.restore_cards(cards, ask=lambda p, n: "")
-    assert restoration.word_tokens(new[0]["text"]) == ("we", "have", "to", "go")
-    assert report["llm_empty"] == 1
-    assert report["cards_restored_lm"] == 0
-
-
-# --- a one-card batch the model renumbers (live 86 S01E09) --------------------------
-
-
-def _one_deficient_card_at(index, text):
-    """A card list whose only deficiency sits at ``index`` -- the live 86 E09 shape."""
-    cards = _cards(*(["I don't think any of you are coming back alive."] * index), text)
-    assert list(restoration.findings(cards)) == [index]
-    return cards
-
-
-def test_a_single_card_batch_the_model_renumbers_is_still_restored():
-    """The model answered '[1] ...' for the batch's only card, index 18, with the right
-    words. The strict index match dropped the reply's only answer, the card stayed
-    deficient and the episode ended llm-unavailable -- which aborted the sweep."""
-    cards = _one_deficient_card_at(18, "you know i would have fought with you")
-    new, report = restoration.restore_cards(cards, ask=lambda p, n: "[1] You know I would have fought with you.")
-
-    assert new[18]["text"] == "You know I would have fought with you."
-    assert report["llm_missing"] == 0
-    assert report["llm_renumbered"] == 1
-    assert report["cards_restored_lm"] == 1
-    assert report["words_preserved"] is True
-
-
-def test_a_renumbered_answer_still_goes_through_the_word_guard():
-    cards = _one_deficient_card_at(18, "you know i would have fought with you")
-    new, report = restoration.restore_cards(cards, ask=lambda p, n: "[1] You know I would have fought alongside you.")
-
-    assert "alongside" not in new[18]["text"]
-    assert restoration.word_tokens(new[18]["text"]) == restoration.word_tokens(cards[18]["text"])
-    assert report["rejected_guard"] == 1
-    assert report["cards_restored_lm"] == 0
-
-
-def test_two_numbered_lines_in_a_one_card_batch_are_ambiguous_and_not_used():
-    cards = _one_deficient_card_at(18, "you know i would have fought with you")
-    new, report = restoration.restore_cards(
-        cards, ask=lambda p, n: "[1] You know I would have fought with you.\n[2] Someone else entirely."
-    )
-
-    assert report["llm_missing"] == 1
-    assert report["llm_renumbered"] == 0
-    assert restoration.word_tokens(new[18]["text"]) == restoration.word_tokens(cards[18]["text"])
-
-
-def test_a_well_formed_card_is_never_sent_to_the_model():
+def test_a_well_formed_card_is_left_alone():
     cards = _cards("I don't think any of you are coming back alive.")
-
-    def ask(prompt, n_words):
-        raise AssertionError("no deficient line should reach the model")
-
-    new, report = restoration.restore_cards(cards, ask=ask)
+    new, report = restoration.restore_cards(cards)
     assert new[0]["text"] == cards[0]["text"]
     assert report["cards_deficient"] == 0
 
 
-def test_line_layout_and_turn_markers_survive_restoration():
-    cards = _cards("hello there\n- my friend")
-    new, _report = restoration.restore_cards(cards, ask=lambda p, n: "[0] Hello there. My friend.")
+def test_speaker_turns_survive():
+    new, _report = restoration.restore_cards(_cards("Hello there .\n- My friend"))
     assert new[0]["text"] == "Hello there.\n- My friend."
 
 
-def test_a_restoration_that_would_overrun_the_card_is_refused():
-    # Two legal lines, one presentation character from the hard ceiling: the terminal
-    # mark that would push the file past publish_gate's 88-char limit is refused.
-    original = "A" * 46 + "\n" + "b" * 41
-    cards = _cards(original)
-    new, report = restoration.restore_cards(cards, ask=lambda p, n: "[0] " + original.replace("\n", " ") + ".")
+def test_a_mark_that_would_overrun_the_card_is_not_added():
+    original = "A" * 46 + "\n" + "b" * 41  # one character from publish_gate's 88
+    new, _report = restoration.restore_cards(_cards(original))
     assert new[0]["text"] == original
-    assert report["layout_rejected"] == 1
 
 
 # --- epoch / file apply -------------------------------------------------------------
@@ -249,33 +169,12 @@ def _stem(tmp_path):
     return stem
 
 
-def _fake_model(prompt, n_words):
-    """A deterministic stand-in for the repair model: capitalise and end the sentence.
-
-    It answers exactly the numbered cards it is given, changes no word, and is enough
-    to prove the plumbing: only deficient cards are sent, layout is rebuilt, counters
-    move, the file is stamped once.
-    """
-    out = []
-    for line in prompt.splitlines():
-        m = re.match(r"^\[(\d+)\]\s*(.+)$", line)
-        if not m:
-            continue
-        text = m.group(2)
-        text = text[:1].upper() + text[1:] if text[:1].isalpha() else text
-        if not restoration.ends_terminal(text) and not re.search(r"[,;:—–]\s*$", text):
-            text += "."
-        out.append(f"[{m.group(1)}] {text}")
-    return "\n".join(out)
-
-
-def test_repass_stamps_a_delivered_episode_once(tmp_path, monkeypatch):
+def test_repass_stamps_a_delivered_episode_once(tmp_path):
     stem = _stem(tmp_path)
     shutil.copy(E86_ASS, stem + ".eng.dubtitles.ass")
     store_seed.words(stem + ".dubtitles.words.json", json.load(open(E86_WORDS)))
     artifact_store.put_json(stem, "done", {})
 
-    monkeypatch.setattr(restoration, "_ask", _fake_model)
     first = restoration.apply_episode(stem)
     assert first["outcome"] == "restored", first
     assert restoration.is_stale(stem) is False
@@ -288,35 +187,6 @@ def test_repass_stamps_a_delivered_episode_once(tmp_path, monkeypatch):
     assert open(stem + ".eng.dubtitles.ass", encoding="utf-8").read() == delivered
 
 
-def test_a_garbled_model_reply_also_leaves_the_pass_unstamped(tmp_path, monkeypatch):
-    """F12: only llm_empty produced partial. A model that answers garbage (llm_missing), or
-    an edit the guard/layout refuses, left remaining>0 with outcome restored -> stamped and
-    never retried."""
-    stem = _stem(tmp_path)
-    shutil.copy(E86_ASS, stem + ".eng.dubtitles.ass")
-    store_seed.words(stem + ".dubtitles.words.json", json.load(open(E86_WORDS)))
-
-    monkeypatch.setattr(restoration, "_ask", lambda p, n: "no parseable numbered lines here")
-    report = restoration.apply_episode(stem, force=True)
-    assert report["llm_missing"] > 0, report
-    assert report["outcome"] == "partial", report
-    assert not artifact_store.exists(stem, "restoration")
-
-
-def test_an_unreachable_model_keeps_the_bytes_safe_and_leaves_the_pass_unstamped(tmp_path, monkeypatch):
-    stem = _stem(tmp_path)
-    shutil.copy(E86_ASS, stem + ".eng.dubtitles.ass")
-    store_seed.words(stem + ".dubtitles.words.json", json.load(open(E86_WORDS)))
-
-    monkeypatch.setattr(restoration, "_ask", lambda p, n: "")
-    report = restoration.apply_episode(stem, force=True)
-    # Deterministic spacing/style repairs are safe and kept; the model work is not
-    # stamped as done, so the next pass retries it.
-    assert report["outcome"] == "partial", report
-    assert not artifact_store.exists(stem, "restoration")
-    assert report["words_preserved"] is True
-
-
 def test_a_gate_refusal_restores_the_original_bytes(tmp_path, monkeypatch):
     stem = _stem(tmp_path)
     shutil.copy(E86_ASS, stem + ".eng.dubtitles.ass")
@@ -324,7 +194,6 @@ def test_a_gate_refusal_restores_the_original_bytes(tmp_path, monkeypatch):
     original = open(stem + ".eng.dubtitles.ass", encoding="utf-8").read()
 
     monkeypatch.setattr(restoration.presentation, "is_stale", lambda stem: False)  # this stage alone
-    monkeypatch.setattr(restoration, "_ask", _fake_model)
     # ONLY the restored bytes refuse (the input was clean): a pass that makes the file
     # unpublishable must go back.
     calls = []
@@ -348,7 +217,6 @@ def test_a_refusal_the_input_already_carried_keeps_the_restoration(tmp_path, mon
     shutil.copy(JJK_E12_ASS, stem + ".eng.dubtitles.ass")
     store_seed.words(stem + ".dubtitles.words.json", json.load(open(JJK_E12_WORDS)))
     monkeypatch.setattr(restoration.presentation, "is_stale", lambda stem: False)  # this stage alone
-    monkeypatch.setattr(restoration, "_ask", lambda prompt, n: "")
 
     fails_before = publish_gate.evaluate(publish_gate.load_cues(stem)[1])
     assert fails_before == ["line of 57 chars (max 46)"], fails_before
@@ -357,86 +225,6 @@ def test_a_refusal_the_input_already_carried_keeps_the_restoration(tmp_path, mon
     assert report["pre_existing_fails"] == fails_before
     assert report["changed_cards"] > 0
     assert publish_gate.evaluate(publish_gate.load_cues(stem)[1]) == fails_before
-
-
-# --- the sweep's abort label --------------------------------------------------------
-
-
-def _sweep_with(monkeypatch, reports):
-    """Run the sweep over canned per-episode reports, in the order given."""
-    stems = [f"/library/{name}" for name in reports]
-    monkeypatch.setattr(artifact_store, "stems", lambda **kw: stems)
-    monkeypatch.setattr(restoration, "is_stale", lambda stem: True)
-    monkeypatch.setattr(
-        restoration,
-        "apply_episode",
-        lambda stem, dry_run=False, force=False, ask=None: reports[os.path.basename(stem)],
-    )
-    return restoration.sweep(["/library"])
-
-
-def test_the_sweep_abort_names_the_answer_instead_of_the_network(monkeypatch):
-    """Live 2026-11-24: 86 S01E09 was a parse miss and Afro Samurai S01E02 a guard
-    refusal, and the sweep called both "model unreachable" -- two sessions went
-    looking for a network fault that was never there."""
-    out = _sweep_with(
-        monkeypatch,
-        {
-            "86 S01E09": {"outcome": "llm-unavailable", "cards_deficient": 1, "llm_missing": 1},
-            "Afro S01E02": {"outcome": "llm-unavailable", "cards_deficient": 1, "rejected_guard": 1},
-        },
-    )
-
-    assert "unreachable" not in out["aborted"]
-    assert out["aborted"] == (
-        "no usable answer from the model (unparsable reply); the content guard refused the model's edit: retried next pass"
-    )
-    assert [r["stall"] for r in out["results"]] == [
-        "no usable answer from the model (unparsable reply)",
-        "the content guard refused the model's edit",
-    ]
-
-
-def test_a_true_transport_failure_keeps_its_own_wording(monkeypatch):
-    out = _sweep_with(
-        monkeypatch,
-        {
-            "Show S01E01": {"outcome": "llm-unavailable", "llm_empty": 3},
-            "Show S01E02": {"outcome": "llm-unavailable", "llm_empty": 1},
-        },
-    )
-    assert out["aborted"] == "the model returned nothing (transport failure or empty answer): retried next pass"
-
-
-def test_a_partial_episode_with_nothing_from_the_model_counts_toward_the_abort(monkeypatch):
-    """A quota-exhausted model answers nothing, but an episode that restored some cards
-    first comes back ``partial``, not ``llm-unavailable``. The sweep counted only the
-    latter, so with every free endpoint on 429 it ground through all 454 stale episodes
-    on every pass instead of stopping after two (live 2026-12-15)."""
-    out = _sweep_with(
-        monkeypatch,
-        {
-            "Show S01E01": {"outcome": "partial", "cards_deficient": 2, "llm_empty": 3},
-            "Show S01E02": {"outcome": "partial", "cards_deficient": 1, "llm_empty": 2},
-            "Show S01E03": {"outcome": "restored"},
-        },
-    )
-    assert "aborted" in out
-    assert out["aborted"] == "the model returned nothing (transport failure or empty answer): retried next pass"
-    assert [r["stem"] for r in out["results"]] == ["Show S01E01", "Show S01E02"]  # the sweep stopped before E03
-
-
-def test_one_recovered_episode_resets_the_abort_counter(monkeypatch):
-    out = _sweep_with(
-        monkeypatch,
-        {
-            "A": {"outcome": "llm-unavailable", "llm_missing": 1},
-            "B": {"outcome": "restored"},
-            "C": {"outcome": "llm-unavailable", "llm_missing": 1},
-        },
-    )
-    assert "aborted" not in out
-    assert (out["restored"], out["skipped"]) == (1, 2)
 
 
 # --- live bytes ---------------------------------------------------------------------
@@ -492,9 +280,7 @@ def test_the_live_restored_86_e01_artifact_clears_the_bar_and_keeps_every_word()
 
 def test_the_sourced_set_is_not_degraded():
     before = _p29_cards(JJK_ASS)
-    # The model is only asked about deficient lines; a clear answer fixes them and the
-    # invariant protects every word. Here the answer is "no change", the worst case.
-    after, report = restoration.restore_cards(before, ask=lambda p, n: "")
+    after, report = restoration.restore_cards(before)
     assert report["words_preserved"] is True
     assert [restoration.word_tokens(c["text"]) for c in after] == [restoration.word_tokens(c["text"]) for c in before]
     m = _metric(after)
@@ -507,7 +293,7 @@ def test_every_fixture_keeps_its_word_sequence_and_no_axis_degrades():
     generated episode, a second generated one, and the sourced track."""
     for ass, words_path in ((E86_ASS, E86_WORDS), (TORA_ASS, TORA_WORDS), (JJK_ASS, None)):
         before = _p29_cards(ass, words_path)
-        after, report = restoration.restore_cards(before, ask=_fake_model)
+        after, report = restoration.restore_cards(before)
         assert report["words_preserved"] is True, ass
         assert report["invariant_violations"] == 0, ass
         assert [restoration.word_tokens(c["text"]) for c in after] == [restoration.word_tokens(c["text"]) for c in before], ass

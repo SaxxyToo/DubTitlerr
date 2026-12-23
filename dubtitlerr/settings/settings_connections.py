@@ -354,8 +354,8 @@ def _stage_env(stage, conn, key, stages, profile=None):
 
 KEY_HOLDER_SCOPES = {
     "DT_CONN_KEY_REPAIR": ("merge",),
-    # restore runs in both loops: generate.py restores punctuation on the word list before reflow,
-    # and the merge pass's presentation restoration reuses the same resolved backend.
+    # generate.py restores punctuation on the word list before reflow. The merge pass no longer asks
+    # (#650); its scope stays until the RESTORE_* rows are narrowed together.
     "DT_CONN_KEY_RESTORE": ("gen", "merge"),
     "DT_CONN_KEY_VERIFY": ("gen", "merge"),
     "DT_CONN_KEY_DECISION": ("gen", "merge"),
