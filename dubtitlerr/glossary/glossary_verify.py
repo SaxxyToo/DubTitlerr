@@ -838,22 +838,27 @@ def _wiki_articles(query: dict) -> int | None:
 def resolve_wiki(title: str, override: str | None = None) -> str | None:
     """Resolve the show's Fandom MediaWiki API base (override wins; else probe candidates).
 
-    An auto-resolved candidate must answer siteinfo, have a search hit for the title, and hold
+    When the show's main characters are known (AniList), the wiki must have them: see wiki_discover.by_cast.
+    Otherwise an auto-resolved candidate must answer siteinfo, have a search hit for the title, and hold
     at least WIKI_MIN_ARTICLES articles when it reports a count. An override is taken as given. When
     no guess holds, wiki_discover looks the show up by its other titles."""
     if override:
         return normalize_api(override)  # None for a file:// / ftp:// / garbage value: no wiki
-    guess = _guess_wiki(title)
-    if guess:
-        return guess
     from dubtitlerr.glossary import wiki_discover  # it imports this module
 
-    return wiki_discover.fallback(title)
+    if wiki_discover.main_cast(title):
+        return wiki_discover.by_cast(title)
+    return _guess_wiki(title) or wiki_discover.fallback(title)
 
 
 def _guess_wiki(title: str) -> str | None:
-    """The first subdomain guessed from the title that is the show's wiki, or None."""
-    for api in wiki_candidates(title):
+    """The first subdomain guessed from the title that is the show's wiki, or None. Used when the show's cast is
+    not known, so a guess from one word of the title counts only when the wiki is also named after the show:
+    "reincarnation" answers for Mushoku Tensei: Jobless Reincarnation and is about something else (#646)."""
+    from dubtitlerr.glossary import wiki_discover  # it imports this module
+
+    guesses = wiki_candidates(title)
+    for api in guesses:
         try:
             q = _http_json(api + "?action=query&meta=siteinfo&siprop=general|statistics&format=json").get("query", {})
             if not q.get("general"):
@@ -861,7 +866,8 @@ def _guess_wiki(title: str) -> str | None:
             n = _wiki_articles(q)
             if n is not None and n < WIKI_MIN_ARTICLES:
                 continue  # a stub or a hostname collision, not the show's wiki
-            if _wiki_knows_title(api, title):
+            named = wiki_discover.name_matches(q["general"].get("sitename"), [_clean_title(title)])
+            if (api in guesses[:2] or named) and _wiki_knows_title(api, title):
                 return api
         except Exception:  # noqa: BLE001, S112
             continue
